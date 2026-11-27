@@ -32762,89 +32762,6 @@
         "x-pegaprox-auth": "public"
       }
     },
-    "/status": {
-      "get": {
-        "operationId": "settings.status_page_get",
-        "tags": [
-          "settings"
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Bad request"
-          }
-        },
-        "summary": "Serve public status page — only if plugin is enabled",
-        "x-pegaprox-auth": "public"
-      }
-    },
-    "/api/public/status-page": {
-      "get": {
-        "operationId": "settings.public_status_api_get",
-        "tags": [
-          "settings"
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Bad request"
-          }
-        },
-        "summary": "NS: Apr 2026 — Public status endpoint, auth via URL key (no session).",
-        "x-pegaprox-auth": "public"
-      }
-    },
-    "/portal/{subpath}": {
-      "get": {
-        "operationId": "settings.client_portal_page_get__portal_subpath",
-        "tags": [
-          "settings"
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Bad request"
-          }
-        },
-        "summary": "Serve client portal — only if plugin is enabled",
-        "parameters": [
-          {
-            "name": "subpath",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "path"
-            }
-          }
-        ],
-        "x-pegaprox-auth": "public"
-      }
-    },
-    "/portal": {
-      "get": {
-        "operationId": "settings.client_portal_page_get__portal",
-        "tags": [
-          "settings"
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Bad request"
-          }
-        },
-        "summary": "Serve client portal — only if plugin is enabled",
-        "x-pegaprox-auth": "public"
-      }
-    },
     "/oidc/callback": {
       "get": {
         "operationId": "settings.oidc_callback_page_get",
@@ -43591,7 +43508,7 @@
           }
         },
         "summary": "A write a standby would have refused, handed to us to run as the user it names.",
-        "description": "The body is {method, path, query, content_type, body_b64, user, sign_in,\nclient_ip}, the browser's request as the standby took it, and the peer signature\ncovers it like the body of every peer call: neither the request nor the user can\nchange on the way. Only on the active (409 anywhere else, which also stops a write\nthat would travel on; 503 HA_NO_LEASE on a leader without its lease or with less of\nit left than ha_vote.WRITE_LEASE_MARGIN, said to a member before the body is read,\nand 503 HA_TRANSFER for a write while it hands its lead on), only from a member that\nsigns its calls, only a write under\n/api/ and never under /api/ha/ - or a GET of ha.FORWARDED_READS, the progress of a\njob or a view only our tables hold, or of a plugin route that opens no console -\nand only for an account that exists and is enabled here. sign_in is the\nstandby's digest of the account's password (ha.sign_in_digest): 403\nHA_FORWARD_STALE_SIGN_IN when ours differs, the password changed here since.\nThe request then goes through our routing and every check on the way, CSRF and\nthe IP list included, under a session for that user that holds for this one\nrequest: role, tenant and permissions are ours, whatever the standby thinks of\nthem. Its audit lines name the standby and carry the client address the standby\nsaw. The answer is {status, headers, body_b64}.",
+        "description": "The body is {method, path, query, content_type, body_b64, user, sign_in,\nclient_ip}, the browser's request as the standby took it, and the peer signature\ncovers it like the body of every peer call: neither the request nor the user can\nchange on the way. Only on the active (409 anywhere else, which also stops a write\nthat would travel on; 503 HA_NO_LEASE on a leader without its lease or with less of\nit left than ha_vote.WRITE_LEASE_MARGIN, said to a member before the body is read,\nand 503 HA_TRANSFER for a write while it hands its lead on), only from a member that\nsigns its calls, only a write under\n/api/ and never under /api/ha/ - or a GET of ha.FORWARDED_READS, the progress of a\njob or a view only our tables hold - and only for an account that exists and is enabled here. sign_in is the\nstandby's digest of the account's password (ha.sign_in_digest): 403\nHA_FORWARD_STALE_SIGN_IN when ours differs, the password changed here since.\nThe request then goes through our routing and every check on the way, CSRF and\nthe IP list included, under a session for that user that holds for this one\nrequest: role, tenant and permissions are ours, whatever the standby thinks of\nthem. Its audit lines name the standby and carry the client address the standby\nsaw. The answer is {status, headers, body_b64}.",
         "requestBody": {
           "required": false,
           "content": {

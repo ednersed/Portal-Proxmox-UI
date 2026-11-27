@@ -85,28 +85,24 @@ def _new_keys():
 
 # --- source --------------------------------------------------------------------------------
 
-def test_every_route_of_the_api_is_called_by_the_ui(block):
-    """Each route of api/qnetd.py has its caller, with the method the route takes."""
-    api = _read('pegaprox', 'api', 'qnetd.py')
-    routes = re.findall(r"@bp\.route\('([^']+)', methods=\['([A-Z]+)'\]\)", api)
-    assert len(routes) == 13, routes
-    assert ('/api/clusters/<cluster_id>/qdevice/plan', 'GET') in routes
-    # the preflight stays for scripts and tests: the UI reads the same report inside the plan
-    routes.remove(('/api/clusters/<cluster_id>/qdevice/preflight', 'GET'))
-    assert '/qdevice/preflight' not in block
+def test_every_route_the_ui_calls_is_a_dropped_route(block):
+    """Portal Proxmox UI: api/qnetd.py is gone (step 1 of the dead-code removal), the UI
+    block until the frontend step. Every route it still calls is one api/removed.py lists,
+    so it answers the 404 of a removed feature and nothing else serves it."""
+    from pegaprox.api.removed import dropped_rules
+    gone = {re.sub(r'<[^>]+>', '<x>', r) for r in dropped_rules()}
     calls = re.findall(r"qdevApi\(getAuthHeaders, '([A-Z]+)', ([`'])(.*?)\2", block)
     assert calls
-    # the form sends a new host with POST and a change with PUT
-    assert "qdevApi(getAuthHeaders, editing ? 'PUT' : 'POST', editing ? `/qnetd/hosts/${host.id}` : '/qnetd/hosts', body)" in block
     calls += [('PUT', '`', '/qnetd/hosts/${host.id}'), ('POST', "'", '/qnetd/hosts')]
-    seen = set()
-    for method, _q, path in calls:
+    qnetd = 0
+    for _method, _q, path in calls:
         # `${host.id}` and the like stand for one path segment, a query string is dropped
-        shape = re.sub(r'\$\{[^}]+\}', '<x>', path).split('?')[0]
-        seen.add((method, '/api' + shape))
-    for path, method in routes:
-        shape = re.sub(r'<[^>]+>', '<x>', path)
-        assert (method, shape) in seen, f'{method} {path} has no caller in the UI'
+        shape = '/api' + re.sub(r'\$\{[^}]+\}', '<x>', path).split('?')[0]
+        if '/qnetd/' not in shape and '/qdevice' not in shape:
+            continue  # a route of the cluster the block reads as well (its nodes)
+        qnetd += 1
+        assert shape in gone, f'{shape} is called by the UI and not listed in api/removed.py'
+    assert qnetd >= 10, qnetd
 
 
 def test_nothing_goes_in_as_markup(block, dash):
