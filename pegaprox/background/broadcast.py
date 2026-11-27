@@ -14,7 +14,6 @@ from pegaprox.globals import (
     cluster_managers, _broadcast_thread,
     sse_clients, sse_clients_lock, sse_tokens, sse_tokens_lock,
     ws_clients, ws_clients_lock,
-    vmware_managers,
 )
 from pegaprox.utils.realtime import broadcast_sse
 
@@ -139,22 +138,6 @@ def broadcast_resources_loop():
                         except Exception as e:
                             logging.warning(f"[SSE] Ticket refresh failed for '{cid}': {e}")
 
-            # NS Apr 2026 — VMware keepalive. Customers reported PegaProx losing
-            # the ESXi connection over time; ESXi defaults to a 30-min idle session
-            # timeout. Run ensure_connected() (which now includes a cheap session
-            # ping) every ~4 min on a worker thread so a slow vCenter can't stall
-            # the broadcast loop.
-            if vmware_managers and loop_count % 240 == 0:
-                def _vmware_keepalive_tick():
-                    for vmw_id, vmw_mgr in list(vmware_managers.items()):
-                        try:
-                            ok = vmw_mgr.ensure_connected()
-                            if not ok:
-                                logging.debug(f"[VMware:{vmw_id}] keepalive: not connected")
-                        except Exception as e:
-                            logging.debug(f"[VMware:{vmw_id}] keepalive error: {e}")
-                threading.Thread(target=_vmware_keepalive_tick, daemon=True).start()
-            
             def broadcast_for_cluster(cid, mgr):
                 """Broadcast updates for a single cluster - runs in own thread"""
                 try:
@@ -353,88 +336,6 @@ def broadcast_resources_loop():
             # Wait for all threads, but max 8 seconds
             for t in threads:
                 t.join(timeout=8)
-            
-            # ============================================================
-            # VMware SSE: Push VMware data in background threads
-            # to avoid blocking Proxmox metrics broadcasts
-            # ============================================================
-            vmware_sse_counter = getattr(broadcast_resources_loop, '_vmw_counter', 0) + 1
-            broadcast_resources_loop._vmw_counter = vmware_sse_counter
-            
-            if vmware_sse_counter % 10 == 0 and vmware_managers:
-                def _vmware_sse_push():
-                    try:
-                        vmw_list = []
-                        for vmw_id, vmw_mgr in list(vmware_managers.items()):
-                            try:
-                                vmw_list.append({
-                                    'id': vmw_id,
-                                    'name': getattr(vmw_mgr, 'name', vmw_id),
-                                    'host': getattr(vmw_mgr, 'host', ''),
-                                    'connected': getattr(vmw_mgr, 'connected', False),
-                                    'type': getattr(vmw_mgr, 'server_type', 'vcenter'),
-                                })
-                            except:
-                                pass
-                        if vmw_list:
-                            broadcast_sse('vmware_servers', vmw_list)
-                        for vmw_id, vmw_mgr in list(vmware_managers.items()):
-                            try:
-                                if not getattr(vmw_mgr, 'connected', False):
-                                    # NS Apr 2026 — auto-reconnect mirrors Proxmox path.
-                                    # Otherwise a transient ESXi blip leaves us "disconnected"
-                                    # forever until the user restarts PegaProx.
-                                    try:
-                                        if not vmw_mgr.ensure_connected():
-                                            continue
-                                    except Exception:
-                                        continue
-                                result = vmw_mgr.get_vms()
-                                if 'error' not in result:
-                                    broadcast_sse('vmware_vms', {
-                                        'vmware_id': vmw_id,
-                                        'vms': result.get('data', [])
-                                    }, target_clusters=(getattr(vmw_mgr, 'linked_clusters', None) or []))
-                            except Exception as e:
-                                logging.debug(f"[SSE] VMware VMs broadcast failed for {vmw_id}: {e}")
-                    except Exception as e:
-                        logging.debug(f"[SSE] VMware broadcast error: {e}")
-                threading.Thread(target=_vmware_sse_push, daemon=True).start()
-            
-            if vmware_sse_counter % 5 == 0:
-                def _vmware_detail_push():
-                    try:
-                        watched = getattr(broadcast_resources_loop, '_vmw_watched', {})
-                        for (vmw_id, vm_id), last_time in list(watched.items()):
-                            if time.time() - last_time > 120:
-                                del watched[vmw_id, vm_id]
-                                continue
-                            if vmw_id not in vmware_managers:
-                                continue
-                            vmw_mgr = vmware_managers[vmw_id]
-                            if not getattr(vmw_mgr, 'connected', False):
-                                continue
-                            try:
-                                result = vmw_mgr.get_vm(vm_id)
-                                if 'error' not in result:
-                                    data = result.get('data', {})
-                                    guest = vmw_mgr.get_vm_guest_info(vm_id)
-                                    if 'error' not in guest:
-                                        data['guest_info'] = guest.get('data', {})
-                                    perf = vmw_mgr.get_vm_performance(vm_id)
-                                    if 'error' not in perf:
-                                        data['performance'] = perf.get('data', {})
-                                    broadcast_sse('vmware_vm_detail', {
-                                        'vmware_id': vmw_id,
-                                        'vm_id': vm_id,
-                                        'data': data
-                                    }, target_clusters=(getattr(vmw_mgr, 'linked_clusters', None) or []))
-                            except:
-                                pass
-                        broadcast_resources_loop._vmw_watched = watched
-                    except Exception as e:
-                        logging.debug(f"[SSE] VMware detail broadcast error: {e}")
-                threading.Thread(target=_vmware_detail_push, daemon=True).start()
             
             # NS May 2026 — periodic heartbeat. Lets the frontend distinguish
             # "server still ticking, just no data" from "server dead". Frontend

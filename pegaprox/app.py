@@ -171,8 +171,7 @@ def create_app():
             pass
 
         if request.path.startswith('/api/'):
-            skip_paths = ['/api/auth/login', '/api/auth/check', '/api/events', '/api/health', '/api/sse',
-                          '/api/vmware/migrations']
+            skip_paths = ['/api/auth/login', '/api/auth/check', '/api/events', '/api/health', '/api/sse']
             # MK Sep 2026 (#625) - a group member's signed call is not a client: every
             # write a standby forwards comes from its one address, next to its sync, and
             # the forwarded request counts against the client's own address inside
@@ -1520,14 +1519,13 @@ def _resolve_ssl_context(reverse_proxy, domain='', app_name='Portal Proxmox UI',
 
 def _start_managers(config, only=None):
     """Cluster managers (Proxmox and XCP-ng) for `config` as load_config() returns it,
-    then the PBS and ESXi servers and the ESXi hosts XHM treats as clusters.
+    then the PBS servers.
 
     The same in every role: on a standby with the live view they start as well and
     only read, since everything in them that acts asks ha.is_active() first. A standby
     that reloads some of them (ha.reload_managers) passes those clusters in `config`
-    and the servers in `only`, as 'pbs:<id>' and 'vmware:<id>'; None is every server."""
+    and the servers in `only`, as 'pbs:<id>'; None is every server."""
     from pegaprox.core.pbs import load_pbs_servers
-    from pegaprox.core.vmware import load_vmware_servers
     from pegaprox.models.tasks import PegaProxConfig
     from pegaprox.core.manager import PegaProxManager
 
@@ -1546,30 +1544,16 @@ def _start_managers(config, only=None):
             g.cluster_managers[cluster_id] = manager
             print(f"Started Portal Proxmox UI manager for cluster: {cluster_data['name']}")
 
-    pbs_ids = vmw_ids = None
+    pbs_ids = None
     if only is not None:
         pbs_ids = {key[4:] for key in only if key.startswith('pbs:')}
-        vmw_ids = {key[7:] for key in only if key.startswith('vmware:')}
-        if not pbs_ids and not vmw_ids:
+        if not pbs_ids:
             return
 
     try:
         load_pbs_servers(only=pbs_ids)
     except Exception as e:
         logging.warning(f"Failed to load PBS servers at startup: {e}")
-
-    try:
-        load_vmware_servers(only=vmw_ids)
-        # NS: register ESXi hosts as XHM-capable clusters
-        from pegaprox.core.esxi_cluster import ESXiClusterManager
-        for vmw_id, vmw_mgr in list(g.vmware_managers.items()):
-            if vmw_ids is not None and vmw_id not in vmw_ids:
-                continue
-            if getattr(vmw_mgr, 'server_type', '') == 'esxi':
-                g.cluster_managers[vmw_id] = ESXiClusterManager(vmw_id, vmw_mgr)
-                logging.info(f"Registered ESXi host '{vmw_mgr.name}' as XHM cluster {vmw_id}")
-    except Exception as e:
-        logging.warning(f"Failed to load VMware servers at startup: {e}")
 
 
 def main(debug_mode=False):
@@ -1815,10 +1799,10 @@ def main(debug_mode=False):
         # first, so they start from the active's configuration of now - starting from
         # the one this instance stopped with would restart it right after the first sync.
         _ha_pull = ha.boot_pull(timeout=10)
-        logging.warning(f"[HA] standby with the live view: cluster, PBS and ESXi managers start "
+        logging.warning(f"[HA] standby with the live view: cluster and PBS managers start "
                         f"read-only, nothing acts from here (sync at start: {_ha_pull})")
     elif standby:
-        logging.warning("[HA] standby, live view off: no cluster, PBS or ESXi managers are "
+        logging.warning("[HA] standby, live view off: no cluster or PBS managers are "
                         "started - they stay down until this instance is promoted or the "
                         "live view is switched on")
 

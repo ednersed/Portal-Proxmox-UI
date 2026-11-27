@@ -21,7 +21,7 @@ from flask_sock import Sock
 from pegaprox.utils.sanitization import sanitize_log_message as _sl
 from pegaprox.constants import *
 from pegaprox.globals import (
-    cluster_managers, vmware_managers,
+    cluster_managers,
     ws_clients, ws_clients_lock,
     sse_clients, sse_clients_lock,
 )

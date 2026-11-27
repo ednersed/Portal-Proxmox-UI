@@ -25,7 +25,6 @@ import requests
 
 import pegaprox.core.manager as mgrmod
 from pegaprox.core.pbs import PBSManager
-from pegaprox.core.vmware import VMwareManager
 from pegaprox.models.tasks import PegaProxConfig
 
 SECRET = 'answer-of-the-redirect-target'
@@ -120,46 +119,6 @@ CODES = [302, 307]
 
 
 # --- ESXi ---------------------------------------------------------------------------------
-
-def _esxi(port):
-    mgr = VMwareManager('t', {'host': '127.0.0.1', 'port': port, 'username': 'root',
-                              'password': PASSWORD})
-    mgr._connect_soap = lambda: False   # the REST client is what is tested here
-    return mgr
-
-
-@pytest.mark.parametrize('code', CODES)
-def test_an_esxi_login_that_redirects_stops_with_an_error_that_says_so(net, code):
-    endpoint = net.start(code)
-    mgr = _esxi(endpoint.port)
-    ok = mgr.connect()
-    assert endpoint.seen and net.target.seen == []
-    assert ok is False
-    assert 'redirect' in mgr.last_error and str(code) in mgr.last_error
-
-
-@pytest.mark.parametrize('code', CODES)
-def test_esxi_reads_writes_and_the_keepalive_do_not_follow_a_redirect(net, code):
-    endpoint = net.start(code, [
-        (('POST', '/api/session'), _json(201, 'sess-1')),
-        (('GET', '/api/vcenter/vm'), _json(200, [])),
-    ])
-    mgr = _esxi(endpoint.port)
-    assert mgr.connect() is True, mgr.last_error
-    errors = [mgr.api_get('/api/appliance/networking').get('error', ''),
-              mgr.api_post('/api/content/library', {'x': 1}).get('error', ''),
-              mgr.api_delete('/api/content/library/lib-2').get('error', '')]
-    # the config of a guest makes no call over REST, the API has none for it
-    assert mgr.update_vm_config('vm-1', {'cpu_count': 2, 'notes': 'note-for-the-guest'}) == {
-        'error': 'Configuration change requires SOAP/pyvmomi connection'}
-    mgr._ping_session()
-    assert net.target.seen == []
-    # the version lookup during connect was redirected too: nothing of the target in server_info
-    assert SECRET not in json.dumps(mgr.server_info)
-    assert all('redirect' in e for e in errors), errors
-    seen = [(m, p) for m, p, _ in endpoint.seen]
-    assert ('GET', '/api/session') in seen
-    assert not [p for _m, p in seen if p.startswith('/api/vcenter/vm/vm-1')], seen
 
 
 # --- PBS ----------------------------------------------------------------------------------
@@ -415,23 +374,3 @@ def test_every_console_upgrade_and_ticket_call_refuses_redirects():
 
 # --- every ESXi request says it ------------------------------------------------------------
 
-def test_every_request_of_the_esxi_client_refuses_redirects():
-    """The ESXi client has no session to set it on once, so each call carries the flag.
-    A new call without it fails here."""
-    import ast
-    import inspect
-    import pegaprox.core.vmware as esxi_client
-    tree = ast.parse(inspect.getsource(esxi_client))
-    calls = []
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        name = ast.unparse(node.func)
-        if name.startswith('requests.') and name.split('.')[-1] in (
-                'get', 'post', 'put', 'patch', 'delete', 'head', 'request') \
-                or name == 'ha_transport.http':
-            flag = [k for k in node.keywords if k.arg == 'allow_redirects']
-            calls.append((node.lineno, name, bool(flag) and ast.unparse(flag[0].value) == 'False'))
-    # 11 since the guest config over REST went, which had a call the API does not have
-    assert len(calls) >= 11
-    assert [c for c in calls if not c[2]] == []

@@ -56,7 +56,6 @@ VM_TAGS_FILE = os.path.join(CONFIG_DIR, 'vm_tags.json')
 AFFINITY_RULES_FILE = os.path.join(CONFIG_DIR, 'affinity_rules.json')
 MIGRATION_HISTORY_FILE = os.path.join(CONFIG_DIR, 'migration_history.json')
 CUSTOM_ROLES_FILE = os.path.join(CONFIG_DIR, 'custom_roles.json')
-ESXI_CONFIG_FILE = os.path.join(CONFIG_DIR, 'esxi_storages.json')
 STORAGE_CLUSTERS_FILE = os.path.join(CONFIG_DIR, 'storage_clusters.json')
 
 # MK 2026-06-01 — SSL certs and customer branding assets used to live under

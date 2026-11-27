@@ -20,7 +20,7 @@ from urllib.parse import quote
 from flask import Blueprint, request, Response
 
 from pegaprox.globals import (
-    cluster_managers, pbs_managers, vmware_managers,
+    cluster_managers, pbs_managers,
     active_sessions, sessions_lock,
 )
 from pegaprox.api.helpers import load_server_settings
@@ -935,15 +935,6 @@ def prometheus_metrics():
             labels = {'pbs_id': pid, 'pbs': getattr(pmgr, 'name', '') or pid}
             out.extend(_sample('pegaprox_pbs_connected',
                                1 if getattr(pmgr, 'connected', False) else 0, labels))
-
-    # ── VMware/ESXi ──
-    if vmware_managers:
-        emit('# HELP pegaprox_esxi_connected 1 if ESXi/vCenter is reachable')
-        emit('# TYPE pegaprox_esxi_connected gauge')
-        for vid, vmgr in vmware_managers.items():
-            labels = {'esxi_id': vid, 'host': getattr(vmgr, 'host', '') or vid}
-            out.extend(_sample('pegaprox_esxi_connected',
-                               1 if getattr(vmgr, 'connected', False) else 0, labels))
 
     body = '\n'.join(out) + '\n'
     return Response(body, mimetype='text/plain; version=0.0.4; charset=utf-8')

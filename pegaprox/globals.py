@@ -15,9 +15,6 @@ cluster_managers = {}
 # PBS managers: pbs_id -> PBSManager
 pbs_managers = {}
 
-# VMware managers: vmware_id -> VMwareManager
-vmware_managers = {}
-
 # Active sessions: session_id -> {user, created_at, last_activity, role}
 active_sessions = {}
 sessions_lock = threading.Lock()  # NS: Feb 2026 - SECURITY: protect session dict mutations
@@ -104,9 +101,6 @@ _migration_lock = threading.Lock()
 _cache_lock = threading.Lock()
 active_auto_migrations = {}
 
-# ESXi storages
-esxi_storages = {}
-
 # IP whitelisting
 _ip_whitelist_enabled = False
 _ip_whitelist = set()
@@ -142,8 +136,3 @@ _xclb_running = False
 # URL download tracking
 _url_downloads = {}
 
-# V2P migrations
-_v2p_migrations = {}
-
-# Cross-hypervisor migrations (XHM) - NS Mar 2026
-_xhm_migrations = {}

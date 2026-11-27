@@ -8,7 +8,6 @@
 
 from pegaprox.utils.sanitization import (
     validate_content_filename,
-    validate_esxi_path_component,
     validate_storage_name,
     validate_hostname,
     validate_email,
@@ -56,38 +55,6 @@ def test_content_filename_accepts_real_iso_names():
 def test_content_filename_rejects_injection_and_junk():
     for name in _CONTENT_BAD:
         assert validate_content_filename(name) is False, repr(name)
-
-
-# ---------------------------------------------------------------------------
-# validate_esxi_path_component — datastore / VM-dir name into the V2P sshfs+qemu-img
-# ---------------------------------------------------------------------------
-
-_ESXI_OK = [
-    'datastore1',
-    'My VM (prod)',        # spaces + parens are legitimate in VMware names
-    'ESXi-Local.1',
-    'vmfs_backups+2026',
-]
-
-_ESXI_BAD = [
-    'a/b',                 # slash — never a single component
-    'ds; reboot',
-    'ds`id`', 'ds$(id)', 'ds|cat', 'ds&sleep',
-    'ds\nrm',
-    'ds"quote', "ds'quote", 'ds\\back',
-    ' leading-space',      # regex requires [A-Za-z0-9] first
-    '', None, 42,
-]
-
-
-def test_esxi_path_component_accepts_real_names():
-    for name in _ESXI_OK:
-        assert validate_esxi_path_component(name) is True, name
-
-
-def test_esxi_path_component_rejects_injection():
-    for name in _ESXI_BAD:
-        assert validate_esxi_path_component(name) is False, repr(name)
 
 
 # ---------------------------------------------------------------------------

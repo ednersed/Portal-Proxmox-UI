@@ -35,7 +35,7 @@ holds a tombstone for a member its active still lists (the active was promoted w
 it could not hear about the removal) hands it back (take_tombstones).
 
 The live view (on unless an admin switches it off, per instance): a standby starts
-its cluster, PBS and ESXi managers as well and lets them read, so the UI shows the
+its cluster and PBS managers as well and lets them read, so the UI shows the
 clusters as they are. They act on nothing - every path that would is gated on
 is_active(). Settings the managers read when they use them are handed over in
 place after each sync; once a change to how they connect has settled, the managers
@@ -527,7 +527,7 @@ _mark_checked = False
 def _fresh_run():
     return {
         'started': time.monotonic(),
-        'managers': False,          # main() started the cluster, PBS and ESXi managers
+        'managers': False,          # main() started the cluster and PBS managers
         'signature': None,          # manager_signature() the running managers stand for
         'items': None,              # the per-connection digests behind it, to name a change
         'live_view': None,          # the live view this process runs with, once known
@@ -1317,7 +1317,7 @@ def set_live_view(value):
 
 
 def managers_wanted():
-    """True when this process starts its cluster, PBS and ESXi managers: always on an
+    """True when this process starts its cluster and PBS managers: always on an
     instance that acts, on a standby only with the live view on.
 
     A state file that cannot be read keeps them down. Whether the admin switched
@@ -1498,11 +1498,8 @@ _IDENTITY = (
     ('pbs', 'pbs_servers', True,
      ('host', 'port', 'user', 'pass_encrypted', 'api_token_id', 'api_token_secret_encrypted',
       'fingerprint', 'ssl_verify', 'ssh_user', 'ssh_port', 'ssh_key_encrypted')),
-    ('vmware', 'vmware_servers', True,
-     ('host', 'port', 'username', 'pass_encrypted', 'server_type', 'ssl_verify')),
 )
-_IDENTITY_LABELS = {'cluster': ('cluster', 'clusters'), 'pbs': ('PBS server', 'PBS servers'),
-                    'vmware': ('ESXi server', 'ESXi servers')}
+_IDENTITY_LABELS = {'cluster': ('cluster', 'clusters'), 'pbs': ('PBS server', 'PBS servers')}
 _UNREADABLE = '\x00unreadable'
 
 # Read by the managers at the moment they use them, so a sync hands them over in
@@ -1535,7 +1532,7 @@ def _plain(db, value):
 
 
 def _identity_items():
-    """{'<kind>:<id>': digest} over every cluster and every enabled PBS and ESXi server.
+    """{'<kind>:<id>': digest} over every cluster and every enabled PBS server.
 
     Taken from the decrypted values: each save on the active seals the secrets
     again under a new nonce, and that alone must not reload anything."""
@@ -1567,7 +1564,7 @@ def _signature_of(items):
 
 
 def manager_signature():
-    """A digest of how the cluster, PBS and ESXi managers connect: which ones there are,
+    """A digest of how the cluster and PBS managers connect: which ones there are,
     host, user, credentials, ports, TLS and SSH settings, cluster and server type.
 
     Held in memory only, never written anywhere."""
@@ -1616,7 +1613,7 @@ def _refresh_managers():
     for cid, data in (db.get_all_clusters() or {}).items():
         mgr = g.cluster_managers.get(cid)
         cfg = getattr(mgr, 'config', None)
-        if cfg is None or getattr(mgr, 'cluster_type', None) == 'esxi':
+        if cfg is None:
             continue
         ha_changed = False
         for key in _REFRESH_CLUSTER_FIELDS:
@@ -1644,7 +1641,7 @@ def _refresh_managers():
         except Exception as e:
             logging.warning(f"[HA] could not refresh the HA or maintenance view of cluster {cid}: {e}")
     cur = db.conn.cursor()
-    for registry, table in ((g.pbs_managers, 'pbs_servers'), (g.vmware_managers, 'vmware_servers')):
+    for registry, table in ((g.pbs_managers, 'pbs_servers'),):
         if not registry:
             continue
         cur.execute(f'SELECT id, name, notes, linked_clusters FROM "{table}"')
@@ -1765,7 +1762,7 @@ def _reload_if_due():
 
 def reload_managers(wait=False):
     """A standby with the live view: bring the running managers in line with how the
-    configuration says they connect, in this process. A cluster, PBS or ESXi server
+    configuration says they connect, in this process. A cluster or PBS server
     that is new is built and started the way main() starts it (app._start_managers),
     read-only like every manager on a standby; one that is gone is stopped and dropped;
     one whose connection changed is stopped and built again. The others keep running,
@@ -1859,28 +1856,22 @@ def _after_rebuild(built):
 
 def _registries():
     from pegaprox import globals as g
-    return {'cluster': g.cluster_managers, 'pbs': g.pbs_managers, 'vmware': g.vmware_managers}
+    return {'cluster': g.cluster_managers, 'pbs': g.pbs_managers}
 
 
 def _running_keys():
     regs = _registries()
-    keys = {f'pbs:{mid}' for mid in list(regs['pbs'])} | {f'vmware:{mid}' for mid in list(regs['vmware'])}
-    # an ESXi host is listed among the clusters too (XHM), and counts as its vmware entry
-    return keys | {f'cluster:{mid}' for mid, mgr in list(regs['cluster'].items())
-                   if getattr(mgr, 'cluster_type', None) != 'esxi'}
+    return ({f'pbs:{mid}' for mid in list(regs['pbs'])}
+            | {f'cluster:{mid}' for mid in list(regs['cluster'])})
 
 
 def _drop(regs, kind, mid, mgr):
-    """Take `mgr` out of its registry, and an ESXi host's cluster entry with it. Only
-    that object: a newer one under the same id stays."""
+    """Take `mgr` out of its registry. Only that object: a newer one under the same id
+    stays."""
     if mgr is None:
         return
     if regs[kind].get(mid) is mgr:
         regs[kind].pop(mid, None)
-    if kind == 'vmware':
-        entry = regs['cluster'].get(mid)
-        if getattr(entry, 'cluster_type', None) == 'esxi' and getattr(entry, '_vmware', None) is mgr:
-            regs['cluster'].pop(mid, None)
 
 
 def _rebuild(added, removed, changed, clusters):
@@ -1898,7 +1889,7 @@ def _rebuild(added, removed, changed, clusters):
     for key in removed + changed:
         kind, _, mid = key.partition(':')
         mgr = old[key] = regs[kind].get(mid)
-        # PBS and ESXi servers have no loop of their own to stop
+        # PBS servers have no loop of their own to stop
         if kind == 'cluster' and mgr is not None:
             try:
                 mgr.stop()
@@ -1918,7 +1909,7 @@ def _rebuild(added, removed, changed, clusters):
         try:
             _start_managers({}, only=servers)
         except Exception as e:
-            logging.warning(f"[HA] could not start the PBS and ESXi managers: {e}")
+            logging.warning(f"[HA] could not start the PBS managers: {e}")
     for key in removed:
         kind, _, mid = key.partition(':')
         _drop(regs, kind, mid, old[key])
@@ -1929,9 +1920,6 @@ def _rebuild(added, removed, changed, clusters):
         if mgr is None or mgr is old.get(key):
             failed.append(key)
             _drop(regs, kind, mid, old.get(key))
-        elif kind == 'vmware':
-            # rebuilt, and no ESXi host any more: its old cluster entry goes
-            _drop(regs, 'vmware', mid, old.get(key))
     return failed
 
 
@@ -4405,7 +4393,6 @@ def _after_apply():
         ('pegaprox.utils.rbac', 'invalidate_vm_acls_cache'),
         ('pegaprox.utils.rbac', 'invalidate_pool_cache'),
         ('pegaprox.api.settings', 'load_ip_whitelist'),
-        ('pegaprox.api.storage', 'load_esxi_config'),
         ('pegaprox.api.storage', 'load_storage_clusters'),
     )
     for mod, fn in steps:

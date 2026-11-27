@@ -129,10 +129,6 @@ def save_config():
         db = get_db()
 
         for cluster_id, manager in cluster_managers.items():
-            # an ESXi host registered for XHM lives in vmware_servers. Saved here it would
-            # come back at the next start as a Proxmox manager pointed at the ESXi host.
-            if getattr(manager, 'cluster_type', None) == 'esxi':
-                continue
             try:
                 # Sanitize fallback_hosts
                 fallback_hosts = getattr(manager.config, 'fallback_hosts', []) or []

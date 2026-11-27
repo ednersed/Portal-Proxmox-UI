@@ -3,9 +3,7 @@
 # all-cluster / admin access. Closes the 3 deferred Aikido findings:
 #   469089234 (helpers.check_cluster_access), 469089194 (search.py), 469089256 (vmware.py callers).
 
-import pegaprox.utils.rbac as rbac
-from pegaprox.utils.rbac import get_user_clusters, user_can_access_vmware_vm
-from pegaprox.utils.auth import build_authz_user
+from pegaprox.utils.rbac import get_user_clusters
 from pegaprox.api.helpers import check_cluster_access
 
 
@@ -66,17 +64,3 @@ def test_check_cluster_access_real_admin_still_all(api, seed):
 # 469089256 — vmware VM authz honors the token effective_role via build_authz_user
 # ---------------------------------------------------------------------------
 
-def test_vmware_admin_owned_viewer_token_confined(seed):
-    seed.user('root', role='admin', tenant_id='default')
-    seed.db.save_vm_acl('vmware:esxi-1', '100', {'users': ['root'], 'inherit_role': True, 'permissions': []})
-    rbac.invalidate_vm_acls_cache()
-
-    # real admin token/session → admin short-circuit → reaches any VMware VM
-    admin_user = build_authz_user('root', {'user': 'root', 'role': 'admin'})
-    assert user_can_access_vmware_vm(admin_user, 'esxi-1', '200', 'vmware.vm.view') is True
-
-    # admin-owned token floored to viewer → NO admin short-circuit → confined to the ACL'd VM 100
-    tok_user = build_authz_user('root', {'user': 'root', 'role': 'viewer', 'api_token': True})
-    assert tok_user['effective_role'] == 'viewer'
-    assert user_can_access_vmware_vm(tok_user, 'esxi-1', '100', 'vmware.vm.view') is True    # granted
-    assert user_can_access_vmware_vm(tok_user, 'esxi-1', '200', 'vmware.vm.view') is False   # scoped away

@@ -25,7 +25,6 @@ import pytest
 
 from pegaprox.background import scheduler
 from pegaprox.core import ha
-from pegaprox.core.esxi_cluster import ESXiClusterManager
 from pegaprox.core.manager import PegaProxManager
 from pegaprox.core.xcpng import XcpngManager
 
@@ -242,9 +241,3 @@ def test_an_xcpng_backup_is_called_as_the_manager_takes_it_and_reports_none_star
     assert _audits(db)[-1][:2] == ('scheduler', 'scheduled_task.failed')
 
 
-def test_a_cluster_without_the_call_refuses_the_task(root, api):
-    m = create_autospec(ESXiClusterManager, instance=True)
-    m.cluster_type = 'esxi'
-    api.set_manager(ESXI, m)
-    r = root.post('/api/scheduled-tasks', json=_body(ESXI, 'snapshot'))
-    assert r.status_code == 400 and 'not supported for scheduled tasks on this cluster' in r.get_json()['error']
