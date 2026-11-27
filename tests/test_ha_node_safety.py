@@ -488,7 +488,7 @@ def test_a_new_two_node_setup_gets_the_rules_and_the_status_says_what_it_needs(c
     note = _sbp(cluster)['fenced_survivor_note']
     assert note == PegaProxManager.FENCED_SURVIVOR_NOTE
     assert 'a node that loses quorum stops its own guests' in note
-    assert 'PegaProx brings back the guests of the failed nodes after a verified fence' in note
+    assert 'Portal Proxmox UI brings back the guests of the failed nodes after a verified fence' in note
     assert "the last node's own guests stay stopped until an admin starts them" in note
     assert "The 'unsafe two-node recovery' switch keeps the old behaviour" in note and 'at the old risk' in note
     # no agent brings a guest back: the note must not promise it

@@ -21,19 +21,6 @@ def _sent(m):
     return args[0], kwargs['data']
 
 
-def test_a_container_restore_sends_the_backup_as_ostemplate(api, seed):
-    admin = api.as_user(seed.user('root', role='admin'))
-    m = _manager(api)
-    volid = 'local:backup/vzdump-lxc-101-2026_10_01-00_00_00.tar.zst'
-    r = admin.post(f'/api/clusters/{CID}/vms/pve1/lxc/101/backups/restore', json={'volid': volid})
-    assert r.status_code == 200, r.data
-    url, data = _sent(m)
-    assert url.endswith('/nodes/pve1/lxc')
-    assert data['ostemplate'] == volid and data['restore'] == 1
-    assert 'archive' not in data
-    assert data['force'] == 1
-
-
 def test_a_vm_restore_still_sends_the_archive(api, seed):
     admin = api.as_user(seed.user('root', role='admin'))
     m = _manager(api)

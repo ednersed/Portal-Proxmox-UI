@@ -90,13 +90,13 @@ def test_the_commands_for_the_account_and_the_token():
     privs = ','.join(r['privileges'])
     assert r['commands']['account'] == [
         f'pveum role add PPRole --privs "{privs}"',
-        'pveum user add svc@pve --comment "PegaProx"',
+        'pveum user add svc@pve --comment "Portal Proxmox UI"',
         'pveum passwd svc@pve',
         'pveum aclmod / --users svc@pve --roles PPRole']
     tok = r['commands']['token']
     # privilege separation: the user and the token each get the role
     assert 'pveum aclmod / --users svc@pve --roles PPRole' in tok
-    assert 'pveum user token add svc@pve pp --privsep 1 --comment "PegaProx"' in tok
+    assert 'pveum user token add svc@pve pp --privsep 1 --comment "Portal Proxmox UI"' in tok
     assert tok[-1] == "pveum aclmod / --tokens 'svc@pve!pp' --roles PPRole"
     assert r['token_id'] == 'svc@pve!pp' and r['commands']['update_role'].startswith('pveum role modify PPRole')
     assert {n['need'] for n in r['not_by_role']} == {'ssh', 'root_pam', 'password_login'}

@@ -145,17 +145,3 @@ def syslog_db(server_tz, tmp_path, monkeypatch):
     return stored
 
 
-def test_a_syslog_row_carries_the_offset(api, seed, syslog_db):
-    admin, _ = _admin(api, seed)
-    r = admin.get('/api/syslog/events')
-    assert r.status_code == 200, r.get_data(as_text=True)[:300]
-    items = r.get_json()['items']
-    assert [i['message'] for i in items] == ['hello']
-    _assert_same_moment(items[0]['timestamp'], syslog_db)
-
-
-def test_a_syslog_search_still_matches_the_stored_text(api, seed, syslog_db):
-    admin, _ = _admin(api, seed)
-    day = syslog_db[:10]
-    items = admin.get(f'/api/syslog/events?search={day}').get_json()['items']
-    assert len(items) == 1

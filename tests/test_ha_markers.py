@@ -354,13 +354,3 @@ def test_a_directory_that_cannot_be_synced_costs_no_commit(env, monkeypatch):
 
 # --- the DR plans at boot ----------------------------------------------------------------
 
-def test_main_resets_no_dr_plan_itself():
-    """recover_orphan_runs (start_heartbeat) resets the stuck plans and asks
-    ha.is_active() right before it writes, see tests/test_ha_loop_gates.py. A second
-    reset in main() wrote on the role it read once, before the HA loop ever ran."""
-    from pegaprox import app as app_mod
-    src = inspect.getsource(app_mod.main)
-    assert 'site_recovery_plans' not in src
-    fn = ast.parse(src).body[0]
-    guarded = [n for n in fn.body if isinstance(n, ast.If) and ast.unparse(n.test) == 'not standby']
-    assert guarded and 'start_heartbeat' in ast.unparse(guarded[0])

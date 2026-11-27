@@ -1097,7 +1097,7 @@ def test_a_removal_that_raises_without_a_holder_names_no_command(claimed, monkey
     assert r.status_code == 200, r.get_data(as_text=True)
     report = r.get_json()['claim']
     assert (report['state'], report['removed'], report['by_hand']) == ('failed', False, None)
-    assert 'remove it when it names this PegaProx instance' in report['warning']
+    assert 'remove it when it names this Portal Proxmox UI instance' in report['warning']
     assert 'rm ' not in report['warning'] and 'boom' not in r.get_data(as_text=True)
 
 

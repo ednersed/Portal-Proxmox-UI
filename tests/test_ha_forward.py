@@ -199,43 +199,6 @@ def test_a_write_on_the_standby_runs_on_the_active_as_its_user(fwd, seed):
     assert _forward_sessions() == []
 
 
-def test_the_active_sees_a_same_origin_browser_call(fwd, seed, probe):
-    """The inner call passes the CSRF gate the way the UI's own calls do: with their
-    marker and no foreign Origin. The route sees the user, the client address, the
-    query and the body the browser sent to the standby."""
-    g = fwd
-    admin = _built(g, seed, 'b')
-    with g.at('b'):
-        r = admin.post('/api/plugins/probe/api/record?x=1&y=%C3%A4', json={'k': 'v'},
-                       headers=FROM_CLIENT)
-    assert r.status_code == 200 and r.get_json() == {'written': True}, r.data
-    seen = probe[-1]
-    assert seen['role'] == 'active'
-    assert seen['method'] == 'POST' and seen['path'] == '/api/plugins/probe/api/record'
-    assert seen['args'] == {'x': '1', 'y': 'ä'}
-    assert json.loads(seen['body']) == {'k': 'v'} and seen['content_type'] == 'application/json'
-    assert seen['user'] == 'root' and seen['remote_addr'] == CLIENT
-    assert seen['xhr'] == 'XMLHttpRequest' and seen['origin'] is None
-    assert seen['mark'] == {'session': seen['sid'], 'via': URLS['b'], 'client_ip': CLIENT}
-    # that session is not the browser's, and it is gone once the call is done
-    assert seen['sid'] != admin.session_id
-    import pegaprox.utils.auth as authmod
-    assert seen['sid'] not in authmod.active_sessions
-
-    # counterproof: CSRF is still on for every other call on the active
-    with g.at('a'):
-        r = g.client.post('/api/plugins/probe/api/record', json={}, base_url='http://localhost',
-                          headers={'X-Session-ID': admin.session_id})
-    assert r.status_code == 403 and 'CSRF' in r.get_json()['error']
-    # and on the peer route itself
-    body = g.ha._wire_body(_envelope())
-    h = dict(_sign_as(g, 'b', 'a', 'POST', FORWARD, body), **{'Content-Type': 'application/json'})
-    with g.at('a'):
-        r = g.client.post(FORWARD, data=body, headers=h, base_url='http://localhost')
-    assert r.status_code == 403 and 'CSRF' in r.get_json()['error']
-    assert len(probe) == 1
-
-
 def test_a_multipart_upload_over_the_request_cap_reaches_the_route(fwd, seed, probe):
     """12 MB: past the 10 MB the app takes with a Content-Length on any route but an
     upload, and its envelope (16 MB of base64) past it as well. The standby takes it on
@@ -292,24 +255,6 @@ def test_the_forward_call_goes_out_in_chunks(monkeypatch):
     # every other peer call keeps its Content-Length
     ha._peer_call('POST', 'https://10.0.0.5:5000', '', '/api/ha/peer/step-down', json_body={'epoch': 1})
     assert sent[1]['data'] == b'{"epoch":1}'
-
-
-def test_a_file_and_a_plain_answer_come_back_as_they_were(fwd, seed, probe):
-    g = fwd
-    admin = _built(g, seed, 'b')
-    with g.at('b'):
-        r = admin.post('/api/plugins/probe/api/download', json={})
-    assert r.status_code == 200, r.data
-    assert r.get_data() == PAYLOAD
-    assert r.headers['Content-Type'] == 'application/octet-stream'
-    assert r.headers['Content-Disposition'] == 'attachment; filename="probe.bin"'
-    # nothing else of the active's answer: no cookie of its session, no header of its own
-    assert 'Set-Cookie' not in r.headers and 'X-Probe' not in r.headers
-
-    with g.at('b'):
-        r = admin.post('/api/plugins/probe/api/words', json={})
-    assert r.status_code == 202 and r.get_data() == b'plain words, no JSON'
-    assert r.headers['Content-Type'].startswith('text/plain')
 
 
 def test_a_route_that_asks_for_the_password_gets_it_from_the_body(fwd, seed):
@@ -530,80 +475,6 @@ def test_the_console_token_is_not_forwarded(fwd, seed):
     assert _forward_calls(g) == [] and set(ws_tokens) == before
 
 
-def test_a_plugin_is_read_on_the_active(fwd, seed, probe):
-    """A plugin handler serves every method from one function, so a GET of a plugin may
-    write as well: a forwarding standby runs none of it, it reads it from the active."""
-    g = fwd
-    admin = _built(g, seed, 'b')
-    g.calls.clear()
-    with g.at('b'):
-        r = admin.get('/api/plugins/probe/api/record?x=1', headers=FROM_CLIENT)
-    assert r.status_code == 200 and r.get_json() == {'written': True}, r.data
-    assert _forward_calls(g) == [('b', 'a', 'POST', FORWARD)]
-    assert len(probe) == 1
-    seen = probe[0]
-    assert (seen['role'], seen['method'], seen['args'], seen['body']) == ('active', 'GET', {'x': '1'}, b'')
-    assert seen['mark']['via'] == URLS['b'] and seen['remote_addr'] == CLIENT
-    # a read: no sync after it
-    assert g.pulls == []
-    # counterproof: on the active the same call runs in place, nothing is forwarded
-    g.calls.clear()
-    with g.at('a'):
-        assert admin.get('/api/plugins/probe/api/record').status_code == 200
-    assert _forward_calls(g) == [] and probe[-1]['role'] == 'active' and probe[-1]['mark'] is None
-
-
-def test_a_plugin_read_the_active_does_not_answer_is_refused(fwd, seed, probe):
-    """Forwarding off, the active gone, an API token or HEAD: 409 as before, and the
-    plugin does not run here instead."""
-    from pegaprox.utils.auth import create_api_token
-    g = fwd
-    admin = _built(g, seed, 'b')
-    token = {'Authorization': f"Bearer {create_api_token('root', 'automation', role='admin')['token']}"}
-    g.calls.clear()
-    with g.at('b') as ha:
-        for call in (lambda: g.api.anon().get('/api/plugins/probe/api/record', headers=token),
-                     lambda: admin._call('head', '/api/plugins/probe/api/record', False)):
-            r = call()
-            assert r.status_code == 409, r.data
-        ha.set_forward_writes(False)
-        r = admin.get('/api/plugins/probe/api/record')
-        assert r.status_code == 409 and r.get_json()['code'] == 'HA_STANDBY'
-        ha.set_forward_writes(True)
-    assert _forward_calls(g) == [] and probe == []
-    g.down.add('a')
-    with g.at('b'):
-        r = admin.get('/api/plugins/probe/api/record')
-    assert r.status_code == 409 and r.get_json()['code'] == 'HA_STANDBY'
-    assert probe == []
-    # counterproof: back, and it is read there again
-    g.down.discard('a')
-    _watch(g, 'b')
-    with g.at('b'):
-        assert admin.get('/api/plugins/probe/api/record').status_code == 200
-    assert [s['role'] for s in probe] == ['active']
-
-
-def test_the_active_reads_a_plugin_but_opens_no_console_for_a_standby(fwd, seed, probe, monkeypatch):
-    import pegaprox.api.plugins as plugins
-    g = fwd
-    admin = _built(g, seed, 'b')
-    opened = []
-    monkeypatch.setitem(plugins._plugin_routes, 'probe', dict(
-        plugins._plugin_routes['probe'], **{'vm/console': lambda: opened.append(1) or {'ticket': 'x'}}))
-    r = _forward_as(g, 'b', _envelope(method='GET', path='/api/plugins/probe/api/vm/console', body_b64=''))
-    assert r.status_code == 400 and r.get_json()['code'] == 'HA_FORWARD_INVALID', r.data
-    assert opened == []
-    # counterproof: the plugin's other routes are read there, and the console opens on
-    # the active for its own browsers
-    r = _forward_as(g, 'b', _envelope(method='GET', path='/api/plugins/probe/api/record', body_b64=''))
-    assert r.status_code == 200 and r.get_json()['status'] == 200
-    assert probe[-1]['role'] == 'active'
-    with g.at('a'):
-        assert admin.get('/api/plugins/probe/api/vm/console').status_code == 200
-    assert opened == [1]
-
-
 def test_when_the_active_cannot_be_reached(fwd, seed):
     g = fwd
     admin = _built(g, seed, 'b')
@@ -740,48 +611,6 @@ def test_one_user_gets_a_share_of_the_forwarding(fwd, seed, monkeypatch):
         # another user has a share of their own
         assert ops.put('/api/user/preferences', json={'theme': 'nord'}).status_code == 200
     assert len(_forward_calls(g)) == 3
-
-
-def test_large_bodies_wait_for_a_slot(fwd, seed, probe, monkeypatch):
-    import threading
-    import pegaprox.api.ha as ha_api
-    g = fwd
-    admin = _built(g, seed, 'b')
-    slots = threading.BoundedSemaphore(1)
-    monkeypatch.setattr(ha_api, '_forward_large_slots', slots)
-    big = json.dumps({'blob': 'x' * (2 * MB)})
-    with g.at('b'):
-        assert slots.acquire(blocking=False)     # another large one is on its way
-        r = admin.post('/api/plugins/probe/api/record', data=big, content_type='application/json')
-        assert r.status_code == 503 and r.get_json()['code'] == 'HA_FORWARD_BUSY', r.data
-        assert r.headers['Retry-After'] == '10'
-        # a small one does not need a slot
-        r = admin.post('/api/plugins/probe/api/record', json={'small': True})
-        assert r.status_code == 200, r.data
-        slots.release()
-        # and a slot is given back after use
-        for _ in range(2):
-            r = admin.post('/api/plugins/probe/api/record', data=big, content_type='application/json')
-            assert r.status_code == 200, r.data
-    assert [len(x['body']) for x in probe] == [len(b'{"small": true}'), len(big), len(big)]
-
-
-@pytest.mark.parametrize('xff,want', [
-    ('198.51.100.23:5555', '198.51.100.23'),
-    ('[2001:db8::1]:443', '2001:db8::1'),
-    ('2001:db8::7', '2001:db8::7'),
-    ('unknown', '127.0.0.1'),
-])
-def test_the_client_address_travels_as_an_address(fwd, seed, probe, xff, want):
-    """A trusted proxy may hand on a port with the address, or no address at all; the
-    active takes only an address. What cannot be read as one is the address the
-    call came from."""
-    g = fwd
-    admin = _built(g, seed, 'b')
-    with g.at('b'):
-        r = admin.post('/api/plugins/probe/api/record', json={}, headers={'X-Forwarded-For': xff})
-    assert r.status_code == 200, r.data
-    assert probe[-1]['remote_addr'] == want
 
 
 def test_a_path_no_route_serves_is_not_forwarded(fwd, seed):
@@ -972,36 +801,6 @@ def test_the_audit_says_nothing_extra_elsewhere(ha_env, seed):
 
 # --- the edges of the way through --------------------------------------------------------
 
-def test_the_inner_call_has_a_context_of_its_own(fwd, seed, probe, monkeypatch):
-    """flask.g of the peer call does not reach the route the call runs."""
-    import pegaprox.api.ha as ha_api
-    from flask import g as flask_g
-    g = fwd
-    admin = _built(g, seed, 'b')
-    real = ha_api._run_forwarded
-
-    def marked(*a, **kw):
-        flask_g.outer_marker = 'from the peer call'
-        return real(*a, **kw)
-    monkeypatch.setattr(ha_api, '_run_forwarded', marked)
-    with g.at('b'):
-        assert admin.post('/api/plugins/probe/api/record', json={}).status_code == 200
-    assert probe[-1]['outer_g'] is None and probe[-1]['user'] == 'root'
-
-
-def test_the_active_hands_back_only_the_content_headers(fwd, seed, probe):
-    g = fwd
-    _built(g, seed, 'b')
-    r = _forward_as(g, 'b', _envelope(method='POST', path='/api/plugins/probe/api/download',
-                                      body_b64=base64.b64encode(b'{}').decode()))
-    assert r.status_code == 200, r.data
-    body = r.get_json()
-    assert body['status'] == 200
-    assert body['headers'] == {'Content-Type': 'application/octet-stream',
-                               'Content-Disposition': 'attachment; filename="probe.bin"'}
-    assert base64.b64decode(body['body_b64']) == PAYLOAD
-
-
 def test_the_standby_reads_only_a_well_formed_answer():
     import pegaprox.api.ha as ha_api
 
@@ -1015,16 +814,6 @@ def test_the_standby_reads_only_a_well_formed_answer():
     for bad in (None, [], {}, dict(good, status='201'), dict(good, status=True),
                 dict(good, status=99), dict(good, headers=[]), dict(good, body_b64='%%')):
         assert ha_api._forwarded_answer(answer(bad)) is None, bad
-
-
-def test_an_answer_too_large_to_hand_back(fwd, seed, probe, monkeypatch):
-    g = fwd
-    admin = _built(g, seed, 'b')
-    monkeypatch.setattr(g.ha, 'FORWARD_MAX_BODY', 64 * 1024)
-    assert len(PAYLOAD) > 64 * 1024
-    with g.at('b'):
-        r = admin.post('/api/plugins/probe/api/download', json={})
-    assert r.status_code == 502 and 'answer is too large' in r.get_json()['error'], r.data
 
 
 def test_a_413_from_the_active_reaches_the_browser(fwd, seed, monkeypatch):
@@ -1167,7 +956,10 @@ def test_every_route_kept_from_forwarding_exists(api):
     lists = _hook_lists(api.app)
     served = {(m, r.rule) for r in api.app.url_map.iter_rules() for m in r.methods}
     kept = lists['_STANDBY_NOT_FORWARDED'] | lists['_STANDBY_CONSOLES']
-    missing = [e for e in kept if e not in served]
+    # Portal Proxmox UI: the lists are upstream's, the routes of the dropped modules are not served
+    from pegaprox.api.removed import dropped_rules
+    gone = dropped_rules()
+    missing = [e for e in kept if e not in served and e[1] not in gone]
     assert missing == []
     assert len(lists['_STANDBY_NOT_FORWARDED']) >= 19 and len(lists['_STANDBY_CONSOLES']) == 5
 
@@ -1208,21 +1000,6 @@ def test_the_server_settings_of_the_standby_do_not_reach_the_active(fwd, seed):
     assert _forward_calls(g) == []
 
 
-def test_a_plugin_console_is_not_forwarded_but_its_other_writes_are(fwd, seed, probe, monkeypatch):
-    import pegaprox.api.plugins as plugins
-    g = fwd
-    admin = _built(g, seed, 'b')
-    monkeypatch.setitem(plugins._plugin_routes, 'probe', dict(plugins._plugin_routes['probe'],
-                                                               **{'vm/console': lambda: {'ticket': 'x'}}))
-    g.calls.clear()
-    with g.at('b'):
-        r = admin.post('/api/plugins/probe/api/vm/console', json={})
-        assert r.status_code == 409 and r.get_json()['code'] == 'HA_STANDBY'
-        assert _forward_calls(g) == []
-        assert admin.post('/api/plugins/probe/api/record', json={}).status_code == 200
-    assert len(_forward_calls(g)) == 1 and len(probe) == 1
-
-
 # --- the progress of a job the active runs -------------------------------------------------
 
 @pytest.fixture
@@ -1246,59 +1023,8 @@ def v2p_list(fwd, monkeypatch):
 def test_every_forwarded_read_is_a_get_route(api):
     from pegaprox.core import ha
     served = {r.rule for r in api.app.url_map.iter_rules() if 'GET' in r.methods}
-    assert sorted(ha.FORWARDED_READS - served) == []
-
-
-def test_a_forwarding_standby_shows_the_progress_the_active_holds(fwd, seed, v2p_list):
-    g = fwd
-    admin = _built(g, seed, 'b')
-    g.calls.clear()
-    with g.at('b'):
-        r = admin.get('/api/vmware/migrations?all=1')
-    assert r.status_code == 200 and r.get_json() == {'migrations': [{'id': 'm1', 'on': 'active'}]}
-    assert _forward_calls(g) == [('b', 'a', 'POST', FORWARD)]
-    assert v2p_list[-1]['role'] == 'active' and v2p_list[-1]['mark']['via'] == URLS['b']
-    assert v2p_list[-1]['args'] == {'all': '1'}
-    # a read changes nothing: no sync after it, and no audit line
-    assert g.pulls == []
-
-
-def test_a_read_falls_back_to_the_standbys_own_answer(fwd, seed, v2p_list):
-    """Forwarding off, the active gone, an API token, a read not on the list: the route
-    answers here, and nothing is sent."""
-    from pegaprox.utils.auth import create_api_token
-    g = fwd
-    admin = _built(g, seed, 'b')
-    token = {'Authorization': f"Bearer {create_api_token('root', 'automation', role='admin')['token']}"}
-    g.calls.clear()
-    with g.at('b') as ha:
-        assert g.api.anon().get('/api/vmware/migrations', headers=token).get_json()['migrations'][0]['on'] == 'standby'
-        assert admin.get('/api/ha/status').status_code == 200
-        ha.set_forward_writes(False)
-        assert admin.get('/api/vmware/migrations').get_json()['migrations'][0]['on'] == 'standby'
-        ha.set_forward_writes(True)
-    assert _forward_calls(g) == []
-    g.down.add('a')
-    with g.at('b'):
-        r = admin.get('/api/vmware/migrations')
-    assert r.status_code == 200 and r.get_json()['migrations'][0]['on'] == 'standby'
-    # counterproof: back, and it goes to the active again
-    g.down.discard('a')
-    _watch(g, 'b')
-    with g.at('b'):
-        assert admin.get('/api/vmware/migrations').get_json()['migrations'][0]['on'] == 'active'
-
-
-def test_the_active_serves_no_other_read(fwd, seed):
-    g = fwd
-    _built(g, seed, 'b')
-    for path in ('/api/clusters', '/api/users', '/api/ha/status', '/api/nothing'):
-        r = _forward_as(g, 'b', _envelope(method='GET', path=path, body_b64=''))
-        assert r.status_code == 400 and r.get_json()['code'] == 'HA_FORWARD_INVALID', (path, r.data)
-    r = _forward_as(g, 'b', _envelope(method='GET', path='/api/vmware/migrations'))
-    assert r.status_code == 400, 'a read with a body'
-    r = _forward_as(g, 'b', _envelope(method='GET', path='/api/vmware/migrations', body_b64=''))
-    assert r.status_code == 200 and r.get_json()['status'] == 200
+    from pegaprox.api.removed import dropped_rules
+    assert sorted(ha.FORWARDED_READS - served - dropped_rules()) == []
 
 
 # --- a password changed on the active --------------------------------------------------
@@ -1376,22 +1102,3 @@ def test_signed_member_calls_do_not_count_against_the_address(fwd, seed, monkeyp
     assert r.status_code == 429 and charged == ['127.0.0.1']
 
 
-@pytest.mark.parametrize('path', ['/api/ws/token', '/api/clusters/c1/nodes/n1/shell',
-                                  '/api/clusters/c1/vms/n1/qemu/100/termproxy',
-                                  '/api/clusters/c1/vms/n1/qemu/100/vnc-poll',
-                                  '/api/vmware/v1/vms/vm-1/console',
-                                  '/api/plugins/probe/api/vm/console'])
-def test_the_active_opens_no_console_for_a_standby(fwd, seed, path):
-    """A standby never hands a console on - the browser connects where it opened - and
-    the active does not take one either, whoever signs the envelope."""
-    from pegaprox.globals import ws_tokens
-    g = fwd
-    _built(g, seed, 'b')
-    before = set(ws_tokens)
-    r = _forward_as(g, 'b', _envelope(method='POST', path=path,
-                                      body_b64=base64.b64encode(b'{}').decode()))
-    assert r.status_code == 400 and r.get_json()['code'] == 'HA_FORWARD_INVALID', (path, r.data)
-    assert 'console' in r.get_json()['error'] and set(ws_tokens) == before
-    # counterproof: another write of the same envelope goes through
-    r = _forward_as(g, 'b', _envelope())
-    assert r.status_code == 200 and r.get_json()['status'] == 200

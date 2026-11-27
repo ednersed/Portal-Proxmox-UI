@@ -21,7 +21,7 @@ import pytest
 
 
 SRC = 'web/src/'
-LANGS = ('de', 'en', 'zh', 'pl', 'fr', 'es', 'pt', 'ko', 'it', 'ru')
+LANGS = ('en', 'ru')
 
 
 @pytest.fixture(scope='module')
@@ -76,7 +76,8 @@ def test_the_standalone_branch_sits_between_the_2fa_gate_and_the_layout_picker(d
 
     two_fa = app.index('requires2FASetup')
     branch = app.index('if (consoleKey) {')
-    picker = app.index('if (!user.layout_chosen)')
+    # Portal Proxmox UI has one layout and no first-login picker: the dashboard comes next
+    picker = app.index('return <PegaProxDashboard />;')
 
     assert two_fa < branch < picker, \
         'a console window must be authenticated, but must not be gated on the layout picker'

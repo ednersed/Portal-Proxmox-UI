@@ -95,32 +95,7 @@ def test_the_whole_cluster_keeps_the_root_path(api, seed):
         assert r.status_code == 200, (caller, r.data)
         assert pve.puts[-1][0] == 'ticket' and pve.vm_config['hostpci1'] == '0000:01:00.0'
         assert who[caller].delete(f'{VM}/passthrough/pci/hostpci0').status_code == 200, caller
-        pve2 = FakePVE(features='', running=False)
-        _manager(api, pve2, **ROOT_PW)
-        assert who[caller].put(CT, json={'keyctl': True}).status_code == 200, caller
-        assert pve2.puts[-1][0] == 'session-root' and pve2.features == 'keyctl=1'
-
-
-@pytest.mark.parametrize('cluster', sorted(ROOT_SESSIONS))
-def test_a_confined_caller_flips_no_root_feature_flag(api, seed, cluster):
-    who = _who(api, seed)
-    pve = FakePVE(features='nesting=1')
-    _manager(api, pve, **ROOT_SESSIONS[cluster])
-    for caller in ('pool', 'acl'):
-        r = who[caller].put(CT, json={'keyctl': True})
-        assert r.status_code == 403 and r.get_json()['code'] == 'PVE_ROOT_CLUSTER_WIDE', (caller, r.data)
-    assert not pve.puts and not any(w == 'ticket' for w, _s in pve.sessions)
-    # nesting on an unprivileged container is no root@pam change: it goes through the token
-    pve2 = FakePVE(features='')
-    _manager(api, pve2, user='root@pam', has_pw=True, minted=True)
-    r = who['pool'].put(CT, json={'nesting': True})
-    assert r.status_code == 200, r.data
-    assert [p[0] for p in pve2.puts] == ['session-token']
-    # on a privileged one even nesting is
-    pve3 = FakePVE(features='', unprivileged=False)
-    _manager(api, pve3, **ROOT_SESSIONS[cluster])
-    assert who['acl'].put(CT, json={'nesting': True}).status_code == 403
-    assert not pve3.puts
+        # Portal Proxmox UI: no container feature flags (no containers)
 
 
 def test_a_token_cluster_still_names_its_own_reason(api, seed):
@@ -211,45 +186,6 @@ def test_the_config_route_leaves_a_confined_caller_the_rest(api, seed, body):
     assert m.update_vm_config.call_args[0][3] == body
 
 
-@pytest.mark.parametrize('body', [
-    {'dev0': '/dev/sdb'},
-    {'delete': 'dev0'},
-    {'hookscript': 'local:snippets/x.sh'},
-    {'mp0': '/srv/other-tenant,mp=/data'},
-    {'mp0': 'volume=/dev/sdc,mp=/data'},
-    {'rootfs': '/var/lib/other,size=8G'},
-    {'features': 'nesting=1,keyctl=1'},
-    {'delete': 'features'},
-])
-def test_the_config_route_keeps_root_only_container_keys_from_a_confined_caller(api, seed, body):
-    who = _who(api, seed)
-    pve = FakePVE(features='nesting=1,fuse=1')
-    m = _config_manager(api, pve, **ROOT_PW)
-    ct = f'/api/clusters/{CID}/vms/pve1/lxc/101/config'
-    for caller in ('pool', 'acl'):
-        r = who[caller].put(ct, json=dict(body))
-        assert r.status_code == 403, (caller, body, r.data)
-    assert not m.update_vm_config.called
-    assert who['admin'].put(ct, json=dict(body)).status_code == 200
-
-
-def test_the_config_route_leaves_container_volumes_and_nesting_open(api, seed):
-    who = _who(api, seed)
-    pve = FakePVE(features='keyctl=1')
-    m = _config_manager(api, pve, **ROOT_PW)
-    ct = f'/api/clusters/{CID}/vms/pve1/lxc/101/config'
-    for body in ({'mp0': 'local-lvm:8,mp=/data'}, {'memory': 1024, 'hostname': 'ct101'},
-                 {'features': 'keyctl=1,nesting=1'}, {'delete': 'mp0'}):
-        r = who['pool'].put(ct, json=dict(body))
-        assert r.status_code == 200, (body, r.data)
-    assert m.update_vm_config.call_count == 4
-    # a privileged container keeps even nesting for root@pam
-    pve2 = FakePVE(features='', unprivileged=False)
-    m2 = _config_manager(api, pve2, **ROOT_PW)
-    assert who['pool'].put(ct, json={'features': 'nesting=1'}).status_code == 403
-    assert not m2.update_vm_config.called
-
-
 # --- the same config through its other doors, and the spellings a filter can miss -----------
 
 @pytest.mark.parametrize('body', [
@@ -325,23 +261,6 @@ def test_adding_a_disk_takes_no_option_or_key_of_its_own(api, seed, body):
         r = who[caller].post(DISKS, json=dict(body))
         assert r.status_code == 400, (caller, body, r.data)
     assert not m.add_disk.called
-
-
-def test_adding_a_disk_still_works_for_a_confined_caller(api, seed):
-    who = _who(api, seed)
-    m = _config_manager(api, FakePVE(), **ROOT_PW)
-    m.add_disk = MagicMock(return_value={'success': True, 'message': 'Disk added'})
-    for body in ({'disk_id': 'scsi1', 'storage': 'local-lvm', 'size': 32, 'format': 'raw',
-                  'discard': True, 'cache': 'writeback'},
-                 {'disk_id': 'virtio2', 'storage': 'ceph_pool.fast', 'size': '8.5G'},
-                 {'disk_id': 'sata1', 'storage': 'local', 'size': '16', 'format': 'qcow2', 'cache': ''}):
-        r = who['pool'].post(DISKS, json=body)
-        assert r.status_code == 200, (body, r.data)
-    # a container mount point keeps its own slot logic in the manager
-    r = who['acl'].post(f'/api/clusters/{CID}/vms/pve1/lxc/101/disks',
-                        json={'storage': 'local-lvm', 'size': 4, 'mountpoint': '/data'})
-    assert r.status_code == 200, r.data
-    assert m.add_disk.call_count == 4
 
 
 CDROM = f'{VM}/cdrom'

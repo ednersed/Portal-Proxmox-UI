@@ -23,7 +23,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB = os.path.join(ROOT, 'web', 'src')
 UUID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301'
 EMPTY = {'uuid': '', 'manufacturer': '', 'product': '', 'version': '', 'serial': '', 'sku': '', 'family': ''}
-LANGS = ('de', 'en', 'zh', 'pl', 'fr', 'es', 'pt', 'ko', 'it', 'ru')
+LANGS = ('en', 'ru')
 
 
 def _read(name):

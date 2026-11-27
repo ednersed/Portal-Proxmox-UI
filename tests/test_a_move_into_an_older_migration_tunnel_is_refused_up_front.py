@@ -35,7 +35,7 @@ from pegaprox.core.manager import PegaProxManager
 from test_migration_preflight import (  # noqa: F401 - _fresh and no_cleanup_thread are fixtures
     XPF, _codes, _fresh, _rows, _two, _xbody, _xrun, no_cleanup_thread)
 from test_ha_sync_before_step import _Cluster
-from test_sr_per_guest_failover import SRC, TGT, _admin, _done, _state, site  # noqa: F401
+from test_sr_per_guest_failover import SRC, TGT  # noqa: F401
 
 NEW = {'qemu-server': '9.2.21', 'pve-container': '6.1.25'}
 OLD = {'qemu-server': '9.1.19', 'pve-container': '6.1.24'}
@@ -376,36 +376,6 @@ def _sr_versions(source, target):
     src.get_vm_resources.return_value = [{'vmid': v, 'node': 'n1', 'type': 'qemu'} for v in (100, 101, 102)]
     src._api_get.side_effect = _reads({'n1': source}, 'n1')
     tgt._api_get.side_effect = _reads({'d1': target}, 'd1')
-
-
-def test_a_planned_failover_into_an_older_dr_cluster_moves_and_marks_nothing(api, site):
-    _sr_versions(NEW, OLD)
-    r = _admin(api, site).post('/api/site-recovery/plans/p1/failover')
-    assert r.status_code == 200, r.get_data(as_text=True)
-    ev = _done(site.db, 'planned')
-    assert site.did.migrated == [] and _state(site.db) == {100: '', 101: '', 102: ''}
-    for vmid in ('100', '101', '102'):
-        assert 'Upgrade the target cluster first' in ev['details'][vmid]['error']
-
-
-@pytest.mark.parametrize('source, target', [(NEW, NEW), (OLD, OLD), (OLD, NEW)])
-def test_a_planned_failover_between_other_versions_moves_as_before(api, site, source, target):
-    _sr_versions(source, target)
-    assert _admin(api, site).post('/api/site-recovery/plans/p1/failover').status_code == 200
-    _done(site.db, 'planned')
-    assert site.did.migrated == [(SRC, 100), (SRC, 101), (SRC, 102)]
-
-
-def test_site_recovery_checks_the_node_behind_the_host_it_dials(api, site):
-    """Its endpoint names the host PegaProx talks to (here the fallback d2), not config.host
-    (d1, the older one): the guests land on d2 and move."""
-    _sr_versions(NEW, NEW)
-    tgt = ppglobals.cluster_managers[TGT]
-    tgt.config.host, tgt._original_host = '192.0.2.1', tgt.host
-    tgt._api_get.side_effect = _reads({'d1': OLD, 'd2': NEW}, 'd2', {'d1': '192.0.2.1', 'd2': tgt.host})
-    assert _admin(api, site).post('/api/site-recovery/plans/p1/failover').status_code == 200
-    _done(site.db, 'planned')
-    assert site.did.migrated == [(SRC, 100), (SRC, 101), (SRC, 102)]
 
 
 # --- the cross-cluster balancer --------------------------------------------------------------

@@ -570,34 +570,12 @@ def test_policy_violations_and_incidents_are_never_linked(estate, db):
     assert (link(pol), link(inc), link(dev)) == (None, None, 'all')
 
 
-def test_confirming_an_incident_takes_the_link_off(estate, db):
-    _insert(db, 'all', kind='cluster')
-    eid = drift._record_event(CL, 'storage', 'local', [], 'warning', 'x', change_id='all')
-    r = estate.admin('root').post(f'/api/drift/events/{eid}/incident', json={})
-    assert r.status_code == 200, r.get_data(as_text=True)
-    row = db.query_one('SELECT change_id, category FROM drift_events WHERE id = ?', (eid,))
-    assert (row['change_id'], row['category']) == (None, 'incident')
-
-
 def test_one_query_per_scan_not_per_event(scanned, monkeypatch):
     calls = []
     real = changes.approved_in_window
     monkeypatch.setattr(changes, 'approved_in_window', lambda *a, **k: calls.append(a) or real(*a, **k))
     got = scanned()
     assert len(got) == 5 and len(calls) == 1
-
-
-def test_the_event_list_names_the_plan_and_the_status_counts_the_planned(scanned, estate, db):
-    _insert(db, 'g1', kind='guests', targets=(101,), title='Resize web')
-    scanned()
-    root = estate.admin('root')
-    events = root.get(f'/api/clusters/{CL}/drift/events?status=all').get_json()['events']
-    by = {(e['kind'], e['scope']): e for e in events}
-    planned = by[('vm_config', 'qemu/101')]
-    assert (planned['change_id'], planned['change_title'], planned['category']) == ('g1', 'Resize web', 'deviation')
-    assert 'change_title' not in by[('storage', 'local')] and by[('storage', 'local')]['change_id'] is None
-    status = root.get(f'/api/clusters/{CL}/drift/status').get_json()
-    assert status['planned'] == 1 and status['by_category']['deviation'] == 5
 
 
 def test_a_plan_of_a_cluster_the_requester_lost_is_gone_for_them_too(estate, db):

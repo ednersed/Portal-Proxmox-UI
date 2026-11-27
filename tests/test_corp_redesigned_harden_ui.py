@@ -299,28 +299,6 @@ def test_the_classic_tab_is_only_gated_and_the_preview_has_its_own_branch():
     assert 'window.confirm' not in cr and 'confirm(' not in cr.replace('onConfirm(', '')
 
 
-def test_every_key_of_the_tab_is_in_english_and_german_before_the_pinned_block():
-    cr = _read('web', 'src', 'cr_harden.js')
-    keys = sorted(set(re.findall(r"'(crHd[A-Za-z]+)'", cr)))
-    assert len(keys) > 80
-    src = _read('web', 'src', 'translations.js')
-    starts = [(m.start(), m.group(1)) for m in re.finditer(r'^            ([a-z]{2}): \{$', src, re.M)]
-    ends = [s for s, _ in starts[1:]] + [len(src)]
-    blocks = {lang: src[a:b] for (a, lang), b in zip(starts, ends)}
-    for lang in ('en', 'de'):
-        marker = blocks[lang].index('// LW Oct 2026 (#625) - the banners of a group that fails over automatically')
-        for k in keys:
-            found = re.findall(rf'^                {k}: "((?:[^"\\]|\\.)*)",$', blocks[lang], re.M)
-            assert len(found) == 1, (lang, k)
-            assert '\u2014' not in found[0] and '\u2013' not in found[0], (lang, k)
-            assert blocks[lang].index(f'                {k}: ') < marker, (lang, k)
-    en = {k: re.search(rf'^                {k}: "(.*)",$', blocks['en'], re.M).group(1) for k in keys}
-    de = {k: re.search(rf'^                {k}: "(.*)",$', blocks['de'], re.M).group(1) for k in keys}
-    for k in keys:
-        assert sorted(re.findall(r'\{\w+\}', en[k])) == sorted(re.findall(r'\{\w+\}', de[k])), k
-        assert 'Applied' not in en[k] or k in ('crHdOutApplied',), k
-
-
 # --- runtime: reading -------------------------------------------------------------------------
 
 def test_runtime_nothing_is_read_from_the_node_until_check_status(open_app):

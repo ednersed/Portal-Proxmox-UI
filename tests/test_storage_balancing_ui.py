@@ -33,7 +33,7 @@ from test_ha_ui import CLUSTER, NODE_METRICS, SSE_TOKEN, VM, _App, _FakeServer, 
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOTS = os.environ.get('PEGAPROX_SHOTS', '')
-LANGS = ['de', 'en', 'zh', 'pl', 'fr', 'es', 'pt', 'ko', 'it', 'ru']
+LANGS = ['en', 'ru']
 KEYS = ['sbStatusUnreadable', 'sbCannotJudge', 'sbCannotJudgeHint', 'sbMemberUnreadable', 'sbMemberMissing',
         'sbMemberDisabled', 'sbMemberInactive', 'sbMemberUnavailable', 'sbMemberNoSize', 'sbMemberLocal',
         'sbCtRunning', 'storageToleranceDesc']
@@ -76,7 +76,7 @@ def test_every_new_string_is_in_every_language_once_next_to_the_balancing_keys()
         assert lines[at_key + 1:at_key + 1 + len(KEYS)] == KEYS, lang
         for key in KEYS:
             assert len(re.findall(rf'^\s*{key}:', block, re.M)) == 1, (lang, key)
-    en = dict(re.findall(r"^\s*(sb[A-Za-z]+|storageToleranceDesc): '(.*)',$", tr[starts[1][1]:starts[2][1]], re.M))
+    en = dict(re.findall(r"^\s*(sb[A-Za-z]+|storageToleranceDesc): '(.*)',$", tr[starts[0][1]:starts[1][1]], re.M))
     for lang, at in starts:
         nxt = [s for s in starts if s[1] > at]
         block = tr[at:nxt[0][1] if nxt else len(tr)]
@@ -85,7 +85,7 @@ def test_every_new_string_is_in_every_language_once_next_to_the_balancing_keys()
             assert set(re.findall(r'\{(\w+)\}', v)) == set(re.findall(r'\{(\w+)\}', en[key])), (lang, key)
             if lang != 'en':
                 assert v != en[key], (lang, key)
-    assert "{ code: 'de', flag: '🇦🇹'" in _read('web', 'src', 'contexts.js')
+    assert "{ code: 'ru', flag: '\U0001F1F7\U0001F1FA', label: 'RU'," in _read('web', 'src', 'contexts.js')
 
 
 def test_the_content_read_error_is_in_every_language_next_to_storage_empty():

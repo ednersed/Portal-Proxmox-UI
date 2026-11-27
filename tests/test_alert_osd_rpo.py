@@ -528,7 +528,7 @@ def test_the_diagnostics_line(cluster, dr, sent, monkeypatch, db):
     _job(db, jid='j2', vmid=102, enabled=0, ok_ago=60)
     E.check_event_alerts(NOW)
     note = E.source_status()['c1']['own_replication']
-    assert note['ok'] is True and note['note'] == '2 PegaProx replication job(s) from this cluster, 1 running on schedule'
+    assert note['ok'] is True and note['note'] == '2 Portal Proxmox UI replication job(s) from this cluster, 1 running on schedule'
 
 
 def test_a_run_writes_last_ok_at_only_when_it_went_through(db):

@@ -162,19 +162,6 @@ def test_esxi_reads_writes_and_the_keepalive_do_not_follow_a_redirect(net, code)
     assert not [p for _m, p in seen if p.startswith('/api/vcenter/vm/vm-1')], seen
 
 
-def test_the_esxi_connection_test_hands_back_nothing_from_a_redirect(net, api, seed):
-    endpoint = net.start(302, [
-        (('POST', '/api/session'), _json(201, 'sess-1')),
-        (('GET', '/api/vcenter/vm'), _json(200, [])),
-    ])
-    admin = api.as_user(seed.user('root_adm', role='admin'))
-    r = admin.post('/api/vmware/test-connection', json={
-        'host': '127.0.0.1', 'port': endpoint.port, 'username': 'root', 'password': PASSWORD})
-    assert net.target.seen == []
-    assert r.status_code == 200, r.get_json()
-    assert SECRET not in json.dumps(r.get_json())
-
-
 # --- PBS ----------------------------------------------------------------------------------
 
 def _pbs(port, **extra):

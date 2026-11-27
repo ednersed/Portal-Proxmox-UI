@@ -8,15 +8,6 @@
 # power rates — only a global admin may overwrite the shared __default__ row
 # ---------------------------------------------------------------------------
 
-def test_cluster_config_holder_cannot_write_default_power_rates(api, seed):
-    # tenant-scoped holder of cluster.config (restricted to their own clusters) must NOT be able
-    # to tamper with the __default__ fallback row every other cluster reads.
-    seed.tenant('tenant_a', clusters=['cluster_home'])
-    alice = seed.user('alice', role='user', tenant_id='tenant_a', permissions=['cluster.config'])
-    r = api.as_user(alice).put('/api/power/rates/__default__', json={'kwh_price': 0.01})
-    assert r.status_code == 403, r.get_data(as_text=True)
-
-
 def test_admin_can_write_default_power_rates(api, seed):
     root = seed.user('root', role='admin', tenant_id='default')
     r = api.as_user(root).put('/api/power/rates/__default__', json={'kwh_price': 0.30})

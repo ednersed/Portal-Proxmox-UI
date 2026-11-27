@@ -33,7 +33,7 @@ except ImportError:
         zstd = None
 
 CODINGS = [c for c, mod in (('zstd', zstd), ('br', brotli), ('gzip', gzip)) if mod is not None]
-LANGS = ['de', 'zh', 'pl', 'fr', 'es', 'pt', 'ko', 'it', 'ru']
+LANGS = ['ru']
 IMMUTABLE = 'public, max-age=31536000, immutable'
 
 
@@ -93,12 +93,12 @@ def test_each_language_file_is_served_as_json(fetch, web):
 @pytest.mark.parametrize('path', [
     '/i18n/en.json',            # English is in the bundle
     '/i18n/secrets.json',       # a file in the folder is no language
-    '/i18n/xx.json', '/i18n/DE.json', '/i18n/de.json.json', '/i18n/de',
+    '/i18n/xx.json', '/i18n/RU.json', '/i18n/ru.json.json', '/i18n/ru', '/i18n/de.json',  # de: gone
     '/i18n/..%2findex.json', '/i18n/%2e%2e.json', '/i18n/../index.html',
     '/i18n/', '/i18n',
 ])
 def test_nothing_but_the_languages_of_the_page_reaches_the_disk(fetch, web, path):
-    assert fetch('/i18n/de.json').status_code == 200
+    assert fetch('/i18n/ru.json').status_code == 200
     r = fetch(path)
     assert r.status_code == 404, (path, r.status_code)
     assert b'not served' not in r.get_data() and b'way' not in r.get_data()
@@ -112,58 +112,58 @@ def test_the_route_takes_the_languages_the_ui_ships_but_english(fetch, web):
 
 
 def test_a_v_that_names_the_file_keeps_it_for_good_and_any_other_revalidates(fetch, web):
-    data = (web / 'i18n' / 'de.json').read_bytes()
-    good = fetch(f'/i18n/de.json?v={_v(data)}')
+    data = (web / 'i18n' / 'ru.json').read_bytes()
+    good = fetch(f'/i18n/ru.json?v={_v(data)}')
     assert good.status_code == 200
     assert good.headers['Cache-Control'] == IMMUTABLE
-    other = _v((web / 'i18n' / 'fr.json').read_bytes())
+    other = _v(_body('ru', 'another file'))  # Portal Proxmox UI: one language file
     for query in ('', '?v=', '?v=0000000000000000', f'?v={other}', f'?v={_v(data)[:12]}',
                   f'?v={hashlib.sha256(data).hexdigest()}', f'?v={_v(data).upper()}'):
-        r = fetch(f'/i18n/de.json{query}')
+        r = fetch(f'/i18n/ru.json{query}')
         assert r.status_code == 200, query
         assert r.get_data() == data
         assert r.headers['Cache-Control'] == 'no-cache', query
 
     # a new file: the old v is no promise any more, the new one is
-    (web / 'i18n' / 'de.json').write_bytes(_body('de', 'zwei, anders'))
-    new = (web / 'i18n' / 'de.json').read_bytes()
-    stale = fetch(f'/i18n/de.json?v={_v(data)}')
+    (web / 'i18n' / 'ru.json').write_bytes(_body('ru', 'zwei, anders'))
+    new = (web / 'i18n' / 'ru.json').read_bytes()
+    stale = fetch(f'/i18n/ru.json?v={_v(data)}')
     assert stale.get_data() == new and stale.headers['Cache-Control'] == 'no-cache'
-    assert fetch(f'/i18n/de.json?v={_v(new)}').headers['Cache-Control'] == IMMUTABLE
+    assert fetch(f'/i18n/ru.json?v={_v(new)}').headers['Cache-Control'] == IMMUTABLE
 
 
 @pytest.mark.parametrize('coding', CODINGS + [None])
 def test_each_coding_has_its_etag_and_a_reload_gets_a_304(fetch, web, coding):
-    data = (web / 'i18n' / 'ko.json').read_bytes()
+    data = (web / 'i18n' / 'ru.json').read_bytes()
     for query in ('', f'?v={_v(data)}'):
-        first = fetch(f'/i18n/ko.json{query}', coding=coding)
+        first = fetch(f'/i18n/ru.json{query}', coding=coding)
         assert first.status_code == 200
         assert first.headers.get('Content-Encoding') == coding
         assert _decode(coding, first.get_data()) == data
         if coding:
             assert len(first.get_data()) < len(data) // 3
         etag = first.headers['ETag']
-        again = fetch(f'/i18n/ko.json{query}', coding=coding, etag=etag)
+        again = fetch(f'/i18n/ru.json{query}', coding=coding, etag=etag)
         assert again.status_code == 304, (query, coding)
         assert again.get_data() == b''
         assert again.headers['Cache-Control'] == first.headers['Cache-Control']
-        head = fetch(f'/i18n/ko.json{query}', method='head', coding=coding)
+        head = fetch(f'/i18n/ru.json{query}', method='head', coding=coding)
         assert head.status_code == 200 and head.get_data() == b''
         assert head.headers['Content-Length'] == str(len(first.get_data()))
-    tags = {fetch('/i18n/ko.json', coding=c).headers['ETag'] for c in CODINGS + [None]}
+    tags = {fetch('/i18n/ru.json', coding=c).headers['ETag'] for c in CODINGS + [None]}
     assert len(tags) == len(CODINGS) + 1
 
 
 def test_a_missing_file_is_a_404(fetch, web):
-    (web / 'i18n' / 'pt.json').unlink()
-    assert fetch('/i18n/pt.json').status_code == 404
-    assert fetch('/i18n/es.json').status_code == 200
+    assert fetch('/i18n/ru.json').status_code == 200
+    (web / 'i18n' / 'ru.json').unlink()
+    assert fetch('/i18n/ru.json').status_code == 404
 
 
 # --- the guards: those of '/', and no other ----------------------------------------------------
 
 def _both(fetch, **kw):
-    return fetch('/', **kw).status_code, fetch('/i18n/de.json', **kw).status_code
+    return fetch('/', **kw).status_code, fetch('/i18n/ru.json', **kw).status_code
 
 
 def test_no_session_is_needed(fetch, web):

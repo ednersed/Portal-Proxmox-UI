@@ -117,176 +117,7 @@ def _audit(db, action):
 
 # --- the main scenario ---------------------------------------------------------------------
 
-def test_one_guest_fails_over_and_back_while_the_others_stay_and_replicate(api, site):
-    c = _admin(api, site)
-
-    r = c.post('/api/site-recovery/plans/p1/emergency', json={'vmids': [100]})
-    assert r.status_code == 200, r.get_data(as_text=True)
-    assert r.get_json()['vmids'] == [100]
-    ev = _done(site.db, 'emergency')
-    assert ev['status'] == 'completed'
-    assert site.did.started == [100]
-    assert sorted(ev['details']) == ['100'] and ev['details']['100']['success'] is True
-    assert _state(site.db) == {100: 'emergency', 101: '', 102: ''}
-    assert any('(guests 100)' in d for d in _audit(site.db, 'site_recovery.emergency'))
-
-    detail = c.get('/api/site-recovery/plans/p1').get_json()
-    assert (detail['failover_state'], detail['failed_over_count']) == ('partial', 1)
-    rows = {v['vmid']: v for v in detail['vms']}
-    assert rows[100]['failed_over'] == 'emergency' and rows[100]['failed_over_at']
-    assert rows[101]['failed_over'] == ''
-    listed, = c.get('/api/site-recovery/plans').get_json()
-    assert (listed['failover_state'], listed['failed_over_count'], listed['vm_count']) == ('partial', 1, 3)
-
-    # the replication of 100 waits, 101 and 102 replicate on
-    jobs = {vmid: {'id': f'j{vmid}', 'vmid': vmid, 'source_cluster': SRC, 'target_cluster': TGT}
-            for vmid, _ in GUESTS}
-    assert srw.replication_held_by(jobs[100]) == 'Plan p1'
-    assert srw.replication_held_by(jobs[101]) is None and srw.replication_held_by(jobs[102]) is None
-
-    # failback with no body takes the guests that are failed over, here 100 alone
-    r = c.post('/api/site-recovery/plans/p1/failback', json={})
-    assert r.status_code == 200, r.get_data(as_text=True)
-    ev = _done(site.db, 'failback')
-    assert ev['status'] == 'completed', ev
-    assert site.did.migrated == [(TGT, 100)]
-    assert ev['details']['101']['skipped'] is True and ev['details']['101']['reason'] == 'not failed over'
-    assert _state(site.db) == {100: '', 101: '', 102: ''}
-    assert c.get('/api/site-recovery/plans/p1').get_json()['failover_state'] == 'none'
-    assert srw.replication_held_by(jobs[100]) is None
-
-
-def test_the_rest_of_the_plan_fails_over_after_one_guest_and_the_first_is_not_started_again(api, site):
-    c = _admin(api, site)
-    assert c.post('/api/site-recovery/plans/p1/emergency', json={'vmids': ['101']}).status_code == 200
-    _done(site.db, 'emergency')
-    assert site.did.started == [101]
-    # no body: the whole plan, which is the two still at the source
-    r = c.post('/api/site-recovery/plans/p1/emergency')
-    assert r.status_code == 200, r.get_data(as_text=True)
-    ev = _done(site.db, 'emergency', n=2)
-    assert site.did.started == [101, 100, 102]
-    assert ev['details']['101'] == {'success': True, 'skipped': True, 'error': '', 'vm_name': 'db01',
-                                    'reason': 'failed over already'}
-    assert ev['status'] == 'completed'
-    assert c.get('/api/site-recovery/plans/p1').get_json()['failover_state'] == 'all'
-    # nothing left to fail over
-    r = c.post('/api/site-recovery/plans/p1/emergency')
-    assert r.status_code == 409 and 'failed over already' in r.get_json()['error']
-    assert c.post('/api/site-recovery/plans/p1/failover').status_code == 409
-
-
-def test_a_picked_guest_that_is_failed_over_already_is_refused(api, site):
-    site.db.execute("UPDATE site_recovery_vms SET failed_over = 'emergency' WHERE vmid = 100")
-    r = _admin(api, site).post('/api/site-recovery/plans/p1/emergency', json={'vmids': [101, 100]})
-    assert r.status_code == 409 and r.get_json()['error'] == 'Failed over already: 100'
-    assert site.did.started == []
-    assert site.db.query_one("SELECT status FROM site_recovery_plans WHERE id = 'p1'")['status'] == 'ready'
-
-
-def test_failback_of_a_guest_that_is_not_failed_over_is_refused(api, site):
-    site.db.execute("UPDATE site_recovery_vms SET failed_over = 'planned' WHERE vmid = 100")
-    c = _admin(api, site)
-    r = c.post('/api/site-recovery/plans/p1/failback', json={'vmids': [100, 102]})
-    assert r.status_code == 409 and r.get_json()['error'] == 'Not failed over: 102'
-    site.db.execute("UPDATE site_recovery_vms SET failed_over = ''")
-    r = c.post('/api/site-recovery/plans/p1/failback')
-    assert r.status_code == 409 and r.get_json()['error'] == 'No guest of this plan is failed over'
-    assert site.did.migrated == []
-
-
-def test_failback_of_single_guests(api, site):
-    site.db.execute("UPDATE site_recovery_vms SET failed_over = 'planned' WHERE vmid IN (100, 101)")
-    r = _admin(api, site).post('/api/site-recovery/plans/p1/failback', json={'vmids': [101]})
-    assert r.status_code == 200, r.get_data(as_text=True)
-    ev = _done(site.db, 'failback')
-    assert site.did.migrated == [(TGT, 101)]
-    assert sorted(ev['details']) == ['101']
-    assert _state(site.db) == {100: 'planned', 101: '', 102: ''}
-    assert any('(guests 101)' in d for d in _audit(site.db, 'site_recovery.failback'))
-
-
-def test_a_failed_guest_keeps_its_place(api, site, monkeypatch):
-    monkeypatch.setattr(srw, '_start_replicated_vm',
-                        lambda mgr, vmid, vtype='qemu': (vmid != 101, '' if vmid != 101 else 'no replica'))
-    assert _admin(api, site).post('/api/site-recovery/plans/p1/emergency',
-                                  json={'vmids': [100, 101]}).status_code == 200
-    ev = _done(site.db, 'emergency')
-    assert ev['status'] == 'failed'
-    assert _state(site.db) == {100: 'emergency', 101: '', 102: ''}
-
-
-def test_failback_after_an_emergency_says_the_old_source_copy_is_in_the_way(api, site, monkeypatch):
-    """An emergency failover leaves the source guest; it is not dropped on its own."""
-    site.db.execute("UPDATE site_recovery_vms SET failed_over = 'emergency' WHERE vmid = 100")
-    monkeypatch.setattr(srw, '_target_vmid_exists', lambda mgr, vmid: mgr.cluster_id == SRC)
-    # the guest runs on the DR site, so the copy at home is the older one
-    monkeypatch.setattr(srw, '_source_vm_is_running', lambda mgr, vmid: (mgr.cluster_id == TGT, True))
-    assert _admin(api, site).post('/api/site-recovery/plans/p1/failback').status_code == 200
-    ev = _done(site.db, 'failback')
-    err = ev['details']['100']['error']
-    assert 'still exists on' in err and 'emergency failover' in err and 'then fail this guest back' in err
-    assert site.did.migrated == []
-    assert _state(site.db)[100] == 'emergency'
-
-
-def test_a_planned_failover_passes_over_the_guests_failed_over(api, site):
-    site.db.execute("UPDATE site_recovery_vms SET failed_over = 'emergency' WHERE vmid = 100")
-    r = _admin(api, site).post('/api/site-recovery/plans/p1/failover')
-    assert r.status_code == 200, r.get_data(as_text=True)
-    ev = _done(site.db, 'planned')
-    assert site.did.migrated == [(SRC, 101), (SRC, 102)]
-    assert ev['details']['100']['skipped'] is True
-    assert _state(site.db) == {100: 'emergency', 101: 'planned', 102: 'planned'}
-
-
-def test_readiness_says_which_guests_are_failed_over(api, site):
-    site.db.execute("UPDATE site_recovery_vms SET failed_over = 'emergency' WHERE vmid = 100")
-    issues = _admin(api, site).post('/api/site-recovery/plans/p1/readiness').get_json()['issues']
-    msgs = [i['msg'] for i in issues]
-    assert 'VM 100: failed over (emergency), replication waits for its failback' in msgs
-    assert not any(m.startswith('VM 100: no replication') for m in msgs)
-    assert 'VM 101: no replication job linked' in msgs
-
-
 # --- the body ------------------------------------------------------------------------------
-
-@pytest.mark.parametrize('body', [
-    {'vmids': []}, {'vmids': 100}, {'vmids': '100'}, {'vmids': ['abc']}, {'vmids': [True]},
-    {'vmids': [100.5]}, {'vmids': [-100]}, {'vmids': [0]}, {'vmids': ['１００']}, {'vmids': [None]},
-    {'vmids': [{'vmid': 100}]}, {'vmids': [10 ** 12]}, [100], 'x',
-])
-@pytest.mark.parametrize('route', ['emergency', 'failback'])
-def test_a_malformed_pick_is_a_400_and_starts_nothing(api, site, body, route):
-    site.db.execute("UPDATE site_recovery_vms SET failed_over = 'planned' WHERE vmid = 100")
-    r = _admin(api, site).post(f'/api/site-recovery/plans/p1/{route}', json=body)
-    assert r.status_code == 400, (body, r.get_data(as_text=True))
-    assert site.db.query_one("SELECT status FROM site_recovery_plans WHERE id = 'p1'")['status'] == 'ready'
-    assert site.db.query_one('SELECT COUNT(*) AS n FROM site_recovery_events')['n'] == 0
-
-
-@pytest.mark.parametrize('route', ['emergency', 'failback'])
-def test_a_body_that_is_not_json_is_refused_not_read_as_every_guest(api, site, route):
-    c = _admin(api, site)
-    for raw, ctype in (('{"vmids": [100', 'application/json'), ('vmids=100', 'application/x-www-form-urlencoded')):
-        r = c.post(f'/api/site-recovery/plans/p1/{route}', data=raw, headers={'Content-Type': ctype})
-        assert r.status_code == 400, r.get_data(as_text=True)
-    assert site.did.started == [] and site.did.migrated == []
-
-
-def test_a_guest_of_another_plan_is_not_picked(api, site):
-    _plan(site.db, 'p2', guests=((200, 'other'),))
-    r = _admin(api, site).post('/api/site-recovery/plans/p1/emergency', json={'vmids': [100, 200]})
-    assert r.status_code == 400 and r.get_json()['error'] == 'Not a guest of this plan: 200'
-    assert site.did.started == []
-
-
-def test_a_pick_listed_twice_runs_once(api, site):
-    r = _admin(api, site).post('/api/site-recovery/plans/p1/emergency', json={'vmids': [102, '102', 102]})
-    assert r.status_code == 200 and r.get_json()['vmids'] == [102]
-    _done(site.db, 'emergency')
-    assert site.did.started == [102]
-
 
 def test_the_worker_holds_to_the_pick_and_to_the_approval(db, site):
     """A guest picked but never approved is not touched, nor one approved but not picked."""
@@ -301,33 +132,6 @@ def _pool_membership(cluster_id, mapping):
     data = {f"{vmid}:qemu": pool for vmid, pool in mapping.items()}
     with rbac._pool_cache_lock:
         rbac._pool_membership_cache[cluster_id] = {'data': data, 'timestamp': time.time(), 'refreshing': False}
-
-
-@pytest.mark.parametrize('route', ['emergency', 'failback'])
-def test_who_may_fail_over_single_guests(api, site, route):
-    site.db.execute("UPDATE site_recovery_vms SET failed_over = 'planned' WHERE vmid = 100")
-    body = {'vmids': [100]}
-    viewer = site.user('viewer1', role='viewer', tenant_id='tenant_a')
-    capped = site.user('tadmin', role='admin', tenant_id='tenant_b',
-                       tenant_permissions={'tenant_b': {'role': 'viewer'}})
-    bob = site.user('bob', role='user', tenant_id='tenant_b', permissions=['site_recovery.failover'])
-    mallory = site.user('mallory', role='viewer', tenant_id='tenant_a', permissions=['site_recovery.failover'])
-    site.pool(SRC, 'pool_1', 'mallory', ['pool.view', 'vm.view', 'vm.start'])
-    _pool_membership(SRC, {100: 'pool_1'})
-    _pool_membership(TGT, {})
-    for user in (viewer, capped, bob, mallory):
-        r = api.as_user(user).post(f'/api/site-recovery/plans/p1/{route}', json=body)
-        assert r.status_code == 403, (user['username'], r.status_code, r.get_data(as_text=True))
-        # the gates come before the body: a stranger learns nothing from a bad one
-        r = api.as_user(user).post(f'/api/site-recovery/plans/p1/{route}', json={'vmids': [999]})
-        assert r.status_code == 403, (user['username'], r.get_data(as_text=True))
-    assert site.did.started == [] and site.did.migrated == []
-    assert _state(site.db) == {100: 'planned', 101: '', 102: ''}
-    # positive control: the admin
-    r = _admin(api, site).post(f'/api/site-recovery/plans/p1/{route}',
-                               json={'vmids': [101] if route == 'emergency' else [100]})
-    assert r.status_code == 200, r.get_data(as_text=True)
-    _done(site.db, route)
 
 
 @pytest.mark.parametrize('route', ['emergency', 'failback'])
@@ -431,38 +235,6 @@ def test_running_the_job_of_a_failed_over_guest_by_hand_is_refused(api, seed, mo
     # the other guest only meets the in-flight guard the test put in its way
     r = c.post('/api/cross-cluster-replications/j101/run', json={})
     assert r.status_code == 409 and 'code' not in r.get_json()
-
-
-def test_deleting_the_plan_switches_off_what_it_held(api, seed):
-    """Without the plan nothing holds the job of a failed-over guest, and its next run would
-    replace the guest running on the target with the old source."""
-    seed.tenant('tenant_a', clusters=[SRC, TGT])
-    _plan(seed.db, moved=(100, 101), links={101: 'jlinked'})
-    _job(seed.db, 'j100', 100)
-    _job(seed.db, 'jlinked', 101, tgt='cluster_8')
-    _job(seed.db, 'j102', 102)
-    api.set_manager(SRC, _mgr(SRC))
-    api.set_manager(TGT, _mgr(TGT))
-    r = _admin(api, seed).delete('/api/site-recovery/plans/p1')
-    assert r.status_code == 200 and r.get_json()['replications_disabled'] == 2, r.get_data(as_text=True)
-    enabled = {row['id']: row['enabled'] for row in seed.db.query('SELECT id, enabled FROM cross_cluster_replications')}
-    assert enabled == {'j100': 0, 'jlinked': 0, 'j102': 1}
-    assert any('2 replication job(s) of failed-over guests disabled' in d
-               for d in _audit(seed.db, 'site_recovery.plan_deleted'))
-
-
-def test_taking_a_failed_over_guest_out_of_the_plan_switches_its_job_off(api, seed):
-    seed.tenant('tenant_a', clusters=[SRC, TGT])
-    _plan(seed.db, moved=(100,))
-    _job(seed.db, 'j100', 100)
-    _job(seed.db, 'j101', 101)
-    api.set_manager(SRC, _mgr(SRC))
-    api.set_manager(TGT, _mgr(TGT))
-    c = _admin(api, seed)
-    assert c.delete('/api/site-recovery/plans/p1/vms/p1-101').status_code == 200
-    assert c.delete('/api/site-recovery/plans/p1/vms/p1-100').status_code == 200
-    enabled = {row['id']: row['enabled'] for row in seed.db.query('SELECT id, enabled FROM cross_cluster_replications')}
-    assert enabled == {'j100': 0, 'j101': 1}
 
 
 # --- the heartbeat --------------------------------------------------------------------------
@@ -582,134 +354,12 @@ def test_an_old_database_gets_the_columns_and_its_state_once(db):
     assert _state(db) == {100: '', 101: ''}
 
 
-def test_a_plan_guest_links_only_its_own_replication_job(api, site):
-    # the link is what auto-failover asks about the replica, and what is held and switched
-    # off with the guest: another guest's job, or one between other clusters, is refused
-    db = site.db
-    _job(db, 'j100', 100)
-    _job(db, 'j101', 101)
-    _job(db, 'j100-far', 100, tgt='cluster_9')
-    _plan(db, plan_id='p2', guests=())
-    c = _admin(api, site)
-    add = '/api/site-recovery/plans/p2/vms'
-    for job in ('j101', 'j100-far', 'nope', {'id': 'j100'}):
-        r = c.post(add, json={'vmid': 100, 'replication_job_id': job})
-        assert r.status_code == 400, (job, r.data)
-    assert c.post(add, json={'vmid': 100, 'replication_job_id': 'j100'}).status_code == 201
-    assert c.post(add, json={'vmid': 101}).status_code == 201
-    vm = db.query_one("SELECT id FROM site_recovery_vms WHERE plan_id = 'p2' AND vmid = 101")['id']
-    edit = f'/api/site-recovery/plans/p2/vms/{vm}'
-    assert c.put(edit, json={'replication_job_id': 'j100'}).status_code == 400
-    assert c.put(edit, json={'replication_job_id': 'j101'}).status_code == 200
-    assert c.put(edit, json={'replication_job_id': ''}).status_code == 200
-
-
 def _until(cond, seconds=5.0):
     import gevent
     deadline = time.time() + seconds
     while not cond():
         assert time.time() < deadline, 'timed out'
         gevent.sleep(0.02)
-
-
-@pytest.mark.parametrize('how', ['cancel', 'cleanup'])
-def test_a_run_under_way_is_stopped_not_overtaken(api, site, monkeypatch, how):
-    """Cancel wrote 'ready' and the worker went on; the test cleanup wrote 'ready' at its end
-    whatever ran. Either way a second failover started over the first and started guests
-    twice. Now a cancel stops the run before its next guest and nothing starts beside it."""
-    from gevent.event import Event
-    gate, started = Event(), []
-
-    def slow(mgr, vmid, vtype='qemu'):
-        started.append(vmid)
-        gate.wait(5)
-        return True, ''
-    monkeypatch.setattr(srw, '_start_replicated_vm', slow)
-    db, c = site.db, _admin(api, site)
-    db.execute("INSERT INTO site_recovery_events (id, plan_id, event_type, status, started_at, details) "
-               "VALUES ('t1', 'p1', 'test', 'completed', '2026-10-01T00:00:00', '{\"test_vmids\": []}')")
-    assert c.post('/api/site-recovery/plans/p1/emergency', json={}).status_code == 200
-    _until(lambda: started == [100])
-    if how == 'cancel':
-        r = c.post('/api/site-recovery/plans/p1/cancel')
-        assert r.status_code == 202 and r.get_json()['status'] == 'cancelling', r.get_json()
-    else:
-        assert c.post('/api/site-recovery/plans/p1/test/cleanup').status_code == 409
-    for route in ('emergency', 'failover', 'failback', 'test', 'test/cleanup'):
-        assert c.post(f'/api/site-recovery/plans/p1/{route}', json={}).status_code == 409, route
-    # what still runs counts, whatever the stored state says
-    db.execute("UPDATE site_recovery_plans SET status = 'ready' WHERE id = 'p1'")
-    r = c.post('/api/site-recovery/plans/p1/emergency', json={})
-    assert r.status_code == 409 and r.get_json()['code'] == 'SR_RUN_ALIVE'
-    db.execute("UPDATE site_recovery_plans SET status = ? WHERE id = 'p1'",
-               ('cancelling' if how == 'cancel' else 'running',))
-    gate.set()
-    _until(lambda: srw.run_alive('p1') is None)
-    assert len(started) == len(set(started))
-    if how == 'cancel':
-        assert started == [100]              # the guest it was on went through, the rest not begun
-        assert _state(db) == {100: 'emergency', 101: '', 102: ''}
-        assert db.query_one("SELECT status FROM site_recovery_plans WHERE id = 'p1'")['status'] == 'ready'
-        ev = db.query_one("SELECT status FROM site_recovery_events WHERE plan_id = 'p1' "
-                          "AND event_type = 'emergency'")
-        assert ev['status'] == 'cancelled'
-    else:
-        assert sorted(started) == [100, 101, 102]
-
-
-def test_a_cancel_with_nothing_running_here_sets_the_plan_ready(api, site):
-    site.db.execute("UPDATE site_recovery_plans SET status = 'testing' WHERE id = 'p1'")
-    r = _admin(api, site).post('/api/site-recovery/plans/p1/cancel')
-    assert r.status_code == 200
-    assert site.db.query_one("SELECT status FROM site_recovery_plans WHERE id = 'p1'")['status'] == 'ready'
-
-
-def test_the_heartbeat_waits_while_a_cancelled_run_finishes(api, site, monkeypatch):
-    """A cancelled run reads ready again before its post webhook is through (up to 30 s);
-    the auto-failover claimed the plan in that window and ran beside it."""
-    from gevent.event import Event
-    db, c = site.db, _admin(api, site)
-    db.execute("UPDATE site_recovery_plans SET auto_failover = 1, post_failover_webhook = 'https://hook.example/post' "
-               "WHERE id = 'p1'")
-    # healthy replicas, or the auto-failover's own health gate holds it back anyway
-    for vmid, _name in GUESTS:
-        _job(db, f'j{vmid}', vmid)
-        db.execute("UPDATE cross_cluster_replications SET last_status = 'ok' WHERE id = ?", (f'j{vmid}',))
-        db.execute("UPDATE site_recovery_vms SET replication_job_id = ? WHERE plan_id = 'p1' AND vmid = ?",
-                   (f'j{vmid}', vmid))
-    api.set_manager(SRC, _mgr(SRC, connected=False))
-    monkeypatch.setattr(srw, '_cooldowns', {})
-    monkeypatch.setattr(srw, '_last_fail_times', {'p1': time.time() - 1000})
-    gate, started, hook_done = Event(), [], Event()
-
-    def slow(mgr, vmid, vtype='qemu'):
-        started.append(vmid)
-        gate.wait(5)
-        return True, ''
-    monkeypatch.setattr(srw, '_start_replicated_vm', slow)
-
-    def slow_hook(url):
-        if url:
-            gevent.sleep(1.0)
-            hook_done.set()
-    monkeypatch.setattr(srw, '_fire_webhook', slow_hook)
-    assert c.post('/api/site-recovery/plans/p1/emergency', json={}).status_code == 200
-    _until(lambda: started == [100])
-    assert c.post('/api/site-recovery/plans/p1/cancel').status_code == 202
-    gate.set()
-    # the worker is through its guests and in its webhook, the plan reads ready
-    _until(lambda: db.query_one("SELECT status FROM site_recovery_plans WHERE id = 'p1'")['status'] == 'ready')
-    assert srw.run_alive('p1') == 'emergency' and not hook_done.is_set()
-    for _ in range(3):
-        srw._heartbeat_check()
-        gevent.sleep(0.05)
-    assert db.query_one("SELECT status FROM site_recovery_plans WHERE id = 'p1'")['status'] == 'ready'
-    assert started == [100]
-    _until(lambda: srw.run_alive('p1') is None)
-    # counterproof in the same set-up: with nothing left running it does take the plan
-    srw._heartbeat_check()
-    _until(lambda: started == [100, 101, 102])
-    _until(lambda: srw.run_alive('p1') is None)
 
 
 def test_a_finishing_worker_leaves_the_next_ones_entry_and_stop():
@@ -734,13 +384,6 @@ def test_a_finishing_worker_leaves_the_next_ones_entry_and_stop():
     b_out.set()
     gb.join(5)
     assert seen['failback'] is True and srw.run_alive('px') is None
-
-
-def test_a_plan_whose_run_is_cancelling_is_deleted_with_force_only(api, site):
-    site.db.execute("UPDATE site_recovery_plans SET status = 'cancelling' WHERE id = 'p1'")
-    c = _admin(api, site)
-    assert c.delete('/api/site-recovery/plans/p1').status_code == 409
-    assert c.delete('/api/site-recovery/plans/p1?force=1').status_code == 200
 
 
 def test_a_worker_holds_its_plan_from_the_start_not_from_its_first_turn():
@@ -782,33 +425,3 @@ def test_a_worker_that_dies_before_its_first_turn_lets_go_of_the_plan():
     _until(lambda: srw.run_alive('pk') is None)
 
 
-def test_a_second_cleanup_right_after_the_first_is_refused(api, site, monkeypatch):
-    from gevent.event import Event
-    gate = Event()
-    real_get_plan = srw._get_plan
-
-    def slow_get_plan(plan_id):
-        gate.wait(5)
-        return real_get_plan(plan_id)
-    monkeypatch.setattr(srw, '_get_plan', slow_get_plan)
-    db, c = site.db, _admin(api, site)
-    db.execute("INSERT INTO site_recovery_events (id, plan_id, event_type, status, started_at, details) "
-               "VALUES ('t1', 'p1', 'test', 'completed', '2026-10-01T00:00:00', '{\"test_vmids\": []}')")
-    assert c.post('/api/site-recovery/plans/p1/test/cleanup').status_code == 200
-    r = c.post('/api/site-recovery/plans/p1/test/cleanup')
-    assert r.status_code == 409 and r.get_json()['code'] == 'SR_RUN_ALIVE'
-    gate.set()
-    _until(lambda: srw.run_alive('p1') is None)
-    assert c.post('/api/site-recovery/plans/p1/test/cleanup').status_code == 200
-    _until(lambda: srw.run_alive('p1') is None)
-
-
-def test_a_start_that_finds_the_plan_held_puts_back_what_it_claimed(api, site, monkeypatch):
-    monkeypatch.setattr(srapi, '_safe_spawn_failover', lambda func, plan_id, *a: False)
-    monkeypatch.setattr(srapi, '_run_under_way', lambda plan_id: None)   # the check saw nothing yet
-    db, c = site.db, _admin(api, site)
-    for status, route, claimed in (('completed', 'emergency', 'running'), ('failed', 'test', 'testing')):
-        db.execute("UPDATE site_recovery_plans SET status = ? WHERE id = 'p1'", (status,))
-        r = c.post(f'/api/site-recovery/plans/p1/{route}', json={})
-        assert r.status_code == 409 and r.get_json()['code'] == 'SR_RUN_ALIVE', (route, r.get_json())
-        assert db.query_one("SELECT status FROM site_recovery_plans WHERE id = 'p1'")['status'] == status

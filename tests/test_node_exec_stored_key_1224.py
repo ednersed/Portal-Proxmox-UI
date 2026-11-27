@@ -743,23 +743,3 @@ def test_the_screenshot_route_takes_a_node_of_the_cluster_only(api, seed, monkey
     assert r.status_code == 200 and grabbed == ['pve1']
 
 
-def test_the_esxi_import_takes_a_target_node_of_the_target_cluster_only(api, seed, monkeypatch):
-    from unittest.mock import MagicMock
-    import pegaprox.api.vmware as vmware_api
-    import pegaprox.globals as ppglobals
-    started = []
-    monkeypatch.setattr(vmware_api, '_run_v2p_migration', lambda task: started.append(task))
-    monkeypatch.setattr(vmware_api, '_vmware_migrations', {})
-    esx = MagicMock()
-    esx.host, esx.linked_clusters = 'esxi1.example.com', []
-    esx.get_vm.return_value = {'data': {'name': 'guest', 'nics': []}}
-    monkeypatch.setitem(ppglobals.vmware_managers, 'vmw1', esx)
-    api.set_manager('cluster_1', api.make_fake_manager('cluster_1')).nodes = {'pve1': {'node': 'pve1'}}
-    admin = api.as_user(seed.user('root', role='admin'))
-    body = {'target_cluster': 'cluster_1', 'target_storage': 'local-lvm', 'esxi_password': 'pw'}
-    for node in (EVIL, ['pve1'], 'pve9'):
-        r = admin.post('/api/vmware/vmw1/vms/42/migrate', json=dict(body, target_node=node))
-        assert r.status_code == 400 and 'target_node' in r.get_json()['error'], (node, r.get_data(as_text=True))
-    assert started == [] and vmware_api._vmware_migrations == {}
-    r = admin.post('/api/vmware/vmw1/vms/42/migrate', json=dict(body, target_node='pve1'))
-    assert r.status_code == 202, r.get_data(as_text=True)

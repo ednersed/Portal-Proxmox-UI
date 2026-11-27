@@ -196,18 +196,6 @@ def test_the_error_names_what_is_wrong(api, admin):
     assert 'source twice' in msg('/dev/urandom,/dev/random')
 
 
-def test_only_rng0_and_only_on_a_vm(api, admin):
-    m = _manager(api)
-    r = admin.put(CFG, json={'rng1': '/dev/urandom'})
-    assert r.status_code == 400 and 'rng0' in r.get_json()['error']
-    r = admin.put(f'/api/clusters/{CID}/vms/pve1/lxc/101/config', json={'rng0': '/dev/urandom'})
-    assert r.status_code == 400 and 'container' in r.get_json()['error']
-    # one bad key stops the whole change
-    r = admin.put(CFG, json={'cores': 4, 'rng0': '/dev/urandom,period=0'})
-    assert r.status_code == 400
-    assert not m.puts
-
-
 def test_removing_the_rng_and_other_keys_pass_as_before(api, admin):
     m = _manager(api, raw={'rng0': '/dev/urandom,max_bytes=1024', 'cores': 2})
     assert admin.put(CFG, json={'delete': 'rng0'}).status_code == 200

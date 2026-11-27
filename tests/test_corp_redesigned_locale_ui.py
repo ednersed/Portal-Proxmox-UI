@@ -240,20 +240,6 @@ def _cr_files():
 LOCALE_CALL = re.compile(r'\.toLocale(?:Date|Time)?String\(([^)]*)\)|new Intl\.(?:NumberFormat|DateTimeFormat)\(([^,)]*)')
 
 
-def test_source_the_one_helper_maps_the_nine_ui_languages():
-    cr = _src('cr.js')
-    m = re.search(r'const CR_LOCALE_TAGS = \{([^}]*)\}', cr)
-    assert m, 'cr.js has the table of UI language to BCP 47 tag (CR_LOCALE_TAGS)'
-    got = dict(re.findall(r"(\w+): '([\w-]+)'", m.group(1)))
-    assert got == TAGS, got
-    langs = re.search(r"const SUPPORTED_LANGS = \[([^\]]*)\]", _src('contexts.js')).group(1)
-    assert sorted(re.findall(r"'(\w+)'", langs)) == sorted(TAGS)
-    assert 'function crLocale(lang = crUi.lang)' in cr
-    # the dashboard tells the language it draws in, only for the preview
-    assert re.search(r'const \{ t, language \} = useTranslation\(\);', _src('dashboard.js'))
-    assert 'if (isCorpRedesigned) crUiLocale(language);' in _src('dashboard.js')
-
-
 def test_source_every_locale_call_of_the_cr_files_gets_the_ui_language():
     bad = []
     for name in _cr_files():

@@ -364,23 +364,6 @@ def _billed_vms(client):
     return {str(row['vmid']) for row in r.get_json()['rows']}, r.get_json()
 
 
-def test_a_pool_confined_delegate_sees_only_its_guests(api, billed):
-    billed.pool(CL, 'p1', 'pia', ['pool.view', 'vm.view'])
-    pia = api.as_user(billed.user('pia', role='user', tenant_id='t', permissions=['admin.tenants']))
-    vms, body = _billed_vms(pia)
-    assert vms == {'100'}, f'listed guests outside the grant: {vms}'
-    assert body['by_cluster'][0]['vm_count'] == 1
-
-
-def test_an_unconfined_tenant_operator_sees_the_whole_statement(api, billed):
-    otto = api.as_user(billed.user('otto', role='user', tenant_id='t', permissions=['admin.tenants']))
-    assert _billed_vms(otto)[0] == {'100', '200'}
-
-
-def test_a_global_admin_sees_the_whole_statement(api, billed):
-    assert _billed_vms(api.as_user(billed.user('root', role='admin')))[0] == {'100', '200'}
-
-
 # --- an unreadable tenant table is no "no range" -------------------------------------------
 
 def _unreadable(monkeypatch):

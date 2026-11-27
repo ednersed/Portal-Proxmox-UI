@@ -762,7 +762,7 @@ def test_runtime_cloud_names_the_page_after_both(open_app):
 def _nav_names():
     """bpNavTab of each language as the build under test has it (de, en, zh, pl, fr, es, pt, ko, it, ru). LW Nov 2026 -
     the bundle carries English and build.sh writes the others to web/i18n/<lang>.json; an older bundle has all of them."""
-    langs = ['de', 'en', 'zh', 'pl', 'fr', 'es', 'pt', 'ko', 'it', 'ru']
+    langs = ['en', 'ru']
     names = re.findall(r'bpNavTab:\s*"([^"]+)"', BUNDLE or _read('web', 'index.html'))
     if len(names) == len(langs):
         return dict(zip(langs, names))
@@ -772,7 +772,7 @@ def _nav_names():
     return out
 
 
-@pytest.mark.parametrize('lang', ['de', 'en', 'zh', 'pl', 'fr', 'es', 'pt', 'ko', 'it', 'ru'])
+@pytest.mark.parametrize('lang', ['en', 'ru'])
 def test_runtime_cloud_the_name_of_the_page_stays_on_one_line_of_the_nav(open_app, lang):
     page = open_app(layout='cloud', language=lang).page
     _cloud_nav(page, _nav_names()[lang])
@@ -1108,7 +1108,7 @@ def test_cloud_mounts_the_section_above_the_library_and_names_the_page():
     cloud = _read('web', 'src', 'cloud.js')
     mounts = [m.start() for m in re.finditer(r'<Blueprints\b', cloud)]
     assert len(mounts) == 1
-    case = cloud[cloud.index("case 'templates':"):cloud.index("case 'insights':")]
+    case = cloud[cloud.index("case 'templates':"):cloud.index("case 'apihealth':")]
     at = case.index('<Blueprints ')
     assert at < case.index('<TemplatesLibraryTab') and '<div className="cloud-mounted cloud-body">' in case[:at]
     assert ('canRead={canBp} canWrite={canBp && !haReadOnly} nav={bpNav} cloud />') in case
@@ -1119,7 +1119,8 @@ def test_cloud_mounts_the_section_above_the_library_and_names_the_page():
     # the button of the VMs page only, for whoever may deploy, not on a standby, on a Proxmox VE cluster
     assert "const toBlueprints = canBp && !haReadOnly && pveCluster ? () => selectSection('templates') : undefined;" in cloud
     vms = [ln for ln in cloud.split('\n') if '<CloudInstanceList ' in ln]
-    assert len(vms) == 2 and 'kind="qemu"' in vms[0] and 'onBlueprints={toBlueprints}' in vms[0] and 'onBlueprints' not in vms[1]
+    # Portal Proxmox UI: one list, the VMs (no containers page)
+    assert len(vms) == 1 and 'kind="qemu"' in vms[0] and 'onBlueprints={toBlueprints}' in vms[0]
     assert "{onBlueprints && kind !== 'lxc' && (" in cloud and 'data-bp-nav="cloud-vms"' in cloud
     nav = cloud[cloud.index('const bpNav = {'):cloud.index('const pveCluster = ')]
     assert 'nodesOf: (id) => (id === cid ? clusterMetrics : null),' in nav and "setSection('vms');" in nav
@@ -1195,7 +1196,7 @@ def test_every_key_is_in_every_language_after_the_blueprint_keys():
     starts = [(m.start(), m.group(1)) for m in re.finditer(r'^            ([a-z]{2}): \{$', src, re.M)]
     ends = [s for s, _ in starts[1:]] + [len(src)]
     blocks = {lang: src[a:b] for (a, lang), b in zip(starts, ends)}
-    assert set(blocks) == {'de', 'en', 'zh', 'pl', 'fr', 'es', 'pt', 'ko', 'it', 'ru'}
+    assert set(blocks) == {'en', 'ru'}
     en = dict(re.findall(r'^                ((?:crBp|crImg|bp)[A-Za-z]+): "(.*)",$', blocks['en'], re.M))
     for lang, block in blocks.items():
         lines = block.split('\n')

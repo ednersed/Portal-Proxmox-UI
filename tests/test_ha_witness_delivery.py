@@ -372,25 +372,23 @@ def test_add_witness_answers_with_one_command_per_way(auto, host, seed, monkeypa
     with open(os.path.join(ROOT, 'packaging', 'witness', 'install.sh'), 'rb') as fh:
         sha = hashlib.sha256(fh.read()).hexdigest()
     assert inst['installer_sha256'] == sha and inst['version'] == _release()
-    image = 'ghcr.io/pegaprox/pegaprox-testing:latest'
+    image = 'ghcr.io/ednersed/portal-proxmox-ui:edge'  # Portal Proxmox UI: this fork's image
     assert inst['image'] == image and inst['branch'] == 'Testing' and inst['docker_note'] is None
-    gh = 'https://raw.githubusercontent.com/PegaProx/project-pegaprox/main/packaging/witness/install.sh'
-    mirror = 'https://updates.pegaprox.com/packaging/witness/install.sh'
+    # Portal Proxmox UI: no download from GitHub or upstream's mirror, the leader's own copy
+    # only, so the Linux line is the offline one
     here = f"{URLS['a']}/api/ha/witness/installer"
     linux = inst['linux']
-    assert linux.index(gh) < linux.index(mirror) < linux.index(here)
+    assert linux == inst['offline'] and 'githubusercontent' not in linux and 'pegaprox.com' not in linux
     # the code goes to the installer on stdin, by the shell's own printf: never in an argument
     run = f"printf '%s\\n' '{code}' | $([ \"$(id -u)\" -eq 0 ] || echo sudo) sh install.sh --code -"
     checked = f"{{ echo '{sha}  install.sh' | sha256sum -c || {{ echo 'pegaprox-witness: no install.sh"
     # the installer last: --url or --port go at the end of the line
     assert checked in linux and linux.endswith(f">&2; false; }}; }} && {run}")
-    assert linux.count(code) == 1 and linux.count(f"'{sha}  install.sh'") == 2
+    assert linux.count(code) == 1 and linux.count(f"'{sha}  install.sh'") == 1  # one source, one check
     # no plain pipe of a download into a shell, and -k only for the leader's copy, checked after
     assert '| sh ' not in linux.replace(run, '') and '| bash' not in linux
-    # GitHub and the mirror through a proxy of the environment and in bounded time, the leader
-    # straight (a proxy may not reach it)
+    # the leader straight (a proxy may not reach it)
     assert linux.count("curl -fsSLko install.sh --noproxy '*' ") == 1
-    assert linux.count('curl -fsSL --connect-timeout 10 --max-time 120 -o install.sh "$u"') == 1
     assert linux.count('--noproxy') == 1
     hint = ("echo 'pegaprox-witness: no install.sh that matches this line - it works while the leader runs the "
             "release that made it. Where the witness is installed: sudo sh /opt/pegaprox-witness/install.sh - else "
@@ -457,44 +455,6 @@ with open(out, 'wb') as fh:
         sys.exit(18)
 '''
 _SUDO = '#!/bin/sh\necho "sudo $*" >> "$FAKE_LOG"\nexec "$@"\n'
-
-
-@pytest.mark.parametrize('net, runs, sources', [
-    ({'gh': 'stub'}, True, ['gh']),
-    ({'gh': 'fail', 'mirror': 'stub'}, True, ['gh', 'mirror']),
-    ({'gh': 'partial', 'mirror': 'stub'}, True, ['gh', 'mirror']),
-    ({'gh': 'other', 'mirror': 'other', 'here': 'stub'}, True, ['gh', 'mirror', 'here']),
-    ({'gh': 'fail', 'mirror': 'fail', 'here': 'stub'}, True, ['gh', 'mirror', 'here']),
-    ({'gh': 'other', 'mirror': 'fail', 'here': 'other'}, False, ['gh', 'mirror', 'here']),
-])
-def test_the_linux_line_runs_the_installer_only_when_it_matches(tmp_path, monkeypatch, net, runs, sources):
-    import pegaprox.api.ha as ha_api
-    stub = '#!/bin/sh\nread -r code\necho "installer ran with $* and $code"\n'
-    monkeypatch.setattr(ha_api, 'witness_installer', lambda: (stub.encode(), hashlib.sha256(stub.encode()).hexdigest()))
-    inst = ha_api.witness_install_commands('https://leader.example:5000', 'pgxwt1_abc-_9')
-    urls = {'gh': ha_api.INSTALLER_SOURCES[0], 'mirror': ha_api.INSTALLER_SOURCES[1],
-            'here': 'https://leader.example:5000/api/ha/witness/installer'}
-    fake = tmp_path / 'bin'
-    fake.mkdir()
-    (fake / 'curl').write_text(_CURL.replace('PYTHON', sys.executable))
-    (fake / 'sudo').write_text(_SUDO)
-    for f in fake.iterdir():
-        f.chmod(0o755)
-    log = tmp_path / 'log'
-    env = dict(os.environ, PATH=f"{fake}:{os.environ['PATH']}", FAKE_LOG=str(log), TMPDIR=str(tmp_path),
-               FAKE_NET=json.dumps({urls[k]: v for k, v in net.items()}), FAKE_STUB=stub,
-               FAKE_OTHER='#!/bin/sh\necho "SOMETHING ELSE RAN"\n', FAKE_PARTIAL=stub[:9])
-    out = subprocess.run(['sh', '-c', inst['linux']], env=env, capture_output=True, text=True, timeout=60)
-    calls = [json.loads(line) for line in log.read_text().splitlines() if line.startswith('[')]
-    assert [next(k for k, u in urls.items() if c[-1] == u) for c in calls] == sources
-    # -k only towards the leader, never towards GitHub or the mirror
-    assert all(('k' in c[0]) == (c[-1] == urls['here']) for c in calls)
-    assert 'SOMETHING ELSE RAN' not in out.stdout
-    if runs:
-        assert out.returncode == 0, out.stderr
-        assert "installer ran with --code - and pgxwt1_abc-_9" in out.stdout
-    else:
-        assert out.returncode != 0 and 'installer ran' not in out.stdout
 
 
 # --- the leader keeps its witness current -------------------------------------------------------

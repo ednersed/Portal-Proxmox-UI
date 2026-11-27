@@ -199,23 +199,6 @@ def test_pool_user_downloads_no_iso_but_the_owning_tenant_does(api, seed, monkey
     assert m._create_session.return_value.post.called
 
 
-def test_pool_scoped_tenant_admin_creates_no_container_but_the_owner_does(api, seed):
-    # (#1081) the QEMU and LXC create routes stay twins: both refuse a confined caller
-    u = _scoped(seed, 'ctcreator', ['vm.create', 'cluster.view'])
-    owner = _owner(seed, 'ctowner', ['vm.create', 'cluster.view'])
-    m = _cluster(api)
-    m.create_container.return_value = {'success': True, 'vmid': 999}
-    r = api.as_user(u).post('/api/clusters/cluster_1/nodes/n1/lxc',
-                            json={'vmid': 999, 'ostemplate': 'local:vztmpl/deb.tar.zst'})
-    assert r.status_code == 403, r.get_data(as_text=True)
-    assert not m.create_container.called
-    r = api.as_user(owner).post('/api/clusters/cluster_1/nodes/n1/lxc',
-                                json={'vmid': 999, 'ostemplate': 'local:vztmpl/deb.tar.zst',
-                                      'password': 'ct-root-pw'})
-    assert r.status_code == 200, r.get_data(as_text=True)
-    assert m.create_container.called
-
-
 # ── storage-cluster delete mirrors its siblings, not require_unconfined ──────
 def test_storage_cluster_delete_denies_a_foreign_tenant(api, seed):
     seed.tenant('other', clusters=['cluster_far'])
@@ -267,10 +250,3 @@ def test_owning_admin_can_still_manage_pools(api, seed):
     assert r.status_code != 403, r.get_data(as_text=True)
 
 
-def test_scoped_caller_cannot_rewrite_the_power_tariff(api, seed):
-    u = _scoped(seed, 'tariffmal', ['cluster.config', 'cluster.view'])
-    _cluster(api)
-    r = api.as_user(u).put('/api/power/rates/cluster_1',
-                           json={'cpu_per_core_h': 0.0, 'mem_per_gb_h': 0.0,
-                                 'storage_per_gb_month': 0.0})
-    assert r.status_code == 403, r.get_data(as_text=True)

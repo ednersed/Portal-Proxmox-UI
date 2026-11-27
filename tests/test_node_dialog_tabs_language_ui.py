@@ -33,7 +33,7 @@ def _words(language):
 def test_the_new_label_is_in_every_language():
     with open(os.path.join(ROOT, 'web', 'src', 'translations.js'), encoding='utf-8') as fh:
         src = fh.read()
-    assert len(re.findall(r'^\s*nodeTabSystem:', src, re.M)) == 10
+    assert len(re.findall(r'^\s*nodeTabSystem:', src, re.M)) == 2
 
 
 @pytest.fixture

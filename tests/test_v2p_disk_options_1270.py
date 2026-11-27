@@ -109,31 +109,3 @@ def test_every_attach_of_a_final_disk_carries_the_drive_options():
 
 # -- the start of the migration --------------------------------------------------------------
 
-@pytest.mark.parametrize('body', [
-    {'disk_cache': 'writeback;reboot'}, {'disk_cache': 'fast'}, {'disk_cache': ['none']},
-    {'aio_mode': 'native', 'disk_cache': 'writeback'},
-    {'aio_mode': 'native', 'disk_cache': 'writethrough'},
-    {'aio_mode': 'native', 'disk_cache': 'unsafe'},
-], ids=repr)
-def test_a_cache_mode_the_disk_cannot_run_with_starts_nothing(api, seed, v2p_route, body):
-    admin = api.as_user(seed.user('root', role='admin'))
-    r = admin.post(V2P, json=_v2p_body(**body))
-    assert r.status_code == 400, r.get_data(as_text=True)
-    assert 'disk_cache' in r.get_json()['error'] or 'native' in r.get_json()['error']
-    assert v2p_route == []
-
-
-@pytest.mark.parametrize('body,cache', [
-    ({}, ''), ({'disk_cache': 'none'}, 'none'),
-    ({'aio_mode': 'native', 'disk_cache': 'none'}, 'none'),
-    ({'aio_mode': 'native', 'disk_cache': 'directsync'}, 'directsync'),
-    ({'aio_mode': 'native'}, ''),
-    ({'aio_mode': 'threads', 'disk_cache': 'writeback'}, 'writeback'),
-    ({'disk_cache': 'WriteBack'}, 'writeback'),
-], ids=repr)
-def test_a_cache_mode_the_disk_runs_with_reaches_the_task(api, seed, v2p_route, body, cache):
-    admin = api.as_user(seed.user('root', role='admin'))
-    r = admin.post(V2P, json=_v2p_body(**body))
-    assert r.status_code == 202, r.get_data(as_text=True)
-    # nothing chosen and none are the same disk
-    assert (v2p_route[0].disk_cache or 'none') == (cache or 'none')

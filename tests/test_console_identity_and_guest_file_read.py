@@ -344,25 +344,6 @@ def _esxi(linked):
     return m
 
 
-def test_a_failed_user_table_read_opens_no_esxi_console_of_another_tenant(api, estate, monkeypatch):
-    """No cluster gate in front of this one: the tenant check inside the per-VM function
-    is the only one, and {} sits in the default tenant, which reaches everything."""
-    m = _esxi(['cluster_far'])
-    alice = estate.user('alice', role='viewer', tenant_id='acme')
-    monkeypatch.setattr(authmod, 'load_users', lambda *a, **k: {})
-    r = api.as_user(alice).post('/api/vmware/esx1/vms/vm-7/console')
-    assert r.status_code == 403, r.get_data(as_text=True)[:200]
-    m.get_vm_console_ticket.assert_not_called()
-
-
-def test_an_esxi_console_of_ones_own_tenant_still_opens(api, estate):
-    m = _esxi(['cluster_1'])
-    alice = estate.user('alice', role='viewer', tenant_id='acme')
-    r = api.as_user(alice).post('/api/vmware/esx1/vms/vm-7/console')
-    assert r.status_code == 200, r.get_data(as_text=True)[:200]
-    m.get_vm_console_ticket.assert_called_once()
-
-
 def _esxi_readable(linked):
     """An ESXi manager whose detail/perf calls return real dicts to jsonify."""
     m = _esxi(linked)
@@ -378,33 +359,6 @@ def _esxi_readable(linked):
 # and watch gate the tenant through check_vmware_access, which read the whole users
 # table: the same empty read #1101 fixed for the console reached a foreign tenant's
 # ESXi inventory through every one of them.
-@pytest.mark.parametrize('suffix', ['', '/performance'])
-def test_a_failed_user_table_read_reads_no_esxi_vm_of_another_tenant(
-        api, estate, monkeypatch, suffix):
-    m = _esxi_readable(['cluster_far'])
-    alice = estate.user('alice', role='viewer', tenant_id='acme')
-    monkeypatch.setattr(authmod, 'load_users', lambda *a, **k: {})
-    r = api.as_user(alice).get(f'/api/vmware/esx1/vms/vm-7{suffix}')
-    assert r.status_code == 403, r.get_data(as_text=True)[:200]
-
-
-def test_a_failed_user_table_read_watches_no_esxi_vm_of_another_tenant(
-        api, estate, monkeypatch):
-    _esxi_readable(['cluster_far'])
-    alice = estate.user('alice', role='viewer', tenant_id='acme')
-    monkeypatch.setattr(authmod, 'load_users', lambda *a, **k: {})
-    r = api.as_user(alice).post('/api/vmware/esx1/vms/vm-7/watch')
-    assert r.status_code == 403, r.get_data(as_text=True)[:200]
-
-
-@pytest.mark.parametrize('suffix', ['', '/performance'])
-def test_an_esxi_vm_of_ones_own_tenant_still_reads(api, estate, suffix):
-    _esxi_readable(['cluster_1'])
-    alice = estate.user('alice', role='viewer', tenant_id='acme')
-    r = api.as_user(alice).get(f'/api/vmware/esx1/vms/vm-7{suffix}')
-    assert r.status_code == 200, r.get_data(as_text=True)[:200]
-
-
 def _node_shell(api, session_id):
     view = api.app.view_functions['__flask_sock.node_shell_websocket_proxy'].__wrapped__
     ws = _SyncBrowser()

@@ -65,7 +65,7 @@ def test_a_guest_in_no_backup_job_alerts_once_on_every_path(bk, sent, monkeypatc
     E.check_event_alerts(NOW)
 
     assert sent.names() == ['No backup job covers web01 (101)']
-    assert [s for _, s, _, _ in sent.mail] == ['[PegaProx Alert] No backup job covers web01 (101)']
+    assert [s for _, s, _, _ in sent.mail] == ['[Portal Proxmox UI Alert] No backup job covers web01 (101)']
     (hook, ids), = sent.hooks
     assert ids == ['hook1'] and hook['event'] == 'firing' and hook['metric'] == 'backup_coverage'
     assert hook['message'] == 'web01 (101) on node pve1 (running) is in no backup job of Testi'
@@ -93,7 +93,7 @@ def test_a_job_that_covers_it_says_so(bk, sent, monkeypatch, db):
     assert sent.names()[-1] == 'Resolved: web01 (101) has a backup job'
     assert sent.hooks[-1][0]['event'] == 'resolved' and sent.hooks[-1][0]['severity'] == 'info'
     assert sent.hooks[-1][0]['message'] == 'A backup job of Testi covers web01 (101) now.'
-    assert sent.mail[-1][1] == '[PegaProx] Resolved: web01 (101) has a backup job'
+    assert sent.mail[-1][1] == '[Portal Proxmox UI] Resolved: web01 (101) has a backup job'
     assert [r['object_key'] for r in _open(db)] == ['vm:102']
     assert [(r['object_key'], r['resolved_by']) for r in _closed(db)] == [('vm:101', 'clear')]
 

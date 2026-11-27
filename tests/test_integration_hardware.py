@@ -139,14 +139,14 @@ def test_enable_writes_audit_record(api, seed, monkeypatch):
 
 def test_consent_warning_is_localized_by_lang(api, seed):
     viewer = seed.user('ro', role='viewer', tenant_id='default')
+    # Portal Proxmox UI: English and Russian
     en = api.as_user(viewer).get(CONSENT_ROUTE + '?lang=en').get_json()['warning']
-    de = api.as_user(viewer).get(CONSENT_ROUTE + '?lang=de').get_json()['warning']
-    fr = api.as_user(viewer).get(CONSENT_ROUTE + '?lang=fr').get_json()['warning']
+    ru = api.as_user(viewer).get(CONSENT_ROUTE + '?lang=ru').get_json()['warning']
     # same version across languages, but distinct localized text
-    assert en['version'] == de['version'] == fr['version'] == bmc.HW_CONSENT_VERSION
-    assert 'IPMI' in en['title'] and 'aktivieren' in de['title'] and 'Activer' in fr['title']
-    assert de['title'] != en['title'] and fr['title'] != en['title']
-    assert len(de['points']) == 4 and de['confirm_label'] and de['compliance_note']
+    assert en['version'] == ru['version'] == bmc.HW_CONSENT_VERSION
+    assert 'IPMI' in en['title'] and 'Включить' in ru['title']
+    assert ru['title'] != en['title']
+    assert len(ru['points']) == 4 and ru['confirm_label'] and ru['compliance_note']
 
 
 def test_consent_warning_unknown_lang_falls_back_to_english(api, seed):
@@ -161,13 +161,13 @@ def test_enable_records_acknowledged_language(api, seed, monkeypatch):
                         lambda u, a, d=None, **k: audit.append((u, a, d)))
     admin = seed.user('root', role='admin', tenant_id='default')
     resp = api.as_user(admin).post(CONSENT_ROUTE, json={
-        'acknowledge': True, 'ack_version': bmc.HW_CONSENT_VERSION, 'lang': 'de'})
+        'acknowledge': True, 'ack_version': bmc.HW_CONSENT_VERSION, 'lang': 'ru'})
     assert resp.status_code == 200, resp.get_data(as_text=True)
-    assert resp.get_json()['ack_lang'] == 'de'
+    assert resp.get_json()['ack_lang'] == 'ru'
     # the acknowledged language is part of the non-repudiation record
-    assert len(audit) == 1 and '[de]' in audit[0][2]
+    assert len(audit) == 1 and '[ru]' in audit[0][2]
     # and it is surfaced back on the status endpoint
-    assert api.as_user(admin).get(CONSENT_ROUTE).get_json()['ack_lang'] == 'de'
+    assert api.as_user(admin).get(CONSENT_ROUTE).get_json()['ack_lang'] == 'ru'
 
 
 def test_enable_unknown_language_is_recorded_as_english(api, seed):
@@ -291,9 +291,9 @@ def test_redfish_consent_enable_records_lang_and_audit(api, seed, monkeypatch):
                         lambda u, a, d=None, **k: audit.append((u, a, d)))
     admin = seed.user('root', role='admin', tenant_id='default')
     r = api.as_user(admin).post(RF_CONSENT_ROUTE, json={
-        'acknowledge': True, 'ack_version': bmc.REDFISH_CONSENT_VERSION, 'lang': 'de'})
-    assert r.status_code == 200 and r.get_json()['ack_lang'] == 'de'
-    assert any(a[1] == 'hardware_monitoring_redfish.enabled' and '[de]' in (a[2] or '') for a in audit)
+        'acknowledge': True, 'ack_version': bmc.REDFISH_CONSENT_VERSION, 'lang': 'ru'})
+    assert r.status_code == 200 and r.get_json()['ack_lang'] == 'ru'
+    assert any(a[1] == 'hardware_monitoring_redfish.enabled' and '[ru]' in (a[2] or '') for a in audit)
 
 
 def test_bmc_endpoint_requires_redfish_consent_403(api, seed):

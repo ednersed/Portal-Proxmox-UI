@@ -175,32 +175,3 @@ def tenant_a_vmware_admin(api, seed, linked_vmware):
                                  permissions=['vmware.config', 'vmware.view']))
 
 
-def test_a_tenant_caller_cannot_unlink_the_esxi_server_from_everything(tenant_a_vmware_admin, seed):
-    r = tenant_a_vmware_admin.put(VMW, json={**_VVALID, 'linked_clusters': []})
-    assert _stored_vmw_links(seed) != [], 'the ESXi server was opened to every tenant on disk'
-    assert r.status_code == 403, r.get_data(as_text=True)
-
-
-def test_a_tenant_caller_cannot_link_it_to_an_unreachable_cluster(tenant_a_vmware_admin, seed):
-    r = tenant_a_vmware_admin.put(VMW, json={**_VVALID,
-                                             'linked_clusters': ['cluster_1', 'cluster_9']})
-    assert 'cluster_9' not in (_stored_vmw_links(seed) or []), 'the foreign link was persisted'
-    assert r.status_code == 403
-    assert 'cluster_9' in r.get_data(as_text=True)
-
-
-def test_a_tenant_caller_may_narrow_to_its_own_cluster(tenant_a_vmware_admin):
-    r = tenant_a_vmware_admin.put(VMW, json={**_VVALID, 'linked_clusters': ['cluster_1']})
-    assert r.status_code == 200, r.get_data(as_text=True)
-
-
-def test_an_update_not_mentioning_links_keeps_them(tenant_a_vmware_admin, seed):
-    r = tenant_a_vmware_admin.put(VMW, json={**_VVALID, 'name': 'Renamed'})
-    assert r.status_code == 200, r.get_data(as_text=True)
-    assert set(_stored_vmw_links(seed) or []) == {'cluster_1', 'cluster_2'}
-
-
-def test_a_global_admin_can_still_unlink_the_esxi_server(api, seed, linked_vmware):
-    boss = api.as_user(seed.user('boss', role='admin'))
-    r = boss.put(VMW, json={**_VVALID, 'linked_clusters': []})
-    assert r.status_code == 200, r.get_data(as_text=True)

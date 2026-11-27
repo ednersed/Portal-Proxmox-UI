@@ -449,10 +449,11 @@ def test_apt_still_takes_the_modules_in_one(box, leader):
 @pytest.mark.parametrize('version, branch, image', [
     ('1.2.0', 'main', None),
     ('1.1.1', 'main', None),
-    ('1.2.0', 'Testing', 'ghcr.io/pegaprox/pegaprox-testing:latest'),
-    ('1.2.1', 'main', 'ghcr.io/pegaprox/pegaprox:1.2.1'),
-    ('1.3.0-rc1', 'main', 'ghcr.io/pegaprox/pegaprox:1.3.0-rc1'),
-    ('1.3.0', 'testing', 'ghcr.io/pegaprox/pegaprox-testing:latest'),
+    # Portal Proxmox UI: this fork's image (pegaprox/api/ha.py WITNESS_IMAGE)
+    ('1.2.0', 'Testing', 'ghcr.io/ednersed/portal-proxmox-ui:edge'),
+    ('1.2.1', 'main', 'ghcr.io/ednersed/portal-proxmox-ui:1.2.1'),
+    ('1.3.0-rc1', 'main', 'ghcr.io/ednersed/portal-proxmox-ui:1.3.0-rc1'),
+    ('1.3.0', 'testing', 'ghcr.io/ednersed/portal-proxmox-ui:edge'),
 ])
 def test_the_docker_line_names_an_image_whose_witness_command_runs_the_witness(monkeypatch, version, branch, image):
     import pegaprox.api.ha as ha_api

@@ -49,13 +49,8 @@ def _terminal():
 @pytest.mark.parametrize('key', KEYS)
 def test_every_new_string_is_in_every_language_once(key):
     found = len(re.findall(rf'^\s*{key}:', _read('web', 'src', 'translations.js'), re.M))
-    assert found == 10, f'{key} is in {found} of 10 language blocks - the UI would show the key'
+    assert found == 2, f'{key} is in {found} of 2 language blocks - the UI would show the key'
     assert f"t('{key}')" in _terminal()
-
-
-def test_the_german_block_keeps_its_flag():
-    tr = _read('web', 'src', 'translations.js')
-    assert tr.index('            de: {') < tr.index("nodeShellAddressFromServer: 'Ermittelt der Server'") < tr.index('            en: {')
 
 
 def test_one_terminal_and_no_fullscreen_copy():

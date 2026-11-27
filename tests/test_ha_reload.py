@@ -495,33 +495,6 @@ def _note_bodies(g, since=0):
             for frm, to, _method, path, body, _h in g.sent[since:] if path == CHANGED]
 
 
-def test_a_note_carries_the_etag_and_a_member_that_holds_it_pulls_nothing(grp, seed, monkeypatch):
-    """A write that changes nothing the members hold (the push inbox is per instance)
-    costs the leader one walk for the etag of the round, and no member a pull."""
-    from pegaprox.api.push import _ensure_inbox_table
-    g = grp
-    admin = _built(g, seed, 'bc')
-    _ensure_inbox_table()
-    held = g.state('b')['sync']['etag']
-    assert held and g.state('c')['sync']['etag'] == held
-    walks = _etag_walks(monkeypatch)
-    sent, before = len(g.sent), len(g.calls)
-    with g.at('a'):
-        assert admin.post('/api/push/inbox/clear', json={}).status_code == 200
-    assert _fire(g, ha.NUDGE_DELAY) == 1
-    # next to the etag, where the leader's configuration is at (tests/test_ha_orphans.py)
-    assert [(frm, to, body['etag']) for frm, to, body in _note_bodies(g, sent)] == [
-        ('a', 'b', held), ('a', 'c', held)]
-    assert len(walks) == 1 and g.pulls == [] and _snapshots(g, before) == []
-
-    # counterproof: a write that changes what they hold
-    with g.at('a'):
-        assert _group_write(admin).status_code in (200, 201)
-    assert _fire(g, ha.NUDGE_SPACING) == 1
-    assert g.pulls == ['b', 'c'] and _snapshots(g, before) == [('b', 'a'), ('c', 'a')]
-    assert g.state('b')['sync']['etag'] not in ('', None, held)
-
-
 def test_a_member_pulls_for_a_note_about_a_configuration_it_does_not_hold(grp, seed, monkeypatch):
     g = grp
     _built(g, seed, 'bc')
@@ -579,28 +552,25 @@ def test_under_a_run_of_writes_the_notes_are_spaced(grp, seed, monkeypatch):
 def test_consoles_on_the_leader_tell_nobody(grp, seed, monkeypatch):
     """Nothing a member holds changes, and a console over vnc-poll is a POST for every
     screen update."""
-    import pegaprox.api.plugins as plugins
     from test_ha_forward import _hook_lists, _concrete
     g = grp
     admin = _built(g, seed, 'bc')
     app = g.api.app
-    consoles = sorted(_hook_lists(app)['_STANDBY_CONSOLES'])
+    # Portal Proxmox UI: the consoles of the dropped modules (ESXi) are not served at all
+    served = {(m, r.rule) for r in app.url_map.iter_rules() for m in r.methods}
+    consoles = sorted(c for c in _hook_lists(app)['_STANDBY_CONSOLES'] if c in served)
     for method, rule in consoles:
         for r in app.url_map.iter_rules():
             if r.rule == rule and method in r.methods:
                 monkeypatch.setitem(app.view_functions, r.endpoint, lambda *a, **kw: {'ok': True})
-    monkeypatch.setitem(plugins._loaded_plugins, 'probe', types.SimpleNamespace())
-    monkeypatch.setitem(plugins._plugin_routes, 'probe', {'vm/console': lambda: {'ticket': 'x'},
-                                                          'record': lambda: {'written': True}})
     with g.at('a'):
         for method, rule in consoles:
             r = getattr(admin, method.lower())(_concrete(rule), json={})
             assert r.status_code == 200, (rule, r.data)
-        assert admin.post('/api/plugins/probe/api/vm/console', json={}).status_code == 200
     assert g.timers == []
-    # counterproof: another write of the same plugin tells them
+    # counterproof: a write tells them (Portal Proxmox UI: no plugins, a preference stands in)
     with g.at('a'):
-        assert admin.post('/api/plugins/probe/api/record', json={}).status_code == 200
+        assert admin.put('/api/user/preferences', json={'theme': 'nord'}).status_code == 200
     assert [(n, name) for n, _at, _fn, name in g.timers] == [('a', 'ha-nudge')]
 
 

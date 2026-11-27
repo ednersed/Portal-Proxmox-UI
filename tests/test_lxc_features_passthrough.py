@@ -267,20 +267,6 @@ def test_the_features_read_shows_what_runs_and_what_waits(api, admin):
     assert not pve.puts
 
 
-def test_nesting_alone_goes_through_the_token(api, admin):
-    pve = FakePVE(features='')
-    _manager(api, pve, user='root@pam', has_pw=False, minted=True)
-    r = admin.put(CT, json={'nesting': True})
-    assert r.status_code == 200, r.data
-    assert r.get_json()['changed'] is True and r.get_json()['pending'] is True
-    assert r.get_json()['root_login'] is False
-    (who, url, body), = pve.puts
-    assert who == 'session-token' and url.endswith('/nodes/pve1/lxc/101/config')
-    assert body == {'features': 'nesting=1', 'digest': 'd1'}
-    rows = _audit('vm.features_changed')
-    assert len(rows) == 1 and "'-' -> 'nesting=1'" in rows[0]['details']
-
-
 def test_a_root_only_flag_on_a_token_cluster_is_refused_with_the_reason(api, admin):
     pve = FakePVE(features='nesting=1')
     _manager(api, pve, **TOKEN_ONLY)

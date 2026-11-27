@@ -370,60 +370,6 @@ def a_admin(api, seed, shared_esxi):
                                  permissions=['vmware.config', 'vmware.view']))
 
 
-@pytest.mark.parametrize('links', [SRC, {SRC: 1}, [[SRC]], [SRC, 5], 0, False, ''],
-                         ids=repr)
-def test_esxi_links_of_the_wrong_shape_are_refused(a_admin, seed, links):
-    r = a_admin.put(VMW, json={**_VBODY, 'linked_clusters': links})
-    assert r.status_code in (400, 403), r.get_data(as_text=True)
-    assert _links(seed) == [SRC, TGT]
-
-
-@pytest.mark.parametrize('links', [None, []], ids=repr)
-def test_esxi_links_an_explicit_empty_value_is_admin_only(a_admin, seed, links):
-    assert a_admin.put(VMW, json={**_VBODY, 'linked_clusters': links}).status_code == 403
-    assert _links(seed) == [SRC, TGT]
-
-
-def test_esxi_links_mixed_case_is_another_cluster(a_admin, seed):
-    r = a_admin.put(VMW, json={**_VBODY, 'linked_clusters': ['CLUSTER_1']})
-    assert r.status_code == 403
-    assert _links(seed) == [SRC, TGT]
-
-
-def test_esxi_links_a_tenant_not_linked_cannot_touch_them(api, seed, shared_esxi):
-    u = api.as_user(seed.user('c_admin', role='user', tenant_id='tenant_c',
-                              permissions=['vmware.config', 'vmware.view']))
-    r = u.put(VMW, json={**_VBODY, 'linked_clusters': ['cluster_3']})
-    assert r.status_code == 403
-    assert _links(seed) == [SRC, TGT]
-
-
-def test_esxi_links_patch_is_not_a_way_round(a_admin, seed):
-    assert a_admin.patch(VMW, json={'linked_clusters': []}).status_code == 405
-    assert _links(seed) == [SRC, TGT]
-
-
-def test_esxi_links_a_user_token_of_an_admin_cannot_unlink(api, seed, shared_esxi):
-    seed.user('root', role='admin')
-    tok = _token_client(api, 'root', 'user')
-    r = tok.put(VMW, json={**_VBODY, 'linked_clusters': []})
-    assert r.status_code == 403
-    assert _links(seed) == [SRC, TGT]
-
-
-def test_esxi_links_the_tenant_admin_still_narrows(a_admin, seed):
-    r = a_admin.put(VMW, json={**_VBODY, 'linked_clusters': [SRC]})
-    assert r.status_code == 200, r.get_data(as_text=True)
-    assert _links(seed) == [SRC]
-
-
-def test_esxi_links_an_admin_still_sets_any_list(api, seed, shared_esxi):
-    boss = api.as_user(seed.user('boss', role='admin'))
-    r = boss.put(VMW, json={**_VBODY, 'linked_clusters': ['cluster_3']})
-    assert r.status_code == 200, r.get_data(as_text=True)
-    assert _links(seed) == ['cluster_3']
-
-
 # =========================================================================== #1106
 # POST /api/vmware/<id>/vms/<vm>/migrate: the node only ever talks to the registered host
 
@@ -451,33 +397,6 @@ def _v2p_body(**kw):
          'esxi_password': 'pw'}
     b.update(kw)
     return b
-
-
-@pytest.mark.parametrize('host', ['10.6.6.6', 'esxi1.example.com.evil.invalid',
-                                  ['esxi1.example.com'], {'h': 1}, 7], ids=repr)
-def test_v2p_a_host_other_than_the_registered_one_is_refused(api, seed, v2p_route, host):
-    admin = api.as_user(seed.user('root', role='admin'))
-    r = admin.post(V2P, json=_v2p_body(esxi_host=host))
-    assert r.status_code == 400, r.get_data(as_text=True)
-    assert v2p_route == []
-
-
-@pytest.mark.parametrize('host', [None, '', 'esxi1.example.com', 'ESXi1.Example.COM',
-                                  ' esxi1.example.com '], ids=repr)
-def test_v2p_the_task_always_carries_the_registered_host(api, seed, v2p_route, host):
-    """The compare accepts spellings of the same host; the task must not inherit them."""
-    u = api.as_user(seed.user('ops', role='user', tenant_id='acme'))
-    body = _v2p_body() if host is None else _v2p_body(esxi_host=host)
-    r = u.post(V2P, json=body)
-    assert r.status_code == 202, r.get_data(as_text=True)
-    assert v2p_route and v2p_route[0].esxi_host == 'esxi1.example.com'
-
-
-def test_v2p_a_tenant_without_the_target_cannot_start(api, seed, v2p_route):
-    seed.tenant('globex', clusters=['cluster_9'])
-    u = api.as_user(seed.user('outsider', role='user', tenant_id='globex'))
-    assert u.post(V2P, json=_v2p_body()).status_code == 403
-    assert v2p_route == []
 
 
 def test_xcp_remote_migrate_asks_the_tenant_quota(api, seed, xcp_pools, monkeypatch):

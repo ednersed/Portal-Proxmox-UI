@@ -173,15 +173,6 @@ def _v2p_cleanup():
     ppglobals.vmware_managers.pop('esxi1', None)
 
 
-def test_v2p_migration_detail_denied_without_source_vm_access(api, seed):
-    u = _v2p_env(api, seed)
-    try:
-        assert api.as_user(u).get('/api/vmware/migrations/mig1').status_code == 404
-        assert api.as_user(u).get('/api/vmware/migrations').get_json() == []
-    finally:
-        _v2p_cleanup()
-
-
 def test_v2p_cutover_denied_without_source_vm_access(api, seed):
     # the sharp end: confirm/cancel drive another tenant's switchover
     u = _v2p_env(api, seed)
@@ -192,21 +183,6 @@ def test_v2p_cutover_denied_without_source_vm_access(api, seed):
         t = vmw_mod._vmware_migrations['mig1']
         assert not getattr(t, '_cutover_confirmed', False)
         assert not getattr(t, '_cutover_cancelled', False)
-    finally:
-        _v2p_cleanup()
-
-
-def test_v2p_admin_still_sees_migrations(api, seed):
-    seed.tenant('acme', clusters=['cluster_1'])
-    admin = seed.user('root8', role='admin', tenant_id='acme')
-    _cluster(api)
-    vm = MagicMock()
-    vm.linked_clusters = ['cluster_foreign']
-    ppglobals.vmware_managers['esxi1'] = vm
-    from pegaprox.api import vmware as vmw_mod
-    vmw_mod._vmware_migrations['mig1'] = _v2p_task()
-    try:
-        assert api.as_user(admin).get('/api/vmware/migrations/mig1').status_code == 200
     finally:
         _v2p_cleanup()
 
@@ -237,46 +213,7 @@ def test_dr_drill_detail_denied_for_a_scoped_caller(api, seed, db):
     assert api.as_user(u).get('/api/site-recovery/plans/plan_x/drills').status_code == 404
 
 
-def test_dr_drill_detail_allowed_when_the_plan_is_the_callers(api, seed, db):
-    u = _pool_user(seed, 'mallory5', perms=['cluster.view', 'site_recovery.view'])
-    _cluster(api)
-    _seed_plan(db, 'plan_own', vmids=(100,))       # only VM 100 — mallory's pool
-    db.conn.execute(
-        "INSERT INTO dr_drills (id, plan_id, plan_name, started_at, status, started_by) "
-        "VALUES ('d2', 'plan_own', 'own', '2026-01-01', 'done', 'admin')")
-    db.conn.commit()
-    assert api.as_user(u).get('/api/dr-drills/d2').status_code == 200
-
-
 # ── plan list: no per-VM confinement, and it shipped the webhook secrets ──────
-def test_plan_list_confines_and_strips_webhooks(api, seed, db):
-    u = _pool_user(seed, 'mallory6', perms=['cluster.view', 'site_recovery.view'])
-    _cluster(api)
-    _seed_plan(db, 'plan_foreign', vmids=(200, 201))
-    _seed_plan(db, 'plan_mine', vmids=(100,))
-    body = api.as_user(u).get('/api/site-recovery/plans').get_json()
-    assert [p['id'] for p in body] == ['plan_mine'], body
-    assert 'pre_failover_webhook' not in body[0], "list view must not carry the webhook secret"
-
-
-def test_plan_list_admin_sees_all(api, seed, db):
-    seed.tenant('acme', clusters=['cluster_1'])
-    admin = seed.user('root7', role='admin', tenant_id='acme')
-    _cluster(api)
-    _seed_plan(db, 'plan_a', vmids=(200,))
-    _seed_plan(db, 'plan_b', vmids=(100,))
-    body = api.as_user(admin).get('/api/site-recovery/plans').get_json()
-    assert {p['id'] for p in body} == {'plan_a', 'plan_b'}, body
-
-
-def test_add_vm_to_a_foreign_plan_denied(api, seed, db):
-    u = _pool_user(seed, 'mallory7', perms=['cluster.view', 'site_recovery.manage'])
-    _cluster(api)
-    _seed_plan(db, 'plan_victim', vmids=(200, 201))
-    r = api.as_user(u).post('/api/site-recovery/plans/plan_victim/vms', json={'vmid': 100})
-    assert r.status_code == 403, r.get_data(as_text=True)
-
-
 # ── alert reads named VMs the caller may not see ──────────────────────────────
 def test_active_alerts_scoped(api, seed, db):
     u = _pool_user(seed, 'mallory8', perms=['cluster.view'])

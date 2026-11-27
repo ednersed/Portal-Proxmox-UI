@@ -1143,41 +1143,6 @@ def probe_plugin(monkeypatch):
     return hits
 
 
-def test_a_standby_shuts_the_plugin_proxy_for_every_method(ha_env, seed, probe_plugin):
-    admin = _admin(ha_env.api, seed)
-    _standby_of_active(ha_env)
-    for method in ('get', 'post', 'put', 'delete'):
-        r = getattr(admin, method)('/api/plugins/probe/api/generate-key')
-        assert r.status_code == 409, (method, r.status_code, r.data)
-        assert r.get_json()['code'] == 'HA_STANDBY'
-    # the cookie-only link on the plugins page, no Origin and no marker
-    r = ha_env.api.app.test_client().get('/api/plugins/probe/api/generate-key',
-                                         base_url='http://localhost',
-                                         headers={'Cookie': f'session_id={admin.session_id}'})
-    assert r.status_code == 409
-    assert probe_plugin == []
-    # the plugin management pages are not the proxy and still read
-    assert admin.get('/api/plugins').status_code == 200
-
-    # counterproof: anywhere else the same call reaches the plugin
-    for role, peer in (('standalone', None), ('active', _peer_record())):
-        _be(ha_env, role, peer=peer)
-        r = admin.get('/api/plugins/probe/api/generate-key')
-        assert r.status_code == 200, (role, r.data)
-    assert probe_plugin == ['GET', 'GET']
-
-
-def test_the_rule_the_block_matches_is_the_plugin_proxy(api):
-    from pegaprox.core import ha
-    rule = next(r for r in api.app.url_map.iter_rules() if r.endpoint == 'plugins.plugin_proxy')
-    assert ha.PLUGIN_PROXY_RULE == rule.rule
-    # and it is the one the block in app.py goes by
-    hook = next(f for f in api.app.before_request_funcs[None] if f.__name__ == 'refuse_writes_on_standby')
-    held = dict(zip(hook.__code__.co_freevars, (c.cell_contents for c in hook.__closure__)))
-    assert held['_PLUGIN_PROXY_RULE'] == rule.rule
-    assert held['_PLUGIN_CONSOLE_PATHS'] is ha.PLUGIN_CONSOLE_PATHS
-
-
 def _local_writes():
     """_STANDBY_LOCAL_WRITES as create_app holds it."""
     from pegaprox import app as app_mod
@@ -1192,7 +1157,10 @@ def _local_writes():
 def test_every_local_write_names_a_real_route(api):
     served = {(m, r.rule) for r in api.app.url_map.iter_rules() for m in r.methods}
     listed = _local_writes()
-    assert listed and listed <= served, listed - served
+    # Portal Proxmox UI: the list is upstream's, the routes of the dropped modules are not served
+    from pegaprox.api.removed import dropped_rules
+    gone = dropped_rules()
+    assert listed and {e for e in listed - served if e[1] not in gone} == set(), listed - served
     # the mixed settings form stays out
     assert not any(rule == '/api/settings/server' for _m, rule in listed)
     # and so does the console token: every caller of it opens a console (v2)
@@ -1404,49 +1372,10 @@ def _calls_in(nodes):
     return names
 
 
-def test_a_standby_boots_without_managers_and_acting_starters():
-    """main() cannot run in a test (it binds a port), so read it: everything that
-    rewrites run state sits behind the standby check, and the peer loop starts in
-    every role. The managers go by managers_wanted() since the live view, see
-    tests/test_ha_v2_managers.py."""
-    from pegaprox import app as app_mod
-    fn = ast.parse(inspect.getsource(app_mod.main)).body[0]
-    guarded = set()
-    for node in fn.body:
-        if isinstance(node, ast.If) and 'standby' in ast.unparse(node.test):
-            acting = node.orelse if ast.unparse(node.test) == 'standby' else node.body
-            guarded |= _calls_in(acting)
-    for starter in ('start_heartbeat', 'start_plugin_backgrounds'):
-        assert starter in guarded, starter
-    top_level = _calls_in([n for n in fn.body if not isinstance(n, ast.If)])
-    assert 'start_loop' in top_level
-    assert 'start_loop' not in guarded
-
-
 def _call_lines(fn, name):
     def callee(f):
         return getattr(f, 'attr', None) or getattr(f, 'id', None)
     return [n.lineno for n in ast.walk(fn) if isinstance(n, ast.Call) and callee(n.func) == name]
-
-
-def test_an_old_active_asks_its_peer_before_anything_can_act():
-    """A crashed active whose standby got promoted still reads "active" from its file.
-    main() asks the peer before create_app(), whose imports start the first loops, and
-    so before every manager and acting loop - and before it reads the role."""
-    from pegaprox import app as app_mod
-    fn = ast.parse(inspect.getsource(app_mod.main)).body[0]
-    boot = _call_lines(fn, 'check_peer_at_boot')
-    assert len(boot) == 1, 'main() asks the peer exactly once'
-    call = next(n for n in ast.walk(fn) if isinstance(n, ast.Call)
-                and getattr(n.func, 'attr', None) == 'check_peer_at_boot')
-    assert [(k.arg, getattr(k.value, 'value', None)) for k in call.keywords] == [('timeout', 5)]
-    for later in ('create_app', 'is_standby', 'managers_wanted', 'boot_pull', '_start_managers',
-                  'start_alert_thread', 'start_scheduler_thread', 'start_actions_scheduler',
-                  'start_password_expiry_thread', 'start_cross_cluster_lb_thread',
-                  'start_cross_cluster_replication_thread', 'start_heartbeat',
-                  'start_plugin_backgrounds', 'start_loop'):
-        lines = _call_lines(fn, later)
-        assert lines and boot[0] < min(lines), later
 
 
 def test_nothing_before_the_boot_check_starts_a_thread():

@@ -147,7 +147,7 @@ def test_an_ldap_login_with_the_group_sees_the_pool_and_may_do_what_it_grants(ap
     assert [p['poolid'] for p in jdoe.get(f'/api/clusters/{CID}/pools').get_json()] == ['pool_a']
     assert jdoe.post(_start(100), json={}).status_code == 200
     assert jdoe.post(_start(101), json={}).status_code == 403
-    assert jdoe.post(_start(102, 'lxc'), json={}).status_code == 403
+    assert jdoe.post(_start(102, 'lxc'), json={}).status_code == 404  # Portal Proxmox UI: containers are refused for all
     assert [c.args[1] for c in mgr.vm_action.call_args_list] == [100]
 
     # the user who is not in the group: nothing to see, nothing to start
@@ -187,7 +187,7 @@ def test_a_confined_tenant_stays_confined(api, seed, lab):
     jdoe = _sign_in(api, 'jdoe')
     assert _vmids(jdoe.get(RESOURCES)) == [100]
     assert jdoe.post(_start(100), json={}).status_code == 200
-    assert jdoe.post(_start(102, 'lxc'), json={}).status_code == 403
+    assert jdoe.post(_start(102, 'lxc'), json={}).status_code == 404  # Portal Proxmox UI: containers are refused for all
 
     jsmith = _sign_in(api, 'jsmith')
     assert jsmith.get(RESOURCES).status_code == 403
