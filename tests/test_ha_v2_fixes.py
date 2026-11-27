@@ -34,7 +34,7 @@ from test_ha_v2_managers import (  # noqa: F401  (env and registries are fixture
     _standby_with_managers, _active_meta, _recovery_fake,
 )
 from test_ha_api import (  # noqa: F401  (ha_env is a fixture)
-    ha_env, _admin, _standby_of_active, _active_with_standby,
+    ha_env, _standby_of_active, _active_with_standby,
 )
 
 
@@ -441,53 +441,6 @@ def test_a_scrape_runs_the_ceph_probe_only_where_this_instance_acts(which, ha_en
 
 
 # --- the cluster list with an ESXi host registered for XHM -----------------------------------
-
-def _esxi_host(**kw):
-    from pegaprox.core.esxi_cluster import ESXiClusterManager
-    vmw = types.SimpleNamespace(host='10.0.3.1', username='root', password='pw', ssl_verify=False,
-                                connected=True, name='Old farm', api_version='8.0', enabled=True,
-                                last_error=None)
-    vars(vmw).update(kw)
-    return vmw, ESXiClusterManager('esx1', vmw)
-
-
-@pytest.mark.parametrize('which', ['standby', 'active'])
-def test_the_cluster_list_shows_an_esxi_host(which, ha_env, seed):
-    (_standby_of_active if which == 'standby' else _active_with_standby)(ha_env)
-    vmw, esxi = _esxi_host()
-    g.cluster_managers['esx1'] = esxi
-    admin = _admin(ha_env.api, seed)
-
-    r = admin.get('/api/clusters')
-
-    assert r.status_code == 200, r.data[:300]
-    row = next(c for c in r.get_json() if c['id'] == 'esx1')
-    assert (row['name'], row['cluster_type'], row['connected'], row['host']) == \
-        ('Old farm', 'esxi', True, '10.0.3.1')
-    assert (row['ha_enabled'], row['auto_migrate'], row['fallback_hosts']) == (False, False, [])
-    # renamed in place (an HA sync does that to the VMware manager): the list follows
-    vmw.name, vmw.connected, vmw.last_error = 'New farm', False, 'Connection refused'
-    row = next(c for c in admin.get('/api/clusters').get_json() if c['id'] == 'esx1')
-    assert (row['name'], row['connected'], row['connection_error']) == \
-        ('New farm', False, 'Connection refused')
-
-
-def test_save_config_leaves_an_esxi_host_out_of_the_clusters_table(env):
-    """It lives in vmware_servers. A clusters row for it would come back at the next start
-    as a Proxmox manager aimed at the ESXi host."""
-    from pegaprox.core.config import save_config
-    from pegaprox.models.tasks import PegaProxConfig
-    _be('active')
-    _seed_all(env.db)
-    pve_cfg = PegaProxConfig(env.db.get_all_clusters()['pve1'])
-    pve_cfg.name = 'Lab renamed'
-    g.cluster_managers.update(pve1=types.SimpleNamespace(config=pve_cfg, cluster_type='proxmox'),
-                              esx1=_esxi_host()[1])
-
-    assert save_config() is True
-
-    rows = env.db.get_all_clusters()
-    assert 'esx1' not in rows and rows['pve1']['name'] == 'Lab renamed'
 
 
 def test_two_pulls_never_apply_side_by_side(monkeypatch):

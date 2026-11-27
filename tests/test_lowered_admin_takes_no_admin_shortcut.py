@@ -5,7 +5,7 @@ tenant_permissions is written by the directory group mappings, so "admin globall
 directory. has_permission and get_user_clusters have honoured the lowering since Aikido
 700487698; every other admin shortcut compared the stored role and let the account
 through: caller_is_scoped, user_can_access_vm, user_has_any_pool_access, get_user_vms,
-user_can_access_vmware_vm, the PBS gates, every roles=[ROLE_ADMIN] route (the scheduled
+the PBS gates, every roles=[ROLE_ADMIN] route (the scheduled
 tasks, which run start/stop/backup against any cluster's guests, among them) and the
 "global admin" checks of the user, tenant and role routes, which read
 request.session['role'], and creating or deleting a tenant asked no tenant question at
@@ -79,22 +79,11 @@ def test_a_lowered_admins_vm_list_follows_its_acls(db, seed, tenants):
     assert rbac.get_user_vms(u, OWN) == [100]
 
 
-def test_a_lowered_admin_reaches_no_foreign_esxi_guest(db, seed, tenants, monkeypatch):
-    class _Esxi:
-        linked_clusters = [FOREIGN]
-    monkeypatch.setitem(ppglobals.vmware_managers, 'esxi1', _Esxi())
-    assert rbac.user_can_access_vmware_vm(_lowered(seed), 'esxi1', 'vm-7') is False
-
-
-def test_an_ordinary_admin_keeps_every_shortcut(db, seed, tenants, monkeypatch):
-    class _Esxi:
-        linked_clusters = [FOREIGN]
-    monkeypatch.setitem(ppglobals.vmware_managers, 'esxi1', _Esxi())
+def test_an_ordinary_admin_keeps_every_shortcut(db, seed, tenants):
     u = seed.user('root', role='admin', tenant_id='acme')
     assert caller_is_scoped(u, FOREIGN) is False
     assert rbac.user_can_access_vm(u, FOREIGN, 100, 'vm.delete') is True
     assert rbac.get_user_vms(u, FOREIGN) is None
-    assert rbac.user_can_access_vmware_vm(u, 'esxi1', 'vm-7') is True
 
 
 def test_an_override_restating_admin_is_no_lowering(db, seed, tenants):

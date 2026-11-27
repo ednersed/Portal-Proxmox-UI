@@ -282,7 +282,7 @@ def _func(rel, qualname):
 # Verdicts:
 #   guard     the exit itself asks the guard: the function calls one of GUARD_HOOKS
 #   client    an exec on a paramiko client from a guarded factory (_ssh_connect of the
-#             PVE, PBS and XCP-ng managers, xhm._connect_ssh, secure_ssh_client)
+#             PVE, PBS and XCP-ng managers, secure_ssh_client)
 #   console   a console ticket, proxy or shell
 #   login     a login, or the check of one
 #   read      reads only
@@ -307,16 +307,6 @@ EXITS = {
     ('pegaprox/core/pbs.py', 'PBSManager.__init__', 'http-session'): (1, 'guard'),
     ('pegaprox/core/pbs.py', 'PBSManager._ssh_connect', 'ssh-paramiko'): (1, 'guard'),
     ('pegaprox/core/pbs.py', 'PBSManager._perform_update', 'ssh-exec'): (5, 'guard'),
-    # ESXi
-    ('pegaprox/core/vmware.py', 'VMwareManager.connect', 'http-direct'): (5, 'login'),
-    ('pegaprox/core/vmware.py', 'VMwareManager.api_get', 'http-direct'): (2, 'read'),
-    ('pegaprox/core/vmware.py', 'VMwareManager.api_post', 'http-guarded'): (2, 'guard'),
-    ('pegaprox/core/vmware.py', 'VMwareManager.api_delete', 'http-guarded'): (1, 'guard'),
-    ('pegaprox/core/vmware.py', 'VMwareManager._ping_session', 'http-direct'): (1, 'read'),
-    ('pegaprox/core/vmware.py', 'VMwareManager._connect_soap', 'soap'): (1, 'guard'),
-    ('pegaprox/core/vmware.py', 'VMwareManager._connect_soap', 'socket'): (1, 'read'),
-    # a SOAP login and its logout, nothing else
-    ('pegaprox/api/vmware.py', 'diagnose_vmware_connection', 'soap'): (1, 'login'),
     # XCP-ng
     ('pegaprox/core/xcpng.py', 'XcpngManager.connect', 'xapi'): (1, 'guard'),
     ('pegaprox/core/xcpng.py', 'XcpngManager.remote_migrate_vm', 'xapi'): (1, 'guard'),
@@ -327,13 +317,10 @@ EXITS = {
     # the HTTP side of XAPI: RRD reads, and uploads into an SR
     ('pegaprox/core/xcpng.py', 'XcpngManager._rrd_fetch', 'http-direct'): (1, 'read'),
     ('pegaprox/core/xcpng.py', 'XcpngManager.upload_to_storage', 'http-guarded'): (1, 'guard'),
-    ('pegaprox/core/xhm.py', '_run_esxi_to_xcpng', 'http-guarded'): (1, 'guard'),
-    ('pegaprox/core/xhm.py', '_run_pve_to_xcpng', 'http-guarded'): (1, 'guard'),
     # the way out of the calls above: a session of one call, asked before the send and
     # once its connection is up (requests.request itself outside an automatic group)
     ('pegaprox/core/ha_transport.py', 'http', 'http-direct'): (1, 'guard'),
     ('pegaprox/core/ha_transport.py', 'http', 'http-session'): (1, 'guard'),
-    ('pegaprox/core/xhm.py', '_run_xcpng_to_pve', 'http-direct'): (1, 'read'),
     # PBS: the probes of a route that adds one
     ('pegaprox/api/pbs.py', 'probe_pbs_fingerprint', 'socket'): (1, 'read'),
     ('pegaprox/api/pbs.py', 'auto_attach_pbs_to_clusters', 'socket'): (1, 'read'),
@@ -363,13 +350,6 @@ EXITS = {
     ('pegaprox/core/manager.py', 'PegaProxManager._ha_get_node_ip', 'socket'): (1, 'read'),
     ('pegaprox/core/manager.py', 'PegaProxManager._ha_ping_host', 'socket'): (1, 'read'),
     ('pegaprox/utils/ssh.py', '_ssh_exec._make_sock', 'socket'): (1, 'guard'),
-    ('pegaprox/core/xhm.py', '_connect_ssh', 'ssh-paramiko'): (3, 'guard'),
-    ('pegaprox/core/xhm.py', '_run_xcpng_to_pve', 'ssh-exec'): (3, 'client'),
-    ('pegaprox/core/xhm.py', '_run_pve_to_xcpng', 'ssh-exec'): (2, 'client'),
-    ('pegaprox/core/xhm.py', '_run_esxi_to_pve', 'ssh-exec'): (15, 'client'),
-    ('pegaprox/core/xhm.py', '_ssh_cleanup', 'ssh-exec'): (1, 'client'),
-    ('pegaprox/core/xhm.py', '_free_partial', 'ssh-exec'): (1, 'client'),
-    ('pegaprox/core/xhm.py', '_run_esxi_to_xcpng', 'subprocess'): (2, 'local'),
     ('pegaprox/core/incremental_repl.py', '_relay_pipe', 'ssh-exec'): (2, 'client'),
     ('pegaprox/core/incremental_repl.py', '_relay_pipe._slurp', 'ssh-exec'): (1, 'client'),
     ('pegaprox/core/incremental_repl.py', 'rbd_snap_exists', 'ssh-exec'): (1, 'client'),
@@ -533,10 +513,11 @@ def test_the_inventory_counts_what_the_report_says():
     # Portal Proxmox UI: less the sponsor image of the About tab and one CDN pull of
     # download_static_files, both gone from this fork, and the web push sender and the
     # two calls of the bundled plugins (client portal snapshots, ntfy), and the failover
-    # webhook of site recovery, removed with them
-    assert sum(n for n, _v in EXITS.values()) == 255 and len(EXITS) == 153
-    assert len({(f, q) for f, q, _k in EXITS}) == 138
-    assert by['guard'] == 45 and by['client'] == 87
+    # webhook of site recovery, removed with them, and every exit of the VMware/ESXi
+    # client, the V2P migrator and the cross-hypervisor moves (XHM)
+    assert sum(n for n, _v in EXITS.values()) == 211 and len(EXITS) == 135
+    assert len({(f, q) for f, q, _k in EXITS}) == 124
+    assert by['guard'] == 36 and by['client'] == 65
 
 
 @pytest.mark.parametrize('key', sorted(k for k, v in EXITS.items() if v[1] == 'guard'),
@@ -561,7 +542,6 @@ CLIENT_FACTORIES = (
     ('pegaprox/core/manager.py', 'PegaProxManager._ssh_connect'),
     ('pegaprox/core/pbs.py', 'PBSManager._ssh_connect'),
     ('pegaprox/core/xcpng.py', 'XcpngManager._ssh_connect'),
-    ('pegaprox/core/xhm.py', '_connect_ssh'),
     ('pegaprox/utils/ssh_security.py', 'secure_ssh_client'),
 )
 
@@ -794,15 +774,12 @@ AUTOMATIONS = {
     # the lease loop, the etag tick and when_active (the deferred boot gates)
     ('pegaprox/core/ha.py', '_lease_spawn'): (1, 'lease'),
     ('pegaprox/api/vms.py', 'cross_cluster_migrate_api'): (1, 'job'),
-    ('pegaprox/api/vmware.py', 'start_vmware_migration'): (1, 'job'),
     # a guest of an ESXi bulk run, started as the single route starts one
-    ('pegaprox/api/vmware.py', '_bulk_start_item'): (1, 'job'),
-    ('pegaprox/api/xhm.py', 'xhm_start'): (1, 'job'),
     ('pegaprox/app.py', 'main'): (3, 'local'),
     # the batch restore runs its restores in ha.as_job, like the server-side bulk migration
     ('pegaprox/core/batch_restore.py', 'launch'): (1, 'job'),
     ('pegaprox/background/alerts.py', 'start_alert_thread'): (1, 'read'),
-    ('pegaprox/background/broadcast.py', 'broadcast_resources_loop'): (4, 'read'),
+    ('pegaprox/background/broadcast.py', 'broadcast_resources_loop'): (1, 'read'),
     ('pegaprox/background/broadcast.py', 'start_broadcast_thread'): (1, 'read'),
     ('pegaprox/background/cross_cluster_lb.py', 'run_cross_cluster_balance_check'): (1, 'job'),
     ('pegaprox/background/cross_cluster_lb.py', 'start_cross_cluster_lb_thread'): (1, 'confirm'),
@@ -824,7 +801,6 @@ AUTOMATIONS = {
     # a bulk migration of a user, one guest after another (#952)
     ('pegaprox/core/bulk_migrate.py', 'launch'): (1, 'job'),
     # and the ESXi bulk run, a few guests of one ESXi server at a time
-    ('pegaprox/core/esxi_bulk.py', 'launch'): (1, 'job'),
     # one SSH login per node after a cluster was added, `sudo -n true` at most (#1136)
     ('pegaprox/core/node_creds.py', 'check_in_background'): (1, 'read'),
     ('pegaprox/core/ha.py', '_later'): (1, 'lease'),
@@ -854,11 +830,8 @@ AUTOMATIONS = {
     # the deadline of one SSH command: it closes that channel of this process, nothing
     # is sent to anyone
     ('pegaprox/core/qnetd.py', '_exec_bounded'): (1, 'local'),
-    ('pegaprox/core/v2p.py', '_ssh_pipe_transfer'): (1, 'read'),
     # verify=full: the md5 of the ESXi source file and of the node's copy side by side; the
     # node side runs on ha.carry, with the mark of the job it checks for
-    ('pegaprox/core/v2p.py', '_full_check_disk'): (2, 'read'),
-    ('pegaprox/core/vmware.py', 'load_vmware_servers'): (1, 'read'),
     ('pegaprox/core/xcpng.py', 'XcpngManager.start'): (1, 'confirm'),
     ('pegaprox/core/xcpng.py', 'XcpngManager.start_node_update'): (1, 'job'),
     # the thread fallback and the greenlets of a fan-out with a whole deadline, both on the carried tasks
@@ -1205,11 +1178,6 @@ READ_SITES = [
     ('pegaprox/utils/vnc_grab.py', 'screendump_to_png', {'_pve_node_exec': 1}),
     # the login check of a cluster just added: a login and `sudo -n true` per node (#1136)
     ('pegaprox/core/node_creds.py', 'check_in_background.run', {'run_check': 1}),
-    # the progress of an ESXi import: stat, lvs and the dd log of the target volume, from
-    # a plain thread of the import job
-    ('pegaprox/core/v2p.py', '_monitor_disk_write.probe', {'_pve_node_exec': 1}),
-    # verify=full of an ESXi import: stat and block md5s of the source file on ESXi
-    ('pegaprox/core/v2p.py', '_full_check_disk._esxi_side', {'_ssh_exec': 1}),
     # the background status of the QNetd hosts (version, status, ca of the helper over SSH
     # for an ssh host): plain threads of the alert loop, refused unasked in an automatic group
     ('pegaprox/core/qnetd.py', 'kick_refresh.work', {'run_per_node': 1}),

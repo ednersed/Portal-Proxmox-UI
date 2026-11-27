@@ -265,41 +265,6 @@ def test_the_content_sync_still_uses_an_account_password():
     assert any('sshpass -e' in c for c in cmds)
 
 
-def test_the_migration_ssh_offers_nothing_when_there_is_no_password(monkeypatch):
-    """core/xhm.py: the key is passed as a path it never is, so on a token cluster the
-    migration went straight to keyboard-interactive and password auth with the secret.
-    It gets '' from ssh_password_for now (test_the_rule) and must not send even that."""
-    paramiko = pytest.importorskip('paramiko')
-    from pegaprox.core import xhm
-    tried = []
-
-    class _Transport:
-        def __init__(self, *a, **k):
-            tried.append(('transport', a))
-
-        def connect(self):
-            raise paramiko.SSHException('stub')
-
-        def close(self):
-            pass
-
-    class _SSHClient(paramiko.SSHClient):
-        def connect(self, *a, **kw):
-            tried.append(('connect', kw.get('password')))
-            raise paramiko.AuthenticationException('stub')
-
-    monkeypatch.setattr(paramiko, 'Transport', _Transport)
-    monkeypatch.setattr(paramiko, 'SSHClient', _SSHClient)
-
-    with pytest.raises(Exception):
-        xhm._connect_ssh('10.0.0.7', 'root', '', key_path=KEY_TEXT)
-    assert tried == [], f'something was offered to sshd: {tried}'
-
-    with pytest.raises(paramiko.AuthenticationException):
-        xhm._connect_ssh('10.0.0.7', 'root', ACCOUNT_SIDE, key_path=KEY_TEXT)
-    assert ('connect', ACCOUNT_SIDE) in tried
-
-
 # ------------------------------------------------------------------ the rule itself
 
 @pytest.mark.parametrize('cfg,expected', [
@@ -352,7 +317,7 @@ _PASSWORD_SLOTS = {'password', 'SSHPASS'}
 # pass_ that is not a PVE cluster's: XenAPI logs in with a real account password, and the
 # ESXi side of a migration carries the ESXi host's own password
 _OTHER_HYPERVISOR_FILES = {'pegaprox/core/xcpng.py'}
-_OTHER_HYPERVISOR_NAMES = {('pegaprox/core/xhm.py', 'esxi_pass')}
+_OTHER_HYPERVISOR_NAMES = set()
 
 
 def _reads_pass(node):

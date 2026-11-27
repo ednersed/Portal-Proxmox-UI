@@ -74,14 +74,6 @@ def test_scoped_caller_cannot_write_storage_definitions(api, seed):
         '/api/clusters/cluster_1/datacenter/storage/local').status_code == 403
 
 
-def test_scoped_caller_cannot_connect_an_esxi_host(api, seed):
-    u = _scoped(seed, 'esximal', ['cluster.admin', 'cluster.view'])
-    _cluster(api)
-    r = api.as_user(u).post('/api/clusters/cluster_1/esxi-hosts',
-                            json={'host': 'h', 'user': 'u', 'password': 'p'})
-    assert r.status_code == 403, r.get_data(as_text=True)
-
-
 def test_owning_operator_keeps_the_infrastructure_routes(api, seed):
     # the guard must fire on confinement, not on the permission
     from pegaprox.api.helpers import require_unconfined

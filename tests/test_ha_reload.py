@@ -2,7 +2,7 @@
 
 A standby with the live view used to restart once a sync had changed how one of its
 managers connects, and every start ends every session. Now it reloads, in this
-process, only the managers the change is about: a cluster, PBS or ESXi server added on
+process, only the managers the change is about: a cluster or PBS server added on
 the leader is started here read-only, one removed is stopped and dropped, one whose
 connection changed is stopped and built again. The process still restarts for a
 switched live view and for a new role, and for nothing else.
@@ -31,7 +31,7 @@ from test_ha_members import group, _built, _post, _send, _sync, IDS  # noqa: F40
 from test_ha_signed_peers import _sign_as
 from test_ha_api import _admin, _local_user, _audit, ADMIN_PW
 from test_ha_v2_managers import (  # noqa: F401  (env and registries are fixtures)
-    env, registries, _be, _seed_all, _seed_cluster, _seed_pbs, _seed_esxi, _started, _update,
+    env, registries, _be, _seed_all, _seed_cluster, _seed_pbs, _started, _update,
 )
 from test_ha_v2_managers import _sync as _v2_sync
 
@@ -48,7 +48,6 @@ def _stand_ins(monkeypatch, events):
     to it in `events`: ('built' | 'started' | 'stopped', id, host)."""
     import pegaprox.core.manager as mgrmod
     import pegaprox.core.pbs as pbsmod
-    import pegaprox.core.vmware as vmwmod
     import pegaprox.core.xcpng as xcpmod
 
     class Cluster:
@@ -70,7 +69,7 @@ def _stand_ins(monkeypatch, events):
         cluster_type = 'xcpng'
 
     class Server:
-        """A PBS or ESXi server: built from the row, connects, has no loop to stop."""
+        """A PBS server: built from the row, connects, has no loop to stop."""
 
         def __init__(self, sid, config):
             self.id, self.connected = sid, False
@@ -85,7 +84,6 @@ def _stand_ins(monkeypatch, events):
     monkeypatch.setattr(mgrmod, 'PegaProxManager', Cluster)
     monkeypatch.setattr(xcpmod, 'XcpngManager', Pool)
     monkeypatch.setattr(pbsmod, 'PBSManager', Server)
-    monkeypatch.setattr(vmwmod, 'VMwareManager', Server)
 
 
 # --- the group ----------------------------------------------------------------------------
@@ -140,8 +138,7 @@ def _started_on(g, n):
 
 def _live_standby(g, seed, db):
     """a leads, b follows it with the live view on and its managers running: a Proxmox
-    cluster, an XCP-ng pool, a PBS server and an ESXi host, which XHM lists as a
-    cluster too."""
+    cluster, an XCP-ng pool and a PBS server."""
     admin = _built(g, seed, 'b')
     _seed_all(db)
     assert _sync(g, admin, 'b') == 'applied'
@@ -182,8 +179,7 @@ def test_a_changed_connection_rebuilds_that_one_manager_and_signs_nobody_out(
     admin = _live_standby(g, seed, db)
     sid = _signed_in(g, 'b', db, tmp_path, monkeypatch)
     pve, pool = gl.cluster_managers['pve1'], gl.cluster_managers['xcp1']
-    pbs, esx = gl.pbs_managers['pbs1'], gl.vmware_managers['esx1']
-    wrapper = gl.cluster_managers['esx1']
+    pbs = gl.pbs_managers['pbs1']
 
     _update(db, 'clusters', 'pve1', host='10.0.0.9')
     assert _sync(g, admin, 'b') == 'applied'
@@ -199,8 +195,7 @@ def test_a_changed_connection_rebuilds_that_one_manager_and_signs_nobody_out(
     assert new is not pve and new.running and not pve.running
     # everything else is the object it was, still running
     assert gl.cluster_managers['xcp1'] is pool and pool.running
-    assert gl.pbs_managers['pbs1'] is pbs and gl.vmware_managers['esx1'] is esx
-    assert gl.cluster_managers['esx1'] is wrapper
+    assert gl.pbs_managers['pbs1'] is pbs
     # no restart, and the user who signed in on the standby still is
     assert _config_restarts(g) == []
     assert _still_signed_in(g, 'b', sid)
@@ -221,45 +216,24 @@ def test_added_and_removed_servers_come_and_go_in_place(grp, seed, db, tmp_path,
 
     _seed_cluster(db, 'pve2', host='10.0.5.1')
     _seed_pbs(db, 'pbs2', host='10.0.2.5')
-    _seed_esxi(db, 'esx2', host='10.0.3.5')
     db.conn.execute("DELETE FROM clusters WHERE id = 'xcp1'")
     db.conn.execute("DELETE FROM pbs_servers WHERE id = 'pbs1'")
-    db.conn.execute("DELETE FROM vmware_servers WHERE id = 'esx1'")
     db.conn.commit()
     assert _sync(g, admin, 'b') == 'applied'
     assert _fire(g, ha.RELOAD_SETTLE + 1) == 1
 
     assert _status(g, 'b')['sync']['last_reload']['reason'] == (
-        '1 cluster added, 1 cluster removed, 1 PBS server added, 1 PBS server removed, '
-        '1 ESXi server added, 1 ESXi server removed')
+        '1 cluster added, 1 cluster removed, 1 PBS server added, 1 PBS server removed')
     # the new ones built and started, the pool stopped, the unchanged cluster left alone
     assert ('stopped', 'xcp1', '10.0.1.1') in g.events
     assert {e for e in g.events if e[0] == 'built'} == {
-        ('built', 'pve2', '10.0.5.1'), ('built', 'pbs2', '10.0.2.5'), ('built', 'esx2', '10.0.3.5')}
+        ('built', 'pve2', '10.0.5.1'), ('built', 'pbs2', '10.0.2.5')}
     assert ('started', 'pve2', '10.0.5.1') in g.events
     assert not any(e[1] == 'pve1' for e in g.events)
     assert gl.cluster_managers['pve1'] is pve and pve.running and not pool.running
-    # the ESXi host that left takes its XHM entry among the clusters with it
-    assert set(gl.cluster_managers) == {'pve1', 'pve2', 'esx2'}
-    assert gl.cluster_managers['esx2'].cluster_type == 'esxi'
-    assert gl.cluster_managers['esx2']._vmware is gl.vmware_managers['esx2']
+    assert set(gl.cluster_managers) == {'pve1', 'pve2'}
     assert set(gl.pbs_managers) == {'pbs2'} and gl.pbs_managers['pbs2'].connected
-    assert set(gl.vmware_managers) == {'esx2'}
     assert _config_restarts(g) == [] and _still_signed_in(g, 'b', sid)
-
-
-def test_an_esxi_host_that_turns_into_a_vcenter_leaves_the_cluster_list(grp, seed, db):
-    """Its XHM entry among the clusters goes with the old manager: the new one is built
-    from the row, and a vCenter is no ESXi host."""
-    g = grp
-    admin = _live_standby(g, seed, db)
-    old = gl.vmware_managers['esx1']
-    _update(db, 'vmware_servers', 'esx1', server_type='vcenter')
-    assert _sync(g, admin, 'b') == 'applied'
-    assert _fire(g, ha.RELOAD_SETTLE + 1) == 1
-    assert gl.vmware_managers['esx1'] is not old
-    assert gl.vmware_managers['esx1'].server_type == 'vcenter'
-    assert 'esx1' not in gl.cluster_managers
 
 
 def test_a_burst_of_changes_is_one_reload(grp, seed, db):

@@ -4,8 +4,6 @@
 #   * "the twin route forgot the gate" again — DR drills vs site-recovery plans, V2P vs XHM,
 #     backup-job delete vs create, alert reads vs the alert list.
 import time
-import types
-from unittest.mock import MagicMock
 
 import pegaprox.globals as ppglobals
 import pegaprox.utils.rbac as rbac
@@ -142,49 +140,6 @@ def test_token_may_carry_a_custom_role_within_the_owners_perms(seed, monkeypatch
                         lambda: {'global': {'readonly': {'permissions': ['vm.view']}}, 'tenants': {}})
     res = create_api_token('bob2', 'ci', role='readonly')
     assert res.get('success'), res
-
-
-# ── V2P migrations: cluster reach was the whole gate (XHM's twin has more) ────
-def _v2p_task(vmware_id='esxi1', vm_id='vm-999', target='cluster_1'):
-    t = types.SimpleNamespace(vmware_id=vmware_id, vm_id=vm_id, target_cluster=target,
-                              vm_name='finance-01', phase='awaiting_confirmation')
-    t.to_dict = lambda: {'id': 'mig1', 'vm_name': 'finance-01', 'vmware_id': vmware_id,
-                         'vm_id': vm_id, 'phase': 'awaiting_confirmation'}
-    return t
-
-
-def _v2p_env(api, seed):
-    """mallory reaches the target cluster but has no grant on the ESXi server's VMs."""
-    seed.tenant('tenant_x', clusters=['cluster_1'])
-    u = seed.user('mallory3', role='user', tenant_id='tenant_x',
-                  permissions=['cluster.view', 'vmware.vm.migrate'])
-    _cluster(api)
-    vm = MagicMock()
-    vm.linked_clusters = ['cluster_foreign']      # the ESXi server belongs to another tenant
-    ppglobals.vmware_managers['esxi1'] = vm
-    from pegaprox.api import vmware as vmw_mod
-    vmw_mod._vmware_migrations['mig1'] = _v2p_task()
-    return u
-
-
-def _v2p_cleanup():
-    from pegaprox.api import vmware as vmw_mod
-    vmw_mod._vmware_migrations.pop('mig1', None)
-    ppglobals.vmware_managers.pop('esxi1', None)
-
-
-def test_v2p_cutover_denied_without_source_vm_access(api, seed):
-    # the sharp end: confirm/cancel drive another tenant's switchover
-    u = _v2p_env(api, seed)
-    try:
-        assert api.as_user(u).post('/api/vmware/migrations/mig1/confirm-cutover').status_code == 404
-        assert api.as_user(u).post('/api/vmware/migrations/mig1/cancel-cutover').status_code == 404
-        from pegaprox.api import vmware as vmw_mod
-        t = vmw_mod._vmware_migrations['mig1']
-        assert not getattr(t, '_cutover_confirmed', False)
-        assert not getattr(t, '_cutover_cancelled', False)
-    finally:
-        _v2p_cleanup()
 
 
 # ── DR drills were a read path around the plan's per-VM gate ──────────────────
@@ -324,45 +279,3 @@ def _drain_sse(q):
     return out
 
 
-def test_xhm_frame_not_broadcast_to_everyone(api, seed, db):
-    from pegaprox.utils.realtime import broadcast_sse
-    # the stream mirrors the REST gate exactly: _xhm_reachable asks for vm.migrate, so this
-    # pool grant carries it — otherwise she legitimately can't see the migration either way
-    seed.tenant('tenant_x', clusters=['cluster_1'])
-    seed.user('mallory11', role='viewer', tenant_id='tenant_x', permissions=['cluster.view'])
-    seed.pool('cluster_1', 'pool_1', 'mallory11', ['pool.view', 'vm.view', 'vm.migrate'])
-    _seed_pool_membership('cluster_1', {100: ('qemu', 'pool_1')})
-    seed.user('rootsse', role='admin', tenant_id='acme')
-    _cluster(api)
-    ppglobals._xhm_migrations['x1'] = types.SimpleNamespace(
-        source_cluster='cluster_1', source_vmid=300, vm_name='finance-db')
-    mq, mcid = _register_sse('mallory11', False, ['cluster_1'])
-    aq, acid = _register_sse('rootsse', True)
-    try:
-        broadcast_sse('xhm_migration', {'id': 'x1', 'vm_name': 'finance-db', 'phase': 'copy'})
-        assert _drain_sse(mq) == [], "a pool user must not see a foreign VM's migration frame"
-        assert len(_drain_sse(aq)) == 1, "admin still sees it"
-        # ...and their own VM's migration still reaches them
-        ppglobals._xhm_migrations['x2'] = types.SimpleNamespace(
-            source_cluster='cluster_1', source_vmid=100, vm_name='mine')
-        broadcast_sse('xhm_migration', {'id': 'x2', 'vm_name': 'mine', 'phase': 'copy'})
-        assert len(_drain_sse(mq)) == 1
-    finally:
-        ppglobals._xhm_migrations.pop('x1', None)
-        ppglobals._xhm_migrations.pop('x2', None)
-        with ppglobals.sse_clients_lock:
-            ppglobals.sse_clients.pop(mcid, None)
-            ppglobals.sse_clients.pop(acid, None)
-
-
-def test_unresolvable_migration_frame_fails_closed(api, seed):
-    from pegaprox.utils.realtime import broadcast_sse
-    _pool_user(seed, 'mallory13')
-    _cluster(api)
-    mq, mcid = _register_sse('mallory13', False, ['cluster_1'])
-    try:
-        broadcast_sse('vmware_migration_log', {'id': 'gone', 'line': 'esxi-host-01 datastore ds1'})
-        assert _drain_sse(mq) == [], "a frame we cannot resolve must not be delivered to a non-admin"
-    finally:
-        with ppglobals.sse_clients_lock:
-            ppglobals.sse_clients.pop(mcid, None)

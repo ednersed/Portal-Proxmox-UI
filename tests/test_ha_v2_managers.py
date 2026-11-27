@@ -1,6 +1,6 @@
 """The live view of a warm standby (#625, stage two): its managers run and only read.
 
-A standby with the live view on starts its cluster, PBS and ESXi managers like an
+A standby with the live view on starts its cluster and PBS managers like an
 active instance, so the UI shows the clusters as they are. Everything in them that
 would act asks ha.is_active() and holds back. What that needs, tested here:
 
@@ -102,7 +102,7 @@ def _switch_role(role):
 def registries():
     """The manager registries every route and loop imports by reference: emptied for
     the test and given back afterwards, the same dict objects throughout."""
-    saved = [(reg, dict(reg)) for reg in (g.cluster_managers, g.pbs_managers, g.vmware_managers)]
+    saved = [(reg, dict(reg)) for reg in (g.cluster_managers, g.pbs_managers)]
     for reg, _ in saved:
         reg.clear()
     yield g
@@ -181,14 +181,6 @@ def _seed_pbs(db, pid='pbs1', **over):
                ssh_user='', ssh_port=22, ssh_key_encrypted='', updated_at='2026-09-01')
     row.update(over)
     _insert(db, 'pbs_servers', **row)
-
-
-def _seed_esxi(db, vid='esx1', **over):
-    row = dict(id=vid, name='Old farm', host='10.0.3.1', port=443, username='root',
-               pass_encrypted=db._encrypt('pw'), server_type='esxi', ssl_verify=0, enabled=1,
-               linked_clusters='[]', notes='', updated_at='2026-09-01')
-    row.update(over)
-    _insert(db, 'vmware_servers', **row)
 
 
 def _update(db, table, rid, **cols):
@@ -288,7 +280,6 @@ def _seed_all(db):
     _seed_cluster(db, 'xcp1', name='Pool', host='10.0.1.1', user='root', cluster_type='xcpng')
     _seed_pbs(db)
     _seed_pbs(db, 'pbs-off', host='10.0.2.9', enabled=0)
-    _seed_esxi(db)
 
 
 IDENTITY_CHANGES = [
@@ -321,13 +312,6 @@ IDENTITY_CHANGES = [
                  id='pbs-ssh-key'),
     pytest.param(lambda db: _update(db, 'pbs_servers', 'pbs1', enabled=0), id='pbs-disabled'),
     pytest.param(lambda db: _update(db, 'pbs_servers', 'pbs-off', enabled=1), id='pbs-enabled'),
-    pytest.param(lambda db: _update(db, 'vmware_servers', 'esx1', host='10.0.3.2'), id='esxi-host'),
-    pytest.param(lambda db: _update(db, 'vmware_servers', 'esx1', username='admin'), id='esxi-user'),
-    pytest.param(lambda db: _update(db, 'vmware_servers', 'esx1', pass_encrypted=db._encrypt('y')),
-                 id='esxi-password'),
-    pytest.param(lambda db: _update(db, 'vmware_servers', 'esx1', server_type='vcenter'),
-                 id='esxi-type'),
-    pytest.param(lambda db: _update(db, 'vmware_servers', 'esx1', enabled=0), id='esxi-disabled'),
 ]
 
 CHURN = [
@@ -354,8 +338,6 @@ CHURN = [
                  id='pbs-password-resealed'),
     pytest.param(lambda db: _update(db, 'pbs_servers', 'pbs-off', host='10.0.2.10'),
                  id='disabled-pbs-edited'),
-    pytest.param(lambda db: _update(db, 'vmware_servers', 'esx1', name='Farm', notes='n',
-                                    linked_clusters='["pve1"]'), id='esxi-display'),
 ]
 
 
@@ -445,11 +427,12 @@ def test_the_reason_names_kinds_and_counts(env):
     def change():
         _seed_cluster(env.db, 'pve2', host='10.0.5.1')
         _update(env.db, 'pbs_servers', 'pbs1', host='10.0.2.2')
-        env.db.conn.execute("DELETE FROM vmware_servers WHERE id = 'esx1'")
+        env.db.conn.execute("DELETE FROM pbs_servers WHERE id = 'pbs-off'")
         env.db.conn.commit()
     assert _sync(env, change) == 'applied'
+    # pbs-off is disabled: no manager of it ran, so its row going is no change
     assert ha.public_status()['sync']['reload_pending']['reason'] == \
-        '1 cluster added, 1 PBS server changed, 1 ESXi server removed'
+        '1 cluster added, 1 PBS server changed'
 
 
 def test_a_reload_does_not_wait_for_the_process_to_have_run_a_while(env):
@@ -638,12 +621,9 @@ def _fake_managers(env):
     xcp = types.SimpleNamespace(config=PegaProxConfig(rows['xcp1']), cluster_type='xcpng',
                                 stop=lambda: stops.append('xcp1'))
     pbs = types.SimpleNamespace(name='Backup', notes='', linked_clusters=[], host='10.0.2.1')
-    esx = types.SimpleNamespace(name='Old farm', notes='', linked_clusters=[], host='10.0.3.1')
-    wrapper = types.SimpleNamespace(config=types.SimpleNamespace(host='10.0.3.1'), cluster_type='esxi')
-    g.cluster_managers.update(pve1=pve, xcp1=xcp, esx1=wrapper)
+    g.cluster_managers.update(pve1=pve, xcp1=xcp)
     g.pbs_managers['pbs1'] = pbs
-    g.vmware_managers['esx1'] = esx
-    return types.SimpleNamespace(pve=pve, xcp=xcp, pbs=pbs, esx=esx, wrapper=wrapper, stops=stops)
+    return types.SimpleNamespace(pve=pve, xcp=xcp, pbs=pbs, stops=stops)
 
 
 def test_a_sync_hands_the_managers_what_they_read_in_place(env):
@@ -661,7 +641,6 @@ def test_a_sync_hands_the_managers_what_they_read_in_place(env):
         _update(env.db, 'clusters', 'xcp1', name='Pool A')
         _update(env.db, 'pbs_servers', 'pbs1', name='Backup A', notes='rack 4',
                 linked_clusters='["pve1"]')
-        _update(env.db, 'vmware_servers', 'esx1', name='Farm A', notes='leaving')
     assert _sync(env, change) == 'applied'
 
     cfg = m.pve.config
@@ -671,10 +650,9 @@ def test_a_sync_hands_the_managers_what_they_read_in_place(env):
     assert cfg.smbios_autoconfig == {'enabled': True} and cfg.node_ui_suffix == 'lab.example'
     assert m.xcp.config.name == 'Pool A'
     assert (m.pbs.name, m.pbs.notes, m.pbs.linked_clusters) == ('Backup A', 'rack 4', ['pve1'])
-    assert (m.esx.name, m.esx.notes) == ('Farm A', 'leaving')
-    # the same objects, nothing stopped, nothing reloaded or restarted, the wrapper left alone
-    assert g.cluster_managers['pve1'] is m.pve and g.cluster_managers['esx1'] is m.wrapper
-    assert m.stops == [] and not hasattr(m.wrapper.config, 'name')
+    # the same objects, nothing stopped, nothing reloaded or restarted
+    assert g.cluster_managers['pve1'] is m.pve
+    assert m.stops == []
     assert ha.public_status()['sync']['reload_pending'] is None
     env.clock.advance(3600)
     assert _poll(env) == 'unchanged' and env.reloads == [] and env.restarts == []
@@ -1247,8 +1225,7 @@ def _main():
     return ast.parse(inspect.getsource(app_mod.main)).body[0]
 
 
-MANAGER_STARTERS = ('PegaProxManager', 'XcpngManager', 'ESXiClusterManager', 'load_pbs_servers',
-                    'load_vmware_servers', 'start')
+MANAGER_STARTERS = ('PegaProxManager', 'XcpngManager', 'load_pbs_servers', 'start')
 
 
 def test_main_starts_the_managers_wherever_managers_wanted_says_so():
@@ -1266,8 +1243,7 @@ def test_main_starts_the_managers_wherever_managers_wanted_says_so():
     assert {'_start_managers', 'note_managers_started', 'manager_signature'} <= _names(gates[0].body)
     assert len(_lines(fn, '_start_managers')) == 1, 'the helper is the only way in'
     # nothing in main() builds a manager past the helper
-    assert not {'PegaProxManager', 'XcpngManager', 'ESXiClusterManager', 'load_pbs_servers',
-                'load_vmware_servers'} & _names(fn.body)
+    assert not {'PegaProxManager', 'XcpngManager', 'load_pbs_servers'} & _names(fn.body)
     helper = ast.parse(inspect.getsource(app_mod._start_managers)).body[0]
     assert set(MANAGER_STARTERS) <= _names(helper.body)
     # and the helper asks nobody about the role: that is main()'s one decision

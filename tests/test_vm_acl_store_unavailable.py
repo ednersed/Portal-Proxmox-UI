@@ -91,12 +91,6 @@ def test_the_vm_list_is_empty_not_unrestricted(db, seed, broken_store):
     assert rbac.get_user_vms(user, 'cluster_1') == []
 
 
-def test_vmware_per_vm_access_is_denied_too(db, seed, broken_store):
-    user = seed.user('alice', role='user')
-
-    assert rbac.user_can_access_vmware_vm(user, 'esxi_1', 'vm-42', 'vmware.vm.view') is False
-
-
 def test_a_caller_counts_as_confined_while_the_store_is_unreadable(db, seed, broken_store):
     """caller_is_scoped() documents itself as fail-closed; the empty snapshot would
     have walked past its ACL loop and reported "cluster-wide operator"."""

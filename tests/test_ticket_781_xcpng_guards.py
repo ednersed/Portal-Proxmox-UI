@@ -7,12 +7,11 @@ import inspect
 import types
 
 
-def test_xcpng_and_esxi_get_vm_resources_accept_max_age():
+def test_xcpng_get_vm_resources_accepts_max_age():
     """clusters.py /resources and topology.py call mgr.get_vm_resources(max_age=6); only the
-    Proxmox manager used to accept the kwarg, so an XCP-ng/ESXi cluster TypeError'd. Both now do."""
+    Proxmox manager used to accept the kwarg, so an XCP-ng cluster TypeError'd. It now does."""
     from pegaprox.core.xcpng import XcpngManager
-    from pegaprox.core.esxi_cluster import ESXiClusterManager
-    for cls in (XcpngManager, ESXiClusterManager):
+    for cls in (XcpngManager,):
         params = inspect.signature(cls.get_vm_resources).parameters
         assert 'max_age' in params, f"{cls.__name__}.get_vm_resources must accept max_age (#781)"
 
