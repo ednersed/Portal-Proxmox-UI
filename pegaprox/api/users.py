@@ -263,7 +263,7 @@ def get_user_preferences():
     return jsonify({
         'theme': user.get('theme', '') or default_theme,
         'language': user.get('language', ''),
-        'ui_layout': user.get('ui_layout', 'modern'),
+        'ui_layout': 'cloud',  # Portal Proxmox UI: the only layout
         'taskbar_auto_expand': user.get('taskbar_auto_expand', True),  # NS: Default true for backward compat
         'sidebar_show_vmid': user.get('sidebar_show_vmid', False),  # NS Jul 2026 — corporate sidebar VMIDs
         'default_theme': default_theme
@@ -384,7 +384,7 @@ def update_user_preferences():
         layout = data['ui_layout']
         # MK Oct 2026 - corporate-redesigned is a skin over Corporate. A lock may name it
         # (UI_LAYOUT_LOCKS); a corporate lock pins its users to the classic one
-        if layout in ['modern', 'classic', 'corporate', 'corporate-redesigned', 'cloud']:
+        if layout == 'cloud':  # Portal Proxmox UI ships the cloud layout only
             user['ui_layout'] = layout
             logging.info(f"update_user_preferences: Setting ui_layout to '{_sl(layout)}' for user '{_sl(username)}'")
         else:
@@ -417,10 +417,10 @@ def update_user_preferences():
         'success': True,
         'theme': user.get('theme', '') or default_theme,
         'language': user.get('language', ''),
-        'ui_layout': user.get('ui_layout', 'modern'),
+        'ui_layout': 'cloud',  # Portal Proxmox UI: the only layout
         'taskbar_auto_expand': user.get('taskbar_auto_expand', True),
         'sidebar_show_vmid': user.get('sidebar_show_vmid', False),
-        'layout_chosen': user.get('layout_chosen', False),
+        'layout_chosen': True,
         'default_theme': default_theme
     })
 

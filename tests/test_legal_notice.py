@@ -17,7 +17,7 @@ SRC = 'web/src/'
 # every surface that must carry the short notice, and the file it lives in
 SURFACES = [
     ('auth.js', 3),        # login screen + setup wizard (form and done states)
-    ('dashboard.js', 5),   # 2FA gate, layout picker, console window, sidebar, footer
+    ('dashboard.js', 4),   # 2FA gate, console window, sidebar, footer (the layout picker is gone)
     ('cloud.js', 2),       # cloud nav + cloud footer
 ]
 

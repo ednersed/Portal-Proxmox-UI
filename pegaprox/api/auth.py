@@ -1393,10 +1393,10 @@ def auth_login():
             'totp_enabled': user.get('totp_enabled', False),
             'theme': user_theme,  # NS: Use default if empty
             'language': user.get('language', ''),
-            'ui_layout': user.get('ui_layout', 'modern'),
+            'ui_layout': 'cloud',  # Portal Proxmox UI: the only layout
             'taskbar_auto_expand': user.get('taskbar_auto_expand', True),  # NS: Feb 2026
             'sidebar_show_vmid': user.get('sidebar_show_vmid', False),  # NS Jul 2026 — corporate sidebar VMIDs
-            'layout_chosen': user.get('layout_chosen', False),
+            'layout_chosen': True,
             # MK Oct 2026 - what the server holds the account to: an admin a group mapping
             # promoted keeps the main UI (rbac.portal_only_holds)
             'portal_only': portal_only_holds(user),
@@ -1668,11 +1668,11 @@ def auth_check():
             'permissions': user_permissions,  # LW: So frontend knows what buttons to show
             'theme': user_theme,
             'language': user.get('language', ''),
-            'ui_layout': user.get('ui_layout', 'modern'),
+            'ui_layout': 'cloud',  # Portal Proxmox UI: the only layout
             'taskbar_auto_expand': user.get('taskbar_auto_expand', True),  # NS: Feb 2026
             'sidebar_show_vmid': user.get('sidebar_show_vmid', False),  # NS Jul 2026 — corporate sidebar VMIDs
             'totp_enabled': user.get('totp_enabled', False),
-            'layout_chosen': user.get('layout_chosen', False),
+            'layout_chosen': True,
             'portal_only': portal_only_holds(user),
             'autoinstall_access': autoinstall_access(session['user'], session),
         },

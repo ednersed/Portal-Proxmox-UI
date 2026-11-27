@@ -306,7 +306,7 @@ def save_server_settings(settings):
 # the ones the UI ships, SUPPORTED_LANGS in web/src/contexts.js.
 # MK Nov 2026 - corporate-redesigned can be pinned as well. A corporate lock still means the
 # classic Corporate, which is frozen, so without it nobody could be given the redesign
-UI_LAYOUT_LOCKS = ('modern', 'corporate', 'corporate-redesigned', 'cloud')
+UI_LAYOUT_LOCKS = ('cloud',)  # Portal Proxmox UI: one layout
 UI_LANGUAGE_LOCKS = ('en', 'ru')
 UI_LOCKED = 'UI_LOCKED'
 

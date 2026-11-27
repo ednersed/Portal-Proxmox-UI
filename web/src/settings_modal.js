@@ -2868,7 +2868,6 @@
                 app_name: 'Portal Proxmox UI',
                 default_theme: 'proxmoxDark',  // NS: Default theme for new users - Jan 2026
                 // LW Oct 2026 (#1189, #1167) - '' = users choose
-                ui_layout_lock: '',
                 ui_language_lock: '',
                 ui_lock_admins: false,
                 login_background: '',
@@ -3748,8 +3747,7 @@
                             trusted_proxies: data.trusted_proxies || '',
                             proxy_bind_address: data.proxy_bind_address || '',
                             default_theme: data.default_theme || 'proxmoxDark',
-                            ui_layout_lock: data.ui_layout_lock || '',
-                            ui_language_lock: data.ui_language_lock || '',
+                            ui_language_lock: SUPPORTED_LANGS.includes(data.ui_language_lock) ? data.ui_language_lock : '',
                             ui_lock_admins: data.ui_lock_admins === true,
                             login_background: data.login_background || '',
                             // SMTP settings
@@ -4000,7 +3998,6 @@
                     formData.append('trusted_proxies', serverSettings.trusted_proxies || '');
                     formData.append('proxy_bind_address', serverSettings.proxy_bind_address || '');
                     formData.append('default_theme', serverSettings.default_theme || 'proxmoxDark');
-                    formData.append('ui_layout_lock', serverSettings.ui_layout_lock || '');
                     formData.append('ui_language_lock', serverSettings.ui_language_lock || '');
                     formData.append('ui_lock_admins', serverSettings.ui_lock_admins ? 'true' : 'false');
                     // NS: alert recipients live in the same tab - must send them too (#131)
@@ -8145,28 +8142,9 @@
                                             {t('uiLockTitle') || 'Interface defaults'}
                                         </h4>
                                         <p className="text-sm text-gray-400">
-                                            {t('uiLockDesc') || 'Pin the layout or the language for every user. Their own choice stays saved and comes back once this is set to Users choose again.'}
+                                            {t('uiLockDescLang') || 'Pin the language for every user. Their own choice stays saved and comes back once this is set to Users choose again.'}
                                         </p>
                                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                            <div>
-                                                <label htmlFor="ui-layout-lock" className="block text-sm text-gray-400 mb-1">{t('uiLockLayout') || 'Layout for everyone'}</label>
-                                                <select
-                                                    id="ui-layout-lock"
-                                                    value={serverSettings.ui_layout_lock || ''}
-                                                    onChange={e => setServerSettings({...serverSettings, ui_layout_lock: e.target.value})}
-                                                    className="w-full px-3 py-2 bg-proxmox-darker border border-proxmox-border rounded-lg text-white text-sm focus:outline-none focus:border-proxmox-orange"
-                                                >
-                                                    <option value="">{t('uiLockUsersChoose') || 'Users choose'}</option>
-                                                    <option value="modern">{t('layoutModern') || 'Modern'}</option>
-                                                    {/* LW Nov 2026 - classic Corporate only while it is the pin, the redesign takes its place */}
-                                                    {serverSettings.ui_layout_lock === 'corporate' && (
-                                                        <option value="corporate">{t('layoutCorporate') || 'Corporate'}</option>
-                                                    )}
-                                                    {/* LW Nov 2026 - the redesign can be pinned too (ui_layout_lock takes it) */}
-                                                    <option value="corporate-redesigned">{t('layoutCorporateRedesigned')}</option>
-                                                    <option value="cloud">Cloud ({t('preview') || 'Preview'})</option>
-                                                </select>
-                                            </div>
                                             <div>
                                                 <label htmlFor="ui-language-lock" className="block text-sm text-gray-400 mb-1">{t('uiLockLanguage') || 'Language for everyone'}</label>
                                                 <select

@@ -6659,6 +6659,7 @@
                 smtpVerifyTls: 'Verify the server certificate',
                 smtpVerifyTlsWarning: 'The certificate of the mail server is not checked. Anyone on the network path can pose as the server and read the SMTP password and every mail. Turn this off only for a relay with a self-signed certificate in a trusted network.',
                 // LW Oct 2026 (#1189) - interface defaults (layout and language lock)
+                uiLockDescLang: 'Pin the language for every user. Their own choice stays saved and comes back once this is set to Users choose again.',
                 uiLockTitle: 'Interface defaults',
                 uiLockDesc: 'Pin the layout or the language for every user. Their own choice stays saved and comes back once this is set to Users choose again.',
                 uiLockLayout: 'Layout for everyone',
@@ -18067,6 +18068,7 @@
                 maintDlgMore: 'и ещё {n}',
                 smtpVerifyTls: 'Проверять сертификат сервера',
                 smtpVerifyTlsWarning: 'Сертификат почтового сервера не проверяется. Любой на сетевом пути может выдать себя за сервер и прочитать пароль SMTP и все письма. Отключайте только для релея с самоподписанным сертификатом в доверенной сети.',
+                uiLockDescLang: 'Закрепить язык для всех пользователей. Их собственный выбор сохраняется и вернётся, когда здесь снова будет «Пользователи выбирают сами».',
                 uiLockTitle: 'Настройки интерфейса по умолчанию',
                 uiLockDesc: 'Закрепить макет или язык для всех пользователей. Их собственный выбор сохраняется и вернётся, когда здесь снова будет выбрано «Пользователи выбирают сами».',
                 uiLockLayout: 'Макет для всех',

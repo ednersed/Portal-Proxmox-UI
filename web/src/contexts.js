@@ -32,7 +32,7 @@
         // Whatever goes wrong here counts as no lock, the server holds the line anyway.
         const NO_UI_LOCK = { layout: '', language: '', admins: false };
         // LW Nov 2026 - the redesign can be pinned as well (UI_LAYOUT_LOCKS of api/helpers.py)
-        const UI_LOCK_LAYOUTS = ['modern', 'corporate', 'corporate-redesigned', 'cloud'];
+        const UI_LOCK_LAYOUTS = ['cloud'];
 
         function cleanUiLock(d) {
             if (!d || typeof d !== 'object') return null;
@@ -359,8 +359,10 @@
         const AuthContext = createContext();
 
         // the layout a lock pins for this account, '' when it keeps its own
+        // Portal Proxmox UI ships one layout: every account is pinned to cloud, whatever an
+        // older install stored for the user or as a server-wide lock
         function lockedLayoutFor(lock, u) {
-            return (u && lock && lock.layout && uiLockBinds(lock, u.role)) ? lock.layout : '';
+            return 'cloud';
         }
 
         // the palettes that belong to a layout rather than to the theme grid
@@ -938,7 +940,7 @@
         function useLayout() {
             const { user, layoutLock } = useAuth();
             // a pinned layout (#1189) wins over the user's own, which stays stored
-            const layout = layoutLock || user?.ui_layout || 'modern';
+            const layout = 'cloud';  // Portal Proxmox UI: the only layout
             // LW Oct 2026 - Corporate Redesigned is Corporate plus a scoped skin:
             // every isCorporate branch stays, the body keeps data-layout="corporate" and
             // gets data-corp-variant on top. A corporate lock gives plain 'corporate' here,
