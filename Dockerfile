@@ -1,13 +1,13 @@
 # Portal Proxmox UI: AGPL-3.0 §13 - pack the build context (the complete
 # Corresponding Source of this image) into /app/source.tar.gz, served at
 # /source.tar.gz. A separate stage so the image does not carry the tree twice.
-FROM python:3.12-slim@sha256:ddb0207ae1f0356c2b724d740769b0c5f5f51cc54a0525178f721825f78fe74c AS source
+FROM python:3.15-slim@sha256:63bb298d2b7b88f176f51b5189f54ce6535c997682ea70885d2132f5d473a8a5 AS source
 COPY . /src
 RUN tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='2026-01-01 00:00Z' \
         --exclude='./config' --exclude='./logs' --exclude='./web/Dev/.build' \
         -C /src -czf /source.tar.gz .
 
-FROM python:3.12-slim@sha256:ddb0207ae1f0356c2b724d740769b0c5f5f51cc54a0525178f721825f78fe74c
+FROM python:3.15-slim@sha256:63bb298d2b7b88f176f51b5189f54ce6535c997682ea70885d2132f5d473a8a5
 
 LABEL org.opencontainers.image.title="Portal Proxmox UI"
 LABEL org.opencontainers.image.description="Proxmox VE cluster and VM management. A modified version of PegaProx."
