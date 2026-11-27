@@ -850,14 +850,6 @@ def test_scheduler_touches_only_the_task_it_ran(db):
     assert kept['last_run'] == '2026-01-01T00:00:00'
 
 
-def test_site_recovery_tokens_are_per_migration():
-    """The token was created and deleted BY a fixed name, with a one-hour cleanup grace — so
-    two overlapping failovers revoked each other's credential mid-migration."""
-    src = open('pegaprox/background/site_recovery.py').read()
-    assert "create_api_token('pegaprox-sr')" not in src, "still a fixed token name"
-    assert '_sr_token_name' in src and 'uuid.uuid4()' in src
-
-
 def test_key_rotation_aborts_cleanly_if_the_key_cannot_be_persisted(db, monkeypatch, tmp_path):
     """Rotation used to commit the re-encrypted rows and write the key afterwards, so a failure
     in the file step left a database encrypted with a key that existed only in memory —

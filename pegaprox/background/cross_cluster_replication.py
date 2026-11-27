@@ -32,6 +32,31 @@ _xcrepl_inflight_lock = threading.Lock()
 # jobs held for a federation lease, so the loop says so once and not every tick
 _held_logged = set()
 
+# A job whose guest a recovery plan has failed over waits for the failback: the replica on
+# the target is the running guest then, and a run would replace it with the old source
+# (MK Oct 2026). Portal Proxmox UI runs no recovery plans; the marks only come with a
+# database carried over from PegaProx, and they keep holding its jobs.
+HELD_JOB_SQL = (
+    "(EXISTS (SELECT 1 FROM site_recovery_vms v WHERE v.replication_job_id = r.id "
+    "AND v.failed_over > '') "
+    "OR EXISTS (SELECT 1 FROM site_recovery_vms v JOIN site_recovery_plans p ON p.id = v.plan_id "
+    "WHERE v.vmid = r.vmid AND v.failed_over > '' AND p.source_cluster = r.source_cluster "
+    "AND p.target_cluster = r.target_cluster))")
+
+
+def replication_held_by(job, db=None):
+    """The name of the plan that has this replication job's guest failed over, else None."""
+    try:
+        vmid = int(job.get('vmid'))
+    except (TypeError, ValueError):
+        vmid = -1
+    row = (db or get_db()).query_one(
+        "SELECT p.name FROM site_recovery_vms v JOIN site_recovery_plans p ON p.id = v.plan_id "
+        "WHERE v.failed_over > '' AND (v.replication_job_id = ? OR (v.vmid = ? "
+        "AND p.source_cluster = ? AND p.target_cluster = ?)) LIMIT 1",
+        (job.get('id') or None, vmid, job.get('source_cluster') or '', job.get('target_cluster') or ''))
+    return row['name'] if row else None
+
 
 def is_job_inflight(job_id):
     """True if the given replication job is currently executing."""
@@ -113,15 +138,12 @@ def _xcrepl_loop():
 
     # NS: lazy import to avoid circular dependency at module load time
     from pegaprox.api.vms import _execute_replication, _execute_local_replication
-    from pegaprox.background.site_recovery import HELD_JOB_SQL, replay_failover_state
 
     while _xcrepl_running:
         try:
             db = get_db()
             # a standby starts no job; they are the active instance's to run. Nor does the job
-            # of a guest a recovery plan failed over: it waits for the failback (MK Oct 2026).
-            # The marks of a database from before are replayed first (#625)
-            replay_failover_state()
+            # of a guest a recovery plan failed over: it waits for the failback (MK Oct 2026)
             jobs = db.query('SELECT * FROM cross_cluster_replications r WHERE enabled = 1 '
                             f'AND NOT {HELD_JOB_SQL}') if ha.is_active() else []
 

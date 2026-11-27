@@ -284,67 +284,6 @@ def test_the_legacy_user_file_moves_aside_once_the_accounts_are_on_disk(db, seed
 
 # --- site recovery -----------------------------------------------------------------------
 
-def test_the_failover_replay_is_on_disk_before_it_counts_as_done(db, monkeypatch):
-    db.execute("INSERT INTO site_recovery_vms (id, plan_id, vmid) VALUES ('r100', 'p1', 100)")
-    db.execute("INSERT INTO site_recovery_events (id, plan_id, event_type, status, started_at, "
-               "completed_at, details) VALUES ('e1', 'p1', 'emergency', 'completed', "
-               "'2026-11-01T10:00:00', '2026-11-01T10:05:00', '{\"100\": {\"success\": true}}')")
-    disk = _Disk(monkeypatch, db)
-    monkeypatch.setattr(db, '_sr_replay_owed', True)
-    assert db.replay_sr_failover_state() == 1
-    disk.mark('done')
-    assert db.query_one("SELECT failed_over FROM site_recovery_vms WHERE id = 'r100'")['failed_over'] == 'emergency'
-    assert disk.unsynced_at('done') == []
-    assert disk.commits() == [(1, 'wal')]
-
-
-def test_a_failover_mark_is_on_disk_before_the_guest_moves(db, monkeypatch):
-    """The replication of a failed-over guest holds off by the mark: lost, its next run
-    would stop the guest on the DR site and copy the old source over it."""
-    from pegaprox.background import site_recovery as sr
-    db.execute("INSERT INTO site_recovery_vms (id, plan_id, vmid) VALUES ('r100', 'p1', 100)")
-    disk = _Disk(monkeypatch, db)
-    sr._mark_guest({'id': 'r100', 'vmid': 100}, 'emergency', dr_vmid=9100)
-    disk.mark('step')
-    row = db.query_one("SELECT failed_over, failed_over_vmid FROM site_recovery_vms WHERE id = 'r100'")
-    assert (row['failed_over'], row['failed_over_vmid']) == ('emergency', 9100)
-    assert disk.unsynced_at('step') == []
-    assert disk.commits() == [(1, 'wal')]
-
-
-def test_a_failover_mark_that_did_not_reach_the_disk_is_taken_back(db, monkeypatch):
-    """The mark is committed when its sync fails. The guest does not move then, and the
-    mark goes again: left, it would hold the replication of a guest that is still at the
-    source."""
-    from pegaprox.background import site_recovery as sr
-    from test_sr_per_guest_failover import SRC, TGT, _mgr, _plan, _state
-    _plan(db)
-    monkeypatch.setitem(sr.cluster_managers, SRC, _mgr(SRC))
-    monkeypatch.setitem(sr.cluster_managers, TGT, _mgr(TGT))
-    started = []
-    monkeypatch.setattr(sr, '_start_replicated_vm',
-                        lambda mgr, vmid, vtype='qemu': started.append(vmid) or (True, ''))
-    monkeypatch.setattr(sr, '_source_vm_is_running', lambda mgr, vmid: (False, True))
-    monkeypatch.setattr(sr, '_target_vmid_exists', lambda mgr, vmid: False)
-    monkeypatch.setattr(sr, '_broadcast_progress', lambda *a, **kw: None)
-    monkeypatch.setattr(sr, '_fire_webhook', lambda *a, **kw: None)
-    # the disk fails the sync of the mark that goes in before the step, nothing else
-    marking = []
-    real = sr._mark_guest
-
-    def mark(vm, kind, *a, **kw):
-        marking.append(kind)
-        try:
-            return real(vm, kind, *a, **kw)
-        finally:
-            marking.pop()
-    monkeypatch.setattr(sr, '_mark_guest', mark)
-    failed = _wal_sync_fails(monkeypatch, armed=lambda: bool(marking and marking[-1]))
-    sr.execute_failover('p1', 'emergency', [101], [101])
-    assert len(failed) == 1 and started == []
-    assert _state(db) == {100: '', 101: '', 102: ''}
-
-
 # --- HA ----------------------------------------------------------------------------------
 
 def _rec(role_seen):

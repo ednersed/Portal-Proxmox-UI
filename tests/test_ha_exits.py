@@ -449,7 +449,6 @@ EXITS = {
     ('pegaprox/api/settings.py', 'perform_pegaprox_update', 'http-direct'): (5, 'external'),
     ('pegaprox/api/settings.py', 'get_pegaprox_changelog', 'http-direct'): (1, 'external'),
     ('pegaprox/background/alerts.py', 'check_update_available_alert', 'http-direct'): (1, 'external'),
-    ('pegaprox/background/site_recovery.py', '_fire_webhook', 'http-direct'): (1, 'external'),
     ('pegaprox/utils/webhooks.py', '_post_ntfy', 'http-direct'): (1, 'external'),
     ('pegaprox/utils/webhooks.py', 'send_to_channel', 'http-direct'): (1, 'external'),
     ('pegaprox/utils/oidc.py', 'get_oidc_endpoints', 'http-direct'): (1, 'external'),
@@ -533,9 +532,10 @@ def test_the_inventory_counts_what_the_report_says():
     # relies on the write gate alone any more
     # Portal Proxmox UI: less the sponsor image of the About tab and one CDN pull of
     # download_static_files, both gone from this fork, and the web push sender and the
-    # two calls of the bundled plugins (client portal snapshots, ntfy), removed with them
-    assert sum(n for n, _v in EXITS.values()) == 256 and len(EXITS) == 154
-    assert len({(f, q) for f, q, _k in EXITS}) == 139
+    # two calls of the bundled plugins (client portal snapshots, ntfy), and the failover
+    # webhook of site recovery, removed with them
+    assert sum(n for n, _v in EXITS.values()) == 255 and len(EXITS) == 153
+    assert len({(f, q) for f, q, _k in EXITS}) == 138
     assert by['guard'] == 45 and by['client'] == 87
 
 
@@ -751,7 +751,6 @@ AUTOMATIONS = {
     # Continue after a restart
     ('pegaprox/api/settings.py', '_launch_rolling_update'): (1, 'job'),
     ('pegaprox/api/siem.py', 'start_worker'): (1, 'read'),
-    ('pegaprox/api/site_recovery.py', '_safe_spawn_failover'): (1, 'job'),
     ('pegaprox/api/snapshots.py', 'start_scheduler'): (1, 'confirm'),
     ('pegaprox/api/snapshots.py', 'run_policy_now'): (1, 'confirm'),
     ('pegaprox/api/storage.py', '<module>'): (1, 'confirm'),
@@ -818,8 +817,6 @@ AUTOMATIONS = {
     # the weekly restore tests: the loop confirms each test, the run is a job of its own
     ('pegaprox/background/restore_tests.py', 'start_restore_test_thread'): (1, 'confirm'),
     ('pegaprox/background/restore_tests.py', 'tick'): (1, 'job'),
-    ('pegaprox/background/site_recovery.py', '_migrate_vm_cross_cluster'): (1, 'job'),
-    ('pegaprox/background/site_recovery.py', 'start_heartbeat'): (1, 'confirm'),
     ('pegaprox/background/syslog_server.py', '_tcp_listener'): (1, 'local'),
     ('pegaprox/background/syslog_server.py', '_syslog_loop'): (3, 'local'),
     ('pegaprox/background/syslog_server.py', 'start_syslog_server'): (1, 'local'),
@@ -1048,8 +1045,6 @@ CONFIRM_SITES = [
      ['enter_maintenance_mode', 'start_node_update']),
     ('pegaprox/api/snapshots.py', '_execute_policy', ['create_snapshot']),
     ('pegaprox/api/snapshots.py', '_prune', ['delete_snapshot', '_api_delete']),
-    ('pegaprox/background/site_recovery.py', 'execute_failover',
-     ['_start_replicated_vm', '_migrate_vm_cross_cluster']),
     ('pegaprox/background/cross_cluster_replication.py', '_xcrepl_loop', ['Thread']),
     ('pegaprox/background/cross_cluster_lb.py', 'run_cross_cluster_balance_check',
      ['create_api_token', 'remote_migrate_vm']),

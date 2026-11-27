@@ -16,7 +16,6 @@ from datetime import datetime, timedelta
 import pytest
 
 import pegaprox.background.cross_cluster_replication as xcr
-import pegaprox.background.site_recovery as srw
 from pegaprox.core import ha
 
 SRC, TGT = 'cluster_1', 'cluster_2'
@@ -74,7 +73,6 @@ def _tick(monkeypatch):
     monkeypatch.setattr(xcr, 'threading', types.SimpleNamespace(Thread=_Thread))
     monkeypatch.setattr(ha, 'is_active', lambda: True)
     monkeypatch.setattr(ha, 'confirm_step', lambda *a, **kw: True)
-    monkeypatch.setattr(srw, 'replay_failover_state', lambda: None)
     monkeypatch.setattr(xcr, '_xcrepl_running', False)
     with pytest.raises(_Stop):
         xcr._xcrepl_loop()

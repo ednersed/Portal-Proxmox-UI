@@ -159,26 +159,6 @@ def test_a_tenant_admin_still_reads_their_own_tenants_users(api, seed):
 
 # ── 469089217: failover asks the wrong per-VM question ───────────────────────
 
-def test_the_four_vm_starting_failover_routes_ask_for_start():
-    """Planned, emergency, test and failback all power VMs on at the target. The read
-    routes deliberately stay on vm.view."""
-    src = open('pegaprox/api/site_recovery.py').read()
-
-    assert src.count('_authz_plan_vms(plan, starts_vms=True)') == 4
-    assert 'def _authz_plan_vms(plan, starts_vms=False)' in src
-
-
-def test_an_unconfined_dr_operator_is_not_asked_for_vm_start():
-    """site_recovery.failover is admin-only by default, so anyone else holding it has a
-    custom role. Demanding vm.start from an unconfined one would break that role without
-    closing anything — the gap is only reachable through a pool/ACL grant."""
-    src = open('pegaprox/api/site_recovery.py').read()
-    fn = src[src.index('def _authz_plan_vms('):src.index('# ---- CRUD: Plans ----')]
-
-    assert 'caller_is_scoped' in fn
-    assert "perm = 'vm.start'" in fn
-
-
 # ── 469089235: which role the template path reads ────────────────────────────
 
 def test_the_role_template_path_resolves_the_role_live():

@@ -31,7 +31,6 @@ import pytest
 
 import pegaprox.api.vms as vms
 import pegaprox.background.cross_cluster_lb as xclb
-import pegaprox.background.site_recovery as sr
 import pegaprox.globals as ppglobals
 from pegaprox.core import transfer_net
 from test_transfer_network import CID, TGT, _fresh_caches, _source, _target  # noqa: F401
@@ -205,33 +204,6 @@ def balancer(monkeypatch):
 @pytest.fixture(params=['by_hand', 'balancer'])
 def migration(request):
     return request.getfixturevalue(request.param)
-
-
-@pytest.fixture
-def failover(monkeypatch):
-    """A Site Recovery migration of VM 105. The run waits for its migration itself, so
-    the run is what goes on the clock here, and its result is the failover's verdict."""
-    src, tgt = MagicMock(), MagicMock()
-    src.logger = logging.getLogger('test.migration_token.source')
-    src.get_node_status.return_value = {'pve1': {}}
-    src.get_vms.return_value = [{'vmid': 105}]
-    src.remote_migrate_vm.return_value = {'success': True, 'task': UPID}
-    tgt.host = '10.0.0.11'
-    tgt.create_api_token.side_effect = lambda name, **kw: {'success': True, 'token_id': 'root@pam!' + name,
-                                                           'token_value': 'secret'}
-    tgt.get_cluster_fingerprint.return_value = {'success': True, 'fingerprint': 'AB:CD'}
-    monkeypatch.setattr(sr.transfer_net, 'migration_route', lambda mgr, node=None: None)
-    monkeypatch.setattr(sr, 'uuid', types.SimpleNamespace(uuid4=lambda: types.SimpleNamespace(hex='5a5a5a5a0000')))
-    job = {'target': sr._migrate_vm_cross_cluster, 'args': (src, tgt, 105, 'qemu', {}, {})}
-    migration = _Migration(src, tgt, job, 'pegaprox-sr-5a5a5a5a', monkeypatch)
-    # what the run leaves to the background runs in place, and every wait of it, wherever
-    # it sleeps, goes by the same clock
-    import gevent
-    monkeypatch.setattr(gevent, 'spawn', lambda fn, *a, **kw: fn(*a, **kw))
-    _in_place(monkeypatch, transfer_net)
-    for module in (sr, vms):
-        monkeypatch.setattr(module, 'time', types.SimpleNamespace(**{**vars(time), 'sleep': migration.clock.sleep}))
-    return migration
 
 
 class _R:
@@ -445,44 +417,6 @@ def test_a_delete_the_target_did_not_take_is_tried_again(migration, caplog):
     assert [r for r in caplog.records if 'Deleted migration token ' + migration.token in r.getMessage()]
 
 
-# --- Site Recovery: the run follows its migration ----------------------------------------
-
-def test_a_failover_of_hours_keeps_its_token_and_moves_the_guest(failover):
-    """The token went an hour after the start, and the run gave up on the task at the same
-    hour: a guest that copied on was reported failed, and its failover mark taken back."""
-    end = 3 * HOUR
-    assert failover.follow([(end, 'running'), (EVER, 'OK')], hours=4) == [end + SETTLE]
-    assert failover.result == (True, '')
-    assert failover.tgt.create_api_token.call_args.kwargs['expire'] > time.time() + 7 * 24 * HOUR
-
-
-@pytest.mark.parametrize('exit_status', ['migration aborted', "VM 105 already exists on node 'pve2'"])
-def test_a_failover_says_how_its_task_ended_and_its_token_goes_then(failover, exit_status):
-    """A short one left its token on the target for the rest of the hour."""
-    assert failover.follow([(600, 'running'), (EVER, exit_status)], hours=2) == [600 + SETTLE]
-    ok, err = failover.result
-    assert not ok and err.startswith(f'Migration task aborted on PVE: {exit_status}'), err
-
-
-def test_a_failover_that_did_not_start_drops_its_token_at_once(failover):
-    failover.src.remote_migrate_vm.return_value = {'success': False, 'error': 'VM is locked (backup)'}
-    assert failover.follow([(EVER, 'running')]) == [0]
-    assert failover.result == (False, 'VM is locked (backup)')
-
-
-def test_a_failover_whose_task_cannot_be_read_gives_up_on_it(failover):
-    assert failover.follow([(EVER, 'blind')]) == [2 * HOUR]
-    ok, err = failover.result
-    assert not ok and 'could not be read' in err, err
-
-
-def test_a_failover_without_a_task_id_leaves_the_token_to_the_cleanup(failover):
-    """Nothing to follow: the token stays the two hours of a task nobody can read."""
-    failover.src.remote_migrate_vm.return_value = {'success': True, 'task': None}
-    assert failover.follow([(EVER, 'running')]) == [2 * HOUR]
-    assert failover.result == (True, '')
-
-
 # --- cross-cluster replication: the run follows the migration of its clone ------------------
 
 def test_a_first_full_copy_of_hours_keeps_its_token_and_the_replica_is_kept(replication):
@@ -524,43 +458,6 @@ def _left_to_the_background(monkeypatch):
     kept = []
     _on_start(monkeypatch, transfer_net, lambda *job: kept.append(job))
     return kept
-
-
-def test_a_failover_answers_when_its_task_ends_and_the_token_goes_after(failover, monkeypatch):
-    """A planned failover moves its guests one after another, and each waited the settle
-    and the tries of its token delete before the next one started: half a minute a guest
-    at least, five more while the target refused the delete."""
-    later = _left_to_the_background(monkeypatch)
-    end = HOUR
-    assert failover.follow([(end, 'running'), (EVER, 'OK')], hours=2) == []
-    assert failover.result == (True, '') and failover.clock.t == end
-    # and not before the source node is done with it
-    (fn, args, kw), = later
-    assert fn(*args, **kw) is True
-    assert [t for _name, t in failover.deleted] == [end + SETTLE]
-
-
-def test_a_failed_failover_answers_at_once_as_well(failover, monkeypatch):
-    later = _left_to_the_background(monkeypatch)
-    assert failover.follow([(600, 'running'), (EVER, 'migration aborted')], hours=2) == []
-    ok, err = failover.result
-    assert not ok and 'migration aborted' in err and failover.clock.t == 600
-    (fn, args, kw), = later
-    fn(*args, **kw)
-    assert [t for _name, t in failover.deleted] == [600 + SETTLE]
-
-
-def test_a_delete_the_target_refuses_after_a_failover_is_still_tried_and_reported(failover, monkeypatch, caplog):
-    caplog.set_level(logging.INFO)
-    later = _left_to_the_background(monkeypatch)
-    failover.delete_answer = {'success': False, 'error': 'no lease'}
-    failover.follow([(600, 'running'), (EVER, 'OK')], hours=2)
-    assert failover.result == (True, '') and failover.deleted == []
-    (fn, args, kw), = later
-    assert fn(*args, **kw) is False
-    tried = [t for _name, t in failover.deleted]
-    assert len(tried) == transfer_net.TOKEN_DELETE_TRIES and tried[0] == 600 + SETTLE, tried
-    assert [m for m in _warned(caplog, failover.token) if 'no lease' in m]
 
 
 def test_a_replication_run_records_its_verdict_when_the_task_ends(replication, monkeypatch):

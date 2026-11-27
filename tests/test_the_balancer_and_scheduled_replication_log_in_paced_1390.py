@@ -21,12 +21,11 @@ import pytest
 
 import pegaprox.api.vms as vms_api
 import pegaprox.background.cross_cluster_replication as xcr
-import pegaprox.background.site_recovery as srw
 from pegaprox.core import ha
 
 from test_a_move_into_an_older_migration_tunnel_is_refused_up_front import NEW, balance  # noqa: F401
 from test_ha_sync_before_step import _Cluster, full  # noqa: F401
-from test_sr_per_guest_failover import SRC, TGT, _admin, _job, _mgr
+from test_replication_waits_for_a_failback import SRC, TGT, _admin, _job, _mgr
 
 
 def test_the_balancer_makes_its_token_paced(balance):
@@ -59,7 +58,6 @@ def test_the_scheduler_runs_a_replication_paced(db, monkeypatch):
     monkeypatch.setattr(xcr, 'threading', types.SimpleNamespace(Thread=_Thread))
     monkeypatch.setattr(ha, 'is_active', lambda: True)
     monkeypatch.setattr(ha, 'confirm_step', lambda *a, **kw: True)
-    monkeypatch.setattr(srw, 'replay_failover_state', lambda: None)
     monkeypatch.setattr(xcr, '_xcrepl_running', False)
     with pytest.raises(_Stop):
         xcr._xcrepl_loop()

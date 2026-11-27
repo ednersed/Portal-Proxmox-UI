@@ -130,8 +130,8 @@ def test_the_role_of_a_feature_holds_what_pve_asks_for_the_writes_pegaprox_makes
 
 @pytest.mark.parametrize('feature', ['crossCluster', 'siteRecovery'])
 def test_a_remote_migration_is_called_available_only_where_the_role_lets_the_target_take_it_in(db, feature):
-    """Cross-cluster migration, replication and Site Recovery all end in PVE's remote_migrate
-    (manager.remote_migrate_vm, background/site_recovery.py), with a token PegaProx creates
+    """Cross-cluster migration and replication both end in PVE's remote_migrate
+    (manager.remote_migrate_vm), with a token PegaProx creates
     for the target's own user (create_api_token, privsep 0: the user's privileges). The target
     side of remote_migrate is POST .../mtunnel, which PVE checks with
     ['and', ['perm', '/vms/{vmid}', ['VM.Allocate']], ['perm', '/', ['Sys.Incoming']]].

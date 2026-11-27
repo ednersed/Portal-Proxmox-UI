@@ -333,7 +333,6 @@ def test_a_fallback_is_logged_each_time_and_audited_once_an_hour(db, caplog):
 _SITES = [
     ('pegaprox/api/vms.py', 'cross_cluster_migrate_api'),
     ('pegaprox/api/vms.py', '_execute_replication'),
-    ('pegaprox/background/site_recovery.py', '_migrate_vm_cross_cluster'),
     ('pegaprox/background/cross_cluster_lb.py', 'run_cross_cluster_balance_check'),
 ]
 
@@ -351,8 +350,7 @@ def _calls(fn, name):
 
 def test_every_remote_migrate_pegaprox_builds_an_endpoint_for_asks_the_transfer_network():
     found = set()
-    for path in ('pegaprox/api/vms.py', 'pegaprox/background/site_recovery.py',
-                 'pegaprox/background/cross_cluster_lb.py'):
+    for path in ('pegaprox/api/vms.py', 'pegaprox/background/cross_cluster_lb.py'):
         for name, fn in _functions(path).items():
             if _calls(fn, 'remote_migrate_vm'):
                 found.add((path, name))
@@ -448,26 +446,6 @@ def test_without_the_setting_nothing_changes(xc):
     assert 'transfer_network' not in r.get_json()
     # none of its reads: the migration preflight reads the target's node list, nothing else here
     assert [u for u in tgt.pve.calls if not u.endswith('/api2/json/nodes')] == []
-
-
-def test_a_site_recovery_migration_goes_over_the_transfer_network(monkeypatch):
-    import pegaprox.background.site_recovery as sr
-    src = _source()
-    src.get_node_status.return_value = {'pve1': {}}
-    src.get_vms.return_value = [{'vmid': 100}]
-    src.remote_migrate_vm.return_value = {'success': True, 'task': 'UPID:x'}
-    # the run follows its task to the end and drops the token then: here it ended OK
-    monkeypatch.setattr(xn, 'drop_token_when_done', lambda *a, **k: ('ok', 'OK'))
-    import gevent
-    monkeypatch.setattr(gevent, 'spawn', lambda *a, **k: None)
-    tgt = _manager(TGT, host='10.0.0.12')
-    tgt.create_api_token = lambda name, **kw: {'success': True, 'token_id': 'root@pam!' + name, 'token_value': 'secret'}
-    tgt.get_cluster_fingerprint = lambda: pytest.fail('the management host is not asked')
-    ok, err = sr._migrate_vm_cross_cluster(src, tgt, 100, 'qemu', {}, {})
-    assert ok, err
-    endpoint = src.remote_migrate_vm.call_args[1]['target_endpoint']
-    # no target node in a recovery plan: the node behind the management host
-    assert f'host=10.20.0.12,fingerprint={FP_PROXY}' in endpoint
 
 
 # --- the SSH relay ---------------------------------------------------------------------------

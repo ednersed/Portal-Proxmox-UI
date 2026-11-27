@@ -35,7 +35,7 @@ from pegaprox.core.manager import PegaProxManager
 from test_migration_preflight import (  # noqa: F401 - _fresh and no_cleanup_thread are fixtures
     XPF, _codes, _fresh, _rows, _two, _xbody, _xrun, no_cleanup_thread)
 from test_ha_sync_before_step import _Cluster
-from test_sr_per_guest_failover import SRC, TGT  # noqa: F401
+from test_replication_waits_for_a_failback import SRC, TGT  # noqa: F401
 
 NEW = {'qemu-server': '9.2.21', 'pve-container': '6.1.25'}
 OLD = {'qemu-server': '9.1.19', 'pve-container': '6.1.24'}

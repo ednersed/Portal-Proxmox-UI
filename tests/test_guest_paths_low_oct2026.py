@@ -23,7 +23,6 @@ NS Oct 2026
 """
 import datetime
 import hashlib
-import json
 import socket
 import ssl
 import threading
@@ -32,7 +31,6 @@ import types
 
 import pytest
 
-import pegaprox.globals as ppglobals
 import pegaprox.utils.rbac as rbac
 
 
@@ -150,54 +148,6 @@ def test_an_xcpng_snapshot_policy_asks_xapi_vm_snapshot(api, seed, db):
     assert r.status_code == 403, r.get_data(as_text=True)
     assert 'xapi.vm.snapshot' in r.get_json()['error']
     assert api.as_user(ok).post('/api/clusters/xcp1/snapshot-policies', json=body).status_code == 200
-
-
-# --- site recovery test failover (#1055 and the late guest) ------------------------------
-
-def _plan(db, status='ready'):
-    db.execute("INSERT INTO site_recovery_plans (id, group_id, name, source_cluster, "
-               "target_cluster, status) VALUES ('p1', 'g1', 'plan', 'src', 'tgt', ?)", (status,))
-
-
-def _cleanup_target(db, monkeypatch, resources, test_vmids):
-    import pegaprox.background.site_recovery as srw
-    _plan(db, 'testing')
-    db.execute("INSERT INTO site_recovery_events (id, plan_id, event_type, status, started_at, "
-               "details) VALUES ('e1', 'p1', 'test', 'completed', '2026-10-01T00:00:00', ?)",
-               (json.dumps({'test_vmids': test_vmids}),))
-    tgt = types.SimpleNamespace(host='192.0.2.9', api_port=8006, deleted=[], stopped=[])
-    tgt._api_get = lambda url, params=None, **kw: _resp(200, resources)
-    tgt.vm_action = lambda node, vmid, vt, action, force=False: tgt.stopped.append(vmid) or {'success': True}
-    tgt.delete_vm = lambda node, vmid, vt, purge=False: tgt.deleted.append(vmid) or {'success': True}
-    monkeypatch.setitem(ppglobals.cluster_managers, 'tgt', tgt)
-    monkeypatch.setattr(srw, '_broadcast_progress', lambda *a, **k: None)
-    return srw, tgt
-
-
-def _event_vmids(db):
-    return json.loads(db.query_one("SELECT details FROM site_recovery_events WHERE id = 'e1'")
-                      ['details'])['test_vmids']
-
-
-def test_the_cleanup_leaves_a_guest_that_took_a_test_clones_vmid_since(db, monkeypatch):
-    srw, tgt = _cleanup_target(db, monkeypatch,
-                               [{'vmid': 90100, 'node': 'd1', 'status': 'stopped', 'name': 'billing'}],
-                               [{'vmid': 90100, 'vm_type': 'qemu'}])
-    srw.cleanup_test('p1')
-    assert tgt.deleted == [], 'the cleanup purged a guest that is not a test clone'
-    assert _event_vmids(db) == []
-
-
-def test_the_cleanup_removes_its_clone_once(db, monkeypatch):
-    srw, tgt = _cleanup_target(db, monkeypatch,
-                               [{'vmid': 90100, 'node': 'd1', 'status': 'stopped', 'name': 'SR-TEST-web'}],
-                               [{'vmid': 90100, 'vm_type': 'qemu'}])
-    srw.cleanup_test('p1')
-    assert tgt.deleted == [90100]
-    # the event no longer names it, so a later cleanup run has nothing to purge
-    assert _event_vmids(db) == []
-    srw.cleanup_test('p1')
-    assert tgt.deleted == [90100]
 
 
 # --- incremental replica args (#1058) ----------------------------------------------------

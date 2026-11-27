@@ -1876,8 +1876,6 @@ def main(debug_mode=False):
 
     # Portal Proxmox UI: no syslog receiver (it took unauthenticated UDP/TCP on 1514)
 
-    # Portal Proxmox UI: no site recovery heartbeat and no plugin tasks (pegaprox/api/removed.py)
-
     # #625: pulls from the active on a standby, watches the peer on an active,
     # idles while unpaired
     ha.start_loop()

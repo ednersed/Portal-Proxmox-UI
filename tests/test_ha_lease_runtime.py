@@ -452,35 +452,6 @@ def test_the_ha_monitor_loop_waits_for_the_lease_and_ends_with_the_lead(taking_o
     assert naps == [1, 1, 1] and checks == [3, 3]
 
 
-def test_the_plan_reset_waits_for_the_lease(taking_over, monkeypatch):
-    import pegaprox.background.site_recovery as sr
-    reset, spawned = [], []
-    monkeypatch.setattr(sr, 'recover_orphan_runs', lambda: reset.append(1))
-    monkeypatch.setattr(gevent, 'spawn', lambda fn, *a: spawned.append(fn))
-
-    sr.start_heartbeat()
-
-    assert reset == [] and spawned == [sr.heartbeat_loop]
-    assert [name for _fn, name in taking_over['waiting']] == ['sr-orphan-cleanup']
-    taking_over['active'] = True
-    for fn, _name in taking_over['waiting']:
-        fn()
-    assert reset == [1]
-
-
-def test_in_a_manual_group_the_boot_starters_are_what_they_were(monkeypatch):
-    """acting_process() and is_active() say the same there: nothing is ever deferred."""
-    import pegaprox.background.site_recovery as sr
-    deferred, reset = [], []
-    monkeypatch.setattr(_ha, 'when_active', lambda fn, name: deferred.append(name))
-    monkeypatch.setattr(sr, 'recover_orphan_runs', lambda: reset.append(1))
-    monkeypatch.setattr(gevent, 'spawn', lambda fn, *a: None)
-
-    sr.start_heartbeat()
-
-    assert deferred == [] and reset == [1]
-
-
 def _calls_attr(func, name):
     return [n for n in ast.walk(func) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
             and n.func.attr == name and isinstance(n.func.value, ast.Name) and n.func.value.id == 'ha']
@@ -489,7 +460,6 @@ def _calls_attr(func, name):
 @pytest.mark.parametrize('rel,qualname', [
     ('pegaprox/core/manager.py', 'PegaProxManager.start_ha_monitor'),
     ('pegaprox/core/manager.py', 'PegaProxManager._ha_monitor_loop'),
-    ('pegaprox/background/site_recovery.py', 'start_heartbeat'),
 ])
 def test_the_one_shot_boot_gates_ask_for_the_acting_process(rel, qualname):
     from test_ha_loop_gates import _find, _parse

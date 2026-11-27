@@ -160,40 +160,6 @@ def _password_stamp():
     return datetime.now(timezone.utc).isoformat(timespec='seconds')
 
 
-def _replay_sr_failover_state(cursor):
-    """Mark the guests a finished failover moved and no failback brought home since.
-
-    The events are replayed oldest first: a guest a failover moved is failed over until
-    a failback moved it back. A failover event keeps {vmid: {success, ...}} as its details;
-    anything else there (a pre-flight abort, a restart) moved nobody. Returns how many
-    guests it marked."""
-    rows = cursor.execute(
-        "SELECT plan_id, event_type, completed_at, details FROM site_recovery_events "
-        "WHERE event_type IN ('planned', 'emergency', 'failback') AND completed_at IS NOT NULL "
-        "AND completed_at != '' ORDER BY started_at").fetchall()
-    where = {}
-    for plan_id, kind, done, details in rows:
-        try:
-            results = json.loads(details or '{}')
-        except (ValueError, TypeError):
-            continue
-        if not isinstance(results, dict):
-            continue
-        for vmid, res in results.items():
-            if not (str(vmid).isdigit() and isinstance(res, dict) and res.get('success') is True):
-                continue
-            if res.get('skipped'):
-                continue
-            if kind == 'failback':
-                where.pop((plan_id, int(vmid)), None)
-            else:
-                where[(plan_id, int(vmid))] = (kind, done)
-    for (plan_id, vmid), (kind, done) in where.items():
-        cursor.execute("UPDATE site_recovery_vms SET failed_over = ?, failed_over_at = ? "
-                       "WHERE plan_id = ? AND vmid = ?", (kind, done, plan_id, vmid))
-    return len(where)
-
-
 class PegaProxDB:
     """
     SQLite database wrapper - MK
@@ -206,9 +172,6 @@ class PegaProxDB:
     
     _instance = None
     _lock = threading.Lock()
-    # the failed_over columns came in with this process and their replay waits for it to act
-    _sr_replay_owed = False
-    _sr_replay_lock = threading.Lock()
     
     def __new__(cls):
         # singleton - only one db connection
@@ -2022,17 +1985,15 @@ class PegaProxDB:
                 logging.error(f"Failed to add test_disconnect_nics column: {e}")
             # MK Oct 2026 - where each guest of a plan is: '' at the source, else the kind of
             # failover that moved it ('planned' / 'emergency'). A plan can be failed over guest
-            # by guest, so the plan's status alone no longer says it. A database from before
-            # gets it replayed from its failover events once - by the instance that acts,
-            # when it may (replay_sr_failover_state): the events are per instance (#625)
+            # by guest, so the plan's status alone no longer says it. Portal Proxmox UI runs
+            # no recovery plans: the columns stay for a database carried over, whose marks
+            # still hold its replication jobs (background/cross_cluster_replication.py)
             try:
                 vm_cols = [row[1] for row in cursor.execute("PRAGMA table_info(site_recovery_vms)").fetchall()]
                 if 'failed_over' not in vm_cols:
                     cursor.execute("ALTER TABLE site_recovery_vms ADD COLUMN failed_over TEXT DEFAULT ''")
                     cursor.execute("ALTER TABLE site_recovery_vms ADD COLUMN failed_over_at TEXT DEFAULT ''")
-                    self._sr_replay_owed = True
-                    logging.info("Added failed_over columns to site_recovery_vms, their state is "
-                                 "replayed from the failover events once this instance acts")
+                    logging.info("Added failed_over columns to site_recovery_vms")
                 # MK Nov 2026 - the VMID a failed-over guest has on the DR site: its replica's
                 # after an emergency failover. NULL on a mark from before, whose run used the
                 # guest's own
@@ -7127,28 +7088,6 @@ class PegaProxDB:
         for tenant in tenants:
             self.save_tenant(tenant.get('id', str(uuid.uuid4())[:8]), tenant)
     
-    def replay_sr_failover_state(self):
-        """The replay the failed_over columns owe since this process added them: the marks
-        of the guests from this instance's failover events, once. Returns how many it
-        marked, None when nothing is owed.
-
-        #625 - the events are a LOCAL table, the marks a synced one. Only the instance that
-        acts runs this (background/site_recovery.py replay_failover_state); a member takes
-        the active's marks with the sync. A member's process never acts, and the one that
-        acts after its promotion is a new process that owes nothing."""
-        with self._sr_replay_lock:
-            if not self._sr_replay_owed:
-                return None
-            cursor = self.conn.cursor()
-            marked = _replay_sr_failover_state(cursor)
-            self.conn.commit()
-            # MK Nov 2026 - the columns came with an earlier commit and are all that says the
-            # replay ran: a power cut (synchronous=NORMAL) that kept them and took the replay
-            # would leave the marks unset for good
-            dbcrypto.sync_wal(self.db_path)
-            self._sr_replay_owed = False
-        logging.info(f"site_recovery_vms: {marked} guest(s) failed over, replayed from the failover events")
-        return marked
 
     # Generic query methods for custom tables like scripts
     def execute(self, sql: str, params: tuple = ()):

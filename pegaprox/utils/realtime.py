@@ -756,10 +756,10 @@ def _sse_stored_user(username, effective_role=None):
 # sec (audit): the migration and DR progress frames carry a VM name, direction, target vmid and
 # free-text log lines, and every one of them was broadcast with no cluster and no target_clusters —
 # i.e. globally, to every SSE client in the install. Their REST twins are gated per-object
-# (_migration_reachable / _xhm_reachable / _authz_plan_vms), so the stream was a way around those
+# (_migration_reachable / _xhm_reachable), so the stream was a way around those
 # gates. Map each frame back to its underlying object and ask the same question.
 _SSE_OBJECT_FRAMES = ('xhm_migration', 'xhm_migration_log',
-                      'vmware_migration', 'vmware_migration_log', 'site_recovery')
+                      'vmware_migration', 'vmware_migration_log')
 
 
 def _sse_may_see_object_frame(username, update_type, data, effective_role=None):
@@ -794,21 +794,7 @@ def _sse_may_see_object_frame(username, update_type, data, effective_role=None):
                 return False
             return user_can_access_vmware_vm(user, vmw, str(vid), 'vmware.vm.migrate')
 
-        # site_recovery: mirror _authz_plan_vms — every VM in the plan must be visible
-        from pegaprox.core.db import get_db
-        from pegaprox.utils.rbac import user_can_access_vm
-        db = get_db()
-        plan = db.query_one('SELECT source_cluster FROM site_recovery_plans WHERE id = ?',
-                            (data.get('plan_id'),))
-        if not plan:
-            return False
-        cid = dict(plan).get('source_cluster')
-        vms = db.query('SELECT vmid, vm_type FROM site_recovery_vms WHERE plan_id = ?',
-                       (data.get('plan_id'),)) or []
-        if not cid or not vms:
-            return False
-        return all(user_can_access_vm(user, cid, int(dict(v)['vmid']), 'vm.view',
-                                      dict(v).get('vm_type', 'qemu')) for v in vms)
+        return False
     except Exception:
         return False
 
