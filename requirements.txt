@@ -42,7 +42,7 @@ paramiko>=4.0.0
 # Checked against 17.1: serve() still takes process_request/ping_interval/ping_timeout/ssl/sock,
 # connect() still takes additional_headers/open_timeout, and both our callbacks already use the
 # new two-argument shape.
-websockets>=16.1,<18
+websockets>=17.4,<18
 websocket-client>=1.6.0
 h11>=0.16.0
 
