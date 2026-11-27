@@ -66,18 +66,6 @@ def test_the_predicate_is_the_shared_one_not_a_local_copy():
     assert 'user_has_any_pool_access' not in code, 'the local predicate is back'
 
 
-def test_the_portal_logout_tells_the_server(api):
-    """Clicking Logout cleared the browser and left the session valid — a reload answered
-    /api/auth/check with authenticated:true and the cookie kept working until it timed out."""
-    src = open('plugins/client_portal/portal.html', encoding='utf-8').read()
-    fn = src[src.index('function logout(){'):]
-    fn = fn[:fn.index('\n}')]
-
-    assert 'auth/logout' in fn
-    assert "method:'POST'" in fn
-    assert 'sessionStorage.removeItem' in fn, 'local teardown was lost'
-
-
 def test_the_logout_endpoint_actually_invalidates(api, seed):
     """The other half: the call is only worth making if the endpoint revokes the session."""
     user = seed.user('portal_user', role='user')

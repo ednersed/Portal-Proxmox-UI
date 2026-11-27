@@ -68,7 +68,7 @@ What travels:
     Encrypted columns then copy 1:1, including ones added later; a value still in
     the old Fernet format is resealed on its way out.
   * sync - GET /api/ha/peer/snapshot returns every table in SYNC_TABLES plus the host
-    key pins, the login background, the plugins' config.json files and the member
+    key pins, the login background and the member
     list. Instance-local tables and settings stay put.
 
 Nothing a member holds goes with the DELETE of a sync unseen (#625, stage 2): the
@@ -106,7 +106,6 @@ import os
 import random
 import re
 import secrets
-import stat
 import sys
 import threading
 import time
@@ -114,7 +113,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from pegaprox import witness_boot
-from pegaprox.constants import CONFIG_DIR, BRANDING_DIR, PLUGINS_DIR, PEGAPROX_VERSION
+from pegaprox.constants import CONFIG_DIR, BRANDING_DIR, PEGAPROX_VERSION
 from pegaprox.core import ha_vote, ha_wire
 
 ROLE_STANDALONE = 'standalone'
@@ -298,15 +297,6 @@ FORWARDED_READS = LEADER_ONLY_READS | XCPNG_TASK_READS | frozenset((
     '/api/clusters/<cluster_id>/qdevice/preflight',
     '/api/clusters/<cluster_id>/qdevice/plan',
 ))
-# The one rule every plugin route is served behind (api/plugins.py plugin_proxy). A
-# plugin handler serves every method from one function and most never look at which
-# one they got, so a GET of a plugin may change something as well: a forwarding
-# standby reads it from the active, like the reads above, and runs none here. Not the
-# ones that open a console (PLUGIN_CONSOLE_PATHS): the browser connects to the
-# instance that opened it, so a standby that serves users opens them itself, any
-# other refuses them (app.py).
-PLUGIN_PROXY_RULE = '/api/plugins/<plugin_id>/api/<path:subpath>'
-PLUGIN_CONSOLE_PATHS = frozenset(('vm/console',))
 # The writes that open a console. Every caller of the console token opens one; the
 # others hand out a ticket or carry the session (vnc-poll is a whole VNC transport over
 # POST). A console belongs to the instance the browser is on: a standby that serves
@@ -435,9 +425,6 @@ ENCRYPTED_COLUMNS = {
 SECRET_SETTING_KEYS = ('smtp_password', 'ldap_bind_password', 'oidc_client_secret')
 
 _MAX_BRANDING_BYTES = 8 * 1024 * 1024
-_MAX_PLUGIN_CONFIG_BYTES = 256 * 1024
-_MAX_PLUGIN_CONFIG_TOTAL = 2 * 1024 * 1024
-_PLUGIN_ID_RE = re.compile(r'^[a-z0-9][a-z0-9_-]{0,63}$')
 _TABLE_NAME_RE = re.compile(r'^[a-z_][a-z0-9_]*$')
 _COLUMN_NAME_RE = re.compile(r'[A-Za-z_][A-Za-z0-9_]{0,63}')
 
@@ -1158,7 +1145,7 @@ def holds_lease():
 
 def acting_process():
     """True in the process that came up to act: what is started once at boot (the HA
-    monitor, the plugin backgrounds) goes by this, and whatever it starts waits while
+    monitor and the background tasks) goes by this, and whatever it starts waits while
     is_active() is false. Anywhere but in an automatic group that is every instance
     that is no standby; there, the leader's process once a majority renewed its lease."""
     st = _load()
@@ -1691,18 +1678,6 @@ def _hand_over_ha_view(mgr, cfg):
     apply(settings if isinstance(settings, dict) else {})
 
 
-def _follow_plugin_state():
-    """A standby runs a plugin exactly when the leader's synced state says so
-    (api/plugins.py follow_synced_state). Never raises."""
-    if not is_standby():
-        return
-    try:
-        from pegaprox.api.plugins import follow_synced_state
-        loaded, unloaded = follow_synced_state()
-        if loaded or unloaded:
-            logging.info(f"[HA] sync: plugins loaded {loaded or '-'}, unloaded {unloaded or '-'}")
-    except Exception as e:
-        logging.warning(f"[HA] could not follow the plugin state after a sync: {e}")
 
 
 def _after_sync_applied():
@@ -3734,34 +3709,6 @@ def _row_converter(db, name, cols, stuck):
     return convert
 
 
-def _plugin_configs():
-    """(plugin id, bytes, text) for each plugins/<id>/config.json worth sending: a
-    regular file, valid JSON, within the per-file and total caps."""
-    try:
-        names = sorted(os.listdir(PLUGINS_DIR))
-    except OSError:
-        return []
-    out, total = [], 0
-    for pid in names:
-        if not _PLUGIN_ID_RE.fullmatch(pid):
-            continue
-        path = os.path.join(PLUGINS_DIR, pid, 'config.json')
-        try:
-            st = os.lstat(path)
-            if (not stat.S_ISREG(st.st_mode) or st.st_size > _MAX_PLUGIN_CONFIG_BYTES
-                    or total + st.st_size > _MAX_PLUGIN_CONFIG_TOTAL):
-                continue
-            with open(path, 'rb') as fh:
-                raw = fh.read(_MAX_PLUGIN_CONFIG_BYTES + 1)
-            if len(raw) > _MAX_PLUGIN_CONFIG_BYTES:
-                continue
-            text = raw.decode('utf-8')
-            json.loads(text)
-        except (OSError, ValueError):
-            continue
-        total += len(raw)
-        out.append((pid, raw, text))
-    return out
 
 
 def _walk_files(h, body):
@@ -3805,16 +3752,6 @@ def _walk_files(h, body):
             branding[fn] = base64.b64encode(data).decode()
     if body:
         files['branding'] = branding
-
-    configs = {}
-    for pid, raw, text in _plugin_configs():
-        h.update(b'F:plugin_config;')
-        _hash_value(h, pid)
-        _hash_value(h, hashlib.sha256(raw).digest())
-        if body:
-            configs[pid] = text
-    if body:
-        files['plugin_config'] = configs
     return files
 
 
@@ -4415,7 +4352,7 @@ def _add_column(cur, table, column, coldef):
 
 
 def _apply_files(files):
-    """The host key pins, the login background and the plugins' config.json files.
+    """The host key pins and the login background.
 
     Runs once the rows are committed, so it never raises: a file that cannot be
     written must not make a sync whose rows are in look failed. Returns what the
@@ -4443,49 +4380,9 @@ def _apply_files(files):
                 _write_private(os.path.join(BRANDING_DIR, fn), base64.b64decode(b64), mode=0o644)
             except Exception as e:
                 logging.warning(f"[HA] could not write branding file {fn}: {e}")
-    configs = files.get('plugin_config')
-    if isinstance(configs, dict):
-        total = 0
-        for pid, text in sorted(configs.items()):
-            if not isinstance(pid, str) or not _PLUGIN_ID_RE.fullmatch(pid) or not isinstance(text, str):
-                continue
-            total += len(text.encode('utf-8'))
-            if total > _MAX_PLUGIN_CONFIG_TOTAL:
-                logging.warning("[HA] the plugin configurations in the snapshot exceed the size cap")
-                break
-            try:
-                _apply_plugin_config(pid, text)
-            except Exception as e:
-                logging.warning(f"[HA] could not write the configuration of plugin {pid}: {e}")
     return problems
 
 
-def _apply_plugin_config(pid, text):
-    """Write plugins/<pid>/config.json, only into a plugin this instance has.
-    Returns True when the file changed."""
-    data = text.encode('utf-8')
-    if len(data) > _MAX_PLUGIN_CONFIG_BYTES:
-        return False
-    json.loads(text)
-    folder = os.path.join(PLUGINS_DIR, pid)
-    if not os.path.isdir(folder):
-        # a snapshot never creates a plugin directory
-        return False
-    path = os.path.join(folder, 'config.json')
-    mode = 0o600
-    try:
-        st = os.lstat(path)
-    except FileNotFoundError:
-        st = None
-    if st is not None:
-        if not stat.S_ISREG(st.st_mode):
-            return False
-        with open(path, 'rb') as fh:
-            if fh.read() == data:
-                return False
-        mode = stat.S_IMODE(st.st_mode)
-    _write_private(path, data, mode=mode)
-    return True
 
 
 def _write_private(path, data, mode=0o600):
@@ -4949,7 +4846,7 @@ def _differences(tables, files, snap):
     if isinstance(kh, str) and _lines(kh) != _lines(files.get('ssh_known_hosts') or ''):
         files_kept['ssh_known_hosts'] = files.get('ssh_known_hosts') or ''
         names.append('ssh_known_hosts')
-    # only what _apply_files would write: a well-formed name, a plugin that is here
+    # only what _apply_files would write: a well-formed name
     held = files.get('branding') or {}
     for fn, data in sorted(sent['branding'].items()) if isinstance(sent.get('branding'), dict) else ():
         if (isinstance(fn, str) and re.match(r'^[A-Za-z0-9_.\-]{1,64}$', fn) and not fn.startswith('.')
@@ -4957,13 +4854,6 @@ def _differences(tables, files, snap):
             names.append(f'branding/{fn}')
             if fn in held:
                 files_kept.setdefault('branding', {})[fn] = held[fn]
-    held = files.get('plugin_config') or {}
-    for pid, text in sorted(sent['plugin_config'].items()) if isinstance(sent.get('plugin_config'), dict) else ():
-        if (isinstance(pid, str) and _PLUGIN_ID_RE.fullmatch(pid) and held.get(pid) != text
-                and os.path.isdir(os.path.join(PLUGINS_DIR, pid))):
-            names.append(f'plugins/{pid}/config.json')
-            if pid in held:
-                files_kept.setdefault('plugin_config', {})[pid] = held[pid]
     if names:
         counts['files'] = names
     return rows_kept, files_kept, counts
@@ -5389,7 +5279,7 @@ _read_look_lock = threading.Lock()
 
 def read_mark():
     """The leader, before and after a read that may change shared configuration (app.py:
-    a plugin's GET, and every read a member hands over): _change_mark, which moves with
+    every read a member hands over): _change_mark, which moves with
     every change to a shared table or file here. A read that moved it is told to the
     members like a write. None on any other instance, and while it cannot be counted.
 
@@ -5934,12 +5824,11 @@ def _schema_version():
 def _files_mark():
     """Size and time of every file a snapshot carries: no trigger sees those."""
     paths = [KNOWN_HOSTS_FILE]
-    for folder, leaf in ((BRANDING_DIR, None), (PLUGINS_DIR, 'config.json')):
-        try:
-            names = sorted(os.listdir(folder))
-        except OSError:
-            continue
-        paths += [os.path.join(folder, fn, leaf) if leaf else os.path.join(folder, fn) for fn in names]
+    try:
+        names = sorted(os.listdir(BRANDING_DIR))
+    except OSError:
+        names = []
+    paths += [os.path.join(BRANDING_DIR, fn) for fn in names]
     out = []
     for path in paths:
         try:
@@ -6908,7 +6797,6 @@ def _pull_detail(timeout):
         # restart anything while that failure lasts
         if committed:
             _after_sync_applied()
-            _follow_plugin_state()
 
 
 def _hand_back_tombstones(src, owed):

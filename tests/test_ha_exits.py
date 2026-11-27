@@ -22,7 +22,7 @@ it. So this file reads the source and fails when one does not:
 A new exit, a new background start or a step that lost its confirm fails here with what
 to do. The inventory with the reasoning is in the S4 report (s4_inventory.md).
 
-What the scan sees: pegaprox/, plugins/ and whatever else the root of the checkout lets
+What the scan sees: pegaprox/ and whatever else the root of the checkout lets
 the code import (a module or a package next to pegaprox/), the calls of a function
 including those in its lambdas, an import under another name, a name assigned an exit (`send = requests.post`), getattr() with the
 name spelled out, and requests, urllib, urllib3, http.client, websocket, paramiko,
@@ -177,13 +177,13 @@ def _kind(call, aliases=None):
 
 
 def _files():
-    """pegaprox/ and plugins/, and whatever else the root of the checkout lets the code
+    """pegaprox/, and whatever else the root of the checkout lets the code
     import: a module next to pegaprox/ is a way out as much as one inside it, so is a
     package of its own. Not the tests, and not a virtualenv or a package build in the
     checkout (no __init__.py at their top). Not a dot file either: the SSH websocket server
     (pegaprox/api/.ssh_ws_server.py) is written out by a running instance and git ignores it,
     so a checkout an instance runs from would count calls the repository does not have."""
-    out, tops = [], ['pegaprox', 'plugins']
+    out, tops = [], ['pegaprox']
     for name in sorted(os.listdir(ROOT)):
         path = os.path.join(ROOT, name)
         if name.startswith('.') or name == 'tests':
@@ -436,7 +436,6 @@ EXITS = {
     # systemctl for the update, the rollback and the restart button
     ('pegaprox/api/settings.py', '_restart_through_systemd', 'subprocess'): (3, 'local'),
     ('pegaprox/api/settings.py', 'generate_support_bundle', 'subprocess'): (1, 'local'),
-    ('plugins/client_portal/__init__.py', '_vm_snapshots', 'subprocess'): (1, 'local'),
     ('pegaprox/core/manager.py', 'PegaProxManager._get_pegaprox_server_ip', 'socket'): (1, 'local'),
     ('pegaprox/app.py', '_create_listener', 'socket'): (1, 'local'),
     ('pegaprox/app.py', '_start_http_redirect', 'socket'): (1, 'local'),
@@ -450,10 +449,8 @@ EXITS = {
     ('pegaprox/api/settings.py', 'perform_pegaprox_update', 'http-direct'): (5, 'external'),
     ('pegaprox/api/settings.py', 'get_pegaprox_changelog', 'http-direct'): (1, 'external'),
     ('pegaprox/background/alerts.py', 'check_update_available_alert', 'http-direct'): (1, 'external'),
-    ('pegaprox/background/site_recovery.py', '_fire_webhook', 'http-direct'): (1, 'external'),
     ('pegaprox/utils/webhooks.py', '_post_ntfy', 'http-direct'): (1, 'external'),
     ('pegaprox/utils/webhooks.py', 'send_to_channel', 'http-direct'): (1, 'external'),
-    ('plugins/notifications/__init__.py', '_send_ntfy', 'http-direct'): (1, 'external'),
     ('pegaprox/utils/oidc.py', 'get_oidc_endpoints', 'http-direct'): (1, 'external'),
     ('pegaprox/utils/oidc.py', 'oidc_exchange_code', 'http-direct'): (1, 'external'),
     ('pegaprox/utils/oidc.py', 'oidc_get_user_info', 'http-direct'): (2, 'external'),
@@ -463,7 +460,6 @@ EXITS = {
     ('pegaprox/core/acme.py', '_acme_request', 'http-session'): (1, 'external'),
     ('pegaprox/core/acme.py', '_cloudflare_api', 'http-direct'): (1, 'external'),
     ('pegaprox/api/siem.py', '_http_post', 'http-urllib'): (1, 'external'),
-    ('pegaprox/api/push.py', '_send_one', 'http-urllib'): (1, 'external'),
     ('pegaprox/app.py', 'download_static_files', 'http-urllib'): (2, 'external'),  # Portal Proxmox UI: no CDN pull
     ('pegaprox/utils/email.py', 'send_email', 'smtp'): (2, 'external'),
     ('pegaprox/api/siem.py', '_send_syslog', 'socket'): (2, 'external'),
@@ -535,9 +531,11 @@ def test_the_inventory_counts_what_the_report_says():
     # them guarded at the exit and 87 execs on a client from a guarded factory. No route
     # relies on the write gate alone any more
     # Portal Proxmox UI: less the sponsor image of the About tab and one CDN pull of
-    # download_static_files, both gone from this fork
-    assert sum(n for n, _v in EXITS.values()) == 259 and len(EXITS) == 157
-    assert len({(f, q) for f, q, _k in EXITS}) == 142
+    # download_static_files, both gone from this fork, and the web push sender and the
+    # two calls of the bundled plugins (client portal snapshots, ntfy), and the failover
+    # webhook of site recovery, removed with them
+    assert sum(n for n, _v in EXITS.values()) == 255 and len(EXITS) == 153
+    assert len({(f, q) for f, q, _k in EXITS}) == 138
     assert by['guard'] == 45 and by['client'] == 87
 
 
@@ -732,8 +730,6 @@ AUTOMATIONS = {
     ('pegaprox/api/clusters.py', 'uninstall_self_fence_agent'): (1, 'job'),
     # the Ceph status behind the health score, API GETs only (alert_events.ceph_status)
     ('pegaprox/api/clusters.py', '_health_ceph_spawn'): (1, 'read'),
-    ('pegaprox/api/dr_drill.py', 'start_drill'): (1, 'job'),
-    ('pegaprox/api/drift.py', 'start_scanner'): (1, 'read'),
     # the replication and backup reads behind the Prometheus series, API GETs only
     ('pegaprox/api/metrics_exporter.py', '_spawn'): (1, 'read'),
     # the node network configs behind the transfer network view, API GETs only
@@ -755,7 +751,6 @@ AUTOMATIONS = {
     # Continue after a restart
     ('pegaprox/api/settings.py', '_launch_rolling_update'): (1, 'job'),
     ('pegaprox/api/siem.py', 'start_worker'): (1, 'read'),
-    ('pegaprox/api/site_recovery.py', '_safe_spawn_failover'): (1, 'job'),
     ('pegaprox/api/snapshots.py', 'start_scheduler'): (1, 'confirm'),
     ('pegaprox/api/snapshots.py', 'run_policy_now'): (1, 'confirm'),
     ('pegaprox/api/storage.py', '<module>'): (1, 'confirm'),
@@ -764,7 +759,6 @@ AUTOMATIONS = {
     ('pegaprox/api/templates_lib.py', 'deploy'): (1, 'job'),
     # a blueprint deploy: the library's build, then clone and config, as a user job (#1220)
     ('pegaprox/api/blueprints.py', 'deploy_blueprint'): (1, 'job'),
-    ('pegaprox/api/oci_catalog.py', '_spawn'): (1, 'job'),
     ('pegaprox/api/vms.py', 'download_iso_from_url'): (1, 'read'),
     ('pegaprox/api/vms.py', 'join_node_to_cluster'): (1, 'read'),
     ('pegaprox/api/vms.py', 'remove_node_from_cluster'): (1, 'read'),
@@ -823,8 +817,6 @@ AUTOMATIONS = {
     # the weekly restore tests: the loop confirms each test, the run is a job of its own
     ('pegaprox/background/restore_tests.py', 'start_restore_test_thread'): (1, 'confirm'),
     ('pegaprox/background/restore_tests.py', 'tick'): (1, 'job'),
-    ('pegaprox/background/site_recovery.py', '_migrate_vm_cross_cluster'): (1, 'job'),
-    ('pegaprox/background/site_recovery.py', 'start_heartbeat'): (1, 'confirm'),
     ('pegaprox/background/syslog_server.py', '_tcp_listener'): (1, 'local'),
     ('pegaprox/background/syslog_server.py', '_syslog_loop'): (3, 'local'),
     ('pegaprox/background/syslog_server.py', 'start_syslog_server'): (1, 'local'),
@@ -1053,8 +1045,6 @@ CONFIRM_SITES = [
      ['enter_maintenance_mode', 'start_node_update']),
     ('pegaprox/api/snapshots.py', '_execute_policy', ['create_snapshot']),
     ('pegaprox/api/snapshots.py', '_prune', ['delete_snapshot', '_api_delete']),
-    ('pegaprox/background/site_recovery.py', 'execute_failover',
-     ['_start_replicated_vm', '_migrate_vm_cross_cluster']),
     ('pegaprox/background/cross_cluster_replication.py', '_xcrepl_loop', ['Thread']),
     ('pegaprox/background/cross_cluster_lb.py', 'run_cross_cluster_balance_check',
      ['create_api_token', 'remote_migrate_vm']),

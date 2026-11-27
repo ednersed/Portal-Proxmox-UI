@@ -20,13 +20,11 @@ import logging
 import threading
 import time
 import types
-from unittest.mock import MagicMock
 
 import pytest
 import requests
 
 import pegaprox.api.vms as vms
-import pegaprox.background.site_recovery as sr
 import pegaprox.core.manager as manager_mod
 import pegaprox.globals as ppglobals
 from pegaprox.core import transfer_net
@@ -391,36 +389,3 @@ def test_a_replication_run_follows_a_task_found_after_the_timeout(replication):
     assert replication.tgt.deleted == []
 
 
-@pytest.fixture
-def failover(monkeypatch, node):
-    src, tgt = MagicMock(), MagicMock()
-    src.logger = logging.getLogger('test.remote_migrate.sr')
-    src.get_node_status.return_value = {'pve1': {}}
-    src.get_vms.return_value = [{'vmid': VMID}]
-    src.remote_migrate_vm = _manager(node).remote_migrate_vm
-    tgt.host = '10.0.0.11'
-    created, deleted, followed = [], [], []
-    tgt.create_api_token.side_effect = lambda name, **kw: created.append(name) or {
-        'success': True, 'token_id': 'root@pam!' + name, 'token_value': 'secret'}
-    tgt.delete_api_token.side_effect = lambda name: deleted.append(name) or {'success': True}
-    tgt.get_cluster_fingerprint.return_value = {'success': True, 'fingerprint': 'AB:CD'}
-    monkeypatch.setattr(sr.transfer_net, 'migration_route', lambda mgr, node=None: None)
-    monkeypatch.setattr(sr.transfer_net, 'drop_token_when_done',
-                        lambda t, s, token, upid, what, **kw: followed.append((token, upid)) or ('ok', 'OK'))
-
-    def go():
-        return sr._migrate_vm_cross_cluster(src, tgt, VMID, 'qemu', {}, {})
-    return types.SimpleNamespace(go=go, created=created, deleted=deleted, followed=followed, node=node)
-
-
-def test_a_failover_says_what_did_not_answer_and_its_token_goes(failover):
-    assert failover.go() == (False, SAID.format(s=60, host='10.0.0.11'))
-    assert failover.deleted == failover.created and len(failover.created) == 1
-    assert failover.followed == []
-
-
-def test_a_failover_follows_a_task_found_after_the_timeout(failover):
-    upid = failover.node.task(at=64)
-    assert failover.go() == (True, '')
-    assert failover.followed == [(failover.created[0], upid)]
-    assert failover.deleted == []

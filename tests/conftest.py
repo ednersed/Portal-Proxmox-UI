@@ -209,7 +209,6 @@ def _ha_state_out_of_the_checkout(tmp_path, monkeypatch, request):
     monkeypatch.setattr(ha, 'AES_KEY_FILE', str(ha_dir / '.pegaprox_aes256.key'))
     monkeypatch.setattr(ha, 'KNOWN_HOSTS_FILE', str(ha_dir / '.ssh_known_hosts'))
     monkeypatch.setattr(ha, 'BRANDING_DIR', str(ha_dir / 'branding'))
-    monkeypatch.setattr(ha, 'PLUGINS_DIR', str(ha_dir / 'plugins'))
     # what a sync did not carry over is kept there; the change journal waits in memory,
     # and so does what the tick last saw
     monkeypatch.setattr(ha, 'ORPHANS_DIR', str(ha_dir / 'ha_orphans'))
@@ -233,8 +232,8 @@ def _ha_state_out_of_the_checkout(tmp_path, monkeypatch, request):
     # pairing code a test made, so the pins in the member records depended on the
     # machine: green in CI, red next to a running instance. A test that wants a pin
     # sets one.
-    import pegaprox.api.auto_install as auto_install
-    monkeypatch.setattr(auto_install, 'self_signed_fingerprint', lambda: '')
+    import pegaprox.api.helpers as api_helpers
+    monkeypatch.setattr(api_helpers, 'self_signed_fingerprint', lambda: '')
     # A signed call from before the process started is refused (the nonces seen until
     # then are gone). The test process started whenever the run did, so every test
     # counts as a process that has run for longer than the signature window (lease

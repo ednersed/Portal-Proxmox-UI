@@ -2,15 +2,9 @@
 before the step, and what only one instance knows is not turned into shared state
 elsewhere (#625 stage 2).
 
-  * site recovery: a failover writes the guest's mark (site_recovery_vms.failed_over)
-    before its confirm round and sends it on, so a leader gone right after the start
-    leaves the next one a mark that holds the guest's replication. A step that did not
-    happen takes the mark back; a failback clears it only after its step. A replication
-    run never stops, purges or writes into a replica that runs - a running one is a
-    guest in use, whatever the marks say, and one that cannot read the target's guests
-    writes nothing there
-  * the marks of a database from before come from the failover events, a LOCAL table:
-    only the instance that acts replays them, before its replication scheduler picks a job
+  * a replication run never stops, purges or writes into a replica that runs - a running
+    one is a guest in use - and one that cannot read the target's guests writes nothing
+    there (the site recovery half of this went with the module)
   * the negative affinity rules a rolling update switches off are listed and sent on
     before the confirm round of the first switch-off
   * the balancer's cooldown after a change of leader: the guest migrations in the
@@ -23,14 +17,12 @@ import time
 import pytest
 
 import pegaprox.api.vms as vms_api
-import pegaprox.background.site_recovery as srw
 import pegaprox.core.incremental_repl as incr
 import pegaprox.globals as ppglobals
 from pegaprox.core import ha as _ha
 
 from test_ha_members import group  # noqa: F401
 from _ha_lease_harness import auto  # noqa: F401
-from test_sr_per_guest_failover import SRC, TGT, _done, _event, _job, _mgr, _plan, _state, _tick
 from test_rolling_templates_affinity_763_954 import RULES, _Pve, _manager as _rules_manager
 from test_xcincr_replica_tag import BASE, OURS, FakeMgr, _R
 from test_balancer_history import _guest, _manager as _bal_manager, _resp
@@ -38,148 +30,6 @@ from test_balancer_history import _guest, _manager as _bal_manager, _resp
 
 class _Died(BaseException):
     """The process ends here: nothing after it runs, no except clause catches it."""
-
-
-@pytest.fixture
-def sites(db, monkeypatch):
-    """Two clusters for plan p1, the reads of the worker answered: the source guest does not
-    run, no VMID is in use on the way."""
-    monkeypatch.setitem(ppglobals.cluster_managers, SRC, _mgr(SRC))
-    monkeypatch.setitem(ppglobals.cluster_managers, TGT, _mgr(TGT))
-    monkeypatch.setattr(srw, '_source_vm_is_running', lambda mgr, vmid: (False, True))
-    monkeypatch.setattr(srw, '_target_vmid_exists', lambda mgr, vmid: False)
-    monkeypatch.setattr(srw, '_broadcast_progress', lambda *a, **kw: None)
-    monkeypatch.setattr(srw, '_fire_webhook', lambda *a, **kw: None)
-
-
-def _recorder(monkeypatch, db):
-    """In order: what went to the members (the marks as cv_tick found them), each confirm
-    round (the marks as they stood then) and each step."""
-    events = []
-    monkeypatch.setattr(_ha, 'cv_tick', lambda force=False: events.append(('sent', _state(db))) or 'stepped')
-    real_confirm = _ha.confirm_step
-    monkeypatch.setattr(_ha, 'confirm_step', lambda what, need=_ha.NEED_STEP:
-                        events.append(('confirm', _state(db))) or real_confirm(what, need))
-    monkeypatch.setattr(srw, '_start_replicated_vm', lambda mgr, vmid, vtype='qemu':
-                        events.append(('start', vmid)) or (True, ''))
-    monkeypatch.setattr(srw, '_migrate_vm_cross_cluster', lambda src, tgt, vmid, *a:
-                        events.append(('migrate', vmid)) or (True, ''))
-    return events
-
-
-def _gone(events):
-    def step(*a, **kw):
-        events.append(('step went out',))
-        raise _Died()
-    return step
-
-
-def _carry(db, marks):
-    """The next leader's copy of the marks: what the last send-on carried."""
-    for vmid, mark in marks.items():
-        db.execute("UPDATE site_recovery_vms SET failed_over = ? WHERE plan_id = 'p1' AND vmid = ?", (mark, vmid))
-
-
-# --- 1. the mark goes to the members before the step ----------------------------------------
-
-@pytest.mark.parametrize('kind,step', [('emergency', 'start'), ('planned', 'migrate')])
-def test_a_failover_marks_the_guest_and_sends_it_on_before_its_round_and_its_step(
-        auto, seed, db, sites, monkeypatch, kind, step):
-    auto.form(seed)
-    _plan(db)
-    events = _recorder(monkeypatch, db)
-    with auto.at('a'):
-        srw.execute_failover('p1', kind, only_vmids=[100])
-    marked = {100: kind, 101: '', 102: ''}
-    assert events == [('sent', marked), ('confirm', marked), (step, 100)]
-    assert _state(db) == marked
-
-
-@pytest.mark.parametrize('kind,step', [('emergency', '_start_replicated_vm'),
-                                       ('planned', '_migrate_vm_cross_cluster')])
-def test_a_leader_gone_right_after_the_step_leaves_a_mark_that_holds_the_replication(
-        auto, seed, db, sites, monkeypatch, kind, step):
-    """The start (or the migration) went out and the process ended before anything else
-    ran. The next leader has the marks as far as the last send-on carried them: the guest
-    is failed over there, so its replication job waits instead of stopping and purging
-    the replica that runs as the guest now."""
-    auto.form(seed)
-    _plan(db)
-    _job(db, 'j100', 100)
-    _job(db, 'j101', 101)
-    events = _recorder(monkeypatch, db)
-    monkeypatch.setattr(srw, step, _gone(events))
-    with auto.at('a'):
-        with pytest.raises(_Died):
-            srw.execute_failover('p1', kind, only_vmids=[100])
-    sent = [e[1] for e in events if e[0] == 'sent']
-    assert sent, 'nothing reached the members before the step went out'
-    assert sent[-1] == {100: kind, 101: '', 102: ''}
-    _carry(db, sent[-1])
-    job = dict(db.query_one("SELECT * FROM cross_cluster_replications WHERE id = 'j100'"))
-    assert srw.replication_held_by(job) == 'Plan p1'
-    assert _tick(monkeypatch) == ['j101']
-
-
-def test_a_failback_clears_the_mark_after_its_migration_and_sends_that_on(auto, seed, db, sites, monkeypatch):
-    auto.form(seed)
-    _plan(db, moved=(100,))
-    events = _recorder(monkeypatch, db)
-    with auto.at('a'):
-        srw.execute_failover('p1', 'failback', only_vmids=[100])
-    before, home = {100: 'emergency', 101: '', 102: ''}, {100: '', 101: '', 102: ''}
-    assert events == [('confirm', before), ('migrate', 100), ('sent', home)]
-
-
-def test_a_leader_gone_in_a_failback_leaves_the_mark_which_only_holds_the_replication(
-        auto, seed, db, sites, monkeypatch):
-    """The safe way round: cleared before the migration, a leader gone during it would
-    leave the next one no mark while the guest still runs on the DR site, and the next
-    replication run would stop and purge it there."""
-    auto.form(seed)
-    _plan(db, moved=(100,))
-    _job(db, 'j100', 100)
-    events = _recorder(monkeypatch, db)
-    monkeypatch.setattr(srw, '_migrate_vm_cross_cluster', _gone(events))
-    with auto.at('a'):
-        with pytest.raises(_Died):
-            srw.execute_failover('p1', 'failback', only_vmids=[100])
-    assert [e[0] for e in events] == ['confirm', 'step went out']
-    assert _state(db)[100] == 'emergency'
-    assert _tick(monkeypatch) == []
-
-
-@pytest.mark.parametrize('how', ['no lease', 'the start failed'])
-def test_a_guest_that_did_not_move_loses_its_mark_again(db, sites, monkeypatch, how):
-    """Outside an automatic group nothing is sent on, and the mark still comes first."""
-    _plan(db)
-    events = _recorder(monkeypatch, db)
-    if how == 'no lease':
-        monkeypatch.setattr(_ha, 'confirm_step', lambda what, need=_ha.NEED_STEP:
-                            events.append(('confirm', _state(db))) or False)
-    else:
-        monkeypatch.setattr(srw, '_start_replicated_vm', lambda mgr, vmid, vtype='qemu':
-                            events.append(('start', vmid)) or (False, 'no replica'))
-    srw.execute_failover('p1', 'emergency', only_vmids=[100])
-    marked = {100: 'emergency', 101: '', 102: ''}
-    assert events == [('confirm', marked)] + ([('start', 100)] if how == 'the start failed' else [])
-    assert _state(db) == {100: '', 101: '', 102: ''}
-    ev = _done(db, 'emergency')
-    assert ev['status'] == 'failed' and ev['details']['100']['success'] is False
-
-
-@pytest.mark.parametrize('dr', [(False, True), (False, False)], ids=['stopped there', 'unread'])
-def test_a_failback_does_not_call_the_copy_at_home_older_when_the_guest_does_not_run_on_the_dr_site(
-        db, sites, monkeypatch, dr):
-    """A mark can outlive a start that never happened (the leader gone in between). Then
-    the copy at home may be the guest itself, and removing it is not the way back."""
-    _plan(db, moved=(100,))
-    monkeypatch.setattr(srw, '_target_vmid_exists', lambda mgr, vmid: mgr.cluster_id == SRC)
-    monkeypatch.setattr(srw, '_source_vm_is_running', lambda mgr, vmid: dr if mgr.cluster_id == TGT else (True, True))
-    srw.execute_failover('p1', 'failback')
-    err = _done(db, 'failback')['details']['100']['error']
-    assert 'Remove it on' not in err and 'Check which copy is current' in err, err
-    assert _state(db)[100] == 'emergency'
 
 
 # --- 1b. a replication run leaves a running replica alone ------------------------------------
@@ -363,57 +213,6 @@ def test_an_incremental_run_still_writes_its_stopped_replica(incremental, last_s
         # the old replica stops and goes, the seed builds a new one
         assert tgt.posts and tgt.posts[0][0].endswith('/qemu/100/status/stop') and len(tgt.deletes) == 1
         assert seen['shipped'] == [None] and seen['built'] == [100]
-
-
-# --- 2. the marks of a database from before ----------------------------------------------------
-
-def _old_database(db):
-    """site_recovery_vms from before the failed_over columns; the failover events say 100
-    is on the DR site."""
-    c = db.conn
-    c.execute('DROP TABLE site_recovery_vms')
-    c.execute("CREATE TABLE site_recovery_vms (id TEXT PRIMARY KEY, plan_id TEXT NOT NULL, vmid INTEGER NOT NULL, "
-              "vm_name TEXT DEFAULT '', vm_type TEXT DEFAULT 'qemu', boot_group INTEGER DEFAULT 0, "
-              "boot_delay INTEGER DEFAULT 30, replication_job_id TEXT DEFAULT '', target_vmid INTEGER, "
-              "notes TEXT DEFAULT '')")
-    c.execute("INSERT INTO site_recovery_plans (id, group_id, name, source_cluster, target_cluster, status) "
-              "VALUES ('p1', 'g1', 'Plan p1', ?, ?, 'completed')", (SRC, TGT))
-    for vmid in (100, 101):
-        c.execute("INSERT INTO site_recovery_vms (id, plan_id, vmid) VALUES (?, 'p1', ?)", (f'r{vmid}', vmid))
-    _event(db, 'e1', 'emergency', '2026-10-01T10:00:00', {'100': {'success': True}})
-    c.commit()
-    db._init_db()
-
-
-def test_a_member_derives_no_marks_from_its_own_events(db, monkeypatch):
-    """The events are per instance: a member's are not the active's, and the marks it would
-    work out from them are not the group's."""
-    monkeypatch.setattr(_ha, 'is_active', lambda: False)
-    _old_database(db)
-    srw.recover_orphan_runs()
-    assert srw.replay_failover_state() is None
-    assert _state(db) == {100: '', 101: ''}
-
-
-def test_the_instance_that_acts_replays_them_at_its_start_and_sends_them_on(db, monkeypatch):
-    sent = []
-    monkeypatch.setattr(_ha, 'send_on', sent.append)
-    _old_database(db)
-    srw.recover_orphan_runs()
-    assert _state(db) == {100: 'emergency', 101: ''}
-    assert len(sent) == 1
-    srw.recover_orphan_runs()
-    assert len(sent) == 1
-
-
-def test_the_replication_scheduler_replays_them_before_it_picks_a_job(db, monkeypatch):
-    """An automatic leader replays them once it may act (when_active polls each second);
-    its scheduler can tick first, and the job of a guest failed over still waits."""
-    _old_database(db)
-    _job(db, 'j100', 100)
-    _job(db, 'j101', 101)
-    assert _tick(monkeypatch) == ['j101']
-    assert _state(db) == {100: 'emergency', 101: ''}
 
 
 # --- 3. the HA rules a rolling update switches off ---------------------------------------------

@@ -83,7 +83,7 @@ def _confined():
     try:
         session = getattr(request, 'session', None) or {}
         user = build_authz_user(session.get('user', ''), session)
-        from pegaprox.api.auto_install import _sees_every_cluster
+        from pegaprox.api.helpers import sees_every_cluster as _sees_every_cluster
         return not _sees_every_cluster(user)
     except Exception as e:
         logging.warning(f"[FED] could not resolve the caller's cluster scope: {e}")

@@ -5,7 +5,7 @@ pegaprox imports that no Depends entry brings in fails only once its code path r
 defusedxml (XCP-ng RRD and iSCSI probe parsing) and requests_toolbelt (ISO upload) were
 missing that way, both imported inside a function, so the package installed and started.
 
-The scan reads every import in pegaprox/**, pegaprox_multi_cluster.py, the bundled plugins
+The scan reads every import in pegaprox/**, pegaprox_multi_cluster.py
 and the helper scripts vms.py writes out at runtime, top-level or lazy, maps each
 third-party module through packaging/apt/deb_imports.py and checks the package against
 Depends. A module PegaProx runs without is listed in OPTIONAL there, with the reason; the
@@ -24,7 +24,7 @@ import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONTROL = os.path.join(ROOT, 'debian', 'control')
-FIRST_PARTY = {'pegaprox', 'plugins'}
+FIRST_PARTY = {'pegaprox'}
 
 
 def _load(name, relpath):
@@ -39,7 +39,7 @@ deb_imports = _load('deb_imports', 'packaging/apt/deb_imports.py')
 
 def _sources():
     yield 'pegaprox_multi_cluster.py'
-    for top in ('pegaprox', 'plugins', os.path.join('packaging', 'plugins')):
+    for top in ('pegaprox',):
         for dirpath, dirnames, filenames in os.walk(os.path.join(ROOT, top)):
             dirnames[:] = sorted(d for d in dirnames if d != '__pycache__')
             for f in sorted(filenames):

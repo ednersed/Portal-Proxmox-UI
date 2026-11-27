@@ -153,22 +153,6 @@ def test_a_pbs_server_refusing_its_login_is_a_502(admin, pbs, upstream, want):
         assert r.get_json()['code'] == 'UPSTREAM_AUTH'
 
 
-def test_the_ha_plugin_hands_on_no_401(api):
-    # loaded the way the plugin loader does: its directory name has a hyphen
-    import importlib.util
-    spec = importlib.util.spec_from_file_location(
-        'proxmox_ha_upstream_test', os.path.join(ROOT, 'plugins', 'proxmox-ha', '__init__.py'))
-    ha_plugin = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(ha_plugin)
-    with api.app.test_request_context('/'):
-        resp, status = ha_plugin._proxmox_failed(_Resp(401, {'message': 'no ticket'}))
-        assert status == 502 and resp.get_json()['code'] == 'UPSTREAM_AUTH'
-        assert resp.get_json()['detail'] == 'no ticket'
-        # counterproof: a 404 of Proxmox is still a 404, a 500 still the 502 it was
-        assert ha_plugin._proxmox_failed(_Resp(404, {'message': 'x'}))[1] == 404
-        assert ha_plugin._proxmox_failed(_Resp(500, {'message': 'x'}))[1] == 502
-
-
 def test_a_wrong_ssh_password_at_the_node_join_check_is_not_a_401(admin, pve, monkeypatch):
     import pegaprox.api.vms as vms
 
@@ -206,7 +190,7 @@ def test_the_helper():
 
 def _modules():
     out = []
-    for d in ('pegaprox/api', 'plugins'):
+    for d in ('pegaprox/api',):
         for dp, _dn, fn in os.walk(os.path.join(ROOT, d)):
             out += [os.path.join(dp, f) for f in fn if f.endswith('.py')]
     return sorted(out)
@@ -244,10 +228,9 @@ def _routes(fn):
 
 
 # 401s that are about something else than the session, and say so in their words: the
-# caller's own password typed again, and the key of the public status page
+# caller's own password typed again
 NOT_A_SESSION = {('pegaprox/api/clusters.py', 'reconfigure_cluster'), ('pegaprox/api/nodes.py', 'run_custom_script'),
-                 ('pegaprox/api/settings.py', 'backup_config'), ('pegaprox/api/settings.py', 'restore_config'),
-                 ('plugins/status_page/__init__.py', '_check_key')}
+                 ('pegaprox/api/settings.py', 'backup_config'), ('pegaprox/api/settings.py', 'restore_config')}
 
 
 def _session_lost_codes():

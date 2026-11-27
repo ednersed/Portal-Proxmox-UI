@@ -6,15 +6,15 @@ account with role `user` in the default tenant called the main API directly and 
 guests on a cluster where no ACL row named it.
 
 Now the flag decides on the server too. The account reaches what the portal needs
-(utils/auth.PORTAL_ONLY_ENDPOINTS and the client_portal plugin API) and every other route
+(utils/auth.PORTAL_ONLY_ENDPOINTS) and every other route
 answers 403 PORTAL_ONLY before its body runs: require_auth holds the routes behind it, the
 hook hold_portal_only_accounts (app.py) the ones that find their caller themselves. The
 portal's own routes and the console keep it to the guests an ACL row or a pool grant
 names. An administrator is never held (rbac.portal_only_holds).
 
 The sweeps below send one request per route and method of the URL map; the counter-sweep
-sends the same with the same account without the flag. The runtime part drives
-portal.html and web/index.html in headless Chromium against the real app.
+sends the same with the same account without the flag. Portal Proxmox UI ships no
+Client Portal, so such an account reaches the sign-in routes and nothing else.
 
 MK Oct 2026
 """
@@ -25,13 +25,9 @@ import socket
 import gevent.socket
 import pytest
 
-from test_ha_ui import BASE, browser  # noqa: F401  (browser is a fixture)
-from test_forced_2fa_ui import _RealBackend
 
 PASSWORD = 'C0rrect!horse9'
 HOME, FOREIGN = 'c-home', 'c-foreign'
-PORTAL_CFG = {'allowed_actions': ['vm.view', 'vm.start', 'vm.stop', 'vm.console'],
-              'show_resource_usage': True, 'show_ip_addresses': False}
 WS_HEADERS = {'Upgrade': 'websocket', 'Connection': 'Upgrade',
               'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==', 'Sec-WebSocket-Version': '13'}
 REFUSED = (403, 'PORTAL_ONLY')
@@ -41,7 +37,7 @@ UNREAD = {'auth.health_check', 'settings.get_interface_lock'}
 TOKENLESS_UNCOUNTED = {'realtime.sse_updates'}
 
 
-# ── accounts, clusters, the plugin ───────────────────────────────────────────
+# ── accounts and clusters ───────────────────────────────────────────
 
 def _account(db, name, role='user', portal_only=False):
     from pegaprox.utils.auth import hash_password
@@ -88,19 +84,6 @@ def world(api, seed):
     return api
 
 
-@pytest.fixture
-def portal(api, monkeypatch):
-    """The client_portal plugin, loaded into the app for this test only."""
-    import pegaprox.api.plugins as plugins
-    monkeypatch.setattr(plugins, '_loaded_plugins', dict(plugins._loaded_plugins))
-    monkeypatch.setattr(plugins, '_plugin_routes', dict(plugins._plugin_routes))
-    ok, err = plugins.load_plugin(api.app, 'client_portal')
-    assert ok, err
-    mod = plugins._loaded_plugins['client_portal']
-    monkeypatch.setattr(mod, '_load_config', lambda: json.loads(json.dumps(PORTAL_CFG)))
-    return mod
-
-
 def _code(resp):
     try:
         return (resp.get_json(silent=True) or {}).get('code')
@@ -125,10 +108,8 @@ def _fill(rule):
 
 
 def _allowed(rule, path):
-    from pegaprox.utils.auth import PORTAL_ONLY_ENDPOINTS, PORTAL_ONLY_PLUGIN
-    if rule.endpoint in PORTAL_ONLY_ENDPOINTS:
-        return True
-    return rule.endpoint == 'plugins.plugin_proxy' and path.split('/')[3] == PORTAL_ONLY_PLUGIN
+    from pegaprox.utils.auth import PORTAL_ONLY_ENDPOINTS
+    return rule.endpoint in PORTAL_ONLY_ENDPOINTS
 
 
 def _probes(app):
@@ -381,70 +362,6 @@ def test_the_login_answer_says_what_the_server_holds(world, db):
         body = r.get_json()
         assert r.status_code == 200 and body['success'], body
         assert body['portal_only'] is held and body['user']['portal_only'] is held
-
-
-# ── at runtime ────────────────────────────────────────────────────────────────
-
-class _Page:
-    def __init__(self, browser, api, sid=None):  # noqa: F811
-        self.backend = _RealBackend(api.app)
-        self.backend.sid = sid
-        self.ctx = browser.new_context(viewport={'width': 1280, 'height': 900})
-        self.page = self.ctx.new_page()
-        self.errors = []
-        self.page.on('pageerror', lambda e: self.errors.append(str(e)))
-        self.page.route('**/*', self.backend.handle)
-
-    def refused(self):
-        return [c for c in self.backend.calls if c[3] == 'PORTAL_ONLY']
-
-    def sees_its_guests(self):
-        self.page.wait_for_url(BASE + '/portal', timeout=15000)
-        self.page.get_by_text('cust-web').first.wait_for(timeout=15000)
-        assert self.page.get_by_text('someone-elses').count() == 0
-
-    def close(self):
-        self.ctx.close()
-
-
-@pytest.fixture
-def pages(browser):  # noqa: F811
-    opened = []
-
-    def _open(api, sid=None):
-        p = _Page(browser, api, sid)
-        opened.append(p)
-        return p
-    yield _open
-    for p in opened:
-        p.close()
-
-
-def test_runtime_a_portal_account_signs_in_to_the_portal_and_sees_its_guests(world, db, portal, pages):
-    _account(db, 'cust', portal_only=True)
-    p = pages(world)
-    p.page.goto(BASE + '/portal', wait_until='load')
-    p.page.locator('#lu').fill('cust')
-    p.page.locator('#lp').fill(PASSWORD)
-    p.page.locator('#lf button[type="submit"]').click()
-
-    p.sees_its_guests()
-    assert ('GET', '/api/plugins/client_portal/api/my-vms', 200, None) in p.backend.calls
-    # the portal asks for nothing the server holds back
-    assert not p.refused(), p.backend.calls
-    assert not p.errors, p.errors
-
-
-def test_runtime_opening_the_main_page_still_ends_in_the_portal(world, db, portal, pages):
-    sid = world.as_user(_account(db, 'cust', portal_only=True)).session_id
-    p = pages(world, sid)
-
-    p.page.goto(BASE + '/', wait_until='load')
-
-    p.sees_its_guests()
-    assert p.page.evaluate("sessionStorage.getItem('portal-sid')") == sid
-    assert not p.refused(), p.backend.calls
-    assert not p.errors, p.errors
 
 
 def test_an_unreadable_account_is_no_free_pass(world, db, monkeypatch):

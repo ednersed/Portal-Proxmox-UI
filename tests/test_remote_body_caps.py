@@ -114,16 +114,6 @@ def test_the_filename_is_still_sanitised(api, pbs_mgr, monkeypatch):
 
 # --- the two background callers ----------------------------------------------------
 
-def test_the_webhook_never_downloads_its_response():
-    import inspect
-    import pegaprox.background.site_recovery as sr
-
-    src = inspect.getsource(sr)
-    i = src.index("'event': 'site_recovery'")
-    window = src[max(0, i - 600):i + 600]
-    assert 'stream=True' in window, window[-400:]
-
-
 def test_the_update_check_reads_a_bounded_body():
     import inspect
     import pegaprox.background.alerts as al

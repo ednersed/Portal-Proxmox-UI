@@ -7,14 +7,12 @@
 # ~/Schreibtisch/codebase_security_audit_2026-08-17.md.
 #
 # Tier A — object-level BOLA (cluster-gate passes → per-resource re-check was missing):
-#   #1 bulk_migrate, #2 restore_backup source, #4 proxmox-ha plugin, #5 pbs protect/notes,
+#   #1 bulk_migrate, #2 restore_backup source, #5 pbs protect/notes (#4 was a plugin, removed),
 #   #11 migration-history, #14 WS cluster subscription, #15 test_pbs_connection.
 # Tier B — tenant-delegate privesc / session:
 #   #3 update/create_custom_role holder-check, #6 apply_role_template scoping, #7 admin password/2FA
 #   role-tier guard, #9 disable-user session revocation + enabled recheck.
 
-import importlib.util
-import os
 from unittest.mock import MagicMock
 
 import pegaprox.globals as ppglobals
@@ -24,12 +22,6 @@ from pegaprox.utils.rbac import save_custom_roles, invalidate_roles_cache, ROLE_
 DEFAULT = 'default'
 
 
-# proxmox-ha ships with a hyphen in its dir name (not an importable module path); load it the same
-# way the plugin loader does so we can unit-test its object-level gate helper.
-_ha_path = os.path.join(os.path.dirname(__file__), '..', 'plugins', 'proxmox-ha', '__init__.py')
-_ha_spec = importlib.util.spec_from_file_location('proxmox_ha_plugin_test', _ha_path)
-proxmox_ha = importlib.util.module_from_spec(_ha_spec)
-_ha_spec.loader.exec_module(proxmox_ha)
 
 
 def _inject_pbs(pbs_id, linked_clusters):
@@ -121,25 +113,6 @@ def test_restore_backup_allows_own_source(api, seed):
     })
     assert r.status_code == 200, r.get_data(as_text=True)
     assert r.get_json()['success'] is True
-
-
-# ===========================================================================
-# Tier A #4 — proxmox-ha plugin: HA ops confined to the caller's VMs
-# ===========================================================================
-
-def test_ha_plugin_sid_gate_confines_scoped_user(api, seed):
-    seed.tenant('acme', clusters=['cluster_1'])
-    seed.user('bob', role='user', tenant_id='acme', permissions=['vm.config', 'ha.config'])
-    seed.vm_acl('cluster_1', 100, users=['bob'])
-
-    with api.app.test_request_context('/'):
-        from flask import request
-        request.session = {'user': 'bob', 'role': 'user'}
-        # own VM → allowed (helper returns None)
-        assert proxmox_ha._authz_sid_or_error('cluster_1', 'vm:100', 'vm.config') is None
-        # foreign VM → denied (helper returns an (error, status) tuple)
-        denied = proxmox_ha._authz_sid_or_error('cluster_1', 'vm:200', 'vm.config')
-        assert denied is not None and denied[1] == 403
 
 
 # ===========================================================================

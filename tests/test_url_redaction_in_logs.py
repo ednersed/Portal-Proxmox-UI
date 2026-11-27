@@ -86,15 +86,6 @@ def _body(fn):
     return inspect.getsource(fn)
 
 
-def test_the_failover_webhook_logs_a_redacted_url():
-    import pegaprox.background.site_recovery as sr
-
-    src = inspect.getsource(sr)
-    i = src.index('[SR] Webhook failed')
-    line = src[src.rindex('\n', 0, i):src.index('\n', i)]
-    assert 'redact_url(' in line, line
-
-
 def test_the_siem_warning_drops_userinfo():
     """netloc includes it; this printed user:pass@host."""
     import pegaprox.api.siem as siem
@@ -155,7 +146,7 @@ def test_every_module_that_calls_the_redactor_can_actually_reach_it():
 
     root = pathlib.Path(__file__).resolve().parent.parent
     users = []
-    for path in list((root / 'pegaprox').rglob('*.py')) + list((root / 'plugins').rglob('*.py')):
+    for path in (root / 'pegaprox').rglob('*.py'):
         text = path.read_text(encoding='utf-8')
         calls = [l for l in text.splitlines()
                  if 'redact_url(' in l and not l.strip().startswith('#')

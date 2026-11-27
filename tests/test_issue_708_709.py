@@ -5,10 +5,8 @@
 
 from unittest.mock import MagicMock
 
-import pegaprox.globals as ppglobals
 import pegaprox.api.vms as vmsmod
 import pegaprox.core.manager as mgrmod
-import pegaprox.background.site_recovery as srmod
 from pegaprox.models.tasks import PegaProxConfig
 
 
@@ -90,32 +88,3 @@ def test_709_clone_vm_forwards_snapname(monkeypatch):
     assert 'snapname' not in captured['data']
 
 
-def test_709_test_failover_snapshots_running_lxc(monkeypatch):
-    # a running-LXC test-failover must: create a temp snapshot, clone FROM it, then delete it.
-    plan = {'name': 'p', 'target_cluster': 'dr', 'test_disconnect_nics': False}
-    monkeypatch.setattr(srmod, '_get_plan', lambda pid: plan)
-    monkeypatch.setattr(srmod, '_get_plan_vms', lambda pid: [{'vmid': 100, 'vm_name': 'ct1', 'vm_type': 'lxc'}])
-    monkeypatch.setattr(srmod, '_create_event', lambda *a, **k: 'evt1')
-    monkeypatch.setattr(srmod, '_broadcast_progress', lambda *a, **k: None)
-
-    tgt = MagicMock()
-    tgt.get_node_status.return_value = {'nodeDR': {}}
-    tgt.get_vms.return_value = [{'vmid': 100}]
-    tgt.create_snapshot.return_value = {'success': True, 'task': 'UPID:snap'}
-    tgt.clone_vm.return_value = {'success': True, 'data': 'UPID:clone'}
-    tgt._wait_for_task.return_value = True
-    tgt.delete_snapshot.return_value = {'success': True}
-    tgt.vm_action.return_value = {'success': True}
-    ppglobals.cluster_managers['dr'] = tgt
-    try:
-        srmod.execute_test_failover('plan1')
-    finally:
-        ppglobals.cluster_managers.pop('dr', None)
-
-    # a temp snapshot was taken on the replica (100), cloned FROM it, then removed
-    assert tgt.create_snapshot.called
-    snap_name = tgt.create_snapshot.call_args.args[3]           # (node, vmid, vtype, snapname, ...)
-    ck = tgt.clone_vm.call_args
-    assert ck.kwargs.get('snapname') == snap_name               # cloned from the temp snapshot
-    assert tgt.delete_snapshot.called                           # and cleaned it up
-    assert tgt.delete_snapshot.call_args.args[3] == snap_name

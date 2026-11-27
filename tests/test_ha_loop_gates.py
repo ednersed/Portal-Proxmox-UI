@@ -48,12 +48,8 @@ GATES = [
       'remote_migrate_vm', 'log_audit'], []),
     # the jobs query is the gate here; a standby gets no jobs, so nothing below it starts
     ('pegaprox/background/cross_cluster_replication.py', '_xcrepl_loop', ['query'], ['sleep']),
-    ('pegaprox/background/site_recovery.py', 'heartbeat_loop', ['_heartbeat_check'], ['sleep']),
-    ('pegaprox/background/site_recovery.py', 'recover_orphan_runs',
-     ['get_db', 'query', 'execute', 'log_audit'], []),
     ('pegaprox/api/storage.py', 'run_auto_storage_balance',
      ['_create_session', 'acquire', 'post', 'save_storage_clusters'], ['sleep']),
-    ('pegaprox/api/drift.py', '_scanner_loop', ['_scan_cluster'], ['sleep']),
     ('pegaprox/api/multi_sdn.py', '_msdn_scanner_loop', ['_msdn_scan_once'], ['sleep']),
     ('pegaprox/api/snapshots.py', '_scheduler_loop', ['_execute_policy'], ['sleep']),
     ('pegaprox/core/manager.py', 'PegaProxManager.run_balance_check',
@@ -93,7 +89,7 @@ GATES = [
 ]
 
 # gated right at the top: the first statement after the docstring is the early return
-TOP_GATED = {'run_cross_cluster_balance_check', 'recover_orphan_runs',
+TOP_GATED = {'run_cross_cluster_balance_check',
              'PegaProxManager.run_balance_check', 'PegaProxManager.start_ha_monitor',
              'save_config', 'PegaProxManager._try_create_api_token',
              'PegaProxManager.renew_management_token',
@@ -102,8 +98,6 @@ TOP_GATED = {'run_cross_cluster_balance_check', 'recover_orphan_runs',
 # per host, never behind the gate
 UNGATED = {
     'alert_check_loop': ['_periodic_session_cleanup', '_periodic_audit_cleanup'],
-    # drift_events is a local table, a standby collapses its own repeats and prunes its own
-    '_scanner_loop': ['_collapse_repeats', '_prune_events'],
     '_worker_loop': ['get', 'task_done'],
 }
 
@@ -392,8 +386,6 @@ def test_scheduled_actions_tick_waits_on_a_standby(which, role, monkeypatch):
                  'run_scheduled_tasks', id='scheduled-tasks'),
     pytest.param('pegaprox.background.password_expiry', 'password_expiry_check_loop',
                  '_password_expiry_running', 'check_password_expiry', id='password-expiry'),
-    pytest.param('pegaprox.background.site_recovery', 'heartbeat_loop', '_heartbeat_running',
-                 '_heartbeat_check', id='sr-heartbeat'),
     pytest.param('pegaprox.api.multi_sdn', '_msdn_scanner_loop', '_msdn_scanner_running',
                  '_msdn_scan_once', id='multi-sdn'),
 ])
@@ -409,20 +401,6 @@ def test_single_call_loops(which, module_name, loop_name, flag, work, role, monk
 
     assert len(naps) == 1
     assert calls == ([] if which == 'standby' else [work])
-
-
-@pytest.mark.parametrize('which', ROLES)
-def test_drift_scanner_scans_nothing_on_a_standby(which, role, monkeypatch):
-    import pegaprox.api.drift as drift
-    role(which)
-    scanned = []
-    monkeypatch.setattr(drift, '_scan_cluster', lambda cid, **kw: scanned.append(cid))
-    monkeypatch.setattr(drift, 'cluster_managers', {'c1': object(), 'c2': object()})
-    monkeypatch.setattr(drift, '_scanner_running', True)
-
-    _drive(monkeypatch, drift, drift._scanner_loop)
-
-    assert scanned == ([] if which == 'standby' else ['c1', 'c2'])
 
 
 @pytest.mark.parametrize('which', ROLES)
@@ -598,32 +576,6 @@ def test_pve_ha_monitor_never_starts_on_a_standby(which, role):
         # past the gate the first thing it does is discover fallback hosts
         with pytest.raises(_Stop):
             PegaProxManager.start_ha_monitor(fake)
-
-
-def _seed_orphans(db):
-    db.conn.execute(
-        "INSERT INTO site_recovery_plans (id, group_id, name, source_cluster, target_cluster, status) "
-        "VALUES ('plan1', 'g1', 'dc failover', 'c1', 'c2', 'running')")
-    db.conn.execute(
-        "INSERT INTO site_recovery_events (id, plan_id, event_type, status, started_at) "
-        "VALUES ('ev1', 'plan1', 'failover', 'running', '2026-09-29T10:00:00')")
-    db.conn.commit()
-
-
-@pytest.mark.parametrize('which', ROLES)
-def test_orphan_run_cleanup_resets_nothing_on_a_standby(which, role, db):
-    from pegaprox.background.site_recovery import recover_orphan_runs
-    role(which)
-    _seed_orphans(db)
-
-    recover_orphan_runs()
-
-    plan = db.conn.execute("SELECT status FROM site_recovery_plans WHERE id='plan1'").fetchone()
-    event = db.conn.execute("SELECT status FROM site_recovery_events WHERE id='ev1'").fetchone()
-    if which == 'standby':
-        assert (plan['status'], event['status']) == ('running', 'running')
-    else:
-        assert (plan['status'], event['status']) == ('failed', 'aborted')
 
 
 def test_an_unreadable_state_file_holds_the_loops_back(role, monkeypatch):

@@ -152,7 +152,7 @@ def test_no_unbounded_channel_read_is_left_anywhere():
 
     root = pathlib.Path(__file__).resolve().parent.parent
     offenders = []
-    for path in list((root / 'pegaprox').rglob('*.py')) + list((root / 'plugins').rglob('*.py')):
+    for path in (root / 'pegaprox').rglob('*.py'):
         for n, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
             stripped = line.strip()
             if stripped.startswith('#') or '`' in line:

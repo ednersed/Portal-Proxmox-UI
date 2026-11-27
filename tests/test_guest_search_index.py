@@ -287,17 +287,6 @@ def index():
     guest_index.clear()
 
 
-def test_the_drift_sweep_feeds_the_index(index):
-    from pegaprox.api import drift
-    vms = [dict(v) for v in VMS]
-    pve = _Pve(vms, CONFIGS)
-    drift._fetch_state(pve, 'cluster_1')
-    got = index.snapshot('cluster_1')
-    assert sorted(got) == [('lxc', 900), ('qemu', 100), ('qemu', 101)]
-    assert [m[1] for m in got[('qemu', 101)]['macs']] == [MAC_DB, 'BC:24:11:AA:BB:12']
-    assert got[('lxc', 900)]['ips'] == [('net0', '192.168.9.30')]
-
-
 def test_a_pass_reads_at_most_its_budget_and_never_read_guests_first(index):
     import pegaprox.globals as ppglobals
     guests = _guests(120)

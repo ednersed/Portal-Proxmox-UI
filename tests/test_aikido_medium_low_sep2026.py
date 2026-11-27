@@ -6,7 +6,6 @@ described. One test per behaviour, named after what breaks if it regresses. NS
 """
 import pytest
 
-import pegaprox.api.drift as drift
 import pegaprox.globals as ppglobals
 from pegaprox.utils.url_security import is_safe_outbound_url
 
@@ -15,51 +14,6 @@ CLUSTER = 'cluster_1'
 
 
 # ── 469089254: secrets in the drift baseline ─────────────────────────────────
-
-def test_a_cloud_init_password_never_reaches_the_drift_record():
-    """The read gate moved to admin.audit, but the value was still being written to the
-    baseline and the event diff in cleartext, where it outlives the VM and lands in
-    every DB backup."""
-    cfg = {'cores': 2, 'cipassword': 'hunter2', 'net0': 'virtio=AA:BB'}
-
-    clean = drift._strip_volatile(cfg, drift._VM_VOLATILE_KEYS)
-
-    assert 'hunter2' not in repr(clean)
-    assert clean['cipassword'].startswith('<redacted:')
-    assert clean['cores'] == 2 and clean['net0'] == 'virtio=AA:BB'
-
-
-def test_the_redaction_still_shows_a_changed_password_as_a_change():
-    """Redacting to a constant would have made every rotation invisible — which is the
-    one thing drift detection is for."""
-    before = drift._strip_volatile({'cipassword': 'old'}, drift._VM_VOLATILE_KEYS)
-    after = drift._strip_volatile({'cipassword': 'new'}, drift._VM_VOLATILE_KEYS)
-
-    assert before['cipassword'] != after['cipassword']
-    assert drift._flat_diff(before, after)[0]['path'] == 'cipassword'
-
-
-def test_the_same_password_twice_produces_no_drift_event():
-    """And the marker has to be stable across scans, or every poll invents a change."""
-    a = drift._strip_volatile({'cipassword': 'same'}, drift._VM_VOLATILE_KEYS)
-    b = drift._strip_volatile({'cipassword': 'same'}, drift._VM_VOLATILE_KEYS)
-
-    assert drift._flat_diff(a, b) == []
-
-
-def test_a_storage_keyring_goes_through_the_same_helper():
-    """_strip_volatile is shared with the storage/network state, so a Ceph keyring and a
-    CIFS password are covered by the same change."""
-    clean = drift._strip_volatile({'keyring': 'AQBz...', 'server': 'nfs1'}, set())
-
-    assert clean['keyring'].startswith('<redacted:')
-    assert clean['server'] == 'nfs1'
-
-
-def test_an_absent_secret_is_left_alone_rather_than_invented():
-    assert drift._strip_volatile({'cipassword': ''}, set())['cipassword'] == ''
-    assert drift._strip_volatile({'cipassword': None}, set())['cipassword'] is None
-
 
 # ── 469089270: loopback through the SSRF guard ───────────────────────────────
 
@@ -204,26 +158,6 @@ def test_a_tenant_admin_still_reads_their_own_tenants_users(api, seed):
 
 
 # ── 469089217: failover asks the wrong per-VM question ───────────────────────
-
-def test_the_four_vm_starting_failover_routes_ask_for_start():
-    """Planned, emergency, test and failback all power VMs on at the target. The read
-    routes deliberately stay on vm.view."""
-    src = open('pegaprox/api/site_recovery.py').read()
-
-    assert src.count('_authz_plan_vms(plan, starts_vms=True)') == 4
-    assert 'def _authz_plan_vms(plan, starts_vms=False)' in src
-
-
-def test_an_unconfined_dr_operator_is_not_asked_for_vm_start():
-    """site_recovery.failover is admin-only by default, so anyone else holding it has a
-    custom role. Demanding vm.start from an unconfined one would break that role without
-    closing anything — the gap is only reachable through a pool/ACL grant."""
-    src = open('pegaprox/api/site_recovery.py').read()
-    fn = src[src.index('def _authz_plan_vms('):src.index('# ---- CRUD: Plans ----')]
-
-    assert 'caller_is_scoped' in fn
-    assert "perm = 'vm.start'" in fn
-
 
 # ── 469089235: which role the template path reads ────────────────────────────
 

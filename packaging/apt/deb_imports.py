@@ -54,8 +54,6 @@ OPTIONAL = {
     'fido2': 'WebAuthn hardware keys. api/webauthn.py switches the feature off when the '
              'import fails. trixie has python3-fido2 1.2, and with 1.x dict(options) keeps '
              'bytes, so register/begin fails in jsonify; requirements.txt asks for 2.2.1.',
-    'apprise': 'Extra senders of the bundled notifications plugin, which loads without it. '
-               'Not packaged in trixie.',
     # the codings of the page (pegaprox/utils/index_page.py) besides gzip, the modules
     # flask-compress takes for them; without one the page goes out in the others
     'brotli': 'The br variant of the page, offered only when the module imports.',

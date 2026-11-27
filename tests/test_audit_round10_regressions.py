@@ -228,23 +228,6 @@ def test_ha_heartbeat_path_accepts_normal_paths():
 
 
 # ── plugins: the fix was applied to one handler and its siblings were missed ──
-def test_portal_handlers_build_a_floored_identity(api, seed):
-    """_ct_create_options used build_authz_user with a comment explaining why; five siblings in
-    the same file kept the raw load_users() lookup, so an admin-owned viewer token reached
-    user_can_access_vm with its owner's admin role."""
-    import re
-    src = open('plugins/client_portal/__init__.py').read()
-    # no handler may take its authz identity from a raw users-dict lookup any more
-    assert not re.search(r'^\s+user = users\.get\(username', src, re.M), \
-        "a portal handler still builds its identity from a raw load_users() record"
-
-
-def test_plugin_admin_checks_use_the_effective_role():
-    for p in ('plugins/status_page/__init__.py', 'plugins/notifications/__init__.py'):
-        src = open(p).read()
-        assert 'effective_role' in src, f"{p} still gates on the stored role"
-
-
 # ── X-Forwarded-For: the leftmost hop is whatever the client sent ────────────
 def test_client_ip_takes_the_rightmost_untrusted_hop(api):
     from pegaprox.utils.audit import get_client_ip
@@ -435,14 +418,6 @@ def test_removing_a_cluster_from_a_tenant_takes_effect_immediately(api, seed):
 
 
 # ── the portal ISO handlers were permanently broken ─────────────────────────
-def test_portal_iso_handlers_pass_a_user_dict():
-    """user_can_access_vm takes the user DICT; both ISO handlers passed the username string,
-    so its first user.get(...) raised AttributeError and the routes always 500'd."""
-    src = open('plugins/client_portal/__init__.py').read()
-    assert 'user_can_access_vm(username,' not in src, \
-        "a portal handler still passes the username string where a dict belongs"
-
-
 # ── a Proxmox pool grant must not widen into a linked ESXi server ───────────
 def test_pool_grant_does_not_widen_into_esxi(api, seed):
     """The VMware tenant gate called get_user_clusters with the default include_pools=True, so
@@ -579,27 +554,6 @@ def test_a_tampered_audit_row_is_not_laundered_by_rotation(db):
 
 
 # ── round 11: two more of my own campaign regressions ──────────────────────
-def test_portal_password_change_actually_writes(api, seed, monkeypatch):
-    """The identity rewrite deleted the `users = load_users()` binding but left
-    `save_users(users)` behind, so this route raised NameError: the hash was never written and
-    the session revocation below it never ran."""
-    import symtable
-    src = open('plugins/client_portal/__init__.py').read()
-    st = symtable.symtable(src, 'x', 'exec')
-    fn = [f for f in st.get_children() if f.get_name() == '_change_password'][0]
-    names = {s.get_name() for s in fn.get_symbols() if s.is_global() and not s.is_assigned()}
-    assert 'users' not in names, "_change_password still references an unbound `users`"
-    # strip comments first — this file's own commentary quotes the old call
-    code = '\n'.join(l.split('#')[0] for l in src.split('\n'))
-    assert 'save_users(users)' not in code
-
-
-def test_portal_admin_checks_read_the_floored_role():
-    src = open('plugins/client_portal/__init__.py').read()
-    assert "user.get('role') == ROLE_ADMIN" not in src, \
-        "a portal admin check still reads the stored role"
-
-
 def test_custom_role_token_guard_sees_tenant_roles(seed, monkeypatch):
     """get_role_permissions_for_user only consults TENANT custom roles when given a tenant_id.
     The guard called it without one, so it fell through to the viewer fallback, _extra came out
@@ -636,20 +590,6 @@ def test_key_rotation_covers_server_settings_and_bmc_secrets(db):
 
 
 # ── round 11: asymmetries this campaign itself left behind ─────────────────
-def test_portal_snapshot_name_cannot_traverse(api, seed):
-    """The portal interpolated the snapshot name straight into the PVE API path while the gate
-    above it validated only the vmid, so a name carrying dot-segments reached a DIFFERENT
-    guest's endpoint."""
-    src = open('plugins/client_portal/__init__.py').read()
-    assert '_valid_snapshot_name' in src
-    import re
-    ok = lambda n: bool(n) and bool(re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,62}', str(n)))
-    for good in ('daily', 'pre-upgrade', 'snap_1'):
-        assert ok(good), good
-    for bad in ('../../../../qemu/999/snapshot/x', 'a/b', '', '1snap', 'a b', 'x' * 70):
-        assert not ok(bad), bad
-
-
 def test_update_schedule_post_has_the_same_gate_as_its_delete_twin():
     """The sweep gave DELETE the confinement gate and missed the POST — the one that ARMS a
     cluster-wide evacuate-and-reboot."""
@@ -908,14 +848,6 @@ def test_scheduler_touches_only_the_task_it_ran(db):
     assert ids == {'keep'}, f"the deleted task was resurrected: {ids}"
     kept = [t for t in load_scheduled_tasks()['tasks'] if t['id'] == 'keep'][0]
     assert kept['last_run'] == '2026-01-01T00:00:00'
-
-
-def test_site_recovery_tokens_are_per_migration():
-    """The token was created and deleted BY a fixed name, with a one-hour cleanup grace — so
-    two overlapping failovers revoked each other's credential mid-migration."""
-    src = open('pegaprox/background/site_recovery.py').read()
-    assert "create_api_token('pegaprox-sr')" not in src, "still a fixed token name"
-    assert '_sr_token_name' in src and 'uuid.uuid4()' in src
 
 
 def test_key_rotation_aborts_cleanly_if_the_key_cannot_be_persisted(db, monkeypatch, tmp_path):

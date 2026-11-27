@@ -8,19 +8,17 @@ the page went out no-store and without any ETag.
 
 Now the file is read once, each coding is compressed once and has its own ETag, a reload
 gets its 304, Accept-Encoding is honoured with its q-values, and the air-gap flag
-changes the ETag. The other files flask-compress codes (/static, the plugin pages, the
+changes the ETag. The other files flask-compress codes (/static and the
 service worker) get their 304 too. Everything goes through the real app and its routes.
 """
 import gzip
 import os
-import types
 import zlib
 
 import gevent
 import gevent.monkey
 import pytest
 
-import pegaprox.api.plugins as plugins_mod
 import pegaprox.api.settings as settings_mod
 from pegaprox.api.helpers import save_server_settings
 
@@ -43,10 +41,6 @@ CODINGS = [c for c, mod in (('zstd', zstd), ('br', brotli), ('gzip', gzip)) if m
 BEST = CODINGS[0]
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-PLUGIN_PAGES = [('/portal', 'client_portal', 'portal.html'),
-                ('/portal/my-vms', 'client_portal', 'portal.html'),
-                ('/status', 'status_page', 'status.html')]
 
 PRELUDE = (b"<script>try{localStorage.setItem('pegaprox-air-gap','1');}catch(_){}"
            b"window.__pegaproxAirGap=true;</script>")
@@ -399,39 +393,6 @@ def test_static_js_goes_out_compressed_and_its_reload_gets_a_304(fetch, coding):
         again = fetch(f'/static/js/{name}', coding=coding, etag=r.headers['ETag'])
         assert again.status_code == 304, (name, r.headers['ETag'])
         assert r.headers['Cache-Control'] == 'no-cache'
-
-
-@pytest.fixture
-def plugin_pages(tmp_path, monkeypatch):
-    folder = tmp_path / 'plugins'
-    pages = {}
-    for _, plugin, name in PLUGIN_PAGES:
-        (folder / plugin).mkdir(parents=True, exist_ok=True)
-        pages[plugin] = _page(plugin.encode())
-        (folder / plugin / name).write_bytes(pages[plugin])
-        monkeypatch.setitem(plugins_mod._loaded_plugins, plugin, types.SimpleNamespace())
-    monkeypatch.setattr(plugins_mod, 'PLUGINS_DIR', str(folder))
-    return pages
-
-
-@pytest.mark.parametrize('coding', CODINGS)
-@pytest.mark.parametrize('url,plugin,name', PLUGIN_PAGES)
-def test_a_plugin_page_reload_gets_a_304_in_every_coding(fetch, plugin_pages, url, plugin, name, coding):
-    # a streamed body keeps its request context until it is read, so each one is read at once
-    r = fetch(url, coding=coding)
-    assert r.status_code == 200
-    assert r.headers.get('Content-Encoding') == coding
-    assert _decode(coding, r.get_data()) == plugin_pages[plugin]
-    etag = r.headers['ETag']
-
-    again = fetch(url, coding=coding, etag=etag)
-    assert again.status_code == 304, (url, coding, etag)
-    assert again.get_data() == b''
-    assert again.headers['ETag'] == etag
-    assert fetch(url, method='head', coding=coding, etag=etag).status_code == 304
-    stale = fetch(url, coding=coding, etag='"other"')
-    assert stale.status_code == 200
-    assert _decode(coding, stale.get_data()) == plugin_pages[plugin]
 
 
 @pytest.mark.parametrize('coding', CODINGS)

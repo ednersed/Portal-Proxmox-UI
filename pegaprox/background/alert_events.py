@@ -882,12 +882,11 @@ def own_replications(now=None):
     not be read. Nothing is asked of a cluster.
 
     `held` is a job whose guest a recovery plan has failed over: it waits for the failback
-    (background/site_recovery.py). `resumed` is when a job that was disabled or held came
+    (cross_cluster_replication.HELD_JOB_SQL). `resumed` is when a job that was disabled or held came
     back, as far as this process saw it: the age of its last run says nothing until it had
     the chance of a run. The alert tick and the Prometheus exporter both read it. MK Oct 2026
     """
-    from pegaprox.background.cross_cluster_replication import _parse_interval_seconds
-    from pegaprox.background.site_recovery import HELD_JOB_SQL
+    from pegaprox.background.cross_cluster_replication import _parse_interval_seconds, HELD_JOB_SQL
     now = now or time.time()
     try:
         rows = get_db().conn.execute(

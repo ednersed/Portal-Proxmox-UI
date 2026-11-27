@@ -5574,8 +5574,7 @@ def _screenshot_via_rfb(mgr, node, vm_type, vmid, max_width=480, timeout=10):
 
 def grab_vm_frame(mgr, node, vm_type, vmid, max_width=480):
     """One PNG of a guest's display: screendump first, one RFB frame when that gives nothing.
-    Raises when neither does. The console tile and the boot screenshots of a DR test
-    failover (background/sr_boot_shots.py) both take theirs here. MK Oct 2026"""
+    Raises when neither does. The console tile takes its picture here. MK Oct 2026"""
     from pegaprox.utils import vnc_grab
     try:
         return vnc_grab.screendump_to_png(mgr, node, vmid, max_width=max_width, timeout=20)
@@ -10261,7 +10260,7 @@ def _execute_replication(job, paced=False):
     """
     # MK Oct 2026 - never while a recovery plan has the guest failed over: the replica on
     # the target is the running guest then, and this would replace it with the old source
-    from pegaprox.background.site_recovery import replication_held_by
+    from pegaprox.background.cross_cluster_replication import replication_held_by
     _held = replication_held_by(job, get_db())
     if _held:
         logging.warning(f"[XCREPL] Job {job.get('id')}: VM {job.get('vmid')} is failed over by recovery "
@@ -11471,7 +11470,7 @@ def run_cross_cluster_replication(job_id):
     if caller_is_scoped(_xu, _job.get('target_cluster') or ''):
         return jsonify({'error': 'Access denied to the target cluster'}), 403
     # MK Oct 2026 - its guest is failed over: the replica is the running guest now
-    from pegaprox.background.site_recovery import replication_held_by
+    from pegaprox.background.cross_cluster_replication import replication_held_by
     if replication_held_by(_job, db):
         return jsonify({'error': 'This guest is failed over by a site recovery plan. Its replica on the '
                                  'target is the running guest now: fail it back before replicating it again.',

@@ -245,11 +245,6 @@ def create_app():
             '/api/health',
             '/api/webauthn/auth/begin',
             '/api/webauthn/auth/finish',
-            # MK Sep 2026 - the automated installer is not a browser: it carries no
-            # session to protect and cannot be made to send Origin or X-Requested-With.
-            # Both of these are gated by the installation token instead.
-            '/api/auto-install/answer',
-            '/api/auto-install/progress',
         )
         if (request.method in ('POST', 'PUT', 'PATCH', 'DELETE')
                 and request.path.startswith('/api/')
@@ -638,22 +633,14 @@ def create_app():
         ('POST', '/api/settings/banners'),
         ('PUT', '/api/settings/banners/<banner_id>'),
         ('DELETE', '/api/settings/banners/<banner_id>'),
-        # the code and the loaded plugins of a process: an update or a plugin switched
-        # on would happen to the active and not here
+        # the code of a process: an update would happen to the active and not here
         ('POST', '/api/pegaprox/update'),
         ('POST', '/api/pegaprox/update/rollback'),
-        ('POST', '/api/plugins/<plugin_id>/reload'),
-        ('POST', '/api/plugins/<plugin_id>/enable'),
-        ('POST', '/api/plugins/<plugin_id>/disable'),
-        ('POST', '/api/plugins/rescan'),
-        ('DELETE', '/api/plugins/<plugin_id>'),
         ('POST', '/api/clusters/<cluster_id>/pools/refresh-cache'),
         # rows of tables every instance keeps for itself, named by an id from this one's
         # copy: on the active the same id is another row, or none. Not the drift, alert
         # and inbox acks: a forwarding standby reads those lists from the active
         # (ha.FORWARDED_READS), so their ids are the active's
-        ('DELETE', '/api/auto-install/runs/<run_id>'),
-        ('POST', '/api/insights/force-snapshot'),
     ))
     # A security key is bound to the host the browser sees, and the active would answer
     # for its own - unless the RP ID is pinned (PEGAPROX_WEBAUTHN_RP_ID, the same on
@@ -665,15 +652,8 @@ def create_app():
             ('POST', '/api/webauthn/register/begin'),
             ('POST', '/api/webauthn/register/finish'),
         ))
-    # The plugin proxy, and the plugin routes behind it that open a console. A plugin
-    # handler serves every method from one function and most never look at which one
-    # they got, so a GET reaches their write paths too: on a standby nothing of a plugin
-    # runs but its console where consoles open. Its GETs are read on the active while
-    # this standby forwards, its writes go there like any other.
     from pegaprox.core.ha import (FORWARDED_READS as _ha_forwarded_reads,
-                                  FORWARD_ENVIRON as _FORWARD_ENVIRON,
-                                  PLUGIN_PROXY_RULE as _PLUGIN_PROXY_RULE,
-                                  PLUGIN_CONSOLE_PATHS as _PLUGIN_CONSOLE_PATHS)
+                                  FORWARD_ENVIRON as _FORWARD_ENVIRON)
 
     @app.before_request
     def refuse_writes_on_standby():
@@ -687,8 +667,7 @@ def create_app():
                 from pegaprox.api.ha import forward_to_active
                 return forward_to_active(read=True)
             return None
-        plugin_call = rule == _PLUGIN_PROXY_RULE
-        if request.method not in ('POST', 'PUT', 'PATCH', 'DELETE') and not plugin_call:
+        if request.method not in ('POST', 'PUT', 'PATCH', 'DELETE'):
             return None
         path = request.path
         if not path.startswith('/api/') or path.startswith('/api/ha/') or path in _STANDBY_WRITABLE:
@@ -700,7 +679,6 @@ def create_app():
         if (request.method, rule) in _STANDBY_LOCAL_WRITES:
             return None
         from pegaprox.core import ha
-        view_args = request.view_args or {}
         if not ha.is_standby():
             # MK Oct 2026 (#625) - the leader hands its lead on: writes wait until the
             # member it goes to caught up (design 7.1)
@@ -712,8 +690,7 @@ def create_app():
             # lease right now (it ran out, or the takeover wait is on), or less of it than
             # a write may take (Q16). A change taken now might be one the next leader never
             # sees. The consoles stay: they are the user's, on the instance the browser is on.
-            if (request.method, rule) in _STANDBY_CONSOLES or (
-                    plugin_call and view_args.get('subpath') in _PLUGIN_CONSOLE_PATHS):
+            if (request.method, rule) in _STANDBY_CONSOLES:
                 return None
             if pausing:
                 from pegaprox.api.ha import transfer_refusal
@@ -723,30 +700,10 @@ def create_app():
             # the write through
             from pegaprox.api.ha import write_gate_refusal
             return write_gate_refusal()
-        if plugin_call and view_args.get('subpath') in _PLUGIN_CONSOLE_PATHS:
-            # never forwarded: the browser connects to the instance that opened it. Where
-            # consoles open, only for a plugin the leader runs as well - one switched off
-            # there stays loaded in this process until it restarts, so the synced
-            # plugin_state decides, not what is loaded here
-            from pegaprox.api.ha import by_api_token, PLUGIN_CONSOLE_ERROR
-            if ha.consoles_here() and not by_api_token():
-                from pegaprox.api.plugins import plugin_runs_here
-                if plugin_runs_here(view_args.get('plugin_id')):
-                    return None
-                return jsonify({'error': PLUGIN_CONSOLE_ERROR, 'code': 'HA_STANDBY'}), 409
-            forwardable = False
-        elif (request.method, rule) in _STANDBY_CONSOLES:
+        if (request.method, rule) in _STANDBY_CONSOLES:
             from pegaprox.api.ha import by_api_token
             if ha.consoles_here() and not by_api_token():
                 return None
-            forwardable = False
-        elif plugin_call and request.method not in ('POST', 'PUT', 'PATCH', 'DELETE'):
-            # a GET of a plugin is read on the active, and nowhere when that does not
-            # answer: run here it could change this copy. HEAD and OPTIONS go nowhere
-            from pegaprox.api.ha import forward_to_active
-            read = forward_to_active(read=True)
-            if read is not None:
-                return read
             forwardable = False
         else:
             # a path no route serves goes nowhere: forwarded, it would only cost the active
@@ -762,8 +719,8 @@ def create_app():
             'code': 'HA_STANDBY',
         }), 409
 
-    # A read can change shared configuration as well: a plugin serves every method from
-    # one function, and the leader runs the reads its members hand over. Around those
+    # A read can change shared configuration as well: the leader runs the reads its
+    # members hand over. Around those
     # the leader takes the change count of the shared tables and files (ha.read_mark),
     # and one that moved it tells the members like a write (below). Counted, not guessed
     # from the route: most of them change nothing.
@@ -773,8 +730,7 @@ def create_app():
     def count_around_a_read():
         if request.method != 'GET':
             return None
-        rule = request.url_rule.rule if request.url_rule is not None else None
-        if rule != _PLUGIN_PROXY_RULE and request.environ.get(_FORWARD_ENVIRON) is None:
+        if request.environ.get(_FORWARD_ENVIRON) is None:
             return None
         from pegaprox.core import ha
         mark = ha.read_mark()
@@ -797,9 +753,7 @@ def create_app():
                 if (path.startswith('/api/') and not path.startswith('/api/ha/')
                         and path not in _STANDBY_WRITABLE
                         and (request.method, rule) not in _STANDBY_LOCAL_WRITES
-                        and (request.method, rule) not in _STANDBY_CONSOLES
-                        and not (rule == _PLUGIN_PROXY_RULE and (request.view_args or {}).get(
-                            'subpath') in _PLUGIN_CONSOLE_PATHS)):
+                        and (request.method, rule) not in _STANDBY_CONSOLES):
                     _note_and_nudge()
             elif _READ_MARK in request.environ:
                 # the count says something changed while it ran: the members pull either
@@ -1921,8 +1875,6 @@ def main(debug_mode=False):
     print("Started PBS reconnect thread")
 
     # Portal Proxmox UI: no syslog receiver (it took unauthenticated UDP/TCP on 1514)
-
-    # Portal Proxmox UI: no site recovery heartbeat and no plugin tasks (pegaprox/api/removed.py)
 
     # #625: pulls from the active on a standby, watches the peer on an active,
     # idles while unpaired

@@ -179,7 +179,7 @@ def test_a_storage_rescan_keeps_the_address_and_names_the_cluster(api, seed):
 # --- the shape of every call ----------------------------------------------------------------
 
 def _calls():
-    for base in ('pegaprox', 'plugins'):
+    for base in ('pegaprox',):
         for d, _, files in os.walk(os.path.join(ROOT, base)):
             for f in files:
                 if not f.endswith('.py'):

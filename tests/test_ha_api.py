@@ -635,7 +635,7 @@ def test_the_admin_routes_take_urls_through_the_core_rule(ha_env, seed, monkeypa
 
 
 def test_status_and_code_carry_what_a_peer_needs_to_reach_us(ha_env, seed, monkeypatch):
-    import pegaprox.api.auto_install as ai
+    import pegaprox.api.helpers as ai
     ha, admin = ha_env.ha, _admin(ha_env.api, seed)
     fp = ':'.join(['AB'] * 32)
     monkeypatch.setattr(ai, 'self_signed_fingerprint', lambda: fp)
@@ -1125,22 +1125,6 @@ def test_the_block_is_the_standbys_alone(ha_env, seed):
         _be(ha_env, role, peer=_peer_record() if role == 'active' else None)
         r = admin.put('/api/user/preferences', json={'theme': 'light'})
         assert r.status_code != 409, (role, r.data)
-
-
-@pytest.fixture
-def probe_plugin(monkeypatch):
-    """A loaded plugin with one route that writes whatever method reaches it, like the
-    bundled status_page generate-key does."""
-    import pegaprox.api.plugins as plugins
-    hits = []
-
-    def handler():
-        from flask import request
-        hits.append(request.method)
-        return {'success': True, 'written': True}
-    monkeypatch.setitem(plugins._loaded_plugins, 'probe', types.SimpleNamespace())
-    monkeypatch.setitem(plugins._plugin_routes, 'probe', {'generate-key': handler})
-    return hits
 
 
 def _local_writes():
