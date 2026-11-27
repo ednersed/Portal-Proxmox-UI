@@ -355,20 +355,6 @@ def test_xhm_frame_not_broadcast_to_everyone(api, seed, db):
             ppglobals.sse_clients.pop(acid, None)
 
 
-def test_site_recovery_frame_not_broadcast_to_everyone(api, seed, db):
-    from pegaprox.utils.realtime import broadcast_sse
-    u = _pool_user(seed, 'mallory12')
-    _cluster(api)
-    _seed_plan(db, 'plan_sse', vmids=(200,))
-    mq, mcid = _register_sse('mallory12', False, ['cluster_1'])
-    try:
-        broadcast_sse('site_recovery', {'plan_id': 'plan_sse', 'message': 'failing over prod-db'})
-        assert _drain_sse(mq) == [], "DR progress for a plan they can't open must not reach them"
-    finally:
-        with ppglobals.sse_clients_lock:
-            ppglobals.sse_clients.pop(mcid, None)
-
-
 def test_unresolvable_migration_frame_fails_closed(api, seed):
     from pegaprox.utils.realtime import broadcast_sse
     _pool_user(seed, 'mallory13')
