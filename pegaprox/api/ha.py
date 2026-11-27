@@ -55,7 +55,7 @@ from flask import Blueprint, current_app, jsonify, request, Response
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from pegaprox import witness_boot
-from pegaprox.constants import GITHUB_RAW_URL, MIRROR_RAW_URL
+from pegaprox.constants import GITHUB_RAW_URL, MIRROR_RAW_URL  # noqa: F401 (kept for upstream merges)
 from pegaprox.core import ha, ha_vote
 from pegaprox.models.permissions import ROLE_ADMIN
 from pegaprox.utils.auth import require_auth, build_authz_user, lift_body_deadline
@@ -1706,11 +1706,13 @@ def create_witness_code():
 
 WITNESS_HOST = '<witness-host>'
 INSTALLER_REL = 'packaging/witness/install.sh'
-# updates.pegaprox.com mirrors the repository, the raw files at their repo path
-INSTALLER_SOURCES = (f'{GITHUB_RAW_URL}/{INSTALLER_REL}', f'{MIRROR_RAW_URL}/{INSTALLER_REL}')
-WITNESS_IMAGE = 'ghcr.io/pegaprox/pegaprox'
-# what .github/workflows/docker-testing.yml publishes from every push to Testing
-WITNESS_TESTING_IMAGE = 'ghcr.io/pegaprox/pegaprox-testing:latest'
+# Portal Proxmox UI: the installer comes from this instance only. Upstream's GitHub and
+# mirror carry PegaProx, not this fork, so the Linux line is the offline one.
+INSTALLER_SOURCES = ()
+# the image of this fork (.github/workflows/docker.yml): a release tag is the version
+WITNESS_IMAGE = 'ghcr.io/ednersed/portal-proxmox-ui'
+# every commit to main
+WITNESS_TESTING_IMAGE = 'ghcr.io/ednersed/portal-proxmox-ui:edge'
 # the last release whose image has no witness in it: its command `witness` starts a whole
 # PegaProx instead
 WITNESS_IMAGE_AFTER = '1.2.0'
@@ -1834,10 +1836,13 @@ def witness_install_commands(url, code, branch=None):
            "(curl says why above; a 403 there is the IP allow list of the leader - add this host in "
            "Settings > Security)' >&2; false; }; }")
     out['installer_sha256'] = sha
-    out['linux'] = (f'cd "$(mktemp -d)" && for u in {" ".join(INSTALLER_SOURCES)}; do '
-                    f'{from_public} && {check} --status && break; rm -f install.sh; done; '
-                    f'[ -f install.sh ] || {from_here}; {got} && {checked}')
     out['offline'] = f'cd "$(mktemp -d)" && {from_here}; {got} && {checked}'
+    if INSTALLER_SOURCES:
+        out['linux'] = (f'cd "$(mktemp -d)" && for u in {" ".join(INSTALLER_SOURCES)}; do '
+                        f'{from_public} && {check} --status && break; rm -f install.sh; done; '
+                        f'[ -f install.sh ] || {from_here}; {got} && {checked}')
+    else:
+        out['linux'] = out['offline']
     return out
 
 

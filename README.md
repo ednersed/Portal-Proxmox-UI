@@ -43,7 +43,7 @@ AGPL-3.0, как и у апстрима. Читайте [LICENSE](LICENSE) и [N
 
 ## Раскатка
 
-Инструкция появится в `docs/deploy.md` (Docker за nginx, HA-группа, обновление и откат).
+Пошагово: [docs/deploy.md](docs/deploy.md) (Docker, nginx, внутренний CA, HA-группа, обновление и откат, переход с PegaProx).
 
 ## Разработка
 

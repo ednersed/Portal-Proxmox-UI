@@ -1,18 +1,18 @@
 # Proxmox VE permissions
 
-PegaProx talks to a Proxmox VE cluster over its API, and to the nodes over SSH for the
+Portal Proxmox UI talks to a Proxmox VE cluster over its API, and to the nodes over SSH for the
 features that need a shell. `root@pam` with its password is the simple way to connect a
-cluster: everything works. To keep the API access narrow, give PegaProx an account or an
-API token of its own with a role that holds only what PegaProx uses. That role narrows the
+cluster: everything works. To keep the API access narrow, give Portal Proxmox UI an account or an
+API token of its own with a role that holds only what Portal Proxmox UI uses. That role narrows the
 API only: the features that need a shell still log in to the nodes over SSH as root or as a
 user with `sudo` (see [What no role gives](#what-no-role-gives)).
 
 The role is built from the same table the connection check compares a cluster's
-privileges against (`pegaprox/core/conncheck.py`, `PRIVILEGE_NEEDS`). PegaProx shows it,
+privileges against (`pegaprox/core/conncheck.py`, `PRIVILEGE_NEEDS`). Portal Proxmox UI shows it,
 ready to copy, in two places:
 
 - **Add Cluster**, Proxmox VE tab: *Least-privilege role for the API*;
-- **Check connection** of a cluster: *Least-privilege role for PegaProx*.
+- **Check connection** of a cluster: *Least-privilege role for Portal Proxmox UI*.
 
 Over the API it is `GET /api/pve-role-recipe` (permission `cluster.add` or
 `cluster.config`), with `?features=` (a comma list of the optional features below, empty
@@ -66,37 +66,37 @@ privilege added by hand.
 Run on one node as root (PVE 9, every optional feature):
 
 ```
-pveum role add PegaProx --privs "Sys.Audit,VM.Audit,VM.PowerMgmt,VM.Migrate,VM.Console,VM.Snapshot,VM.Snapshot.Rollback,VM.Backup,VM.Allocate,VM.Clone,VM.Config.CPU,VM.Config.Memory,VM.Config.Disk,VM.Config.Network,VM.Config.Options,VM.Config.CDROM,VM.Config.HWType,VM.Config.Cloudinit,VM.GuestAgent.Audit,Datastore.Audit,Datastore.AllocateSpace,Datastore.AllocateTemplate,VM.Replicate,SDN.Use,Pool.Audit,Pool.Allocate,Mapping.Audit,Mapping.Use,Mapping.Modify,Sys.PowerMgmt,Sys.Modify,Sys.Syslog,Sys.Console,SDN.Audit,Sys.Incoming"
-pveum user add pegaprox@pve --comment "PegaProx"
-pveum aclmod / --users pegaprox@pve --roles PegaProx
-pveum user token add pegaprox@pve pegaprox --privsep 1 --comment "PegaProx"
-pveum aclmod / --tokens 'pegaprox@pve!pegaprox' --roles PegaProx
+pveum role add PortalProxmoxUI --privs "Sys.Audit,VM.Audit,VM.PowerMgmt,VM.Migrate,VM.Console,VM.Snapshot,VM.Snapshot.Rollback,VM.Backup,VM.Allocate,VM.Clone,VM.Config.CPU,VM.Config.Memory,VM.Config.Disk,VM.Config.Network,VM.Config.Options,VM.Config.CDROM,VM.Config.HWType,VM.Config.Cloudinit,VM.GuestAgent.Audit,Datastore.Audit,Datastore.AllocateSpace,Datastore.AllocateTemplate,VM.Replicate,SDN.Use,Pool.Audit,Pool.Allocate,Mapping.Audit,Mapping.Use,Mapping.Modify,Sys.PowerMgmt,Sys.Modify,Sys.Syslog,Sys.Console,SDN.Audit,Sys.Incoming"
+pveum user add portal-proxmox@pve --comment "Portal Proxmox UI"
+pveum aclmod / --users portal-proxmox@pve --roles PortalProxmoxUI
+pveum user token add portal-proxmox@pve portal --privsep 1 --comment "Portal Proxmox UI"
+pveum aclmod / --tokens 'portal-proxmox@pve!portal' --roles PortalProxmoxUI
 ```
 
 The token keeps privilege separation: it holds what both the user and its own ACL allow,
-so both get the role. `pveum user token add` prints the secret once. In PegaProx add the
-cluster with `pegaprox@pve!pegaprox` as user name and the secret as password.
+so both get the role. `pveum user token add` prints the secret once. In Portal Proxmox UI add the
+cluster with `portal-proxmox@pve!portal` as user name and the secret as password.
 
 On PVE 8 write `VM.Monitor` instead of `VM.GuestAgent.Audit`. Where the role exists
-already, `pveum role modify PegaProx --privs "..."` sets the list.
+already, `pveum role modify PortalProxmoxUI --privs "..."` sets the list.
 
 ## With an account and password
 
 The same role, without the token:
 
 ```
-pveum role add PegaProx --privs "..."
-pveum user add pegaprox@pve --comment "PegaProx"
-pveum passwd pegaprox@pve
-pveum aclmod / --users pegaprox@pve --roles PegaProx
+pveum role add PortalProxmoxUI --privs "..."
+pveum user add portal-proxmox@pve --comment "Portal Proxmox UI"
+pveum passwd portal-proxmox@pve
+pveum aclmod / --users portal-proxmox@pve --roles PortalProxmoxUI
 ```
 
-Add the cluster with `pegaprox@pve` and that password. PegaProx creates an API token of
+Add the cluster with `portal-proxmox@pve` and that password. Portal Proxmox UI creates an API token of
 its own at the first login and keeps the password for what a token cannot do.
 
 Under an API token policy of the cluster (Proxmox VE 9.3, Datacenter > Options > API Token
 Policy) that token gets the longest lifetime the policy allows, a year where it only wants
-an expiry. PegaProx keeps that end with the token in its database, since the role above
+an expiry. Portal Proxmox UI keeps that end with the token in its database, since the role above
 may not read its own token, and renews it before it ends: it looks at the end every five
 minutes, and once two days are left (a fifth of the lifetime where that is less) it logs in
 with the password, makes a new token, stores it and deletes the old one. It goes by the end
@@ -109,36 +109,36 @@ Regenerate*) does it renew its secret in place, since Proxmox drops the old secr
 does so. Proxmox lets a token do either only where its account may manage its own tokens:
 `User.Modify` on the account's group, and for a token without privilege separation
 `Permissions.Modify` on `/` and `Realm.AllocateUser` on the realm, all of which the
-Administrator role has and the role above does not. When neither way works, PegaProx says
+Administrator role has and the role above does not. When neither way works, Portal Proxmox UI says
 so once per lifetime of the token, in the log at warning level and as an alert to the push
 notifications and the alert channels, with the time the token ends, and tries again six
 hours later, sooner as the end comes near. A user.cfg lock or a restart of pveproxy is
 tried again after a quarter of an hour and said only once half the time before the end is
-gone. A new secret whose answer never arrives, or one the database of PegaProx could not
+gone. A new secret whose answer never arrives, or one the database of Portal Proxmox UI could not
 store (it tries again every few minutes, also while a refusal waits for its next try), is a
 critical alert at once. A new token whose answer never arrives may still have been made:
-PegaProx notes its name before it asks and deletes it at the next look, also after a
-restart. A token made by an older PegaProx has no kept end; PegaProx reads it over the
-token, or once over the password login. Where neither may read it, PegaProx says so once,
+Portal Proxmox UI notes its name before it asks and deletes it at the next look, also after a
+restart. A token made by an older Portal Proxmox UI has no kept end; Portal Proxmox UI reads it over the
+token, or once over the password login. Where neither may read it, Portal Proxmox UI says so once,
 in the log at info level and without an alert, since a token made before the cluster had a
 policy has no end at all. A kept end that has passed while Proxmox still takes the token,
 as after its *Expire* was changed on the cluster by hand, counts as one neither may read.
-What PegaProx starts by itself (the renewal, the cross-cluster balancer and scheduled
+What Portal Proxmox UI starts by itself (the renewal, the cross-cluster balancer and scheduled
 replication into a cluster whose token may make no token) counts every password login that
 fails, refused or without an answer, as from a realm whose LDAP or AD server is slow or
 down: each counts on a lockout of the realm and on a fail2ban of pveproxy. The next one
 goes out after half an hour at the earliest, and a third only once the second is two days
 old, the time the fail2ban jail in the Proxmox VE wiki keeps a count for its three tries, so
-a directory that stays down does not get PegaProx's address banned. A migration started by
+a directory that stays down does not get Portal Proxmox UI's address banned. A migration started by
 hand logs in at once, and a login that works ends the wait, as does a new password stored
 for the cluster. Each renewal is in the audit log. A token typed in by hand, and
 a cluster added with a token as its login, are never renewed; a token without an end, as
 on a cluster that never had such a policy, sees no change. Should the
-token still run out, PegaProx logs in with the password right away, makes a new one and
+token still run out, Portal Proxmox UI logs in with the password right away, makes a new one and
 deletes the old one. An account with two-factor login cannot log in that way: the cluster
 then says its token has expired, and needs an API token as its login or two-factor login
 off for one connect. A policy that requires privilege separation gets
-no such token, since it would hold no right without ACLs of its own: PegaProx stays on
+no such token, since it would hold no right without ACLs of its own: Portal Proxmox UI stays on
 password logins and logs a warning. *Rotate API Token* in the cluster settings gives the
 token a new secret in place on Proxmox VE 9.2 and later (over the password login where
 Proxmox refuses it to the token itself); before 9.2 it makes a new token and deletes the
@@ -159,14 +159,14 @@ old one after.
   SSHFS mount runs there. A cluster can switch SSH off entirely.
 - **root@pam**: raw PCI and USB devices on a VM, most LXC feature flags and creating or
   removing Ceph OSDs. Proxmox keeps these to `root@pam` and refuses them to every API
-  token, `root@pam`'s own included; PegaProx needs the `root@pam` password for them.
+  token, `root@pam`'s own included; Portal Proxmox UI needs the `root@pam` password for them.
 - **A password instead of a token typed in as user name**: the text terminal of guests
   (xterm.js), and cross-cluster migration, replication and Site Recovery into this
-  cluster, for which PegaProx creates a temporary API token on the target. That token
+  cluster, for which Portal Proxmox UI creates a temporary API token on the target. That token
   holds what the account holds, so the target's role needs `Sys.Incoming` as well
   (`remoteMigration`). The token of a migration, whether started by hand, by the
   cross-cluster balancer, by a Site Recovery run or by a cross-cluster replication run,
-  stays on the target for as long as its task runs, and PegaProx deletes it 30 seconds
+  stays on the target for as long as its task runs, and Portal Proxmox UI deletes it 30 seconds
   after the task has ended, trying twice more a few minutes apart when the target does not
   take the delete. A Site Recovery or replication run waits for that end itself, however
   long the copy takes, and takes its result from how the task ended. Two limits delete the
@@ -174,7 +174,7 @@ old one after.
   hours in a row, and a task that still reports running after seven days. Every migration
   gets a token of its own, `pegaprox-migrate-<epoch>-<hex>`, `xclb-<group>-<vmid>-<hex>`,
   `pegaprox-sr-<hex>` or `xcrepl-<job>-<number>` in `pveum user token list <user>`,
-  created with an expiry eight days ahead. A token PegaProx did not get to delete, after a
+  created with an expiry eight days ahead. A token Portal Proxmox UI did not get to delete, after a
   restart or a lost lease during the migration, stays listed there until it is deleted by
   hand, and Proxmox refuses it once its expiry has passed. Where the API token policy of the
   target cluster allows a shorter lifetime, the token gets that one, and a migration still
