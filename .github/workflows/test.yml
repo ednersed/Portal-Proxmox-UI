@@ -1,0 +1,49 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    runs-on: ubuntu-24.04   # Python 3.12, same as the Dockerfile base image
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Install dependencies
+        # Isolated venv: the runner's system Python has a partial `zope`
+        # namespace that shadows zope.event (gevent dependency).
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install -r requirements.txt -r requirements-dev.txt pytest-xdist
+      - name: Run test suite
+        run: .venv/bin/python -m pytest tests/ -q -n auto
+
+  frontend-build:
+    # web/index.html and web/i18n/*.json are committed build output of
+    # web/src/*.js. This job fails if someone edits the sources and forgets
+    # to run web/Dev/build.sh (or edits the build output by hand).
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Rebuild frontend
+        run: bash web/Dev/build.sh
+      - name: Build output must match the commit
+        run: |
+          if ! git diff --quiet -- web/index.html web/i18n; then
+            git diff --stat -- web/index.html web/i18n
+            echo "::error::web/index.html or web/i18n is out of date: run web/Dev/build.sh and commit the result"
+            exit 1
+          fi
