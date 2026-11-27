@@ -1,11 +1,18 @@
+# Portal Proxmox UI: AGPL-3.0 §13 - pack the build context (the complete
+# Corresponding Source of this image) into /app/source.tar.gz, served at
+# /source.tar.gz. A separate stage so the image does not carry the tree twice.
+FROM python:3.12-slim@sha256:ddb0207ae1f0356c2b724d740769b0c5f5f51cc54a0525178f721825f78fe74c AS source
+COPY . /src
+RUN tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='2026-01-01 00:00Z' \
+        --exclude='./config' --exclude='./logs' --exclude='./web/Dev/.build' \
+        -C /src -czf /source.tar.gz .
+
 FROM python:3.12-slim@sha256:ddb0207ae1f0356c2b724d740769b0c5f5f51cc54a0525178f721825f78fe74c
 
-LABEL org.label-schema.name="PegaProx"
-LABEL org.label-schema.description="Modern Multi-Cluster Management for Proxmox VE"
-LABEL org.label-schema.vendor="PegaProx"
-LABEL org.label-schema.url="https://pegaprox.com"
-LABEL org.label-schema.vcs-url="https://github.com/PegaProx/project-pegaprox"
-LABEL maintainer="support@pegaprox.com"
+LABEL org.opencontainers.image.title="Portal Proxmox UI"
+LABEL org.opencontainers.image.description="Proxmox VE cluster and VM management. A modified version of PegaProx."
+LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
+LABEL org.opencontainers.image.source="https://github.com/ednersed/portal-proxmox-ui"
 
 # Install system dependencies
 # MK 2026-06-10 — `apt-get upgrade -y` pulls the latest Debian security patches
@@ -17,18 +24,12 @@ LABEL maintainer="support@pegaprox.com"
 # NS Oct 2026 - 32-bit ARM (arm/v7) has no wheels for gevent, greenlet, cffi, pynacl,
 # pillow and a few more: they compile below, which wants a C++ compiler, make and the
 # headers pillow builds against
-# MK Oct 2026 - corosync-qnetd and the NSS tools for the QNetd sidecar (`qnetd run`,
-# docs/qdevice.md). Its package makes a CA when it is installed: that one goes again in
-# this same layer, or every container of the image would share one CA key. The sidecar
-# makes its own on its volume at first start
 ARG TARGETARCH
 ARG TARGETVARIANT
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     gcc libffi-dev libssl-dev \
     openssh-client sshpass \
-    corosync-qnetd libnss3-tools \
     $(if [ "$TARGETARCH/$TARGETVARIANT" = "arm/v7" ]; then echo g++ make zlib1g-dev libjpeg62-turbo-dev; fi) \
-    && rm -rf /etc/corosync/qnetd/nssdb \
     && rm -rf /var/lib/apt/lists/*
 
 # Create non-root user
@@ -50,42 +51,23 @@ COPY --chown=pegaprox:pegaprox pegaprox/ pegaprox/
 COPY --chown=pegaprox:pegaprox web/ web/
 COPY --chown=pegaprox:pegaprox static/ static/
 COPY --chown=pegaprox:pegaprox images/ images/
-COPY --chown=pegaprox:pegaprox plugins/ plugins/
 COPY --chown=pegaprox:pegaprox version.json .
+COPY --from=source --chown=pegaprox:pegaprox /source.tar.gz /app/source.tar.gz
 COPY --chown=pegaprox:pegaprox requirements.txt .
-COPY --chown=pegaprox:pegaprox update.sh .
 # the witness installer: "Add witness" checks the download against this copy's SHA-256,
 # and serves it to a witness host without internet; the unit goes into the witness code
 # bundle this instance serves (#625)
 COPY --chown=pegaprox:pegaprox packaging/witness/install.sh packaging/witness/install.sh
 COPY --chown=pegaprox:pegaprox systemd/pegaprox-witness.service systemd/pegaprox-witness.service
-# the QNetd helper: the sidecar serves it on its socket, and PegaProx copies it to the
-# QNetd hosts it reaches over SSH
-COPY --chown=pegaprox:pegaprox packaging/qnetd/pegaprox-qnetd-helper packaging/qnetd/pegaprox-qnetd-helper
-# NS Oct 2026 (#1134): plugins/ above is what the image ships. The plugins are loaded from
-# the config volume; PegaProx brings the shipped ones in from PEGAPROX_PLUGINS_SEED on
-# every start and leaves each plugin's config.json alone - a new image used to reset it
-# to the defaults. In the app and not in an entrypoint, so an overridden entrypoint
-# (compose, Kubernetes) still gets them
-COPY --chown=pegaprox:pegaprox packaging/plugins/sync_plugins.py packaging/plugins/sync_plugins.py
-ENV PEGAPROX_PLUGINS_DIR=/app/config/plugins \
-    PEGAPROX_PLUGINS_SEED=/app/plugins
-# the branch this image is built from (docker-testing.yml passes Testing): "Add witness"
-# names the image of that branch for the witness, and update.sh follows it (#625)
+# the branch this image is built from: "Add witness" names the image of that branch
+# (pegaprox/api/ha.py, witness_image)
 ARG PEGAPROX_BRANCH=main
 ENV PEGAPROX_BRANCH=${PEGAPROX_BRANCH}
 
 # Create runtime directories
 # /app/witness: the state of the witness, for the command `witness` (#625)
-# the QNetd sidecar runs corosync-qnetd as this image's user: its NSS database (a volume
-# of the sidecar alone), its own IPC socket, and the helper socket in a volume shared
-# with the PegaProx container only. A new named volume takes owner and mode from here
 RUN mkdir -p /app/config /app/logs /app/backups /app/witness \
-    && chown -R pegaprox:pegaprox /app \
-    && mkdir -p /etc/corosync/qnetd /run/corosync-qnetd /run/pegaprox-qnetd \
-    && chown pegaprox:pegaprox /etc/corosync/qnetd /run/corosync-qnetd /run/pegaprox-qnetd \
-    && chmod 0750 /etc/corosync/qnetd \
-    && chmod 0770 /run/corosync-qnetd /run/pegaprox-qnetd
+    && chown -R pegaprox:pegaprox /app
 
 # Persistent volumes for config and logs
 VOLUME ["/app/config", "/app/logs"]
@@ -96,8 +78,6 @@ USER pegaprox
 EXPOSE 5000 5001 5002
 # the witness, when the container runs the command `witness`
 EXPOSE 5005
-# corosync-qnetd, when the container runs the command `qnetd run`
-EXPOSE 5403
 
 # MK May 2026 — start_period bumped from 15s to 120s and retries from 3 to 5
 # to give the one-time plain→SQLCipher DB migration room to finish on first
@@ -116,10 +96,8 @@ EXPOSE 5403
 # matches the served protocol; the opposite scheme is only a misconfig fallback.
 # MK Oct 2026 (#625): a container that runs the witness (its state file in /app/witness)
 # has no app on 5000 - it is healthy when `witness health` says so, and only then.
-# The QNetd sidecar likewise: its NSS database is only ever in its own volume.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=5 \
     CMD if [ -f /app/witness/ha_witness.json ]; then exec python3 pegaprox_multi_cluster.py witness health; fi; \
-        if [ -f /etc/corosync/qnetd/nssdb/cert9.db ]; then exec python3 pegaprox_multi_cluster.py qnetd health; fi; \
         python3 -c "import os,urllib.request,ssl; s=('http' if os.environ.get('PEGAPROX_BEHIND_PROXY','').lower() in ('1','true','yes') else 'https'); urllib.request.urlopen(s+'://127.0.0.1:5000/api/health', context=(ssl._create_unverified_context() if s=='https' else None), timeout=4)" 2>/dev/null \
         || python3 -c "import os,urllib.request,ssl; s=('https' if os.environ.get('PEGAPROX_BEHIND_PROXY','').lower() in ('1','true','yes') else 'http'); urllib.request.urlopen(s+'://127.0.0.1:5000/api/health', context=(ssl._create_unverified_context() if s=='https' else None), timeout=4)" \
         || exit 1

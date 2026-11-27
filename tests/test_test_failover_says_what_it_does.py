@@ -19,7 +19,7 @@ TRANSLATIONS = pathlib.Path(__file__).resolve().parent.parent / 'web' / 'src' / 
 
 def test_every_language_has_it_once():
     found = re.findall(r"^ +confirmTestFailover: '([^']+)',$", TRANSLATIONS.read_text(encoding='utf-8'), re.M)
-    assert len(found) == 10 and len(set(found)) == 10, found
+    assert len(found) == 2 and len(set(found)) == 2, found
 
 
 def test_every_language_names_the_sr_test_copies_and_the_nic_setting():
@@ -30,8 +30,6 @@ def test_every_language_names_the_sr_test_copies_and_the_nic_setting():
         text = re.search(r"^ +confirmTestFailover: '([^']+)',$", block, re.M).group(1)
         setting = re.search(r"^ +testDisconnectNics: '([^']+)',$", block, re.M).group(1)
         assert 'SR-TEST' in text and setting in text, lang
-    zh = tr[dict(starts)['zh']:dict(starts)['pl']]
-    assert '?' not in re.search(r"^ +confirmTestFailover: '([^']+)',$", zh, re.M).group(1)
 
 
 def test_runtime_the_test_button_asks_about_a_test(open_app):  # noqa: F811

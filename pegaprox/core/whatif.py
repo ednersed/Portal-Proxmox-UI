@@ -4,7 +4,7 @@
 Answers "what happens if ..." for five scenarios. It reads, it never acts:
 
   node_failure     nodes fail unplanned. The guests Proxmox HA manages restart elsewhere as
-                   its rules and groups allow (PegaProx HA, where it is on, restarts the
+                   its rules and groups allow (Portal Proxmox UI HA, where it is on, restarts the
                    running guests it may), every other guest stays down until its node is
                    back, and one with a disk on the node's own storage restarts nowhere else.
   maintenance      nodes go into maintenance: the placement the evacuation itself uses
@@ -81,7 +81,7 @@ REASONS = {
     'storage_unknown': 'where its disks are is not known',
     'passthrough': 'it uses a PCI or USB device of {node}',
     'ha_restart': 'restarted by Proxmox HA',
-    'pegaprox_restart': 'restarted by PegaProx HA',
+    'pegaprox_restart': 'restarted by Portal Proxmox UI HA',
     'no_node_rule': 'HA rule {rule} allows only nodes that are down',
     'no_node_storage': 'storage {storages} is on none of the nodes left',
     'no_node_apart': 'HA rule {rule} keeps it apart from a guest on every node left',
@@ -140,7 +140,7 @@ ASSUMPTIONS = {
     'votes': 'Each node has one vote; {votes} votes in all',
     'votes_qdevice': 'Each node has one vote and the QDevice one more; {votes} votes in all',
     'ha_choice': 'Proxmox HA picks the node as its {crs} scheduler would, ties by node name',
-    'pegaprox_choice': 'PegaProx HA restarts each guest on the node with the lowest load score',
+    'pegaprox_choice': 'Portal Proxmox UI HA restarts each guest on the node with the lowest load score',
     'restart_order': 'Restarts are placed one by one in the order HA works through them',
     'fence_delay': 'Restarts begin once the failed node is fenced, about two minutes after it fails',
     'passthrough_local': 'A PCI or USB device given by its host address exists on that node only',
@@ -497,7 +497,7 @@ def _boot_key(config, kind):
 
 def guest_facts(config, kind, storages):
     """What the scenarios need of one guest config: its volumes, its interfaces, the host
-    devices it is tied to and its storage class ('local', 'shared', 'nodisk' as PegaProx HA
+    devices it is tied to and its storage class ('local', 'shared', 'nodisk' as Portal Proxmox UI HA
     tells it, see manager._ha_volume_class)."""
     from pegaprox.core.manager import PegaProxManager
     config = config or {}

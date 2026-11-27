@@ -839,8 +839,8 @@ def test_the_cli_refuses_while_pegaprox_runs_on_the_database(inst, tmp_path, cap
     try:
         assert migrate_db.main(['--db', inst.db, '--yes']) == 7
         out = capsys.readouterr().out
-        assert f'[BLOCKED] PegaProx (process {srv.p.pid}) is running on {inst.cfg}. Nothing was changed.' in out
-        assert 'Stop PegaProx first' in out
+        assert f'[BLOCKED] Portal Proxmox UI (process {srv.p.pid}) is running on {inst.cfg}. Nothing was changed.' in out
+        assert 'Stop Portal Proxmox UI first' in out
         assert dbcrypto.file_state(inst.db) == 'plain' and inst.leftovers() == []
     finally:
         done, err = srv.finish()
@@ -883,7 +883,7 @@ def test_no_pegaprox_starts_on_the_directory_while_the_cli_converts(inst, tmp_pa
         return real(*a)
     monkeypatch.setattr(migrate_db, '_convert', convert)
     assert migrate_db.main(['--db', inst.db, '--yes']) == 0
-    assert during == [f'Another PegaProx process {os.getpid()} runs on {inst.cfg} - one config directory '
+    assert during == [f'Another Portal Proxmox UI process {os.getpid()} runs on {inst.cfg} - one config directory '
                       'takes one process']
     # and lets go when it is done
     assert start_one() == 'took it'

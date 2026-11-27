@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-PegaProx Database - Layer 2
+Portal Proxmox UI Database - Layer 2
 SQLite database wrapper with encryption support.
 """
 # MK: the db stuff was the worst part of the monolith, everything was just inline sql
@@ -4632,7 +4632,7 @@ class PegaProxDB:
         """Get or create synthetic VMID for XCP-ng VM UUID.
 
         create=False only looks it up and gives None for a UUID without an id. That
-        is what a PegaProx standby does: the map is synced, and an id made up there
+        is what a Portal Proxmox UI standby does: the map is synced, and an id made up there
         could differ from the one the active hands the same VM (#625)."""
         cursor = self.conn.cursor()
         cursor.execute('SELECT vmid FROM xcpng_vmid_map WHERE cluster_id = ? AND uuid = ?',
@@ -6836,7 +6836,7 @@ class PegaProxDB:
     # ========================================
     
     def save_node_maintenance(self, cluster_id: str, node: str, native_ha: bool = False):
-        """#720 — persist a node-maintenance entry so it survives a PegaProx restart.
+        """#720 — persist a node-maintenance entry so it survives a Portal Proxmox UI restart.
 
         native_ha records whether PVE also holds the node in HA maintenance, so a restored
         entry can still clear the upstream flag when the user exits maintenance.

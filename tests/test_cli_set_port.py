@@ -103,7 +103,7 @@ def test_a_plain_database_with_sqlcipher_is_left_to_the_next_start(install, caps
     _settings_table(c)
     assert set_port.main(['8443']) == 4
     assert stored_port(install) is None
-    assert 'next start of PegaProx encrypts it' in capsys.readouterr().err
+    assert 'next start of Portal Proxmox UI encrypts it' in capsys.readouterr().err
 
 
 @needs_sqlcipher
@@ -127,7 +127,7 @@ def test_with_the_opt_out_the_port_goes_into_the_plain_database(install, monkeyp
 def test_no_database_yet_makes_none(install, capsys):
     assert set_port.main(['8443']) == 4
     assert not install.exists()
-    assert 'start PegaProx once' in capsys.readouterr().err
+    assert 'start Portal Proxmox UI once' in capsys.readouterr().err
 
 
 @needs_sqlcipher
@@ -160,7 +160,7 @@ def test_someone_elses_config_dir_is_refused(install, monkeypatch, capsys):
     monkeypatch.setattr(constants, 'CONFIG_OWNED_BY_US', False)
     assert set_port.main(['8443']) == 3
     assert stored_port(install) is None
-    assert 'run this as the user PegaProx runs as' in capsys.readouterr().err
+    assert 'run this as the user Portal Proxmox UI runs as' in capsys.readouterr().err
 
 
 @pytest.mark.parametrize('argv', [[], ['0'], ['65536'], ['80', '81'], ['-1'], ['https']])

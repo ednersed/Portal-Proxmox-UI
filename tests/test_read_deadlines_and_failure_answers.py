@@ -215,7 +215,7 @@ def _blocks():
     import re
     src = open('web/src/translations.js', encoding='utf-8').read()
     starts = sorted((m.start(), m.group(1)) for m in re.finditer(r'^ {12}([a-z]{2}): \{$', src, re.M))
-    assert [lang for _, lang in starts] == ['de', 'en', 'zh', 'pl', 'fr', 'es', 'pt', 'ko', 'it', 'ru'], starts
+    assert [lang for _, lang in starts] == ['en', 'ru'], starts
     return {lang: src[pos:(starts[i + 1][0] if i + 1 < len(starts) else len(src))] for i, (pos, lang) in enumerate(starts)}
 
 

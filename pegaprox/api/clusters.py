@@ -373,7 +373,7 @@ def rotate_cluster_api_token(cluster_id):
             form = management_token_form(*mgr.token_policy())
             if form is None:
                 return jsonify({'error': 'The API token policy of this cluster requires privilege '
-                                         'separation, which leaves a new token of PegaProx '
+                                         'separation, which leaves a new token of Portal Proxmox UI '
                                          'without any right'}), 409
             create, why = mgr._token_request('POST', new_name, form, what='a new API token')
             if create is None:
@@ -442,13 +442,13 @@ def rotate_cluster_api_token(cluster_id):
         message = 'Token rotated; ACLs preserved' if preserved else \
             'Token rotated via a new token; ACL entries on the old token were lost (pre-PVE-9.2 cluster)'
         if kept:
-            message += (f'. The old token {token_user} stays on the cluster, as PegaProx still has '
+            message += (f'. The old token {token_user} stays on the cluster, as Portal Proxmox UI still has '
                         f'it stored: delete it there once a rotation could be stored')
         elif not dropped:
             message += f'. The old token {token_user} is still on the cluster: delete it there'
         out = {'success': True, 'acls_preserved': preserved}
         if not saved:
-            out['warning'] = ('The new secret is in use, but PegaProx could not store it: after its '
+            out['warning'] = ('The new secret is in use, but Portal Proxmox UI could not store it: after its '
                               'next start it signs in with the token stored before. Rotate again '
                               'once its database can be written.')
             message += '. ' + out['warning']
@@ -855,7 +855,7 @@ def check_cluster_connection(cluster_id):
 @bp.route('/api/clusters/<cluster_id>/capabilities', methods=['GET'])
 @require_auth(perms=['cluster.config'])
 def get_cluster_capabilities(cluster_id):
-    """Which features of PegaProx work with this cluster's connection, and what each one
+    """Which features of Portal Proxmox UI work with this cluster's connection, and what each one
     that does not still needs (core/pve_access.py).
 
     MK Oct 2026 - from the privileges the last connection check read, whether SSH is off,
@@ -893,7 +893,7 @@ def get_cluster_capabilities(cluster_id):
 @bp.route('/api/pve-role-recipe', methods=['GET'])
 @require_auth()
 def get_pve_role_recipe():
-    """The pveum commands for a least-privilege PegaProx role, a dedicated account and an
+    """The pveum commands for a least-privilege Portal Proxmox UI role, a dedicated account and an
     API token with privilege separation (core/pve_access.recipe).
 
     MK Oct 2026 - ?features=a,b picks the optional features (all of them without the
@@ -912,8 +912,8 @@ def get_pve_role_recipe():
         pve = args.get('pve', '9')
         if pve not in ('8', '9'):
             raise ValueError('pve must be 8 or 9')
-        out = pve_access.recipe(features, pve=int(pve), user=args.get('user', 'pegaprox@pve'),
-                                token=args.get('token', 'pegaprox'), role=args.get('role', 'PegaProx'))
+        out = pve_access.recipe(features, pve=int(pve), user=args.get('user', 'portal-proxmox@pve'),
+                                token=args.get('token', 'portal'), role=args.get('role', 'PortalProxmoxUI'))
     except ValueError as e:
         return jsonify({'error': str(e)}), 400
     return jsonify(out)
@@ -947,7 +947,7 @@ def _pve_cluster_or_error(cluster_id):
 def get_transfer_network(cluster_id):
     """The transfer network of a Proxmox VE cluster and each node's address in it.
 
-    MK Oct 2026 - remote migrations PegaProx starts into this cluster dial the target node
+    MK Oct 2026 - remote migrations Portal Proxmox UI starts into this cluster dial the target node
     at that address instead of the management host (core/transfer_net.py). Answers from
     the cache of the nodes' network configs; nodes it lacks are read in the background and
     come back with state 'pending' until then. ?network=<cidr> shows another network
@@ -1233,7 +1233,7 @@ def _claim_removal_failed(mgr):
                "/etc/pve/pegaprox/claim may still be there. "
                + (f"To remove it by hand, run on one node of the cluster, which has to be quorate for it: `{by_hand}`"
                   if by_hand else
-                  "Look at the file on one node of the cluster and remove it when it names this PegaProx instance."))
+                  "Look at the file on one node of the cluster and remove it when it names this Portal Proxmox UI instance."))
     return {'state': 'failed', 'removed': False, 'path': '/etc/pve/pegaprox/claim', 'instance': None,
             'epoch': None, 'warning': warning, 'by_hand': by_hand}
 
@@ -3990,7 +3990,7 @@ HA_STATUS_FOR_CONFINED = ('enabled', 'check_interval', 'failure_threshold', 'err
 
 
 def ha_status_answer(cluster_id, mgr):
-    """PegaProx's HA status as the caller of this request may see it. Whole for the admin and
+    """Portal Proxmox UI's HA status as the caller of this request may see it. Whole for the admin and
     an operator of the cluster. A caller confined to some guests gets whether HA is on, the
     nodes their guests run on (the dashboard raises its node alerts from these on every
     cluster switch) and, on XCP-ng, their own guests in HA. Fallback and quorum hosts, the
@@ -4567,9 +4567,9 @@ def check_ha_agents(cluster_id):
     """The install check: which agents every node of the cluster runs (#625).
 
     Read over SSH from each node. For every node: the self-fence agent's version
-    (0 none, 1 the agent that pings one PegaProx address, 2 quorum first), its mode,
+    (0 none, 1 the agent that pings one Portal Proxmox UI address, 2 quorum first), its mode,
     whether it runs and whether it is the script this instance would install now;
-    whether the node agent is there; and, where the agents ask the PegaProx instances
+    whether the node agent is there; and, where the agents ask the Portal Proxmox UI instances
     for the leader, the instances the node cannot reach. `outdated` names the nodes
     below the current version, `unreachable` the ones that did not answer. An outdated
     agent keeps running as it is: `outdated_warning` says so and that the install
@@ -4693,7 +4693,7 @@ def dismiss_interrupted_recoveries(cluster_id):
 def set_cluster_claim(cluster_id):
     """Switch the cluster claim of one cluster on or off, or release a foreign claim (#625).
 
-    The claim is off unless an admin switches it on. With it on, PegaProx writes
+    The claim is off unless an admin switches it on. With it on, Portal Proxmox UI writes
     /etc/pve/pegaprox/claim into the cluster's file system; node recovery then runs
     only while that file names this instance, and its SSH steps are refused at the
     node otherwise. The HA status of the cluster carries the full warning text.
@@ -4753,7 +4753,7 @@ def set_cluster_claim(cluster_id):
         manager.ha_config['claim_enabled'] = True
         _save_ha_config_to_db(cluster_id, manager)
         result = _ensure_cluster_claim(manager)
-        log_audit(user, 'ha.claim_enabled', f"Cluster claim switched on for cluster {name}: PegaProx "
+        log_audit(user, 'ha.claim_enabled', f"Cluster claim switched on for cluster {name}: Portal Proxmox UI "
                                             f"writes /etc/pve/pegaprox/claim there ({result.get('state')})",
                   cluster=name)
         return jsonify({'claim': manager._ha_claim_status()})

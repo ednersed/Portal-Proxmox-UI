@@ -173,35 +173,6 @@ def xhm(api, monkeypatch):
         ppglobals._xhm_migrations.pop(mid, None)
 
 
-@pytest.mark.parametrize('node', ELSEWHERE)
-def test_a_move_from_proxmox_ve_names_the_source_node(admin, xhm, node):
-    body = {'source_cluster': 'cluster_1', 'source_vmid': 100, 'target_cluster': 'pool_x',
-            'target_storage': 'local-sr'}
-    _refused(admin.post('/api/xhm/migrate', json=dict(body, source_node=node)), 'Invalid node name')
-    _refused(admin.get('/api/xhm/plan', query_string={'source_cluster': 'cluster_1', 'source_vmid': 100,
-                                                      'target_cluster': 'pool_x', 'source_node': node}),
-             'Invalid node name')
-    assert xhm.planned == []
-    assert not any(t.source_node == node for t in ppglobals._xhm_migrations.values())
-    # counterproof: the node's name starts the move and the plan
-    r = admin.post('/api/xhm/migrate', json=dict(body, source_node='pve-01'))
-    assert r.status_code == 202, r.get_data(as_text=True)
-    r = admin.get('/api/xhm/plan', query_string={'source_cluster': 'cluster_1', 'source_vmid': 100,
-                                                 'target_cluster': 'pool_x', 'source_node': 'pve-01'})
-    assert xhm.planned == ['pve-01']
-
-
-def test_a_move_onto_proxmox_ve_names_the_target_node(admin, xhm):
-    body = {'source_cluster': 'pool_x', 'source_vmid': 100, 'target_cluster': 'cluster_1',
-            'target_storage': 'local-lvm', 'source_node': 'xen host #1'}
-    _refused(admin.post('/api/xhm/migrate', json=dict(body, target_node='n1/qemu?')), 'Invalid node name')
-    assert not any(t.target_node == 'n1/qemu?' for t in ppglobals._xhm_migrations.values())
-    # the XCP-ng host keeps its free name, the Proxmox VE node is a name
-    r = admin.post('/api/xhm/migrate', json=dict(body, target_node='pve-02'))
-    assert r.status_code == 202, r.get_data(as_text=True)
-    assert r.get_json()['task']['target_node'] == 'pve-02'
-
-
 # --- the scheduled tasks ---------------------------------------------------------------------
 
 @pytest.fixture
@@ -241,22 +212,6 @@ def test_a_scheduled_task_on_xcpng_keeps_its_host_name(api, tasks):
 
 
 # --- the recovery plans ----------------------------------------------------------------------
-
-def test_a_recovery_plan_guest_is_one_of_the_two_guest_types(api, seed, admin):
-    for cid in ('cluster_1', 'cluster_2'):
-        api.set_manager(cid, api.make_fake_manager(cluster_id=cid))
-    seed.db.conn.execute(
-        "INSERT INTO site_recovery_plans (id, group_id, name, source_cluster, target_cluster, created_at) "
-        "VALUES ('plan_1', 'g1', 'dr', 'cluster_1', 'cluster_2', '2026-01-01')")
-    seed.db.conn.commit()
-    url = '/api/site-recovery/plans/plan_1/vms'
-    _refused(admin.post(url, json={'vmid': 100, 'vm_type': 'lxc/200/status/stop?'}), 'vm_type is qemu or lxc')
-    rows = lambda: seed.db.conn.execute('SELECT vmid, vm_type FROM site_recovery_vms').fetchall()  # noqa: E731
-    assert rows() == []
-    r = admin.post(url, json={'vmid': 100, 'vm_type': 'lxc'})
-    assert r.status_code == 201, r.get_data(as_text=True)
-    assert [tuple(x) for x in rows()] == [(100, 'lxc')]
-
 
 # --- the PBS backup diff ---------------------------------------------------------------------
 
@@ -364,21 +319,3 @@ def test_esxi_calls_with_a_query_of_their_own_go_out_as_before(esxi):
     ]
 
 
-@pytest.mark.parametrize('vm_id,snapshot_id', [
-    ('vm-12%3F', 'snapshot-1'),
-    # a dot segment at the end: urllib3 folds .../snapshots/.. into .../vm/vm-12/
-    ('vm-12', '..'), ('vm-12', '%252e%252e'), ('vm-12', '.%252E'), ('vm-12', '.'),
-    ('vm-12', '..%5C'),
-])
-def test_an_esxi_snapshot_delete_that_would_reach_another_path_deletes_no_vm(api, admin, esxi,
-                                                                              vm_id, snapshot_id):
-    ppglobals.vmware_managers['esxi1'] = esxi
-    try:
-        r = admin.delete(f'/api/vmware/esxi1/vms/{vm_id}/snapshots/{snapshot_id}')
-        assert r.status_code >= 400, r.get_data(as_text=True)
-        assert esxi.sent == []
-        r = admin.delete('/api/vmware/esxi1/vms/vm-12/snapshots/snapshot-1')
-        assert r.status_code == 200, r.get_data(as_text=True)
-        assert esxi.sent == [('DELETE', '/api/vcenter/vm/vm-12/snapshots/snapshot-1')]
-    finally:
-        ppglobals.vmware_managers.pop('esxi1', None)

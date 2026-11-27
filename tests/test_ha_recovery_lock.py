@@ -348,7 +348,7 @@ def test_one_recovery_per_node_directory_in_this_process(storage, monkeypatch, a
 
     assert _files(storage) == [f'0-{A}'] and two.ha_recovery_locks == {}
     assert [act for act, _ in audits] == ['ha.recovery_lock_conflict']
-    assert str(_lock_dir(storage)) in audits[0][1] and 'in this PegaProx' in audits[0][1]
+    assert str(_lock_dir(storage)) in audits[0][1] and 'in this Portal Proxmox UI' in audits[0][1]
     # another node is another directory
     assert two._ha_acquire_recovery_lock('pve3') is True
     # the refused one gives back nothing, the holder its own, and then it is free

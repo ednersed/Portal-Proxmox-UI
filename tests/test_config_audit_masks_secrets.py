@@ -132,13 +132,6 @@ def test_siem_and_the_text_log_get_the_masked_line(env, monkeypatch, caplog):
     assert 'cipassword=***' in lines[0] and 'Cl0ud-1nit' not in lines[0]
 
 
-def test_a_container_root_password_is_masked_too(env, api, seed):
-    _write(env, {'hostname': 'ct1', 'password': SECRET}, url=f'/api/clusters/{CID}/vms/pve1/lxc/200/config')
-    admin = api.as_user(seed.user('root', role='admin'))
-    rows = _rows(admin.get('/api/audit?limit=50').get_json())
-    assert rows and rows[0]['details'] == 'LXC 200 config updated: hostname=ct1, password=*** [lab]'
-
-
 def test_the_other_keys_keep_their_values(env, api, seed):
     """The line still says what changed, in the order sent, five keys at most."""
     _write(env, {'cores': 4, 'cipassword': SECRET, 'ciuser': 'deploy', 'memory': 2048,

@@ -57,8 +57,3 @@ def test_deploy_sets_the_port_as_the_service_user_in_its_directory(tmp_path, ans
         assert 'WARN Set port manually' in r.stdout
 
 
-def test_no_installer_writes_the_database_with_the_sqlite3_cli():
-    for rel in (('deploy.sh',), ('.github', 'workflows', 'release-images.yml')):
-        text = _read(*rel)
-        assert not re.search(r'sqlite3 "\$\w+" "(INSERT|UPDATE)', text), rel
-        assert '--set-port' in text, rel

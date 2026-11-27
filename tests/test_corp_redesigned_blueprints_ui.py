@@ -1226,7 +1226,7 @@ def test_every_key_is_in_every_language_ahead_of_the_pinned_chain():
     starts = [(m.start(), m.group(1)) for m in re.finditer(r'^            ([a-z]{2}): \{$', src, re.M)]
     ends = [s for s, _ in starts[1:]] + [len(src)]
     blocks = {lang: src[a:b] for (a, lang), b in zip(starts, ends)}
-    assert set(blocks) == {'de', 'en', 'zh', 'pl', 'fr', 'es', 'pt', 'ko', 'it', 'ru'}
+    assert set(blocks) == {'en', 'ru'}
     for lang, block in blocks.items():
         marker = block.index('// LW Oct 2026 (#625) - the banners of a group that fails over automatically')
         for k in used:
@@ -1243,14 +1243,6 @@ def test_no_crbp_key_is_left_unused():
     code = ''.join(_read('web', 'src', f) for f in sorted(os.listdir(os.path.join(ROOT, 'web', 'src')))
                    if f.endswith('.js') and f != 'translations.js')
     assert sorted(k for k in keys if not re.search(rf"['\"`]{k}['\"`]", code)) == []
-
-
-def test_the_placeholders_survive_every_translation():
-    src = _read('web', 'src', 'translations.js')
-    en_block = src[src.index('            en: {'):src.index('            zh: {')]
-    en = dict(re.findall(r'^                (crBp[A-Za-z]+): "(.*)",$', en_block, re.M))
-    for k, v in re.findall(r'^                (crBp[A-Za-z]+): "(.*)",$', src, re.M):
-        assert sorted(re.findall(r'\{[a-z]+\}', v)) == sorted(re.findall(r'\{[a-z]+\}', en[k])), (k, v)
 
 
 def test_the_module_is_built_shipped_and_has_no_dash():

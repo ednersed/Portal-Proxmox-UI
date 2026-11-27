@@ -309,20 +309,6 @@ def test_a_plugin_that_does_not_make_it_does_not_fail_the_package(tmp_path):
 
 # --- Docker -------------------------------------------------------------------------------
 
-def test_the_image_loads_its_plugins_from_the_config_volume():
-    docker = _read('Dockerfile')
-    lines = [ln.strip() for ln in docker.splitlines()]
-    assert 'WORKDIR /app' in lines
-    assert 'COPY --chown=pegaprox:pegaprox plugins/ plugins/' in lines
-    assert 'COPY --chown=pegaprox:pegaprox packaging/plugins/sync_plugins.py packaging/plugins/sync_plugins.py' in lines
-    assert 'ENV PEGAPROX_PLUGINS_DIR=/app/config/plugins \\' in lines
-    assert 'PEGAPROX_PLUGINS_SEED=/app/plugins' in lines
-    assert 'VOLUME ["/app/config", "/app/logs"]' in lines
-    # the app brings them in, so an entrypoint a compose file or a pod overrides still does
-    assert 'ENTRYPOINT ["python3", "pegaprox_multi_cluster.py"]' in lines
-    assert 'entrypoint.sh' not in docker
-
-
 @pytest.fixture
 def seeded(tmp_path, monkeypatch):
     import pegaprox.api.plugins as plugins_api

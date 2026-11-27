@@ -82,6 +82,10 @@ def test_every_vm_route_enforces_per_vm_authz(flask_app):
     for r in _vm_scoped_rules(flask_app):
         if r.endpoint in _EXEMPT:
             continue
+        # Portal Proxmox UI: a route this fork does not serve answers 404 to everyone
+        from pegaprox.api.removed import _removed_view
+        if flask_app.view_functions.get(r.endpoint) is _removed_view:
+            continue
         src = _handler_source(flask_app, r.endpoint)
         if src is None:
             continue

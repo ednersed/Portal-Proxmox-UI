@@ -1,0 +1,80 @@
+name: Docker image
+
+# main   -> ghcr.io/<owner>/portal-proxmox-ui:edge and :sha-<short>
+# v*     -> ghcr.io/<owner>/portal-proxmox-ui:<version> and :latest
+# PR     -> built, not pushed
+# Only linux/amd64: our hosts are amd64, and arm builds take most of the CI time.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  # a pull request builds the image without pushing it, so a broken Dockerfile shows there
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image name
+        id: img
+        # GHCR names must be lowercase
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/portal-proxmox-ui" >> "$GITHUB_OUTPUT"
+
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
+        with:
+          images: ${{ steps.img.outputs.name }}
+          tags: |
+            type=match,pattern=v(.*),group=1
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=raw,value=edge,enable={{is_default_branch}}
+            type=sha,prefix=sha-,format=short
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Release builds skip the cache so `apt-get upgrade` in the
+          # Dockerfile really pulls current Debian security fixes.
+          no-cache: ${{ startsWith(github.ref, 'refs/tags/v') }}
+
+      - name: Digest
+        if: github.event_name != 'pull_request'
+        run: |
+          echo "### Image" >> "$GITHUB_STEP_SUMMARY"
+          echo '`${{ steps.img.outputs.name }}@${{ steps.build.outputs.digest }}`' >> "$GITHUB_STEP_SUMMARY"
+          echo "Tags:" >> "$GITHUB_STEP_SUMMARY"
+          echo '${{ steps.meta.outputs.tags }}' | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY"

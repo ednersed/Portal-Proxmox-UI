@@ -518,7 +518,7 @@ def _run(job_id):
     mgr = cluster_managers.get(job['cluster_id'])
     try:
         if mgr is None:
-            raise _Failed('The cluster is no longer connected to PegaProx')
+            raise _Failed('The cluster is no longer connected to Portal Proxmox UI')
         with _stripe(_pull_locks, (job['cluster_id'], node, spec['ostemplate'])):
             if _on_storage(mgr, node, storage, spec['ostemplate']):
                 _set(job, reused=True)
@@ -552,7 +552,7 @@ def _run(job_id):
             error = str(e)
         else:
             logging.exception(f"[oci] job {job_id} failed")
-            error = 'Internal error - see the PegaProx log'
+            error = 'Internal error - see the Portal Proxmox UI log'
         _set(job, status='failed', error=error, finished_at=_now())
         log_audit(job['started_by'], 'container.create_failed',
                   f"CT {job['vmid']} from OCI image {spec['reference']} on {node}: {error}",

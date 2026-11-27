@@ -42,4 +42,4 @@ def test_other_images_and_the_app_keep_their_policy(api, branding):
     assert 'sandbox' not in _directives(png)
     page = api.anon().get('/')
     assert 'sandbox' not in _directives(page)
-    assert "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net" in _directives(page)
+    assert "script-src 'self' 'unsafe-inline'" in _directives(page)

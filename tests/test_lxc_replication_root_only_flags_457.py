@@ -422,7 +422,7 @@ def test_an_unreadable_log_keeps_the_proxmox_status(monkeypatch):
 # --- the dialogs -----------------------------------------------------------------------------
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LANGS = ['de', 'en', 'zh', 'pl', 'fr', 'es', 'pt', 'ko', 'it', 'ru']
+LANGS = ['en', 'ru']
 
 
 def _src(name):

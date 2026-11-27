@@ -152,7 +152,7 @@ def test_a_failed_backup_alerts_once_on_every_path(cluster, sent, monkeypatch, d
     E.check_event_alerts(NOW)
 
     assert sent.names() == ['Backup of web01 (101) failed']
-    assert [s for _, s, _, _ in sent.mail] == ['[PegaProx Alert] Backup of web01 (101) failed']
+    assert [s for _, s, _, _ in sent.mail] == ['[Portal Proxmox UI Alert] Backup of web01 (101) failed']
     (hook, ids), = sent.hooks
     assert ids == ['hook1'] and hook['alert_name'] == 'Backup of web01 (101) failed'
     assert hook['event'] == 'firing' and hook['cluster_id'] == 'c1' and hook['current_value'] == 'job errors'
@@ -178,7 +178,7 @@ def test_the_next_successful_run_resolves_it(cluster, sent, monkeypatch, db):
 
     assert sent.names() == ['Backup of web01 (101) failed', 'Resolved: Backup of web01 (101)']
     assert sent.hooks[-1][0]['event'] == 'resolved' and sent.hooks[-1][0]['severity'] == 'info'
-    assert sent.mail[-1][1] == '[PegaProx] Resolved: Backup of web01 (101)'
+    assert sent.mail[-1][1] == '[Portal Proxmox UI] Resolved: Backup of web01 (101)'
     assert _open(db) == []
     assert _closed(db)[0]['resolved_by'] == 'clear'
 

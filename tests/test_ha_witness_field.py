@@ -449,10 +449,11 @@ def test_apt_still_takes_the_modules_in_one(box, leader):
 @pytest.mark.parametrize('version, branch, image', [
     ('1.2.0', 'main', None),
     ('1.1.1', 'main', None),
-    ('1.2.0', 'Testing', 'ghcr.io/pegaprox/pegaprox-testing:latest'),
-    ('1.2.1', 'main', 'ghcr.io/pegaprox/pegaprox:1.2.1'),
-    ('1.3.0-rc1', 'main', 'ghcr.io/pegaprox/pegaprox:1.3.0-rc1'),
-    ('1.3.0', 'testing', 'ghcr.io/pegaprox/pegaprox-testing:latest'),
+    # Portal Proxmox UI: this fork's image (pegaprox/api/ha.py WITNESS_IMAGE)
+    ('1.2.0', 'Testing', 'ghcr.io/ednersed/portal-proxmox-ui:edge'),
+    ('1.2.1', 'main', 'ghcr.io/ednersed/portal-proxmox-ui:1.2.1'),
+    ('1.3.0-rc1', 'main', 'ghcr.io/ednersed/portal-proxmox-ui:1.3.0-rc1'),
+    ('1.3.0', 'testing', 'ghcr.io/ednersed/portal-proxmox-ui:edge'),
 ])
 def test_the_docker_line_names_an_image_whose_witness_command_runs_the_witness(monkeypatch, version, branch, image):
     import pegaprox.api.ha as ha_api
@@ -511,24 +512,6 @@ def test_an_install_from_a_branch_writes_down_which(tmp_path, script, start):
         assert out.returncode == 0, out.stderr
         marker = tmp_path / '.pegaprox-branch'
         assert (marker.read_text() if marker.exists() else None) == want
-
-
-def test_every_testing_image_says_so_and_the_release_images_do_not():
-    wf = _read('.github', 'workflows', 'docker-testing.yml')
-    assert 'images: ghcr.io/pegaprox/pegaprox-testing' in wf
-    assert 'build-args: |\n            PEGAPROX_BRANCH=Testing' in wf
-    for other in ('docker.yml', 'release-images.yml'):
-        assert 'PEGAPROX_BRANCH' not in _read('.github', 'workflows', other), other
-    docker = _read('Dockerfile')
-    assert 'ARG PEGAPROX_BRANCH=main\nENV PEGAPROX_BRANCH=${PEGAPROX_BRANCH}\n' in docker
-    # it carries the witness: the code, the installer and the unit
-    assert 'COPY --chown=pegaprox:pegaprox pegaprox/ pegaprox/' in docker
-    assert 'packaging/witness/install.sh' in docker and 'systemd/pegaprox-witness.service' in docker
-    # the updater of the app takes main: what it leaves follows main
-    settings = _read('pegaprox', 'api', 'settings.py')
-    assert "os.unlink(os.path.join(install_dir, '.pegaprox-branch'))" in settings
-    doc = _doc()
-    assert 'ghcr.io/pegaprox/pegaprox-testing:latest' in doc and '1.2.0 and older have no witness' in doc
 
 
 # --- (f) update --to-leader, then the installer again ------------------------------------------------------------

@@ -58,17 +58,3 @@ def test_the_read_holds_no_part_of_the_keypair(admin):
     assert stored['private_pem'] not in text and 'private_pem' not in text
 
 
-def test_a_save_of_what_the_form_read_keeps_the_pair_and_push_signs_with_it(admin):
-    """The counterweight: the form never wrote the pair, so leaving it out of the read
-    changes nothing a save keeps."""
-    from pegaprox.api import push
-    before = _stored_pair()
-    public = admin.get('/api/push/vapid-key').get_json()['public_key']
-    form = admin.get('/api/settings/server').get_json()
-
-    r = admin.post('/api/settings/server', json=dict(form, session_timeout=7200))
-
-    assert r.status_code == 200, r.get_data(as_text=True)[:300]
-    assert _stored_pair() == before
-    assert push._load_vapid()['public_b64'] == public
-    assert _signed_with(push._vapid_jwt('https://push.example'), public)

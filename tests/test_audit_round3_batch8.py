@@ -86,13 +86,3 @@ def _seed_plan(db):
     db.conn.commit()
 
 
-def test_site_recovery_delete_plan_foreign_denied(api, seed, db):
-    u = _pool_user(seed)
-    _seed_plan(db)
-    assert api.as_user(u).delete('/api/site-recovery/plans/plan1').status_code == 403
-
-
-def test_site_recovery_update_plan_foreign_denied(api, seed, db):
-    u = _pool_user(seed)
-    _seed_plan(db)
-    assert api.as_user(u).put('/api/site-recovery/plans/plan1', json={'name': 'hijack'}).status_code == 403

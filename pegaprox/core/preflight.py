@@ -6,7 +6,7 @@ MK Oct 2026 - one preflight for a set of guests and a target: inside a cluster t
 maps. Every guest comes back ready, warning or blocked with its reasons; the set with its
 totals, what the target nodes hold afterwards and the steps a run takes, in order, and
 what an abort leaves behind. Warnings proceed. A block is something Proxmox refuses or a
-rule of PegaProx forbids: the second kind (and a few that only might fail) the caller may
+rule of Portal Proxmox UI forbids: the second kind (and a few that only might fail) the caller may
 override, with confirmation and an audit entry, the first kind not. An enforced affinity
 rule is overridden only by whoever may change the rules.
 
@@ -857,7 +857,7 @@ def _close(out, rows, sides, sim=None, scoped=False):
 
 _HOW = {'sequential': 'One at a time: the next starts once the migration before it has ended',
         'parallel': '{n} at a time: the next starts once one of them has ended',
-        'all': 'All at once: every migration starts right away and PegaProx does not wait for them',
+        'all': 'All at once: every migration starts right away and Portal Proxmox UI does not wait for them',
         None: 'All at once: every migration starts right away'}
 
 
@@ -866,7 +866,7 @@ def intra(cluster_id, mgr, vmids, target=None, online=True, with_local_disks=Fal
     """The preflight of a migration of `vmids` inside one cluster, to `target` or (None) each
     to the node it fits best. busy: the guests another bulk run moves; scoped: the caller is
     confined to some guests (the answer names no others and no node figures);
-    affinity_override: the caller may override an enforced affinity rule of PegaProx, as
+    affinity_override: the caller may override an enforced affinity rule of Portal Proxmox UI, as
     whoever may change the rules may (an admin)."""
     side = _Side(cluster_id, mgr)
     out = _frame('intra', side, scoped)
@@ -879,7 +879,7 @@ def intra(cluster_id, mgr, vmids, target=None, online=True, with_local_disks=Fal
         rows = []
         for vmid in vmids:
             gv = _Guest(vmid, (guests or {}).get(vmid))
-            gv.info('unsupported', 'PegaProx checks migrations on Proxmox clusters only', args={})
+            gv.info('unsupported', 'Portal Proxmox UI checks migrations on Proxmox clusters only', args={})
             gv.row['to'] = target
             rows.append(gv.finish())
         out['steps'] = _intra_steps(rows, target, online, mode, parallel)
@@ -1100,7 +1100,7 @@ def _busy_checks(gv):
 
 
 def _affinity_checks(side, todo, guests, scoped, override=(), may_override=True):
-    """The affinity rules of PegaProx and the resource affinity of Proxmox HA, on where every
+    """The affinity rules of Portal Proxmox UI and the resource affinity of Proxmox HA, on where every
     guest ends up: a guest goes when nothing blocks it or the caller overrides every block
     it has, the others stay where they are.
 
@@ -1199,7 +1199,7 @@ def _intra_after(side, gv, t, backups):
     ha = side.ha()
     managed = bool(ha) and gv.vmid in ha['managed']
     if managed:
-        gv.info('ha_managed', 'Proxmox HA manages it: PegaProx hands the move to the HA manager', args={})
+        gv.info('ha_managed', 'Proxmox HA manages it: Portal Proxmox UI hands the move to the HA manager', args={})
         pref = ha['prefer'].get(gv.vmid)
         if pref and pref[0] and t not in pref[0]:
             gv.warn('ha_prefers', f"Proxmox HA prefers {', '.join(sorted(pref[0]))} for it ({pref[1]}) and "
@@ -1388,7 +1388,7 @@ def cross(src_id, src_mgr, tgt_id, tgt_mgr, vmids, target_node, storage_map=None
         tv = (target_vmid if len(vmids) == 1 else None) or gv.vmid
         gv.row['target_vmid'] = tv
         gv.row['abort'] = (f"Aborted, it stays on {src.name}; a half-copied guest {tv} on {tgt.name} has to "
-                           f"be removed there, and PegaProx removes its temporary token")
+                           f"be removed there, and Portal Proxmox UI removes its temporary token")
 
     if target_ok and target_node:
         sim.node(target_node)
@@ -1417,7 +1417,7 @@ def _cross_checks(src, tgt, sim, gv, t, storage_map, target_storage, bridge_map,
         if note:
             gv.warn('large_disk', note, args={'detail': str(note)})
     if gv.running and gv.kind == 'lxc':
-        gv.block('ct_running', 'It runs: PegaProx moves containers to another cluster offline - shut it down '
+        gv.block('ct_running', 'It runs: Portal Proxmox UI moves containers to another cluster offline - shut it down '
                                'first', overridable=True, args={})
     elif gv.running and not live:
         gv.block('running_offline', 'It runs and the move goes offline: Proxmox moves a running VM only live - '

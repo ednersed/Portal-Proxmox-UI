@@ -3,7 +3,7 @@
 Prometheus / OpenMetrics exporter.
 
 MK Apr 2026: One endpoint — /api/metrics — that lets any Prometheus/Grafana stack
-scrape PegaProx with zero custom instrumentation. We expose a curated set of gauges
+scrape Portal Proxmox UI with zero custom instrumentation. We expose a curated set of gauges
 that match what admins typically want to alert on (node down, high CPU, quorum
 at risk, etc). Most data is derived from existing in-memory state; APT update
 availability is queried through Proxmox and cached briefly per node. Storage, replication
@@ -11,7 +11,7 @@ and backup age come from reads other views make too (see _ESTATE_FAMILIES).
 
 Auth: Bearer token via existing API tokens (admin-view role is enough), or the
 endpoint can be made public by setting `metrics_public: true` in server settings —
-some setups put PegaProx behind a mutual-TLS reverse proxy and want to skip auth.
+some setups put Portal Proxmox UI behind a mutual-TLS reverse proxy and want to skip auth.
 """
 import time
 import logging
@@ -157,7 +157,7 @@ _pressure_absent = {}           # (cid, node) -> epoch to ask again
 
 _HEALTH_FAMILIES = (
     ('pegaprox_node_clock_offset_seconds', 'gauge',
-     'Node clock minus the PegaProx clock in seconds; Proxmox answers whole seconds, so about '
+     'Node clock minus the Portal Proxmox UI clock in seconds; Proxmox answers whole seconds, so about '
      '0.5 s plus half the round trip either way'),
     ('pegaprox_node_temperature_celsius', 'gauge',
      'Hottest temperature sensor of the node from the 5-minute hardware poll'),
@@ -173,7 +173,7 @@ _HEALTH_FAMILIES = (
     ('pegaprox_guest_pressure_full_percent', 'gauge',
      'Share of time in which all tasks of a running VM or LXC container waited for cpu, memory or io'),
     ('pegaprox_guest_tag_info', 'gauge',
-     'One series per tag of a VM or LXC container (Proxmox and PegaProx tags, lower case); '
+     'One series per tag of a VM or LXC container (Proxmox and Portal Proxmox UI tags, lower case); '
      'join it on cluster_id and vmid'),
     ('pegaprox_cluster_qdevice_connected', 'gauge',
      '1 if the QDevice daemon of the node is connected to the QNetd host, 0 if it is not or runs '
@@ -190,14 +190,14 @@ _DR_FAMILIES = (
     ('pegaprox_ceph_osd_commit_latency_seconds', 'gauge',
      'Commit latency of a Ceph OSD as the OSD list of Proxmox VE reports it'),
     ('pegaprox_cross_cluster_replication_active', 'gauge',
-     '1 if a replication job of PegaProx runs on its schedule, 0 if it is disabled or waits for '
+     '1 if a replication job of Portal Proxmox UI runs on its schedule, 0 if it is disabled or waits for '
      'the failback of its guest'),
     ('pegaprox_cross_cluster_replication_interval_seconds', 'gauge',
-     'Interval of a replication job of PegaProx from its schedule'),
+     'Interval of a replication job of Portal Proxmox UI from its schedule'),
     ('pegaprox_cross_cluster_replication_last_success_age_seconds', 'gauge',
-     'Seconds since the last successful run of a replication job of PegaProx; none while there is none'),
+     'Seconds since the last successful run of a replication job of Portal Proxmox UI; none while there is none'),
     ('pegaprox_cross_cluster_replication_failed', 'gauge',
-     '1 if the last run of a replication job of PegaProx failed'),
+     '1 if the last run of a replication job of Portal Proxmox UI failed'),
 )
 
 
@@ -475,7 +475,7 @@ def _put_osds(fam, base, entry):
 
 
 def _put_own_replication(fam, clusters, now):
-    """Per replication job of PegaProx whose source cluster is registered, connected or not:
+    """Per replication job of Portal Proxmox UI whose source cluster is registered, connected or not:
     the database knows its runs either way."""
     from pegaprox.background.alert_events import own_replications
     names = {cid: getattr(getattr(mgr, 'config', None), 'name', cid) or cid for cid, mgr in clusters}
@@ -495,7 +495,7 @@ def _put_own_replication(fam, clusters, now):
 
 def _guest_tags(cid, vms):
     """{vmid: [tag, ...]} sorted and cut to _GUEST_TAGS_MAX, from the rows the scrape read and
-    PegaProx's own tags (one query per cluster), merged as the tag views merge them."""
+    Portal Proxmox UI's own tags (one query per cluster), merged as the tag views merge them."""
     from pegaprox.background.alert_events import guest_tags
     out = {}
     for vmid, tags in guest_tags(cid, vms).items():
@@ -648,24 +648,24 @@ def prometheus_metrics():
     emit('# HELP pegaprox_sessions_active Currently authenticated sessions')
     emit('# TYPE pegaprox_sessions_active gauge')
     out.extend(_sample('pegaprox_sessions_active', sess_total))
-    emit('# HELP pegaprox_users_logged_in Unique PegaProx users with an active session')
+    emit('# HELP pegaprox_users_logged_in Unique Portal Proxmox UI users with an active session')
     emit('# TYPE pegaprox_users_logged_in gauge')
     out.extend(_sample('pegaprox_users_logged_in', len(active_users)))
 
     try:
         users = load_users(readonly=True) or {}
         enabled_users = sum(1 for u in users.values() if u.get('enabled', True))
-        emit('# HELP pegaprox_users_total Configured PegaProx user accounts')
+        emit('# HELP pegaprox_users_total Configured Portal Proxmox UI user accounts')
         emit('# TYPE pegaprox_users_total gauge')
         out.extend(_sample('pegaprox_users_total', len(users)))
-        emit('# HELP pegaprox_users_enabled Enabled PegaProx user accounts')
+        emit('# HELP pegaprox_users_enabled Enabled Portal Proxmox UI user accounts')
         emit('# TYPE pegaprox_users_enabled gauge')
         out.extend(_sample('pegaprox_users_enabled', enabled_users))
     except Exception as e:
         logging.debug(f"[metrics] user stats failed: {e}")
 
     # ── Clusters ──
-    emit('# HELP pegaprox_cluster_connected 1 if PegaProx can reach the cluster API')
+    emit('# HELP pegaprox_cluster_connected 1 if Portal Proxmox UI can reach the cluster API')
     emit('# TYPE pegaprox_cluster_connected gauge')
     emit('# HELP pegaprox_cluster_nodes_total Node count per cluster')
     emit('# TYPE pegaprox_cluster_nodes_total gauge')

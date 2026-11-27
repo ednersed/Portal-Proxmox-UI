@@ -233,40 +233,6 @@ def test_template_deploy_at_the_limit(api, seed, monkeypatch):
 
 # ---- landing from another hypervisor, ESXi, another cluster -------------------------------
 
-def test_cross_hypervisor_landing(api, seed, monkeypatch):
-    from pegaprox.api import xhm
-    us = _users(seed)
-    _tenant(seed.db, clusters=(CL, 'xcp1'))
-    _mgr(api)
-    _mgr(api, 'xcp1', rows=[{'vmid': 300, 'maxcpu': 1, 'maxmem': GB, 'maxdisk': GB}], cluster_type='xcpng')
-    monkeypatch.setattr(xhm.threading, 'Thread', lambda *a, **k: types.SimpleNamespace(start=lambda: None))
-    body = {'source_cluster': 'xcp1', 'source_vmid': 300, 'target_cluster': CL,
-            'target_storage': 'local-lvm', 'target_node': 'pve1'}
-    r = api.as_user(us['tenant']).post('/api/xhm/migrate', json=body)
-    assert r.status_code == 403, r.get_data(as_text=True)
-    # moved, not copied: the xcp1 guest is counted already and goes once the copy lands
-    r = api.as_user(us['tenant']).post('/api/xhm/migrate', json=dict(body, remove_source=True))
-    assert r.status_code == 202, r.get_data(as_text=True)
-
-
-def test_esxi_landing(api, seed):
-    import pegaprox.globals as g
-    us = _users(seed)
-    _tenant(seed.db)
-    # the start asks target_node against the node list a real manager has (#1224)
-    _mgr(api).nodes = {'pve1': {'node': 'pve1', 'status': 'online'}}
-    esx = types.SimpleNamespace(host='10.0.0.9', ensure_connected=lambda: None,
-                                get_vm=lambda vid: {'data': {'name': 'web', 'cpu': {'count': 2, 'sockets': 1, 'cores_per_socket': 2},
-                                                             'memory': {'size_MiB': 2048},
-                                                             'disks': {'2000': {'capacity': 10 * GB}}}})
-    g.vmware_managers['esxi1'] = esx
-    body = {'target_cluster': CL, 'target_node': 'pve1', 'target_storage': 'local-lvm',
-            'esxi_password': 'x'}
-    r = api.as_user(us['tenant']).post('/api/vmware/esxi1/vms/vm-1/migrate', json=body)
-    assert r.status_code == 403, r.get_data(as_text=True)
-    assert 'quota' in r.get_json()['error'].lower()
-
-
 def test_cross_cluster_copy_counts_a_move_does_not(api, seed):
     us = _users(seed)
     _tenant(seed.db, clusters=(CL, CL2))

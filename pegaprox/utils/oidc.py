@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-PegaProx OIDC/OAuth2 Authentication - Layer 4
+Portal Proxmox UI OIDC/OAuth2 Authentication - Layer 4
 """
 
 import copy
@@ -314,7 +314,7 @@ def get_oidc_endpoints(config: dict) -> dict:
             logging.warning(
                 f"[OIDC] Discovery failed for {discovery_url}: {e}. "
                 f"Authorization endpoint may be wrong for non-Microsoft providers (Authentik, etc.) — "
-                f"PegaProx will guess {authority}/authorize which is often a 404."
+                f"Portal Proxmox UI will guess {authority}/authorize which is often a 404."
             )
 
         # Fallback: construct from authority URL directly
@@ -986,7 +986,7 @@ def oidc_get_user_groups_ex(config: dict, access_token: str):
 
 def oidc_map_groups_to_role(config: dict, groups: list, id_token_claims: dict = None,
                             groups_complete: bool = None) -> dict:
-    """Map OIDC groups to PegaProx role, tenant, and permissions
+    """Map OIDC groups to Portal Proxmox UI role, tenant, and permissions
 
     LW: Works with Entra group IDs and generic OIDC group claims
     Returns: {'role': str, 'tenant': str, 'permissions': [], 'tenant_permissions': {},
@@ -1246,7 +1246,7 @@ def oidc_derive_username(user_info: dict, users: dict = None, name: str = None) 
         raw_username = name.lower() if name.isascii() and name == name.strip() else ''
         if not raw_username or any(c not in _OIDC_NAME_CHARS for c in raw_username):
             logging.warning("[OIDC] Sign-in refused: the picked username claim holds characters "
-                            "a PegaProx username cannot carry")
+                            "a Portal Proxmox UI username cannot carry")
             return None
     else:
         raw_username = (user_info.get('preferred_username')

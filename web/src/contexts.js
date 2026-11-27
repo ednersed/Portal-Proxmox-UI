@@ -3,13 +3,13 @@
         // LanguageContext + AuthContext providers
         // ═══════════════════════════════════════════════
         // Language Context
-        // LW: Default is German (de) since thats what we use internally
+        // Portal Proxmox UI: Russian and English only, Russian by default
         const LanguageContext = createContext();
 
         // NS May 2026 (#389): supported language allowlist — reused for input validation
         // both at init (localStorage) and at switch time. Keep in sync with the
         // backend allowlist in pegaprox/api/users.py and the LanguageSwitcher list.
-        const SUPPORTED_LANGS = ['de', 'en', 'it', 'fr', 'es', 'pt', 'ko', 'zh', 'pl', 'ru'];
+        const SUPPORTED_LANGS = ['ru', 'en'];
 
         // map navigator.language ("en-US", "de-AT", ...) onto a supported code, or null
         function _detectBrowserLang() {
@@ -21,15 +21,6 @@
                     if (typeof raw !== 'string' || !raw) continue;
                     const parts = raw.toLowerCase().split(/[-_]/);
                     const base = parts[0];
-                    // This project currently ships Simplified Chinese only. Skip
-                    // explicitly Traditional Chinese preferences so zh-TW/zh-Hant
-                    // can fall through to the user's next preferred language.
-                    if (base === 'zh' && (
-                        parts.includes('hant') ||
-                        parts.includes('tw') ||
-                        parts.includes('hk') ||
-                        parts.includes('mo')
-                    )) continue;
                     if (SUPPORTED_LANGS.includes(base)) return base;
                 }
             } catch (_) { /* navigator unavailable / locked down */ }
@@ -41,7 +32,7 @@
         // Whatever goes wrong here counts as no lock, the server holds the line anyway.
         const NO_UI_LOCK = { layout: '', language: '', admins: false };
         // LW Nov 2026 - the redesign can be pinned as well (UI_LAYOUT_LOCKS of api/helpers.py)
-        const UI_LOCK_LAYOUTS = ['modern', 'corporate', 'corporate-redesigned', 'cloud'];
+        const UI_LOCK_LAYOUTS = ['cloud'];
 
         function cleanUiLock(d) {
             if (!d || typeof d !== 'object') return null;
@@ -142,7 +133,7 @@
             return load;
         }
 
-        // the user's own language: the stored one, the browser's, German (LanguageProvider)
+        // the user's own language: the stored one, the browser's, Russian (LanguageProvider)
         function _ownLanguage() {
             try {
                 const saved = localStorage.getItem('pegaprox-language');
@@ -150,7 +141,7 @@
             } catch (_) {}
             const detected = _detectBrowserLang();
             if (detected) return detected;
-            return 'de';
+            return 'ru';
         }
 
         // the language the page opens in, as LanguageProvider starts out: the one the cached lock
@@ -297,16 +288,8 @@
         // the switcher's list, also what Settings > Server offers to pin
         function languageChoices(t) {
             return [
-                { code: 'de', flag: '🇦🇹', label: 'DE', title: 'Deutsch' },  // NS: AT flag is intentional (German is spoken in Austria too) — do NOT swap it for the German flag
-                { code: 'en', flag: '🇬🇧', label: 'EN', title: 'English' },
-                { code: 'it', flag: '🇮🇹', label: 'IT', title: 'Italiano' },
-                { code: 'fr', flag: '🇫🇷', label: 'FR', title: 'Français' },
-                { code: 'es', flag: '🇪🇸', label: 'ES', title: 'Español (LATAM)' },
-                { code: 'pt', flag: '🇧🇷', label: 'PT', title: 'Português' },
-                { code: 'ko', flag: '🇰🇷', label: 'KO', title: '한국어' },
-                { code: 'zh', flag: '🇨🇳', label: 'ZH', title: t('languageSimplifiedChinese') },
-                { code: 'pl', flag: '🇵🇱', label: 'PL', title: 'Polski' },
                 { code: 'ru', flag: '🇷🇺', label: 'RU', title: 'Русский' },
+                { code: 'en', flag: '🇬🇧', label: 'EN', title: 'English' },
             ];
         }
 
@@ -376,8 +359,10 @@
         const AuthContext = createContext();
 
         // the layout a lock pins for this account, '' when it keeps its own
+        // Portal Proxmox UI ships one layout: every account is pinned to cloud, whatever an
+        // older install stored for the user or as a server-wide lock
         function lockedLayoutFor(lock, u) {
-            return (u && lock && lock.layout && uiLockBinds(lock, u.role)) ? lock.layout : '';
+            return 'cloud';
         }
 
         // the palettes that belong to a layout rather than to the theme grid
@@ -551,8 +536,9 @@
                         // LW May 2026 — persist air-gap flag for the next page
                         // load so the boot script knows to skip CDN/font fetches.
                         try {
-                            if (d.air_gap_mode) localStorage.setItem('pegaprox-air-gap', '1');
-                            else localStorage.removeItem('pegaprox-air-gap');
+                            // Portal Proxmox UI: assets are always local, so the lazy loaders
+                            // never reach for a CDN, whatever the air-gap setting says
+                            localStorage.setItem('pegaprox-air-gap', '1');
                         } catch (_) {}
                         if (d.authenticated) {
                             // NS: portal_only users must not access main dashboard
@@ -955,7 +941,7 @@
         function useLayout() {
             const { user, layoutLock } = useAuth();
             // a pinned layout (#1189) wins over the user's own, which stays stored
-            const layout = layoutLock || user?.ui_layout || 'modern';
+            const layout = 'cloud';  // Portal Proxmox UI: the only layout
             // LW Oct 2026 - Corporate Redesigned is Corporate plus a scoped skin:
             // every isCorporate branch stays, the body keeps data-layout="corporate" and
             // gets data-corp-variant on top. A corporate lock gives plain 'corporate' here,

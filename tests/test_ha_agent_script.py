@@ -303,7 +303,9 @@ def test_every_mode_renders_to_a_script_bash_accepts(mode, tmp_path):
 
     assert subprocess.run(['bash', '-n', str(path)], capture_output=True).returncode == 0
     assert '__' not in script, [l for l in script.splitlines() if '__' in l]
-    assert script.splitlines()[:2] == ['#!/bin/bash', PegaProxManager.FENCE_AGENT_MARKER]
+    # Portal Proxmox UI: its own header; FENCE_AGENT_MARKER stays upstream's, for the v1 agents
+    # PegaProx installed
+    assert script.splitlines()[:2] == ['#!/bin/bash', '# Portal Proxmox UI Self-Fence Agent']
     assert f'MODE="{mode}"' in script and 'AGENT_VERSION=2' in script
     assert chr(0x2014) not in script
 
@@ -864,7 +866,7 @@ def test_tiebreak_the_side_that_reaches_the_leader_stays_up(world, quorate):
     log, _ = world.run(_script('tiebreak'), seconds=3 * T_SF)
 
     assert world.stops() == [], log
-    assert 'a PegaProx leader answers - staying up' in log
+    assert 'a Portal Proxmox UI leader answers - staying up' in log
     asked = world.calls('curl')
     assert asked and all(c.startswith(f'curl {LEADER}/api/ha/agent?cluster=c1&nonce=') for c in asked)
     # a fresh nonce every time
@@ -882,7 +884,7 @@ def test_tiebreak_the_side_without_a_leader_fences_itself(world, answer):
 
     assert world.stops() == ALL_STOPPED, log
     assert took >= EARLIEST
-    assert 'no PegaProx leader answers' in log
+    assert 'no Portal Proxmox UI leader answers' in log
 
 
 def test_with_three_votes_a_node_without_quorum_fences_itself_whatever_the_leader_says(world):
@@ -990,7 +992,7 @@ def test_the_votes_are_read_from_what_corosync_prints(tmp_path, tool, cluster, t
     fake = world.bin / tool
     fake.write_text(f'#!/bin/bash\ncat "$FAKE/status.txt"\n{"" if text["quorate"] else "exit 2"}\n')
     fake.chmod(0o755)
-    functions = _script('tiebreak', votes=cluster).split('\nlog "PegaProx Self-Fence Agent v', 1)[0]
+    functions = _script('tiebreak', votes=cluster).split('\nlog "Portal Proxmox UI Self-Fence Agent v', 1)[0]
     probe = world.dir / 'probe.sh'
     probe.write_text(functions + '''
 is_quorate; q=$?
@@ -1048,7 +1050,7 @@ def test_the_last_node_of_an_existing_force_quorum_setup_keeps_its_guests(tmp_pa
     assert forced == [0], log
     assert world.stops() == [], log
     assert (world.dir / 'vms').read_text().split() == ['100', 'running', '101', 'running']
-    assert 'a PegaProx leader answers - staying up' in log and 'ISOLATED' not in log
+    assert 'a Portal Proxmox UI leader answers - staying up' in log and 'ISOLATED' not in log
     assert world.calls('curl')
 
 
@@ -1064,7 +1066,7 @@ def test_that_node_fences_itself_when_no_leader_answers_as_the_old_agent_did(tmp
                           until=lambda: len(world.stops()) == 3)
 
     assert world.stops() == ALL_STOPPED, log
-    assert took >= EARLIEST and 'no PegaProx leader answers' in log
+    assert took >= EARLIEST and 'no Portal Proxmox UI leader answers' in log
 
 
 IPMI = {n: {'type': 'ipmi', 'host': f'10.9.1.{i}', 'user': 'ADMIN', 'password': 'x'}
@@ -1319,7 +1321,7 @@ def test_a_node_the_leader_holds_up_starts_nothing_and_nothing_once_quorum_is_fo
     log, _ = world.run(_script('tiebreak'), until=step, seconds=12)
 
     assert seen.get('forced') is True, log
-    assert 'a PegaProx leader answers - staying up' in log
+    assert 'a Portal Proxmox UI leader answers - staying up' in log
     assert seen['held_up'] == ([], ALL_DOWN)
     assert world.starts() == [] and world.guests() == ALL_DOWN, log
     assert log.count('ISOLATED! Self-fencing') == 1 and log.count(NOTHING_STARTED) == 1
@@ -1411,7 +1413,7 @@ def test_the_pegaprox_vm_is_the_one_guest_a_node_that_fenced_itself_may_start(wo
 
     assert 'back' in seen, log
     assert log.count('Stopped by this fence: qm 100 900 - start them by hand') == 1
-    assert log.count('Nothing is started automatically (but the PegaProx VM 900, while no PegaProx leader '
+    assert log.count('Nothing is started automatically (but the Portal Proxmox UI VM 900, while no Portal Proxmox UI leader '
                      'answers): the guests this fence stopped stay down') == 1, log
     assert world.starts() == ([] if leader == 'answers' else ['qm start 900']), log
     assert world.guests()[:2] == ['100', 'stopped']
@@ -1576,7 +1578,7 @@ def test_the_agent_token_is_on_no_command_line(tmp_path):
     log, _ = world.run(_script('tiebreak'), until=lambda: 'staying up' in (world.dir / 'agent.out').read_text(),
                        seconds=5)
 
-    assert 'a PegaProx leader answers - staying up' in log, log
+    assert 'a Portal Proxmox UI leader answers - staying up' in log, log
     assert world.calls('perl'), 'the question was signed'
     assert not [c for c in world.calls() if TOKEN in c]
 
@@ -1676,7 +1678,7 @@ with app.test_request_context(url.path + '?' + url.query):
     log, _ = world.run(_script('tiebreak', t_sf=30, interval=0.2),
                        until=lambda: 'staying up' in (world.dir / 'agent.out').read_text(), seconds=40)
 
-    assert 'a PegaProx leader answers - staying up' in log, log
+    assert 'a Portal Proxmox UI leader answers - staying up' in log, log
     assert world.stops() == []
 
 
@@ -2010,7 +2012,7 @@ def test_the_manager_installs_the_node_agent_and_no_v2_agent_with_it(node, monke
     assert m._ha_install_node_agent('pve1') is True
 
     assert node.fence.read_bytes() == script
-    assert 'PegaProx Node Agent' in node.shared.read_text()
+    assert 'Portal Proxmox UI Node Agent' in node.shared.read_text()
     assert m.ha_config['node_agent_installed'] == {'pve1': True}
     assert m.ha_config['fence_agent_versions'] == {'pve1': 1}       # still the old one, and on the books as that
     assert 'script unchanged' in m.logger.warning.call_args[0][0]
@@ -2780,7 +2782,7 @@ def test_a_cluster_with_the_old_agent_only_gets_a_look_and_nothing_else(monkeypa
     assert 'Install the self-fence agent again from the HA settings' in status['outdated_warning']
     # saving a setting no longer installs on these nodes, and the status says what that means
     assert status['outdated_settings_warning'] == (
-        'A change of the PegaProx VM ID or of the two-node settings does not reach the version 1 agent on '
+        'A change of the Portal Proxmox UI VM ID or of the two-node settings does not reach the version 1 agent on '
         'pve1, pve2: it keeps the settings it was installed with until the self-fence agent is installed '
         'again from the HA settings.')
 
@@ -2887,7 +2889,7 @@ def test_the_monitor_looks_at_the_group_on_its_passes(monkeypatch):
     m._ha_monitor_loop()
 
     # not on the first minute (nothing changed), once on the second, not again on the third
-    assert len(passes) == 18 and redeployed == [(12, 'the PegaProx instances changed')]
+    assert len(passes) == 18 and redeployed == [(12, 'the Portal Proxmox UI instances changed')]
 
 
 # --- 5.5: the teardown keeps the recovery locks ------------------------------------------

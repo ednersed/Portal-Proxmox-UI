@@ -58,20 +58,20 @@ def test_the_new_keys_are_in_english_and_german_once():
     keys = _hp_keys()
     assert len(keys) > 30
     blocks = _lang_blocks()
-    for lang in ('en', 'de'):
+    for lang in ('en', 'ru'):
         for key in keys:
             found = re.findall(rf"^ {{16}}{key}: '((?:[^'\\]|\\.)*)',$", blocks[lang], re.M)
             assert len(found) == 1, (lang, key)
             assert '\u2014' not in found[0] and '\u2013' not in found[0], (lang, key)
-    # placeholders survive in German
+    # placeholders survive in Russian
     for key in keys:
         en = re.search(rf"^ {{16}}{key}: '(.*)',$", blocks['en'], re.M).group(1)
-        de = re.search(rf"^ {{16}}{key}: '(.*)',$", blocks['de'], re.M).group(1)
-        assert sorted(re.findall(r'\{\w+\}', en)) == sorted(re.findall(r'\{\w+\}', de)), key
+        ru = re.search(rf"^ {{16}}{key}: '(.*)',$", blocks['ru'], re.M).group(1)
+        assert sorted(re.findall(r'\{\w+\}', en)) == sorted(re.findall(r'\{\w+\}', ru)), key
 
 
 def test_the_new_keys_sit_in_front_of_the_pinned_ha_chain():
-    for lang in ('en', 'de'):
+    for lang in ('en', 'ru'):
         block = _lang_blocks()[lang]
         banner = block.index('// LW Oct 2026 (#625) - the banners of a group that fails over automatically')
         assert block.index('hpCustomProfiles:') < banner, lang

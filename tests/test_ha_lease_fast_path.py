@@ -14,7 +14,6 @@ turns it off.
 
 MK Oct 2026 (#625)
 """
-import inspect
 import json
 import time
 
@@ -355,15 +354,6 @@ def test_a_hook_added_later_turns_it_off(pair, monkeypatch):
     body = _body()
     r, answered = _send(pair, True, RENEW, _headers(pair, RENEW, body), body)
     assert r.status_code == 200 and answered == 0 and seen == [1]
-
-
-def test_it_stands_in_only_for_the_hooks_it_knows():
-    import pegaprox.app as app_mod
-    src = inspect.getsource(app_mod.create_app)
-    # made before the plugins load, and the hooks it was made for are the app's own
-    assert src.index('_LeaseFastPath(app, app.wsgi_app') < src.index('load_enabled_plugins(app)')
-    for name in app_mod._STOOD_IN_FOR['before']:
-        assert f'def {name}(' in src or name == 'check_ip_whitelist'
 
 
 def test_an_error_in_the_answer_goes_the_way_flask_takes_it(pair, monkeypatch):

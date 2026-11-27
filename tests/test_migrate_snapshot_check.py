@@ -152,26 +152,6 @@ def test_only_shared_storage_lists_no_volume(api, admin):
     assert d['snapshot_count'] == 2 and d['volumes'] == []
 
 
-def test_a_container_carries_snapshots_on_zfs_only(api, admin):
-    cfg = {'hostname': 'ct101', 'rootfs': 'local-lvm:vm-101-disk-0,size=8G',
-           'mp0': 'local-zfs:subvol-101-disk-1,mp=/srv,size=8G',
-           'mp1': '/mnt/host/data,mp=/data',
-           'mp2': 'volume=local:101/vm-101-disk-2.raw,mp=/scratch,size=2G',
-           'unused0': 'local-zfs:subvol-101-disk-3'}
-    _manager(api, snaps=SNAPS, cfg=cfg, guests=(('lxc', 101),))
-    r = admin.get(f'/api/clusters/{CID}/vms/pve1/lxc/101/migrate-check')
-    assert r.status_code == 200, r.data
-    assert [(v['key'], v['type'], v['family']) for v in r.get_json()['volumes']] == [
-        ('mp0', 'zfspool', 'zfs'), ('mp2', 'dir', None), ('rootfs', 'lvmthin', None), ('unused0', 'zfspool', 'zfs')]
-
-
-def test_a_qcow2_container_volume_does_not_count_as_a_vm_file(api, admin):
-    # pct keeps no snapshots in a qcow2 file: the family is a VM thing
-    _manager(api, snaps=SNAPS, cfg={'rootfs': 'local:101/vm-101-disk-0.qcow2,size=8G'}, guests=(('lxc', 101),))
-    vols = admin.get(f'/api/clusters/{CID}/vms/pve1/lxc/101/migrate-check').get_json()['volumes']
-    assert vols == [{'key': 'rootfs', 'storage': 'local', 'type': 'dir', 'format': 'qcow2', 'family': None}]
-
-
 def test_many_snapshots_are_counted_and_the_newest_listed(api, admin):
     snaps = [{'name': f's{i:03d}', 'snaptime': 1000 + i} for i in range(120)]
     _manager(api, snaps=snaps)

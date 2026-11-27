@@ -4821,11 +4821,11 @@
                                                     </div>
                                                     {/* MK May 2026 — SSH unavailable: render a single explainer
                                                         instead of five question-mark service cards. Surfaces
-                                                        in dev / fresh-install setups where the PegaProx user
+                                                        in dev / fresh-install setups where the Portal Proxmox UI user
                                                         has no SSH key to the PVE nodes yet. */}
                                                     {data.clusterHealth.ssh_unavailable ? (
                                                         <div className="text-sm text-gray-400 italic">
-                                                            {t('clusterHealthSshMissing') || 'Cluster Health needs SSH access to the node from PegaProx (corosync-cfgtool, pvecm, systemctl). Configure the cluster\'s Node-Shell SSH credentials and refresh.'}
+                                                            {t('clusterHealthSshMissing') || 'Cluster Health needs SSH access to the node from Portal Proxmox UI (corosync-cfgtool, pvecm, systemctl). Configure the cluster\'s Node-Shell SSH credentials and refresh.'}
                                                         </div>
                                                     ) : (<>
                                                     {/* pvecm quorum */}
@@ -6557,7 +6557,7 @@
                     'width=1280,height=860,menubar=no,toolbar=no,location=no,status=no,resizable=yes,scrollbars=yes'
                 );
                 if (!win) {                      // blocked by a popup blocker — keep the tab
-                    alert(t('popupBlocked') || 'Your browser blocked the console window. Allow popups for PegaProx and try again.');
+                    alert(t('popupBlocked') || 'Your browser blocked the console window. Allow popups for Portal Proxmox UI and try again.');
                     return;
                 }
                 try { win.focus(); } catch (_) {}
@@ -7111,7 +7111,7 @@
                                     <div className="p-4 space-y-3">
                                         <p className="text-[13px]" style={sub}>{t('hwIpmitoolMissing') || 'ipmitool is not installed on this node.'}</p>
                                         <div className="border rounded p-2 text-[11px]" style={{borderColor: 'rgba(239,192,6,0.3)', background: 'rgba(239,192,6,0.05)', color: '#efc006'}}>
-                                            {t('hwInstallHint') || 'PegaProx will run apt-get install ipmitool on the node and may load the IPMI kernel modules. Read-only, local IPMI only.'}
+                                            {t('hwInstallHint') || 'Portal Proxmox UI will run apt-get install ipmitool on the node and may load the IPMI kernel modules. Read-only, local IPMI only.'}
                                         </div>
                                         <button onClick={install} disabled={installing}
                                             {...crBtn('primary', 'px-3 py-1.5 text-sm rounded flex items-center gap-1.5 disabled:opacity-50', {background: '#49afd9', color: '#08131b'})}>

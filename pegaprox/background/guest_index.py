@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-PegaProx guest search index - the MAC addresses, notes and configured IPs of every
+Portal Proxmox UI guest search index - the MAC addresses, notes and configured IPs of every
 guest, for the global search and the command palette.
 
 MK Oct 2026 - /cluster/resources carries names, ids and the agent's IPs, but no MAC
@@ -15,7 +15,7 @@ from, and the search hands it out under the same per-guest check as the config.
 
 An entry is keyed by the guest id, and PVE gives a freed id to the next new guest. So
 an entry keeps the name its config had, and an entry whose guest now goes by another
-name is not handed out and is read again first. PegaProx drops the entry itself where
+name is not handed out and is read again first. Portal Proxmox UI drops the entry itself where
 it deletes a guest or puts a new one on an id.
 """
 

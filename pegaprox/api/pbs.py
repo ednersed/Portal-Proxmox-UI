@@ -3575,9 +3575,9 @@ def get_recovery_assurance(cluster_id):
 @bp.route('/api/clusters/<cluster_id>/recovery-evidence', methods=['GET'])
 @require_auth(perms=['backup.view'])
 def get_recovery_evidence(cluster_id):
-    """The evidence of a cluster as a signed document: per guest what PegaProx measured (run
+    """The evidence of a cluster as a signed document: per guest what Portal Proxmox UI measured (run
     ids, times) apart from what an administrator confirmed, the coverage, the gaps, the
-    PegaProx version and the head of the audit chain. ?days=, ?format=json|csv."""
+    Portal Proxmox UI version and the head of the audit chain. ?days=, ?format=json|csv."""
     from pegaprox.core import assurance, recovery
     mgr, err = _recovery_cluster(cluster_id)
     if err:

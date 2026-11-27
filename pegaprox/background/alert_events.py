@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-PegaProx Event Alerts - Layer 7
-Failed Proxmox tasks, Ceph health, slow Ceph OSDs, replication, PegaProx's own
+Portal Proxmox UI Event Alerts - Layer 7
+Failed Proxmox tasks, Ceph health, slow Ceph OSDs, replication, Portal Proxmox UI's own
 replication jobs past their RPO, stale snapshots, guests without a backup job, ZFS pools
 in trouble, node clocks that drift, guests in a restart loop, a QDevice that is not
 connected and a QNetd host that is down.
@@ -36,7 +36,7 @@ What it reads, per cluster that has such a rule:
     cluster is attached to, refreshed in the background every qnetd.REFRESH_EVERY
   - /nodes/<n>/ceph/osd, the CRUSH tree with the latencies of every OSD, through one node
     that has Ceph, at most every OSD_EVERY, shared with the Prometheus exporter
-  - PegaProx's own replication jobs (cross_cluster_replications, the ones behind the
+  - Portal Proxmox UI's own replication jobs (cross_cluster_replications, the ones behind the
     recovery plans included) need nothing from a cluster: one query per tick for all of
     them, and a source cluster out of reach is still watched
   - restore tests need the guest list above and one query per cluster and tick of the
@@ -516,7 +516,7 @@ def prune_mutes(now=None):
 
 def object_vmid(object_key):
     """The guest an object key is about, or None: vm:101, replication:101-0, task:pve1:vzdump:101,
-    xcrepl:101:<job> (a replication job of PegaProx's own)."""
+    xcrepl:101:<job> (a replication job of Portal Proxmox UI's own)."""
     key = str(object_key or '')
     if key.startswith('vm:'):
         tail = key[3:]
@@ -875,7 +875,7 @@ def _epoch(text):
 
 
 def own_replications(now=None):
-    """PegaProx's own replication jobs - across clusters and within one, the ones the
+    """Portal Proxmox UI's own replication jobs - across clusters and within one, the ones the
     recovery plans link included - in one query: [{'id', 'vmid', 'source', 'target',
     'target_node', 'enabled', 'held', 'interval', 'success', 'created', 'resumed',
     'last_status', 'last_error'}], the times as epochs or None. None when the table could
@@ -971,7 +971,7 @@ def not_backed_up(cid, mgr, max_age=0, now=None):
 
 def guest_tags(cid, resources):
     """{vmid: {tag, ...}} in lower case: the Proxmox tags of each guest and the ones set in
-    PegaProx (vm_tags), as the tag views merge them (api/search.py)."""
+    Portal Proxmox UI (vm_tags), as the tag views merge them (api/search.py)."""
     out = {}
     for r in resources or ():
         raw = r.get('tags')
@@ -1645,17 +1645,17 @@ def _eval_clock(rule, seen, cname):
         obj = f"clock:{node}"
         if abs(off) + err <= limit:
             p.fine[obj] = (f"Resolved: clock of {node}",
-                           f"The clock of node {node} is within {limit} s of PegaProx again.")
+                           f"The clock of node {node} is within {limit} s of Portal Proxmox UI again.")
             continue
         if abs(off) - err <= limit:
             continue
         way = 'ahead of' if off > 0 else 'behind'
-        note = (f" Every node of {cname} is about as far off: the clock of the PegaProx host may "
+        note = (f" Every node of {cname} is about as far off: the clock of the Portal Proxmox UI host may "
                 f"be the one that is wrong." if ours else '')
         p.firing[obj] = {
             'object': obj, 'target_type': 'node', 'target_id': node, 'target_name': node,
             'target_key': f"node:{node}", 'name': f"Clock of {node} is off by {abs(off):.0f} s",
-            'message': f"The clock of node {node} is {abs(off):.1f} s {way} PegaProx, the limit is {limit} s."
+            'message': f"The clock of node {node} is {abs(off):.1f} s {way} Portal Proxmox UI, the limit is {limit} s."
                        + note,
             'value': round(off, 1), 'display': f"{off:+.1f} s",
             'severity': 'critical' if abs(off) - err >= CLOCK_CRITICAL else 'warning',
@@ -1704,7 +1704,7 @@ def _eval_qdevice(rule, seen):
             message = (f"Node {node} answers without a QDevice: its corosync-qdevice daemon is not "
                        f"running, so it does not reach {qnetd}.")
         if lost:
-            message += (f" None of the {len(answered)} nodes PegaProx asked is connected: the cluster "
+            message += (f" None of the {len(answered)} nodes Portal Proxmox UI asked is connected: the cluster "
                         f"may have lost the vote of the QDevice.")
         p.firing[obj] = {
             'object': obj, 'target_type': 'node', 'target_id': node, 'target_name': node,
@@ -1737,7 +1737,7 @@ def _eval_qnetd(rule, seen):
                            'The QNetd host this cluster votes through answers and corosync-qnetd runs again.')
             continue
         what = {'down': 'does not answer', 'inactive': 'answers, but corosync-qnetd is not running',
-                'outdated': 'runs a helper older than this PegaProx speaks'}.get(r['state'], 'is not ready')
+                'outdated': 'runs a helper older than this Portal Proxmox UI speaks'}.get(r['state'], 'is not ready')
         message = (f"The QNetd host this cluster votes through {what}. The cluster keeps quorum while "
                    f"all its nodes run, but loses the vote of its QDevice. Which host and why: Settings > "
                    f"High Availability > QNetd hosts.")
@@ -1846,7 +1846,7 @@ def _span(seconds):
 
 
 def _eval_own_replication(rule, seen, cname, now):
-    """One incident per replication job of PegaProx's own (cross-cluster, and the ones
+    """One incident per replication job of Portal Proxmox UI's own (cross-cluster, and the ones
     behind the recovery plans) whose last successful run is older than the RPO: the rule's
     minutes, or twice the job's interval when it says 0. A job with no success on record
     counts from its creation, one that was just switched on again or failed back from when
@@ -2130,7 +2130,7 @@ def _deliver(A, rule, cid, cname, kind, c, recipients):
                   f"<td style=\"padding: 6px; border: 1px solid #ddd;\">{_e(str(v))}</td></tr>" for k, v in rows)
         + "</table><p style=\"color: #666; font-size: 12px; margin-top: 20px;\">"
           "This is an automated alert from PegaProx.</p>")
-    prefix = '[PegaProx]' if kind == 'resolved' else '[PegaProx Alert]'
+    prefix = '[Portal Proxmox UI]' if kind == 'resolved' else '[Portal Proxmox UI Alert]'
     A.dispatch_alert(rule, alert_data, f"{prefix} {name}", body, html_body, recipients)
 
 
@@ -2305,7 +2305,7 @@ def check_event_alerts(now=None):
             else:
                 mine = seen['xcrepl']
                 _note(cid, 'own_replication', True,
-                      f"{len(mine)} PegaProx replication job(s) from this cluster, "
+                      f"{len(mine)} Portal Proxmox UI replication job(s) from this cluster, "
                       f"{sum(1 for j in mine if j['enabled'] and not j['held'])} running on schedule")
         snap_due = False
         if any(r.get('metric') == 'snapshot_age' for r in crules):

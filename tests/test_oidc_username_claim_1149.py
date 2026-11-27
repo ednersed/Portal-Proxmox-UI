@@ -35,7 +35,7 @@ from tests.test_oidc_fallback_name_1141 import (  # noqa: F401 - idp and signer 
 )
 
 VERIFIED = oidc._VerifiedClaims
-UNMATCHED = 'This sign-in could not be matched to a PegaProx account. Contact an administrator.'
+UNMATCHED = 'This sign-in could not be matched to a Portal Proxmox UI account. Contact an administrator.'
 OID = 'object-id-of-wanda'
 GRAPH_OK = (200, {'id': OID, 'userPrincipalName': 'Wanda@Corp.Example', 'displayName': 'Wanda',
                   'mail': 'wanda.mail@corp.example'})

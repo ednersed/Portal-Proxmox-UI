@@ -5,10 +5,8 @@
 import time
 from unittest.mock import MagicMock
 
-import pytest
 
 import pegaprox.utils.rbac as rbac
-import pegaprox.globals as ppglobals
 
 
 def _seed_pool_membership(cluster_id, mapping):
@@ -69,31 +67,6 @@ def _vmware_mgr(vms):
     m.ensure_connected.return_value = None
     m.connect.return_value = False
     return m
-
-
-def test_h2_vmware_list_confines_acl_scoped_user(api, seed, db):
-    ppglobals.vmware_managers.clear()
-    ppglobals.vmware_managers['esxi1'] = _vmware_mgr(
-        [{'vm': 'vm-100', 'name': 'a'}, {'vm': 'vm-101', 'name': 'b'}])
-    # give the user vmware.vm.view + a VMware ACL on vm-100 only → scope-wins confinement
-    u = seed.user('esxiuser', role='viewer', permissions=['vmware.vm.view'])
-    db.save_vm_acl('vmware:esxi1', 'vm-100', {'users': ['esxiuser'], 'inherit_role': True, 'permissions': []})
-    rbac.invalidate_vm_acls_cache()
-    resp = api.as_user(u).get('/api/vmware/esxi1/vms')
-    assert resp.status_code == 200, resp.get_data(as_text=True)
-    ids = sorted(v['vm'] for v in resp.get_json())
-    assert ids == ['vm-100'], f"ACL-scoped user must only see vm-100, got {ids}"
-    ppglobals.vmware_managers.clear()
-
-
-def test_h2_vmware_list_admin_sees_all(api, seed):
-    ppglobals.vmware_managers.clear()
-    ppglobals.vmware_managers['esxi1'] = _vmware_mgr(
-        [{'vm': 'vm-100', 'name': 'a'}, {'vm': 'vm-101', 'name': 'b'}])
-    admin = seed.user('root', role='admin')
-    resp = api.as_user(admin).get('/api/vmware/esxi1/vms')
-    assert sorted(v['vm'] for v in resp.get_json()) == ['vm-100', 'vm-101']
-    ppglobals.vmware_managers.clear()
 
 
 # ── H3: pools list + detail IDOR ──────────────────────────────────────────────

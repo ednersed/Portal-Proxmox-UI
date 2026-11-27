@@ -628,7 +628,7 @@ _SSH_OFF = ('SSH is switched off for the {which} Proxmox cluster in its settings
 
 
 def _run_xcpng_to_pve(task):
-    """XCP-ng -> Proxmox: export raw VDI, stream via PegaProx, qm importdisk on target.
+    """XCP-ng -> Proxmox: export raw VDI, stream via Portal Proxmox UI, qm importdisk on target.
 
     NS: this is the "easy" direction because XCP-ng has a clean HTTP export_raw_vdi
     endpoint and Proxmox qm importdisk handles format conversion.
@@ -1438,7 +1438,7 @@ def _run_pve_to_xcpng(task):
 
             # set properties
             xapi.VM.set_name_description(new_vm_ref,
-                f'Migrated from Proxmox (VMID {task.source_vmid}) by PegaProx')
+                f'Migrated from Proxmox (VMID {task.source_vmid}) by Portal Proxmox UI')
             xapi.VM.set_VCPUs_max(new_vm_ref, str(vcpus))
             xapi.VM.set_VCPUs_at_startup(new_vm_ref, str(vcpus))
 
@@ -2467,11 +2467,11 @@ def _run_esxi_to_pve(task):
 
 
 def _run_esxi_to_xcpng(task):
-    """ESXi -> XCP-ng: SSHFS mount on PegaProx host, qemu-img convert VMDK to raw,
+    """ESXi -> XCP-ng: SSHFS mount on Portal Proxmox UI host, qemu-img convert VMDK to raw,
     stream to XCP-ng import_raw_vdi.
 
-    MK: needs qemu-img on the machine running PegaProx (or on the XCP-ng host).
-    Uses PegaProx server as relay since ESXi can't do qemu-img and XCP-ng
+    MK: needs qemu-img on the machine running Portal Proxmox UI (or on the XCP-ng host).
+    Uses Portal Proxmox UI server as relay since ESXi can't do qemu-img and XCP-ng
     can't mount ESXi datastores directly.
     """
     import subprocess

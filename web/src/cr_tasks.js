@@ -947,7 +947,7 @@
                   } },
                 { key: 'node', label: t('node'), width: 90 },
                 { key: 'user', label: t('user'), width: 90, sortValue: who,
-                  render: r => <span title={r.pegaprox_user ? `PegaProx: ${r.pegaprox_user}\nProxmox: ${r.user || '-'}` : (r.user || '')}>{who(r)}</span> },
+                  render: r => <span title={r.pegaprox_user ? `Portal Proxmox UI: ${r.pegaprox_user}\nProxmox: ${r.user || '-'}` : (r.user || '')}>{who(r)}</span> },
                 { key: 'starttime', label: t('startTime'), width: 160, mono: true, sortValue: r => r.starttime || null,
                   render: r => (r.starttime ? crDate(r.starttime) : '') },
                 { key: 'endtime', label: t('endTime'), width: 160, mono: true, sortValue: r => (crTaskState(r) === 'running' ? null : r.endtime || null),

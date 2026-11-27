@@ -102,7 +102,7 @@ def _acme_dns_config(settings):
 @bp.route('/api/pegaprox/version', methods=['GET'])
 @require_auth()
 def get_pegaprox_version():
-    """Get current PegaProx version"""
+    """Get current Portal Proxmox UI version"""
     return jsonify({
         'version': PEGAPROX_VERSION,
         'build': PEGAPROX_BUILD,
@@ -332,7 +332,7 @@ def _managed_update_guidance(method):
     """Operator-facing 'update it the right way' message for a non-source install."""
     return {
         'apt': 'This instance is managed by APT/dpkg. Update it with the command below. '
-               'For hands-off updates, enable unattended-upgrades on the PegaProx repo.',
+               'For hands-off updates, enable unattended-upgrades on the Portal Proxmox UI repo.',
         'docker': 'This instance runs in a container. Pull a fresh image and recreate the '
                   'container — an in-place update would be discarded on the next pull.',
     }.get(method, '')
@@ -475,7 +475,7 @@ class _MirrorBetweenReleases(RuntimeError):
 @bp.route('/api/pegaprox/check-update', methods=['GET'])
 @require_auth(perms=['update.manage'])
 def check_pegaprox_update():
-    """Check for PegaProx updates (mirror + GitHub fallback).
+    """Check for Portal Proxmox UI updates (mirror + GitHub fallback).
 
     NS Apr 2026 — short-circuited when air-gap mode is enabled. Returns the
     current version with a hint flag so the UI can render "Air-gap mode active —
@@ -601,7 +601,7 @@ def check_pegaprox_update():
 @bp.route('/api/pegaprox/update', methods=['POST'])
 @require_auth(perms=['update.manage'])
 def perform_pegaprox_update():
-    """PegaProx auto-update from GitHub
+    """Portal Proxmox UI auto-update from GitHub
 
     NS: Rewritten feb 2026 - archive-based (no manual releases needed)
     PRIMARY: downloads GitHub source archive, extracts, copies.
@@ -1099,7 +1099,7 @@ def perform_pegaprox_update():
 
         def restart_server():
             time.sleep(restart_delay)
-            logging.info("Restarting PegaProx server...")
+            logging.info("Restarting Portal Proxmox UI server...")
             # the leader of an automatic group: the members hold its lease meanwhile (#625)
             ha.planned_restart(f'update to {new_version}')
             if _restart_through_systemd():
@@ -1265,7 +1265,7 @@ def _restore_files(plan):
 @bp.route('/api/pegaprox/update/rollback', methods=['POST'])
 @require_auth(perms=['update.manage'])
 def rollback_pegaprox_update():
-    """Rollback to a previous PegaProx version from backup
+    """Rollback to a previous Portal Proxmox UI version from backup
     
     NS: Rollback functionality - Jan 2026
     """
@@ -1362,7 +1362,7 @@ def rollback_pegaprox_update():
 @bp.route('/api/pegaprox/changelog', methods=['GET'])
 @require_auth()
 def get_pegaprox_changelog():
-    """Get PegaProx changelog (GitHub + mirror fallback)"""
+    """Get Portal Proxmox UI changelog (GitHub + mirror fallback)"""
     try:
         for url in [GITHUB_VERSION_URL, MIRROR_VERSION_URL]:
             try:
@@ -1451,80 +1451,9 @@ def serve_favicon():
     # return empty response if no favicon (prevents 404 spam in logs)
     return '', 204
 
-# MK 2026-06-11 (Nico) — sponsor logos must ALWAYS render. A freshly-added
-# sponsor asset doesn't always reach an existing install (the per-file updater
-# missed it — that's how Expertize's sponsor3.png went missing on some boxes).
-# So make them redundant: if a sponsors/* file is absent locally, pull it from
-# the update mirror, then GitHub. We try to cache it to images/sponsors/ so it
-# self-heals — but if that folder isn't writable (read-only mount, or the app
-# dir owned by root while we run as a restricted user, common on bare-metal) we
-# keep the bytes in memory and serve them directly, so wrong permissions can't
-# break the logo. Skipped in air-gap mode (no egress). Negative-cached so a
-# genuinely-absent file isn't re-fetched on every page load.
-_SPONSOR_HEAL_SOURCES = (
-    "https://updates.pegaprox.com/images/sponsors/{name}",
-    "https://raw.githubusercontent.com/PegaProx/project-pegaprox/main/images/sponsors/{name}",
-)
-_sponsor_heal_misses = {}  # name -> monotonic ts of last failed remote fetch
-_sponsor_mem_cache = {}    # name -> (bytes, content_type) — fallback when images/ isn't writable
-# NS Oct 2026 - the route needs no login, and every new name used to cost two outbound
-# fetches of up to 8 s each plus a miss entry kept forever (#1045). Only the names the
-# footer asks for (SponsorSlot in web/src/ui.js, slots 1-8) are healed, one fetch at a time;
-# a request that finds one running gets the usual 404 instead of waiting for it.
-_SPONSOR_HEAL_NAMES = frozenset(f'sponsor{n}.png' for n in range(1, 9))
-_sponsor_heal_lock = threading.Lock()
-
-def _get_healed_sponsor(filename):
-    """Return (content, content_type) for a missing sponsors/* asset pulled from
-    the mirror then GitHub. Caches to images/sponsors/ when writable, otherwise
-    keeps it in memory so the logo still shows on read-only installs. Returns
-    (None, None) in air-gap mode, on a recent miss, while another fetch runs,
-    or if it can't be fetched."""
-    name = os.path.basename(filename)
-    if name not in _SPONSOR_HEAL_NAMES or filename != f'sponsors/{name}':
-        return None, None
-    if name in _sponsor_mem_cache:          # fetched before but couldn't write to disk
-        return _sponsor_mem_cache[name]
-    try:
-        if load_server_settings().get('air_gap_mode', False):
-            return None, None
-    except Exception:
-        pass
-    now = time.monotonic()
-    if now - _sponsor_heal_misses.get(name, 0) < 600:
-        return None, None
-    if not _sponsor_heal_lock.acquire(blocking=False):
-        return None, None
-    try:
-        for tmpl in _SPONSOR_HEAL_SOURCES:
-            url = tmpl.format(name=name)
-            try:
-                r = requests.get(url, timeout=8)
-                if r.status_code == 200 and 0 < len(r.content) <= 5 * 1024 * 1024:
-                    ctype = r.headers.get('Content-Type') or ('image/svg+xml' if name.lower().endswith('.svg') else 'image/png')
-                    try:
-                        dst_dir = os.path.join(IMAGES_DIR, 'sponsors')
-                        os.makedirs(dst_dir, exist_ok=True)
-                        with open(os.path.join(dst_dir, name), 'wb') as fh:
-                            fh.write(r.content)
-                        logging.info(f"[sponsors] self-healed {name} via {url.split('/')[2]} (cached to disk)")
-                    except Exception as werr:
-                        # images/ not writable - keep it in memory so the logo still
-                        # renders; perms must not be able to break a sponsor logo.
-                        _sponsor_mem_cache[name] = (r.content, ctype)
-                        logging.warning(f"[sponsors] fetched {name} via {url.split('/')[2]} but images/ not writable ({werr}); serving from memory")
-                    _sponsor_heal_misses.pop(name, None)
-                    return r.content, ctype
-            except Exception as e:
-                logging.debug(f"[sponsors] heal fetch failed ({url}): {e}")
-        _sponsor_heal_misses[name] = now
-        return None, None
-    finally:
-        _sponsor_heal_lock.release()
-
 @bp.route('/images/<path:filename>')
 def serve_images(filename):
-    """Serve image files (pegaprox logo, sponsor logos, login background).
+    """Serve image files (app logo, login background).
 
     MK 2026-06-01 (#454 anyblabla + Nico's cert-vanish report): login_bg
     files are persisted to BRANDING_DIR (config/branding/, in the volume).
@@ -1536,15 +1465,6 @@ def serve_images(filename):
         branding_path = os.path.join(BRANDING_DIR, filename)
         if os.path.exists(branding_path):
             return send_from_directory(BRANDING_DIR, filename)
-    # sponsor logos are redundant — self-heal a missing one from mirror/GitHub
-    if filename.startswith('sponsors/') and not os.path.exists(os.path.join(IMAGES_DIR, filename)):
-        _content, _ctype = _get_healed_sponsor(filename)
-        # if the disk cache couldn't be written (read-only images/), serve the
-        # fetched bytes straight from memory so the logo still shows
-        if _content is not None and not os.path.exists(os.path.join(IMAGES_DIR, filename)):
-            resp = Response(_content, mimetype=_ctype)
-            resp.headers['Cache-Control'] = 'public, max-age=86400'
-            return resp
     return send_from_directory(IMAGES_DIR, filename)
 
 
@@ -1558,6 +1478,25 @@ def serve_web_assets(filename):
     # The SVG is huge-ish (~140 KB) but completely static; let the browser cache
     # it for a day so the worldmap reloads are cheap.
     resp.headers['Cache-Control'] = 'public, max-age=86400'
+    return resp
+
+
+# Portal Proxmox UI - AGPL-3.0 §13: every user of this instance can download the
+# Corresponding Source of exactly this build. The Dockerfile packs the build context
+# into SOURCE_ARCHIVE; the "Source" link of the legal notice points here. No login:
+# the login page shows that link as well. Nothing secret is in it - it is the
+# repository, and the repository holds no site configuration.
+SOURCE_ARCHIVE = os.environ.get('PORTAL_SOURCE_ARCHIVE', '/app/source.tar.gz')
+
+@bp.route('/source.tar.gz')
+def serve_source_archive():
+    if not os.path.isfile(SOURCE_ARCHIVE):
+        return Response('The source archive is not part of this installation. '
+                        'It ships with the container image.\n', status=404, mimetype='text/plain')
+    resp = send_from_directory(os.path.dirname(SOURCE_ARCHIVE), os.path.basename(SOURCE_ARCHIVE),
+                               mimetype='application/gzip', as_attachment=True,
+                               download_name='portal-proxmox-ui-source.tar.gz')
+    resp.headers['Cache-Control'] = 'public, max-age=3600'
     return resp
 
 
@@ -2526,7 +2465,7 @@ def delete_login_background():
 @bp.route('/api/settings/server/restart', methods=['POST'])
 @require_auth(perms=['admin.settings'])
 def restart_server():
-    """Restart the PegaProx server (admin only)"""
+    """Restart the Portal Proxmox UI server (admin only)"""
     _busy = _refuse_restart_while_migrating(request.get_json(silent=True), 'restart')
     if _busy:
         return _busy
@@ -3056,7 +2995,7 @@ def _typed_node_ips(ha_settings):
 
 @require_auth(roles=[ROLE_ADMIN])
 def backup_config():
-    """Export full PegaProx configuration as encrypted backup (admin only)
+    """Export full Portal Proxmox UI configuration as encrypted backup (admin only)
     
     SECURITY: Requires user password confirmation and backup encryption password.
     MK: Double password = prevents stolen sessions from exporting data
@@ -3362,7 +3301,7 @@ def _decrypt_backup(encrypted_data: bytes, password: str) -> str:
 @bp.route('/api/config/restore', methods=['POST'])
 @require_auth(roles=[ROLE_ADMIN])
 def restore_config():
-    """Import PegaProx configuration from encrypted backup (admin only)
+    """Import Portal Proxmox UI configuration from encrypted backup (admin only)
     
     SECURITY: Requires user password confirmation and backup decryption password.
     NS: merge mode is default because overwrite is scary
@@ -4743,7 +4682,7 @@ def oidc_callback_page():
 
 @bp.route('/api/status', methods=['GET'])
 def get_status():
-    """Get PegaProx system status - includes version info
+    """Get Portal Proxmox UI system status - includes version info
     
     NS: unauthenticated users only get version + build, no cluster details
     """
@@ -5144,7 +5083,7 @@ def generate_support_bundle():
                 zf.writestr(f"{bundle_prefix}/ssh_sessions_error.txt", f"Failed: {str(e)}")
             
             # 14. README
-            readme = f"""PegaProx Support Bundle
+            readme = f"""Portal Proxmox UI Support Bundle
 ========================
 Generated: {datetime.now().isoformat()}
 Version: {PEGAPROX_VERSION} (Build {PEGAPROX_BUILD})
@@ -5162,7 +5101,7 @@ Contents:
 - pegaprox.log: Application log (last 1000 lines, sensitive data redacted)
 - recent_tasks.json: Recent Proxmox tasks from all clusters
 - environment.json: Relevant environment variables
-- ssh_sessions.json: Last 100 PegaProx SSH terminal sessions (connects, disconnects, failures)
+- ssh_sessions.json: Last 100 Portal Proxmox UI SSH terminal sessions (connects, disconnects, failures)
 
 Privacy Note:
 Sensitive information (passwords, tokens, secrets, API keys) has been 
@@ -6257,7 +6196,7 @@ def run_rolling_update(mgr, cluster_id, who, resume=None):
             refused = getattr(maintenance_task, 'native_ha_refused', None)
             # a node HA does not track (a cluster without HA guests) has nothing for HA to do
             if isinstance(refused, str) and refused and 'not tracked by HA' not in refused:
-                _log(f"Proxmox HA did not set its maintenance flag: {refused} - PegaProx moves the guests itself")
+                _log(f"Proxmox HA did not set its maintenance flag: {refused} - Portal Proxmox UI moves the guests itself")
 
             # Wait for evacuation to complete (unless skipped)
             if skip_evacuation:

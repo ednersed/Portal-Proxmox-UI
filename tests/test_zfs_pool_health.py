@@ -316,7 +316,7 @@ def test_a_degraded_pool_alerts_once_on_every_path(zc, sent, monkeypatch, db):  
     E.check_event_alerts(NOW)
 
     assert sent.names() == ['ZFS pool tank on pve1 is DEGRADED']
-    assert [s for _, s, _, _ in sent.mail] == ['[PegaProx Alert] ZFS pool tank on pve1 is DEGRADED']
+    assert [s for _, s, _, _ in sent.mail] == ['[Portal Proxmox UI Alert] ZFS pool tank on pve1 is DEGRADED']
     (hook, ids), = sent.hooks
     assert ids == ['hook1'] and hook['event'] == 'firing' and hook['metric'] == 'zfs_health'
     assert hook['message'] == ('ZFS pool tank on node pve1 is DEGRADED: mirror-0 DEGRADED; '
@@ -350,7 +350,7 @@ def test_back_online_says_so(zc, sent, monkeypatch, db):  # noqa: F811
     assert sent.names() == ['ZFS pool tank on pve1 is DEGRADED', 'Resolved: ZFS pool tank on pve1']
     assert sent.hooks[-1][0]['event'] == 'resolved' and sent.hooks[-1][0]['severity'] == 'info'
     assert sent.hooks[-1][0]['message'] == 'ZFS pool tank on node pve1 is ONLINE with no errors again.'
-    assert sent.mail[-1][1] == '[PegaProx] Resolved: ZFS pool tank on pve1'
+    assert sent.mail[-1][1] == '[Portal Proxmox UI] Resolved: ZFS pool tank on pve1'
     assert _open(db) == [] and [(r['object_key'], r['resolved_by']) for r in _closed(db)] == [
         ('zfs:pve1:tank', 'clear')]
 

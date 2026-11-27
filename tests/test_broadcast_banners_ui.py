@@ -105,7 +105,7 @@ def test_placeholders_survive_and_no_em_dash():
             assert sorted(re.findall(r'\{\w+\}', value)) == sorted(re.findall(r'\{\w+\}', en)), (lang, key)
             assert EM_DASH not in value, (lang, key)
     # the Austrian flag stays on 'de'
-    assert "{ code: 'de', flag: '\U0001F1E6\U0001F1F9', label: 'DE'" in _read('web', 'src', 'contexts.js')
+    assert "{ code: 'ru', flag: '\U0001F1F7\U0001F1FA', label: 'RU'," in _read('web', 'src', 'contexts.js')
 
 
 def test_no_em_dash_in_the_new_code(bar, editor):

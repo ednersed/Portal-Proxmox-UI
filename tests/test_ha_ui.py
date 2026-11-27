@@ -22,7 +22,7 @@ import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'web', 'src')
-LANGS = ['de', 'en', 'zh', 'pl', 'fr', 'es', 'pt', 'ko', 'it', 'ru']
+LANGS = ['en', 'ru']
 
 
 def _read(*parts):
@@ -3436,7 +3436,7 @@ def test_the_new_strings_say_no_em_dash_and_keep_the_austrian_flag():
             assert line, (lang, key)
             assert '\u2014' not in line.group(1), (lang, key)
     # German keeps its (Austrian) flag
-    assert "{ code: 'de', flag: '\U0001F1E6\U0001F1F9'," in _read('web', 'src', 'contexts.js')
+    assert "{ code: 'ru', flag: '\U0001F1F7\U0001F1FA', label: 'RU'," in _read('web', 'src', 'contexts.js')
 
 
 # -- runtime ------------------------------------------------------------------------------------
@@ -4158,7 +4158,7 @@ def test_the_serving_strings_say_no_em_dash():
         hint = re.search(r'^ +pgHaForwardWritesHint: (.*),$', block, re.M).group(1)
         assert OLD_CONSOLE_CLAUSE[lang] not in hint, lang
     assert 'consoles open on the leader unless this instance serves users' in blocks['en']
-    assert "{ code: 'de', flag: '\U0001F1E6\U0001F1F9'," in _read('web', 'src', 'contexts.js')
+    assert "{ code: 'ru', flag: '\U0001F1F7\U0001F1FA', label: 'RU'," in _read('web', 'src', 'contexts.js')
 
 
 # -- runtime ------------------------------------------------------------------------------------
@@ -4556,6 +4556,8 @@ def test_the_reworded_and_new_strings():
     blocks = _blocks()
     for key, claims in OLD_CLAIMS.items():
         for lang, words in claims.items():
+            if lang not in blocks:  # Portal Proxmox UI: English and Russian only
+                continue
             line = re.search(r'^ +%s: (.*),$' % key, blocks[lang], re.M).group(1)
             for w in words:
                 assert w not in line, (lang, key, w)
@@ -4573,7 +4575,7 @@ def test_the_reworded_and_new_strings():
                 'pgHaNoClustersServing'):
         line = re.search(r'^ +%s: (.*),$' % key, blocks['en'], re.M).group(1)
         assert 'leader' in line and 'standby' not in line.lower(), key
-    assert "{ code: 'de', flag: '\U0001F1E6\U0001F1F9'," in _read('web', 'src', 'contexts.js')
+    assert "{ code: 'ru', flag: '\U0001F1F7\U0001F1FA', label: 'RU'," in _read('web', 'src', 'contexts.js')
 
 
 # -- runtime ------------------------------------------------------------------------------------
@@ -4986,7 +4988,7 @@ def test_the_words_for_the_three_kinds():
         value = _value(en, key)
         assert 'leader' in value and 'active instance' not in value, key
     assert _value(en, 'pgHaPromoteLeader') == "'Promote to leader'"
-    assert "{ code: 'de', flag: '\U0001F1E6\U0001F1F9'," in _read('web', 'src', 'contexts.js')
+    assert "{ code: 'ru', flag: '\U0001F1F7\U0001F1FA', label: 'RU'," in _read('web', 'src', 'contexts.js')
 
 
 # -- runtime ------------------------------------------------------------------------------------
@@ -5223,7 +5225,7 @@ def test_the_central_strings():
     assert _value(en, 'pgHaAssignedHint') == "'%s'" % ASSIGNED_HINT
     # a full group has the leader in it, not "one of them active" any more
     assert 'one of them active' not in _value(en, 'pgHaGroupFull')
-    assert "{ code: 'de', flag: '\U0001F1E6\U0001F1F9'," in _read('web', 'src', 'contexts.js')
+    assert "{ code: 'ru', flag: '\U0001F1F7\U0001F1FA', label: 'RU'," in _read('web', 'src', 'contexts.js')
 
 
 # -- runtime ------------------------------------------------------------------------------------

@@ -442,12 +442,6 @@ def test_placeholders_survive_and_every_text_is_translated():
                 assert value != en, (lang, key)
 
 
-def test_korean_says_member_as_the_other_ha_keys_do():
-    ko = _blocks()['ko']
-    for key in _used_keys():
-        assert '구성원' not in _value(ko, key), key
-
-
 def test_the_button_names_in_the_texts_match_the_buttons():
     blocks = _blocks()
     for lang in LANGS:
@@ -481,7 +475,7 @@ def test_house_rules(stage2, panel):
         assert 'VM' + 'ware' not in text and 'v' + 'Center' not in text
     # one author tag per larger block, in the style around it
     assert added.count('LW Oct 2026 (#625)') <= 2
-    assert "{ code: 'de', flag: '\U0001F1E6\U0001F1F9'," in _read('web', 'src', 'contexts.js')
+    assert "{ code: 'ru', flag: '\U0001F1F7\U0001F1FA', label: 'RU'," in _read('web', 'src', 'contexts.js')
 
 
 def test_the_bundle_was_rebuilt():

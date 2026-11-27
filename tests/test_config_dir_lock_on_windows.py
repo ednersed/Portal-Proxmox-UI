@@ -137,7 +137,7 @@ def test_a_second_pegaprox_on_the_config_directory_is_refused_on_windows(tmp_pat
     try:
         with pytest.raises(ha.HaError) as e:
             ha.lock_config_dir(str(lock))
-        assert str(e.value) == (f'Another PegaProx process {os.getpid()} runs on {tmp_path} - one config '
+        assert str(e.value) == (f'Another Portal Proxmox UI process {os.getpid()} runs on {tmp_path} - one config '
                                 'directory takes one process')
         assert windows.on(lock) == [(windows.LK_NBLCK, LOCKED, 1)] * 2
         # the pid at the start, where the refused one read it, as with flock
@@ -156,7 +156,7 @@ def test_windows_names_the_other_process_that_holds_the_directory(tmp_path, wind
     lock = tmp_path / '.pegaprox.lock'
     other = other_process(windows, lock, 4242)
     try:
-        with pytest.raises(ha.HaError, match=f'Another PegaProx process 4242 runs on {tmp_path} '):
+        with pytest.raises(ha.HaError, match=f'Another Portal Proxmox UI process 4242 runs on {tmp_path} '):
             ha.lock_config_dir(str(lock))
     finally:
         os.close(other)
@@ -218,8 +218,8 @@ def test_the_cli_refuses_on_windows_while_pegaprox_runs(inst, windows, capsys):
     finally:
         if srv is not None:
             os.close(srv)
-    assert f'[BLOCKED] PegaProx (process {os.getpid()}) is running on {inst.cfg}. Nothing was changed.' in out
-    assert 'Stop PegaProx first (its service, or the PegaProx process)' in out and 'systemctl' not in out
+    assert f'[BLOCKED] Portal Proxmox UI (process {os.getpid()}) is running on {inst.cfg}. Nothing was changed.' in out
+    assert 'Stop Portal Proxmox UI first (its service, or the Portal Proxmox UI process)' in out and 'systemctl' not in out
     assert dbcrypto.file_state(inst.db) == 'plain' and inst.leftovers() == []
     assert plain_rows(inst.db) == 50
 
@@ -241,7 +241,7 @@ def test_no_pegaprox_starts_on_windows_while_the_cli_converts(inst, windows, mon
         return real(*a)
     monkeypatch.setattr(migrate_db, '_convert', convert)
     assert migrate_db.main(['--db', inst.db, '--yes']) == 0
-    assert during == [f'Another PegaProx process {os.getpid()} runs on {inst.cfg} - one config directory '
+    assert during == [f'Another Portal Proxmox UI process {os.getpid()} runs on {inst.cfg} - one config directory '
                       'takes one process']
     assert dbcrypto.file_state(inst.db) == 'encrypted'
     # the run undid its lock before it closed the file, Windows lets go of a closed one late
@@ -256,7 +256,7 @@ def test_the_cli_names_the_other_process_on_windows(tmp_path, windows):
     lock = tmp_path / '.pegaprox.lock'
     other = other_process(windows, lock, 4242)
     try:
-        with pytest.raises(RuntimeError, match=f'^PegaProx \\(process 4242\\) is running on {tmp_path}$'):
+        with pytest.raises(RuntimeError, match=f'^Portal Proxmox UI \\(process 4242\\) is running on {tmp_path}$'):
             migrate_db._hold_config_dir(str(tmp_path))
     finally:
         os.close(other)
@@ -300,14 +300,14 @@ def test_the_stop_advice_names_what_the_platform_has(tmp_path, monkeypatch, caps
     monkeypatch.setattr(dbcrypto, 'BACKEND', 'sqlcipher')
 
     def running(folder):
-        raise RuntimeError(f'PegaProx (process 4242) is running on {folder}')
+        raise RuntimeError(f'Portal Proxmox UI (process 4242) is running on {folder}')
     monkeypatch.setattr(migrate_db, '_hold_config_dir', running)
     assert migrate_db.main(['--db', str(tmp_path / 'pegaprox.db'), '--yes']) == 7
     advice = capsys.readouterr().out.strip().splitlines()[-1].strip()
     if on_windows:
-        assert advice == 'Stop PegaProx first (its service, or the PegaProx process), then run this again.'
+        assert advice == 'Stop Portal Proxmox UI first (its service, or the Portal Proxmox UI process), then run this again.'
     else:
-        assert advice == 'Stop PegaProx first (sudo systemctl stop pegaprox), then run this again.'
+        assert advice == 'Stop Portal Proxmox UI first (sudo systemctl stop pegaprox), then run this again.'
 
 
 # --- the server and the CLI ------------------------------------------------------------------
@@ -316,14 +316,14 @@ def test_the_server_and_the_cli_shut_each_other_out_on_windows(tmp_path, windows
     lock = tmp_path / '.pegaprox.lock'
     srv = ha.lock_config_dir(str(lock))
     try:
-        with pytest.raises(RuntimeError, match=f'^PegaProx \\(process {os.getpid()}\\) is running on '):
+        with pytest.raises(RuntimeError, match=f'^Portal Proxmox UI \\(process {os.getpid()}\\) is running on '):
             migrate_db._hold_config_dir(str(tmp_path))
     finally:
         os.close(srv)
     cli = migrate_db._hold_config_dir(str(tmp_path))
     try:
         assert cli is not None
-        with pytest.raises(ha.HaError, match=f'^Another PegaProx process {os.getpid()} runs on '):
+        with pytest.raises(ha.HaError, match=f'^Another Portal Proxmox UI process {os.getpid()} runs on '):
             ha.lock_config_dir(str(lock))
     finally:
         if cli is not None:

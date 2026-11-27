@@ -110,6 +110,25 @@ def _effective_host():
     return _host_without_port(request.host or '')
 
 
+# Portal Proxmox UI: the RP ID a security key is bound to, pinned for every instance of an
+# HA group. Without it each instance takes the host its request names, and a key made on
+# one instance fails on another that a proxy reaches by another name. The browser origin is
+# still checked against it (fido2 verify_rp_id): only that host and its subdomains pass.
+RP_ID_ENV = 'PEGAPROX_WEBAUTHN_RP_ID'
+
+
+def pinned_rp_id():
+    """The RP ID set in PEGAPROX_WEBAUTHN_RP_ID (a bare lowercased host), '' when unset or
+    unusable (an IP literal, a value with a scheme, port or path)."""
+    raw = (os.environ.get(RP_ID_ENV) or '').strip().lower().rstrip('.')
+    if not raw:
+        return ''
+    if raw != _host_without_port(raw) or _is_ip_literal(raw):
+        logging.warning(f"[WebAuthn] {RP_ID_ENV}={_sl(raw)} is not a bare host name, ignored")
+        return ''
+    return raw
+
+
 def _get_rp_or_error():
     """Derive the RP ID from the effective host. Returns (rp_entity, None) on success
     or (None, error_response) when the host is unusable for WebAuthn.
@@ -119,19 +138,22 @@ def _get_rp_or_error():
     so we fail early with a helpful message instead of letting the ceremony reach the
     authenticator and blow up there.
     """
+    pinned = pinned_rp_id()
+    if pinned:
+        return PublicKeyCredentialRpEntity(name="Portal Proxmox UI", id=pinned), None
     host = _effective_host()
     if not host:
         return None, (jsonify({'error': 'Cannot determine host from request'}), 400)
     if _is_ip_literal(host):
         return None, (jsonify({
             'error': 'WebAuthn does not support IP addresses as host. '
-                     'Open PegaProx via its hostname (e.g. https://pegaprox.local:5000 or '
+                     'Open Portal Proxmox UI via its hostname (e.g. https://pegaprox.local:5000 or '
                      'https://localhost:5000) and try again. If you are behind a reverse '
                      'proxy, make sure it forwards the Host or X-Forwarded-Host header.',
             'code': 'ip_literal_host',
             'current_host': host,
         }), 400)
-    return PublicKeyCredentialRpEntity(name="PegaProx", id=host), None
+    return PublicKeyCredentialRpEntity(name="Portal Proxmox UI", id=host), None
 
 
 def _get_server_or_error():
@@ -511,12 +533,19 @@ def delete_credential(cred_id):
 def is_available():
     """Public — login form uses this to decide whether to show the 'Use Security Key' button.
     Also reports whether the current request host is WebAuthn-usable, so the UI can
-    show a helpful banner when the user is accessing PegaProx by IP."""
+    show a helpful banner when the user is accessing Portal Proxmox UI by IP."""
     host = _effective_host()
     host_ok = bool(host) and not _is_ip_literal(host)
+    reason = None if host_ok else 'ip_literal'
+    pinned = pinned_rp_id()
+    if pinned:
+        # the browser refuses a key of another host: the pinned one or a subdomain of it
+        host_ok = host == pinned or host.endswith('.' + pinned)
+        reason = None if host_ok else 'rp_id_mismatch'
     return jsonify({
         'available': FIDO2_AVAILABLE,
         'host': host,
         'host_usable': host_ok,
-        'host_reason': None if host_ok else 'ip_literal',
+        'host_reason': reason,
+        'rp_id': pinned or None,
     })

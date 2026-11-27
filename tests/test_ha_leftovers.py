@@ -18,10 +18,7 @@ their jobs only while the state file is the leader's, as two processes would.
 
 MK Oct 2026
 """
-import base64
 import json
-import os
-import time
 import types
 
 import pytest
@@ -374,44 +371,6 @@ def told(fwd, monkeypatch):
                                  journal=lambda: [line[2:] for line in g.ha._journal['pending']])
 
 
-@pytest.fixture
-def writer(fwd, monkeypatch):
-    """A loaded plugin whose routes write a shared table, a plugin's config.json, a table of
-    this instance only, or nothing, whichever method they are called with."""
-    import pegaprox.api.plugins as plugins
-    from pegaprox.core.db import get_db
-
-    def kv():
-        conn = get_db().conn
-        conn.execute("INSERT OR REPLACE INTO pegaprox_kv (k, v) VALUES ('probe', ?)", (repr(time.time()),))
-        conn.commit()
-        return {'wrote': 'pegaprox_kv'}
-
-    def config():
-        folder = os.path.join(fwd.ha.PLUGINS_DIR, 'probe')
-        os.makedirs(folder, exist_ok=True)
-        with open(os.path.join(folder, 'config.json'), 'w', encoding='utf-8') as fh:
-            json.dump({'at': time.time()}, fh)
-        return {'wrote': 'config.json'}
-
-    def own():
-        from pegaprox.utils.audit import log_audit
-        log_audit('root', 'probe.read', 'a row of this instance only')
-        return {'wrote': 'audit_log'}
-
-    def peek():
-        row = get_db().conn.execute("SELECT v FROM pegaprox_kv WHERE k = 'probe'").fetchone()
-        return {'v': row[0] if row else None}
-
-    conn = get_db().conn
-    conn.execute('CREATE TABLE IF NOT EXISTS pegaprox_kv (k TEXT PRIMARY KEY, v TEXT)')
-    conn.commit()
-    monkeypatch.setitem(plugins._loaded_plugins, 'probe', types.SimpleNamespace())
-    monkeypatch.setitem(plugins._plugin_routes, 'probe',
-                        {'kv': kv, 'config': config, 'own': own, 'peek': peek})
-    return '/api/plugins/probe/api/'
-
-
 def _no_triggers():
     """The leader of a manual group, which has never been a member: no counter yet."""
     from pegaprox.core.db import get_db
@@ -421,102 +380,6 @@ def _no_triggers():
         conn.execute(f'DROP TRIGGER "{name}"')
     conn.execute('DROP TABLE IF EXISTS ha_cv_dirty')
     conn.commit()
-
-
-def test_a_forwarded_plugin_read_that_wrote_tells_the_members(fwd, seed, told, writer):
-    g = fwd
-    admin = _built(g, seed, 'b')
-    _serve(g, 'b')
-    _no_triggers()
-    told.reset()
-    g.calls.clear()
-    with g.at('b'):
-        r = admin.get(writer + 'kv')
-    assert r.status_code == 200 and r.get_json() == {'wrote': 'pegaprox_kv'}
-    assert _forward_calls(g) == [('b', 'a', 'POST', FORWARD)]
-    # the leader sets up its note to the members, as after a write, and journals the read
-    assert told.timers == [('a', 'ha-nudge')]
-    assert told.journal() == [('GET', writer + 'kv', URLS['b'])]
-
-    # the counter is the leader's own now
-    told.reset()
-    with g.at('b'):
-        assert admin.get(writer + 'peek').status_code == 200
-    assert told.timers == [] and told.journal() == []
-
-
-@pytest.mark.parametrize('route,nudged', [('kv', True), ('config', True), ('own', False), ('peek', False)])
-def test_a_plugin_read_on_the_leader_is_counted(fwd, seed, told, writer, route, nudged):
-    """Signed in on the leader itself as well. The count says what changed: a shared table
-    or a plugin's config.json (both travel with a sync), not a row of this instance's own
-    tables, nor nothing at all."""
-    g = fwd
-    admin = _built(g, seed, 'b')
-    told.reset()
-    with g.at('a'):
-        assert admin.get(writer + route).status_code == 200
-    assert (told.timers == [('a', 'ha-nudge')]) is nudged, told.timers
-    assert (told.journal() == [('GET', writer + route, '')]) is nudged, told.journal()
-
-
-def test_a_read_that_did_not_go_through_tells_the_members_but_names_nobody(fwd, seed, told, monkeypatch):
-    """Something changed while a read was answered with a refusal: the members pull, but
-    the journal does not put the change down to the caller - another connection made it."""
-    from pegaprox.core.db import get_db
-    g = fwd
-    admin = _built(g, seed, 'b')
-    app = g.api.app
-    endpoint = next(r.endpoint for r in app.url_map.iter_rules()
-                    if r.rule == '/api/xhm/migrations' and 'GET' in r.methods)
-
-    def view(*a, **kw):
-        conn = get_db().conn
-        conn.execute("UPDATE server_settings SET value = ? WHERE key = 'default_theme'", (repr(time.time()),))
-        conn.execute("INSERT OR IGNORE INTO server_settings (key, value) VALUES ('default_theme', 'x')")
-        conn.commit()
-        return {'error': 'no'}, 403
-    monkeypatch.setitem(app.view_functions, endpoint, view)
-    told.reset()
-    with g.at('b'):
-        assert admin.get('/api/xhm/migrations').status_code == 403
-    assert told.timers == [('a', 'ha-nudge')]
-    assert told.journal() == []
-
-
-def test_any_read_a_member_hands_over_is_counted(fwd, seed, told, monkeypatch):
-    """Not only a plugin's: a progress read the leader serves for a member that happens to
-    change a shared table tells the members too."""
-    from pegaprox.core.db import get_db
-    g = fwd
-    admin = _built(g, seed, 'b')
-    app = g.api.app
-    endpoint = next(r.endpoint for r in app.url_map.iter_rules()
-                    if r.rule == '/api/xhm/migrations' and 'GET' in r.methods)
-
-    def view(*a, **kw):
-        conn = get_db().conn
-        conn.execute("UPDATE server_settings SET value = ? WHERE key = 'default_theme'", (repr(time.time()),))
-        conn.execute("INSERT OR IGNORE INTO server_settings (key, value) VALUES ('default_theme', 'x')")
-        conn.commit()
-        return {'migrations': []}
-    monkeypatch.setitem(app.view_functions, endpoint, view)
-    told.reset()
-    with g.at('b'):
-        assert admin.get('/api/xhm/migrations').status_code == 200
-    assert told.timers == [('a', 'ha-nudge')]
-    assert told.journal() == [('GET', '/api/xhm/migrations', URLS['b'])]
-
-
-def test_an_instance_without_members_counts_nothing(api, seed, writer, monkeypatch):
-    """A standalone instance (and a member) takes no count and makes no counter."""
-    from pegaprox.core import ha
-    from pegaprox.core.db import get_db
-    asked = []
-    monkeypatch.setattr(ha, 'ensure_change_triggers', lambda: asked.append(1) or 0)
-    admin = api.as_user(seed.user('root', role='admin'))
-    assert admin.get(writer + 'kv').status_code == 200
-    assert asked == [] and ha.read_mark() is None
-    assert get_db().conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE name = 'ha_cv_dirty'").fetchone()[0] == 0
 
 
 def test_a_write_still_tells_the_members_once(fwd, seed, told):

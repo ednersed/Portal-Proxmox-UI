@@ -142,7 +142,7 @@ def credential_info(mgr):
     """Which credential the cluster is set up with and which one is in use now.
 
     api_token: the operator entered a token id (user@realm!id) and its secret.
-    minted_token: username and password, and PegaProx created its own token on the first
+    minted_token: username and password, and Portal Proxmox UI created its own token on the first
     login (#110); the password stays for SSH and the console tickets.
     password: username and password, PVE tickets."""
     cfg = mgr.config

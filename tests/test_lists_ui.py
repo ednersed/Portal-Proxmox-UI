@@ -527,7 +527,7 @@ def test_every_new_string_is_in_all_nine_languages_once():
 
 
 def test_the_austrian_flag_stays_on_german():
-    assert "{ code: 'de', flag: '\U0001F1E6\U0001F1F9'," in _src('contexts.js')
+    assert "{ code: 'ru', flag: '\U0001F1F7\U0001F1FA', label: 'RU'," in _src('contexts.js')
 
 
 def test_no_em_dash_in_the_new_code():

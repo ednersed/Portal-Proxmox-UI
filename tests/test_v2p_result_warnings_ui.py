@@ -11,7 +11,6 @@ Runtime tests drive the built bundle in headless Chromium against the fake serve
 tests/test_ha_ui.py; they skip where Playwright is not installed.
 LW Nov 2026
 """
-import json
 import os
 import re
 
@@ -20,7 +19,7 @@ import pytest
 from test_ha_ui import ESXI_READS, SSE_TOKEN, _App, _classes, _FakeServer, browser  # noqa: F401
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LANGS = ['de', 'en', 'zh', 'pl', 'fr', 'es', 'pt', 'ko', 'it', 'ru']
+LANGS = ['en', 'ru']
 SHOTS = os.environ.get('PEGAPROX_UI_SHOTS', '')
 
 
@@ -67,14 +66,6 @@ def test_the_markup_uses_classes_the_static_build_has():
     have = {m.group(1).replace('\\', '') for m in re.finditer(r'\.((?:\\.|[A-Za-z0-9_-])+)', css)}
     missing = sorted(n for n in _classes(_added_markup()) if n not in have)
     assert not missing, missing
-
-
-def test_the_bundle_carries_it():
-    bundle = _read('web', 'index.html')
-    assert "migrationWarnings:'Warnings'" in bundle
-    # LW Nov 2026 - German is web/i18n/de.json now, written by build.sh next to the bundle
-    assert json.loads(_read('web', 'i18n', 'de.json'))['migrationWarnings'] == 'Warnungen'
-    assert 'vmwareMigrationDetail.warnings' in bundle
 
 
 # -- runtime ------------------------------------------------------------------------------------

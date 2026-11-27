@@ -12,13 +12,13 @@ import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EM_DASH = '\u2014'
-LANGS = 10
+LANGS = 2
 
 with open(os.path.join(ROOT, 'web', 'src', 'translations.js'), encoding='utf-8') as fh:
     SRC = fh.read()
 
 _en_start = SRC.index('            en: {')
-_en_end = SRC.index('            zh: {')
+_en_end = SRC.index('            ru: {')
 EN = SRC[_en_start:_en_end]
 
 
@@ -57,11 +57,11 @@ def test_placeholders_match_english():
     def table(block):
         return dict(re.findall(r"^\s+(\w+): '(.*)',$", block, re.M))
     en = table(EN)
-    others = ('de', 'zh', 'pl', 'fr', 'es', 'pt', 'ko', 'it', 'ru')
+    others = ('ru',)
     pos = [SRC.index('            %s: {' % lg) for lg in others]
     pos.append(len(SRC))
     for i in range(len(others)):
-        tr = table(SRC[pos[i]:pos[i + 1]] if pos[i] != SRC.index('            de: {') else SRC[pos[i]:_en_start])
+        tr = table(SRC[pos[i]:pos[i + 1]])
         for k in KEYS:
             if k in tr and k in en:
                 assert sorted(re.findall(r'\{\w+\}', tr[k])) == sorted(re.findall(r'\{\w+\}', en[k])), k

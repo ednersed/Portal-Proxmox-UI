@@ -121,7 +121,7 @@ def _oidc_begin(answer):
 
 
 # what a sign-in hears when no account it may use goes by its name; the reason is logged
-_OIDC_UNMATCHED = 'This sign-in could not be matched to a PegaProx account. Contact an administrator.'
+_OIDC_UNMATCHED = 'This sign-in could not be matched to a Portal Proxmox UI account. Contact an administrator.'
 
 
 def _idp_location(url):
@@ -371,8 +371,8 @@ def oidc_callback():
         # already signs in as before.
         if derived and derived not in users and is_audit_pseudo_actor(derived):
             logging.warning(f"[OIDC] Sign-in refused: '{derived}' is reserved for entries "
-                            f"PegaProx writes itself")
-            return jsonify({'error': f"The username '{derived}' is reserved for entries PegaProx "
+                            f"Portal Proxmox UI writes itself")
+            return jsonify({'error': f"The username '{derived}' is reserved for entries Portal Proxmox UI "
                                      f"writes itself. Contact an administrator."}), 403
 
     def _not_this_sign_ins(table):
@@ -714,7 +714,7 @@ def auth_setup():
     if state != INIT_UNINITIALIZED:
         # already done, no replay
         return jsonify({
-            'error': 'PegaProx is already initialised',
+            'error': 'Portal Proxmox UI is already initialised',
             'code': 'ALREADY_INITIALIZED',
         }), 409
 
@@ -755,7 +755,7 @@ def auth_setup():
         logging.warning(f"[SETUP] lost the initialisation race to a concurrent request "
                         f"from {client_ip}")
         return jsonify({
-            'error': 'PegaProx is already initialised',
+            'error': 'Portal Proxmox UI is already initialised',
             'code': 'ALREADY_INITIALIZED',
         }), 409
 
@@ -920,7 +920,7 @@ def auth_login():
         }), 503
     if _init_state == INIT_UNINITIALIZED:
         return jsonify({
-            'error': 'PegaProx is not initialised — run the setup wizard first',
+            'error': 'Portal Proxmox UI is not initialised — run the setup wizard first',
             'code': 'NOT_INITIALIZED',
         }), 503
     if _init_state == INIT_NO_ACCOUNTS:
@@ -1072,9 +1072,9 @@ def auth_login():
             if (ldap_config['auto_create_users'] and ldap_name not in users_db
                     and is_audit_pseudo_actor(ldap_name)):
                 logging.warning(f"[LDAP] Refused to create an account named '{ldap_name}': "
-                                f"the name is reserved for entries PegaProx writes itself")
+                                f"the name is reserved for entries Portal Proxmox UI writes itself")
                 return jsonify({'error': f"The username '{ldap_name}' is reserved for entries "
-                                         f"PegaProx writes itself. Contact an administrator."}), 403
+                                         f"Portal Proxmox UI writes itself. Contact an administrator."}), 403
             # LW: LDAP auth succeeded - provision/update local user
             if (ldap_config['auto_create_users'] or username in users_db) and ha.is_standby():
                 # MK Sep 2026 (#625) - a standby writes no users row: the next sync puts
@@ -1393,10 +1393,10 @@ def auth_login():
             'totp_enabled': user.get('totp_enabled', False),
             'theme': user_theme,  # NS: Use default if empty
             'language': user.get('language', ''),
-            'ui_layout': user.get('ui_layout', 'modern'),
+            'ui_layout': 'cloud',  # Portal Proxmox UI: the only layout
             'taskbar_auto_expand': user.get('taskbar_auto_expand', True),  # NS: Feb 2026
             'sidebar_show_vmid': user.get('sidebar_show_vmid', False),  # NS Jul 2026 — corporate sidebar VMIDs
-            'layout_chosen': user.get('layout_chosen', False),
+            'layout_chosen': True,
             # MK Oct 2026 - what the server holds the account to: an admin a group mapping
             # promoted keeps the main UI (rbac.portal_only_holds)
             'portal_only': portal_only_holds(user),
@@ -1668,11 +1668,11 @@ def auth_check():
             'permissions': user_permissions,  # LW: So frontend knows what buttons to show
             'theme': user_theme,
             'language': user.get('language', ''),
-            'ui_layout': user.get('ui_layout', 'modern'),
+            'ui_layout': 'cloud',  # Portal Proxmox UI: the only layout
             'taskbar_auto_expand': user.get('taskbar_auto_expand', True),  # NS: Feb 2026
             'sidebar_show_vmid': user.get('sidebar_show_vmid', False),  # NS Jul 2026 — corporate sidebar VMIDs
             'totp_enabled': user.get('totp_enabled', False),
-            'layout_chosen': user.get('layout_chosen', False),
+            'layout_chosen': True,
             'portal_only': portal_only_holds(user),
             'autoinstall_access': autoinstall_access(session['user'], session),
         },
@@ -2210,7 +2210,7 @@ def setup_2fa():
     
     # Generate provisioning URI
     totp = pyotp.TOTP(secret)
-    uri = totp.provisioning_uri(name=username, issuer_name='PegaProx')
+    uri = totp.provisioning_uri(name=username, issuer_name='Portal Proxmox UI')
     
     # Generate QR code as base64
     qr = qrcode.QRCode(version=1, box_size=10, border=5)

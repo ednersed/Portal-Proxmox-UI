@@ -67,7 +67,7 @@ def load_server_settings():
         'acme_dns_cloudflare_account_id': '',
         'acme_allow_private_ca': False,  # #685 — opt-in to reach a private/internal ACME CA (mirrors oidc_allow_private_ip)
         'logo_url': '',
-        'app_name': 'PegaProx',
+        'app_name': 'Portal Proxmox UI',
         # HTTP redirect port - NS Jan 2026
         # Now that we have protocol detection on the main port, this is only needed
         # if you want HTTP:80 → HTTPS:5000 redirect
@@ -99,7 +99,7 @@ def load_server_settings():
         'smtp_user': '',
         'smtp_password': '',  # stored encrypted ideally
         'smtp_from_email': '',
-        'smtp_from_name': 'PegaProx Alerts',
+        'smtp_from_name': 'Portal Proxmox UI Alerts',
         'smtp_tls': True,
         'smtp_ssl': False,
         'smtp_verify_tls': True,  # MK Oct 2026 - check the relay's certificate (see below for older setups)
@@ -306,8 +306,8 @@ def save_server_settings(settings):
 # the ones the UI ships, SUPPORTED_LANGS in web/src/contexts.js.
 # MK Nov 2026 - corporate-redesigned can be pinned as well. A corporate lock still means the
 # classic Corporate, which is frozen, so without it nobody could be given the redesign
-UI_LAYOUT_LOCKS = ('modern', 'corporate', 'corporate-redesigned', 'cloud')
-UI_LANGUAGE_LOCKS = ('de', 'en', 'it', 'fr', 'es', 'pt', 'ko', 'zh', 'pl', 'ru')
+UI_LAYOUT_LOCKS = ('cloud',)  # Portal Proxmox UI: one layout
+UI_LANGUAGE_LOCKS = ('en', 'ru')
 UI_LOCKED = 'UI_LOCKED'
 
 
@@ -420,7 +420,7 @@ def get_login_settings():
     }
 
 def register_task_user(upid: str, username: str, cluster_id: str = None):
-    """Register which PegaProx user initiated a task - persists to database"""
+    """Register which Portal Proxmox UI user initiated a task - persists to database"""
     if not upid or not username:
         return
     
@@ -453,7 +453,7 @@ def register_task_user(upid: str, username: str, cluster_id: str = None):
         logging.debug(f"Failed to persist task user to DB: {e}")
 
 def get_task_user(upid: str) -> str:
-    """Get PegaProx user who initiated a task - checks cache first, then database"""
+    """Get Portal Proxmox UI user who initiated a task - checks cache first, then database"""
     if not upid:
         return None
     
@@ -1558,7 +1558,7 @@ def rolling_options_intro(mgr):
     if state.get('relax_anti_affinity'):
         rolling_log(mgr, "Negative affinity: guests that must run apart may share a node until the run ends. "
                          "Proxmox HA rules are switched off before the first evacuation and back on at the end; "
-                         "PegaProx's own rules are enforced again by the balancer after the run")
+                         "Portal Proxmox UI's own rules are enforced again by the balancer after the run")
 
 
 def rolling_node_templates(mgr, vms_here):
@@ -1622,11 +1622,11 @@ def rolling_rules_back_on(mgr, who):
             rolling_log(mgr, f"✓ Negative affinity rules switched back on: {', '.join(on)} - Proxmox HA moves their "
                              f"guests apart again where a node is free")
         if left:
-            rolling_log(mgr, f"✗ Still off: {', '.join(left)} - PegaProx keeps retrying; or run "
+            rolling_log(mgr, f"✗ Still off: {', '.join(left)} - Portal Proxmox UI keeps retrying; or run "
                              f"`ha-manager rules set resource-affinity <rule> --disable 0`")
     except Exception as e:
         left = None
-        rolling_log(mgr, f"✗ Switching the negative affinity rules back on failed: {e} - PegaProx keeps retrying")
+        rolling_log(mgr, f"✗ Switching the negative affinity rules back on failed: {e} - Portal Proxmox UI keeps retrying")
     finally:
         rolling_runs.change(mgr, ha_rules_held=False)
     if left is None:
@@ -1647,7 +1647,7 @@ def rolling_rules_back_on(mgr, who):
 
 def rolling_in_maintenance(mgr, node, node_status=None):
     """Whether a node is in maintenance as far as the manager knows: its own list, or the node
-    status (an XCP-ng host stays disabled through a restart of PegaProx, its list does not)."""
+    status (an XCP-ng host stays disabled through a restart of Portal Proxmox UI, its list does not)."""
     if node in (getattr(mgr, 'nodes_in_maintenance', None) or {}):
         return True
     if node_status is None:

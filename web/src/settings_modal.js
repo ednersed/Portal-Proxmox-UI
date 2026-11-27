@@ -2865,10 +2865,9 @@
                 trusted_proxies: '',
                 proxy_bind_address: '',
                 logo_url: '',
-                app_name: 'PegaProx',
+                app_name: 'Portal Proxmox UI',
                 default_theme: 'proxmoxDark',  // NS: Default theme for new users - Jan 2026
                 // LW Oct 2026 (#1189, #1167) - '' = users choose
-                ui_layout_lock: '',
                 ui_language_lock: '',
                 ui_lock_admins: false,
                 login_background: '',
@@ -2879,7 +2878,7 @@
                 smtp_user: '',
                 smtp_password: '',
                 smtp_from_email: '',
-                smtp_from_name: 'PegaProx Alerts',
+                smtp_from_name: 'Portal Proxmox UI Alerts',
                 smtp_tls: true,
                 smtp_ssl: false,
                 smtp_verify_tls: true,
@@ -2947,15 +2946,6 @@
                 }
             }, [isOpen]);
             
-            // NS: Listen for navigate-to-updates event from update notification modal
-            useEffect(() => {
-                const handleNavigateUpdates = () => {
-                    setActiveTab('updates');
-                    checkForUpdates();
-                };
-                window.addEventListener('pegaprox-navigate-updates', handleNavigateUpdates);
-                return () => window.removeEventListener('pegaprox-navigate-updates', handleNavigateUpdates);
-            }, []);
 
             // the standby banner opens us on the HA tab
             useEffect(() => {
@@ -3206,7 +3196,7 @@
             
             // NS: Perform rollback - Jan 2026
             const performRollback = async (backupName) => {
-                if (!confirm(t('confirmRollback') || `This will restore PegaProx from backup "${backupName}". The server will restart. Continue?`)) return;
+                if (!confirm(t('confirmRollback') || `This will restore Portal Proxmox UI from backup "${backupName}". The server will restart. Continue?`)) return;
                 setUpdateLoading(true);
                 setUpdateProgress({ status: 'restoring', message: t('restoringBackup') || 'Restoring from backup...' });
                 try {
@@ -3748,8 +3738,7 @@
                             trusted_proxies: data.trusted_proxies || '',
                             proxy_bind_address: data.proxy_bind_address || '',
                             default_theme: data.default_theme || 'proxmoxDark',
-                            ui_layout_lock: data.ui_layout_lock || '',
-                            ui_language_lock: data.ui_language_lock || '',
+                            ui_language_lock: SUPPORTED_LANGS.includes(data.ui_language_lock) ? data.ui_language_lock : '',
                             ui_lock_admins: data.ui_lock_admins === true,
                             login_background: data.login_background || '',
                             // SMTP settings
@@ -3759,7 +3748,7 @@
                             smtp_user: data.smtp_user || '',
                             smtp_password: data.smtp_password || '',
                             smtp_from_email: data.smtp_from_email || '',
-                            smtp_from_name: data.smtp_from_name || 'PegaProx Alerts',
+                            smtp_from_name: data.smtp_from_name || 'Portal Proxmox UI Alerts',
                             smtp_tls: data.smtp_tls !== false,
                             smtp_ssl: data.smtp_ssl || false,
                             smtp_verify_tls: data.smtp_verify_tls !== false,
@@ -4000,7 +3989,6 @@
                     formData.append('trusted_proxies', serverSettings.trusted_proxies || '');
                     formData.append('proxy_bind_address', serverSettings.proxy_bind_address || '');
                     formData.append('default_theme', serverSettings.default_theme || 'proxmoxDark');
-                    formData.append('ui_layout_lock', serverSettings.ui_layout_lock || '');
                     formData.append('ui_language_lock', serverSettings.ui_language_lock || '');
                     formData.append('ui_lock_admins', serverSettings.ui_lock_admins ? 'true' : 'false');
                     // NS: alert recipients live in the same tab - must send them too (#131)
@@ -4215,7 +4203,7 @@
                             smtp_user: serverSettings.smtp_user || '',
                             smtp_password: serverSettings.smtp_password || '',
                             smtp_from_email: serverSettings.smtp_from_email,
-                            smtp_from_name: serverSettings.smtp_from_name || 'PegaProx Alerts',
+                            smtp_from_name: serverSettings.smtp_from_name || 'Portal Proxmox UI Alerts',
                             smtp_tls: serverSettings.smtp_tls !== false,
                             smtp_ssl: serverSettings.smtp_ssl || false,
                             smtp_verify_tls: serverSettings.smtp_verify_tls !== false
@@ -4648,7 +4636,7 @@
                                 <Icons.Settings className="w-5 h-5" style={{color:'var(--corp-accent, #49afd9)'}} />
                                 <div className="min-w-0">
                                     <div className="corp-vm-modal-title truncate">{t('pegaproxSettings')}</div>
-                                    <div className="corp-vm-modal-meta">PegaProx {PEGAPROX_VERSION}</div>
+                                    <div className="corp-vm-modal-meta">Portal Proxmox UI {PEGAPROX_VERSION}</div>
                                 </div>
                             </div>
                             <div className="corp-vm-modal-actions">
@@ -4667,7 +4655,7 @@
                                     <h2 className="text-xl font-bold text-white">
                                         {t('pegaproxSettings')}
                                     </h2>
-                                    <p className="text-sm text-gray-400">PegaProx {PEGAPROX_VERSION}</p>
+                                    <p className="text-sm text-gray-400">Portal Proxmox UI {PEGAPROX_VERSION}</p>
                                 </div>
                             </div>
                             <button onClick={onClose} className="p-1.5 hover:bg-proxmox-dark text-gray-400 hover:text-white">
@@ -4820,30 +4808,6 @@
                                 <span>{t('pgHaTab')}</span>
                             </button>
                             )}
-                            {isAdmin && fedManage && (
-                            <button
-                                onClick={() => setActiveTab('federation')}
-                                className={`flex items-center gap-2 ${isCorporate ? 'px-3 py-1.5 text-[13px]' : 'px-4 py-2.5 text-sm'} font-medium transition-colors whitespace-nowrap ${
-                                    activeTab === 'federation'
-                                        ? (isCorporate ? 'text-white border-b-2 border-[#49afd9] font-medium' : 'text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
-                                        : 'text-gray-400 hover:text-white hover:bg-proxmox-dark/30'
-                                }`}
-                            >
-                                <Icons.Globe className="w-4 h-4" />
-                                <span>{t('fedTab')}</span>
-                            </button>
-                            )}
-                            <button
-                                onClick={() => setActiveTab('syslog')}
-                                className={`flex items-center gap-2 ${isCorporate ? 'px-3 py-1.5 text-[13px]' : 'px-4 py-2.5 text-sm'} font-medium transition-colors whitespace-nowrap ${
-                                    activeTab === 'syslog'
-                                        ? (isCorporate ? 'text-white border-b-2 border-[#49afd9] font-medium' : 'text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
-                                        : 'text-gray-400 hover:text-white hover:bg-proxmox-dark/30'
-                                }`}
-                            >
-                                <Icons.FileText className="w-4 h-4" />
-                                <span>{t('syslogServer') || 'Syslog Server'}</span>
-                            </button>
                             <button
                                 onClick={() => setActiveTab('audit')}
                                 className={`flex items-center gap-2 ${isCorporate ? 'px-3 py-1.5 text-[13px]' : 'px-4 py-2.5 text-sm'} font-medium transition-colors whitespace-nowrap ${
@@ -4868,20 +4832,6 @@
                                 <span>SIEM</span>
                             </button>
                             <button
-                                onClick={() => { setActiveTab('updates'); checkForUpdates(); }}
-                                className={`flex items-center gap-2 ${isCorporate ? 'px-3 py-1.5 text-[13px]' : 'px-4 py-2.5 text-sm'} font-medium transition-colors whitespace-nowrap ${
-                                    activeTab === 'updates'
-                                        ? (isCorporate ? 'text-white border-b-2 border-[#49afd9] font-medium' : 'text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
-                                        : 'text-gray-400 hover:text-white hover:bg-proxmox-dark/30'
-                                }`}
-                            >
-                                <Icons.Download className="w-4 h-4" />
-                                <span>Updates</span>
-                                {updateInfo?.update_available && (
-                                    <span className="px-1.5 py-0.5 text-xs bg-green-500 text-white rounded-full">NEW</span>
-                                )}
-                            </button>
-                            <button
                                 onClick={() => setActiveTab('about')}
                                 className={`flex items-center gap-2 ${isCorporate ? 'px-3 py-1.5 text-[13px]' : 'px-4 py-2.5 text-sm'} font-medium transition-colors whitespace-nowrap ${
                                     activeTab === 'about'
@@ -4891,17 +4841,6 @@
                             >
                                 <Icons.Info className="w-4 h-4" />
                                 <span>{t('about') || 'About'}</span>
-                            </button>
-                            <button
-                                onClick={() => setActiveTab('support')}
-                                className={`flex items-center gap-2 ${isCorporate ? 'px-3 py-1.5 text-[13px]' : 'px-4 py-2.5 text-sm'} font-medium transition-colors whitespace-nowrap ${
-                                    activeTab === 'support'
-                                        ? (isCorporate ? 'text-white border-b-2 border-[#49afd9] font-medium' : 'text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
-                                        : 'text-gray-400 hover:text-white hover:bg-proxmox-dark/30'
-                                }`}
-                            >
-                                <Icons.LifeBuoy className="w-4 h-4" />
-                                <span>{t('support') || 'Support'}</span>
                             </button>
                         </div>
                         
@@ -7550,7 +7489,7 @@
                                                 <Icons.Plus className="w-3 h-3" /> Add Mapping
                                             </button>
                                         </div>
-                                        <p className="text-xs text-gray-500">Map AD/LDAP groups to PegaProx roles (including custom roles). Use full Distinguished Name (DN).</p>
+                                        <p className="text-xs text-gray-500">Map AD/LDAP groups to Portal Proxmox UI roles (including custom roles). Use full Distinguished Name (DN).</p>
                                         
                                         {ldapConfig.ldap_group_mappings.length === 0 ? (
                                             <p className="text-gray-600 text-sm text-center py-4 border border-dashed border-proxmox-border rounded-lg">No group mappings configured. Click "Add Mapping" to map an AD group to a role.</p>
@@ -7878,7 +7817,7 @@
                                                 <Icons.Plus className="w-3 h-3" /> Add Mapping
                                             </button>
                                         </div>
-                                        <p className="text-xs text-gray-500">{oidcConfig.oidc_provider === 'entra' ? 'Map Entra groups to PegaProx roles. Use group Object IDs (Azure Portal ↑ Groups ↑ Overview).' : 'Map provider groups to PegaProx roles (including custom roles).'}</p>
+                                        <p className="text-xs text-gray-500">{oidcConfig.oidc_provider === 'entra' ? 'Map Entra groups to Portal Proxmox UI roles. Use group Object IDs (Azure Portal ↑ Groups ↑ Overview).' : 'Map provider groups to Portal Proxmox UI roles (including custom roles).'}</p>
                                         
                                         {oidcConfig.oidc_group_mappings.length === 0 ? (
                                             <p className="text-gray-600 text-sm text-center py-4 border border-dashed border-proxmox-border rounded-lg">No group mappings configured. Click "Add Mapping" to map a group to a role.</p>
@@ -8000,7 +7939,7 @@
                                                     {t('syslogEnabled') || 'Syslog receiver'}
                                                 </h4>
                                                 <p className="text-sm text-gray-400 mt-1">
-                                                    {t('syslogEnabledDesc') || 'Listen for syslog messages on UDP/TCP port 1514. Disable to close the port if PegaProx does not ingest syslog from your nodes.'}
+                                                    {t('syslogEnabledDesc') || 'Listen for syslog messages on UDP/TCP port 1514. Disable to close the port if Portal Proxmox UI does not ingest syslog from your nodes.'}
                                                 </p>
                                             </div>
                                             <label className="flex items-center gap-2 cursor-pointer shrink-0">
@@ -8145,28 +8084,9 @@
                                             {t('uiLockTitle') || 'Interface defaults'}
                                         </h4>
                                         <p className="text-sm text-gray-400">
-                                            {t('uiLockDesc') || 'Pin the layout or the language for every user. Their own choice stays saved and comes back once this is set to Users choose again.'}
+                                            {t('uiLockDescLang') || 'Pin the language for every user. Their own choice stays saved and comes back once this is set to Users choose again.'}
                                         </p>
                                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                            <div>
-                                                <label htmlFor="ui-layout-lock" className="block text-sm text-gray-400 mb-1">{t('uiLockLayout') || 'Layout for everyone'}</label>
-                                                <select
-                                                    id="ui-layout-lock"
-                                                    value={serverSettings.ui_layout_lock || ''}
-                                                    onChange={e => setServerSettings({...serverSettings, ui_layout_lock: e.target.value})}
-                                                    className="w-full px-3 py-2 bg-proxmox-darker border border-proxmox-border rounded-lg text-white text-sm focus:outline-none focus:border-proxmox-orange"
-                                                >
-                                                    <option value="">{t('uiLockUsersChoose') || 'Users choose'}</option>
-                                                    <option value="modern">{t('layoutModern') || 'Modern'}</option>
-                                                    {/* LW Nov 2026 - classic Corporate only while it is the pin, the redesign takes its place */}
-                                                    {serverSettings.ui_layout_lock === 'corporate' && (
-                                                        <option value="corporate">{t('layoutCorporate') || 'Corporate'}</option>
-                                                    )}
-                                                    {/* LW Nov 2026 - the redesign can be pinned too (ui_layout_lock takes it) */}
-                                                    <option value="corporate-redesigned">{t('layoutCorporateRedesigned')}</option>
-                                                    <option value="cloud">Cloud ({t('preview') || 'Preview'})</option>
-                                                </select>
-                                            </div>
                                             <div>
                                                 <label htmlFor="ui-language-lock" className="block text-sm text-gray-400 mb-1">{t('uiLockLanguage') || 'Language for everyone'}</label>
                                                 <select
@@ -8873,7 +8793,7 @@
                                                             type="text"
                                                             value={serverSettings.smtp_from_name}
                                                             onChange={e => setServerSettings({...serverSettings, smtp_from_name: e.target.value})}
-                                                            placeholder="PegaProx Alerts"
+                                                            placeholder="Portal Proxmox UI Alerts"
                                                             className="w-full px-3 py-2 bg-proxmox-darker border border-proxmox-border rounded-lg text-white text-sm"
                                                         />
                                                     </div>
@@ -9049,7 +8969,7 @@
                                                     onChange={e => setServerSettings({...serverSettings, alert_update_available: e.target.checked})}
                                                     className="w-4 h-4"
                                                 />
-                                                <span className="text-sm text-white">{t('alertUpdateAvailable') || 'Email me when a PegaProx update is available'}</span>
+                                                <span className="text-sm text-white">{t('alertUpdateAvailable') || 'Email me when a Portal Proxmox UI update is available'}</span>
                                             </label>
                                             <p className="text-xs text-gray-500 mt-1 ml-6">{t('alertUpdateAvailableDesc') || 'Polled once a day. Notifies once per new version to the recipients listed above.'}</p>
                                         </div>
@@ -9080,7 +9000,7 @@
                                         </div>
                                         <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-lg p-3">
                                             <p className="text-xs text-yellow-400">
-                                                {t('pluginDisclaimer') || 'PegaProx takes no responsibility or liability for community plugins. Administrators should always review and scan plugin code before enabling. Only install plugins from trusted sources.'}
+                                                {t('pluginDisclaimer') || 'Portal Proxmox UI takes no responsibility or liability for community plugins. Administrators should always review and scan plugin code before enabling. Only install plugins from trusted sources.'}
                                             </p>
                                         </div>
                                         {discoveredPlugins.length === 0 ? (
@@ -9573,7 +9493,7 @@
                                                 </h3>
                                                 <div className="mt-2 space-y-1">
                                                     <p className="text-2xl font-bold text-proxmox-orange">
-                                                        PegaProx {updateInfo?.current_version || PEGAPROX_VERSION}
+                                                        Portal Proxmox UI {updateInfo?.current_version || PEGAPROX_VERSION}
                                                     </p>
                                                     <p className="text-sm text-gray-400">
                                                         Build: {updateInfo?.current_build || '2026.01'}
@@ -9725,7 +9645,7 @@
                                             <Icons.CheckCircle className="w-12 h-12 text-green-400 mx-auto mb-3" />
                                             <h3 className="text-lg font-semibold text-white">You're up to date!</h3>
                                             <p className="text-gray-400 mt-1">
-                                                PegaProx {updateInfo.current_version} is the latest version.
+                                                Portal Proxmox UI {updateInfo.current_version} is the latest version.
                                             </p>
                                         </div>
                                     )}
@@ -9979,45 +9899,14 @@
                                     {/* Version Info */}
                                     <div className="bg-proxmox-dark border border-proxmox-border rounded-xl p-6 text-center">
                                         <div className="inline-flex items-center justify-center w-20 h-20 rounded-2xl mb-4">
-                                            <img src={getLogoSrc()} alt="PegaProx" className="w-20 h-20 object-contain" />
+                                            <img src={getLogoSrc()} alt={PRODUCT_NAME} className="w-20 h-20 object-contain" />
                                         </div>
-                                        <h2 className="text-3xl font-bold text-white">PegaProx</h2>
+                                        <h2 className="text-3xl font-bold text-white">{PRODUCT_NAME}</h2>
                                         <p className="text-xl text-proxmox-orange mt-1">{PEGAPROX_VERSION}</p>
-                                        <p className="text-sm text-gray-400 mt-2">Multi-Cluster Proxmox Management</p>
-                                        <p className="text-xs text-gray-500 mt-1">© 2025-2026 PegaProx Team</p>
+                                        <p className="text-sm text-gray-400 mt-2">{t('productTagline') || 'Proxmox VE cluster and VM management'}</p>
+                                        <p className="text-xs text-gray-500 mt-1">{t('productBasedOn') || 'Based on PegaProx, see the license notice below'}</p>
                                     </div>
-                                    
-                                    {/* Team */}
-                                    <div className="bg-proxmox-dark border border-proxmox-border rounded-xl p-6">
-                                        <h3 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
-                                            <Icons.Users />
-                                            {t('developmentTeam') || 'Development Team'}
-                                        </h3>
-                                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                            <div className="bg-proxmox-darker rounded-lg p-4 text-center">
-                                                <div className="w-12 h-12 rounded-full bg-proxmox-orange/20 flex items-center justify-center mx-auto mb-2">
-                                                    <span className="text-proxmox-orange font-bold">NS</span>
-                                                </div>
-                                                <h4 className="font-medium text-white">Nico Schmidt</h4>
-                                                <p className="text-sm text-gray-400">Lead Developer & Founder</p>
-                                            </div>
-                                            <div className="bg-proxmox-darker rounded-lg p-4 text-center">
-                                                <div className="w-12 h-12 rounded-full bg-blue-500/20 flex items-center justify-center mx-auto mb-2">
-                                                    <span className="text-blue-400 font-bold">MK</span>
-                                                </div>
-                                                <h4 className="font-medium text-white">Marcus Kellermann</h4>
-                                                <p className="text-sm text-gray-400">Backend Developer</p>
-                                            </div>
-                                            <div className="bg-proxmox-darker rounded-lg p-4 text-center">
-                                                <div className="w-12 h-12 rounded-full bg-pink-500/20 flex items-center justify-center mx-auto mb-2">
-                                                    <span className="text-pink-400 font-bold">LW</span>
-                                                </div>
-                                                <h4 className="font-medium text-white">Laura Weber</h4>
-                                                <p className="text-sm text-gray-400">Frontend Developer</p>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    
+
                                     {/* Credits & Acknowledgments */}
                                     <div className="bg-proxmox-dark border border-proxmox-border rounded-xl p-6">
                                         <h3 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
@@ -10076,38 +9965,6 @@
                                                 </div>
                                             </div>
                                             
-                                            {/* Translations */}
-                                            <div className="bg-proxmox-darker rounded-lg p-4">
-                                                <div className="flex items-start gap-4">
-                                                    <div className="w-12 h-12 rounded-lg bg-yellow-500/20 flex items-center justify-center flex-shrink-0">
-                                                        <Icons.Globe className="w-6 h-6 text-yellow-400" />
-                                                    </div>
-                                                    <div>
-                                                        <h4 className="font-medium text-white">Community Translations</h4>
-                                                        <p className="text-sm text-gray-400 mt-1">
-                                                            Thanks to community contributors for helping translate PegaProx into multiple languages.
-                                                        </p>
-                                                        <div className="flex flex-wrap gap-2 mt-2 text-[12px]">
-                                                            <a href="https://github.com/ColombianJoker" target="_blank" rel="noopener noreferrer"
-                                                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-proxmox-dark text-gray-300 hover:text-white transition-colors">
-                                                                <Icons.Github className="w-3 h-3" />
-                                                                <strong>ColombianJoker</strong> — Spanish (Latin America)
-                                                            </a>
-                                                            <a href="https://github.com/IMNotMax" target="_blank" rel="noopener noreferrer"
-                                                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-proxmox-dark text-gray-300 hover:text-white transition-colors">
-                                                                <Icons.Github className="w-3 h-3" />
-                                                                <strong>IMNotMax</strong> — French
-                                                            </a>
-                                                            <a href="https://github.com/FernandoRD" target="_blank" rel="noopener noreferrer"
-                                                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-proxmox-dark text-gray-300 hover:text-white transition-colors">
-                                                                <Icons.Github className="w-3 h-3" />
-                                                                <strong>FernandoRD</strong> — Portuguese
-                                                            </a>
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            </div>
-
                                             {/* Other Credits */}
                                             <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-center text-sm">
                                                 <div className="bg-proxmox-darker rounded-lg p-3">
@@ -10130,47 +9987,6 @@
                                         </div>
                                     </div>
                                     
-                                    {/* Links */}
-                                    <div className="bg-proxmox-dark border border-proxmox-border rounded-xl p-6">
-                                        <h3 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
-                                            <Icons.Link />
-                                            {t('links') || 'Links'}
-                                        </h3>
-                                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                                            <a href="https://pegaprox.com" target="_blank" rel="noopener noreferrer"
-                                                className="flex items-center gap-2 p-3 bg-proxmox-darker rounded-lg hover:bg-proxmox-hover transition-colors">
-                                                <Icons.Globe className="text-proxmox-orange" />
-                                                <span className="text-sm text-gray-300">pegaprox.com</span>
-                                            </a>
-                                            <a href="https://github.com/PegaProx/project-pegaprox" target="_blank" rel="noopener noreferrer"
-                                                className="flex items-center gap-2 p-3 bg-proxmox-darker rounded-lg hover:bg-proxmox-hover transition-colors">
-                                                <Icons.Github className="text-gray-400" />
-                                                <span className="text-sm text-gray-300">GitHub</span>
-                                            </a>
-                                            <a href="https://docs.pegaprox.com" target="_blank" rel="noopener noreferrer"
-                                                className="flex items-center gap-2 p-3 bg-proxmox-darker rounded-lg hover:bg-proxmox-hover transition-colors">
-                                                <Icons.Book className="text-blue-400" />
-                                                <span className="text-sm text-gray-300">Documentation</span>
-                                            </a>
-                                            <a href="mailto:sponsor@pegaprox.com"
-                                                className="flex items-center gap-2 p-3 bg-proxmox-darker rounded-lg hover:bg-proxmox-hover transition-colors">
-                                                <Icons.Heart className="text-pink-400" />
-                                                <span className="text-sm text-gray-300">Sponsor</span>
-                                            </a>
-                                        </div>
-                                        {/* LW Apr 2026: OpenCollective contribute button — prefer this over the mailto for recurring support */}
-                                        <div className="mt-4 flex justify-center">
-                                            <a href="https://opencollective.com/pegaprox"
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                title="Contribute on Open Collective">
-                                                <img src="/images/oc_contribute_button.png"
-                                                    alt="Contribute to our Collective"
-                                                    className="h-9 w-auto hover:opacity-90 transition-opacity" />
-                                            </a>
-                                        </div>
-                                    </div>
-
                                     {/* REQUIRED LEGAL NOTICE — do not remove, hide, disable or alter.
                                         This is the full "Appropriate Legal Notices" block the short
                                         LegalNotice line throughout the UI points at: copyright, the
@@ -10199,7 +10015,7 @@
                                             If you run a modified version of PegaProx and make it available to
                                             users over a network, section 13 of the license requires you to offer
                                             those users the complete source of your modified version.{' '}
-                                            <a href="https://github.com/PegaProx/project-pegaprox"
+                                            <a href={PRODUCT_SOURCE_URL}
                                                 target="_blank" rel="noopener noreferrer"
                                                 className="text-proxmox-orange hover:underline">Source code</a>{' · '}
                                             <a href="https://github.com/PegaProx/project-pegaprox/blob/main/NOTICE"

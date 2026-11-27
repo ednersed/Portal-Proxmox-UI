@@ -676,7 +676,7 @@ def test_join_refusals(tmp_path, case):
         w.join(code, url)
     assert not w.paired() and not w.read().get('cfg')
     if case == 'member_code':
-        assert 'not a PegaProx witness code' in str(e.value)
+        assert 'not a Portal Proxmox UI witness code' in str(e.value)
     if case == 'refused':
         assert 'wrong or has expired' in str(e.value)
 
@@ -686,7 +686,7 @@ def test_join_refusals(tmp_path, case):
 @pytest.mark.parametrize('name', ['pegaprox.db', '.ha-member', 'ha_state.json', '.pegaprox_aes256.key'])
 def test_the_witness_refuses_a_pegaprox_data_directory(tmp_path, name):
     (tmp_path / name).write_text('x')
-    with pytest.raises(wm.WitnessError, match='data of a PegaProx instance'):
+    with pytest.raises(wm.WitnessError, match='data of a Portal Proxmox UI instance'):
         wm.check_dir(str(tmp_path))
     assert wm.main(['--dir', str(tmp_path), 'run']) == wm.EXIT_CONFIG
     assert not (tmp_path / wm.STATE_NAME).exists() and not (tmp_path / 'ssl').exists()
@@ -696,7 +696,7 @@ def test_pegaprox_refuses_a_witness_directory(tmp_path):
     from pegaprox.core import ha
     ha.check_not_a_witness_dir(str(tmp_path))
     (tmp_path / wm.STATE_NAME).write_text('{}')
-    with pytest.raises(ha.HaError, match='state directory of a PegaProx witness'):
+    with pytest.raises(ha.HaError, match='state directory of a Portal Proxmox UI witness'):
         ha.check_not_a_witness_dir(str(tmp_path))
     # main() asks before it takes the lock of the config directory, before anything is written
     import inspect
@@ -741,7 +741,7 @@ def test_the_commands(tmp_path, capsys):
     # unpaired, nothing answers on the port: not healthy
     assert wm.main(['--dir', d, 'health']) == 1
     assert wm.main(['--dir', d, 'join', 'pgxha1_abc', '--url', 'https://w.example:5005']) == wm.EXIT_CONFIG
-    assert 'not a PegaProx witness code' in capsys.readouterr().err
+    assert 'not a Portal Proxmox UI witness code' in capsys.readouterr().err
     assert wm.main(['--dir', d, 'leave']) == wm.EXIT_CONFIG
 
 

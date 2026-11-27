@@ -823,7 +823,7 @@ def test_every_key_is_in_every_language_ahead_of_the_blueprint_keys():
     # one label for the three ways there
     assert not any('crBpNavNewVm' in b for b in _blocks().values())
     blocks = _blocks()
-    assert set(blocks) == {'de', 'en', 'zh', 'pl', 'fr', 'es', 'pt', 'ko', 'it', 'ru'}
+    assert set(blocks) == {'en', 'ru'}
     en = dict(re.findall(r'^                (cr(?:Img|BpNav)[A-Za-z]+): "(.*)",$', blocks['en'], re.M))
     for lang, block in blocks.items():
         # the blueprint editor appends its keys after the crBp group: these stand before its first line

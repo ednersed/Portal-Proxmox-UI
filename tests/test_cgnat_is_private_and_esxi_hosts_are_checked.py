@@ -101,15 +101,6 @@ def test_the_iso_download_still_hands_a_public_url_to_the_node(api, seed):
     assert sess.post.call_args.kwargs['data']['url'] == 'http://1.1.1.1/x.iso'
 
 
-def test_a_push_subscription_cannot_point_into_the_range(api, seed):
-    u = api.as_user(seed.user('pusher', role='user'))
-
-    def sub(ep):
-        return u.post('/api/push/subscribe', json={'endpoint': ep, 'keys': {'p256dh': 'x', 'auth': 'y'}})
-    assert sub('https://100.64.0.9/push/abc').status_code == 400
-    assert sub('https://1.1.1.1/push/abc').status_code == 200
-
-
 # -- the ESXi hosts PegaProx dials ----------------------------------------------------------------
 
 @pytest.mark.parametrize('host,admin,refused', [
@@ -182,28 +173,6 @@ def esx_users(api, seed):
 _CREDS = {'username': 'root', 'password': 'pw'}
 
 
-@pytest.mark.parametrize('path', ['/api/vmware/test-connection', '/api/vmware'])
-def test_add_and_the_connection_test_refuse_before_they_dial(path, esx_users, dialled):
-    for host, port, word in [('169.254.169.254', 80, 'link-local'),
-                             ('127.0.0.1', 5000, 'loopback'),
-                             ('localhost', 5000, 'loopback'),
-                             ('169.254.169.254/x', 443, 'Invalid')]:
-        r = esx_users['ops'].post(path, json=dict(_CREDS, name='esx', host=host, port=port))
-        assert r.status_code == 400 and word in r.get_json()['error'], (host, r.get_json())
-    r = esx_users['admin'].post(path, json=dict(_CREDS, name='esx', host='169.254.169.254'))
-    assert r.status_code == 400 and 'link-local' in r.get_json()['error']
-    assert dialled == []
-
-
-@pytest.mark.parametrize('path', ['/api/vmware/test-connection', '/api/vmware'])
-def test_add_and_the_connection_test_still_reach_the_lan_and_an_admin_the_loopback(path, esx_users, dialled):
-    r = esx_users['ops'].post(path, json=dict(_CREDS, name='esx', host='10.0.0.5', port=443))
-    assert r.status_code == 400 and 'stub refused' in r.get_json()['error'], r.get_json()
-    r = esx_users['admin'].post(path, json=dict(_CREDS, name='esx', host='127.0.0.1', port=8443))
-    assert 'stub refused' in r.get_json()['error'], r.get_json()
-    assert dialled == [('10.0.0.5', 443), ('127.0.0.1', 8443)]
-
-
 def _stored(sid, host, port=443):
     save_vmware_server(sid, {'name': sid, 'host': host, 'port': port, 'username': 'root',
                              'password': 'stored-pw', 'linked_clusters': []})
@@ -222,37 +191,3 @@ def _row(sid):
     return r['host'], int(r['port'])
 
 
-def test_moving_a_server_to_a_refused_host_is_refused(esx_users, dialled):
-    _stored('esx1', '10.0.0.5')
-    r = esx_users['admin'].put('/api/vmware/esx1', json=_form('esx1', '169.254.169.254'))
-    assert r.status_code == 400 and 'link-local' in r.get_json()['error'], r.get_json()
-    r = esx_users['ops'].put('/api/vmware/esx1', json=_form('esx1', '127.0.0.1'))
-    assert r.status_code == 400 and 'loopback' in r.get_json()['error'], r.get_json()
-    assert _row('esx1') == ('10.0.0.5', 443)
-    assert dialled == []
-
-
-def test_a_new_port_on_a_loopback_host_is_a_new_target(esx_users, dialled):
-    # an admin's ESXi behind an SSH forward on this server; a delegate may not walk its ports
-    _stored('esx2', '127.0.0.1', 8443)
-    r = esx_users['ops'].put('/api/vmware/esx2', json=_form('esx2', '127.0.0.1', 5000))
-    assert r.status_code == 400 and 'loopback' in r.get_json()['error'], r.get_json()
-    r = esx_users['ops'].put('/api/vmware/esx2', json={'port': 5000, 'password': 'pw'})
-    assert r.status_code == 400 and 'loopback' in r.get_json()['error'], r.get_json()
-    assert _row('esx2') == ('127.0.0.1', 8443)
-    assert dialled == []
-    # leaving the target alone is fine, and so is the admin moving it
-    r = esx_users['ops'].put('/api/vmware/esx2', json=_form('esx2', '127.0.0.1', 8443, notes='rack 2'))
-    assert r.status_code == 200, r.get_json()
-    r = esx_users['admin'].put('/api/vmware/esx2', json=_form('esx2', '127.0.0.1', 9443))
-    assert r.status_code == 200, r.get_json()
-    assert _row('esx2') == ('127.0.0.1', 9443)
-    assert dialled == [('127.0.0.1', 8443), ('127.0.0.1', 9443)]
-
-
-def test_moving_a_server_within_the_lan_still_works(esx_users, dialled):
-    _stored('esx3', '10.0.0.5')
-    r = esx_users['ops'].put('/api/vmware/esx3', json=_form('esx3', '10.0.0.6'))
-    assert r.status_code == 200, r.get_json()
-    assert _row('esx3') == ('10.0.0.6', 443)
-    assert dialled == [('10.0.0.6', 443)]

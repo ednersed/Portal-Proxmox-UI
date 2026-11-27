@@ -138,7 +138,7 @@ def _code_digest(code_secret):
 
 def release():
     """The release this witness runs, read from the source rather than imported:
-    pegaprox.constants makes the directories of a PegaProx instance when it loads."""
+    pegaprox.constants makes the directories of a Portal Proxmox UI instance when it loads."""
     root = os.path.dirname(os.path.abspath(__file__))
     try:
         with open(os.path.join(root, 'constants.py'), encoding='utf-8') as fh:
@@ -172,7 +172,7 @@ def auto_update_wanted():
 
 
 def foreign_data(path):
-    """What in `path` says it belongs to a PegaProx instance, '' when nothing does."""
+    """What in `path` says it belongs to a Portal Proxmox UI instance, '' when nothing does."""
     for name in DATA_FILES:
         if os.path.lexists(os.path.join(path, name)):
             return name
@@ -181,11 +181,11 @@ def foreign_data(path):
 
 def check_dir(path, create=True):
     """The state directory, made with 0700 when it is missing. Raises WitnessError for a
-    directory a PegaProx instance keeps its data in."""
+    directory a Portal Proxmox UI instance keeps its data in."""
     path = os.path.abspath(path)
     found = foreign_data(path) if os.path.isdir(path) else ''
     if found:
-        raise WitnessError(f'{path} holds {found} - that is the data of a PegaProx instance, and '
+        raise WitnessError(f'{path} holds {found} - that is the data of a Portal Proxmox UI instance, and '
                            'a witness never keeps its vote next to it. Give it a directory of its own')
     if not os.path.isdir(path):
         if not create:
@@ -302,8 +302,8 @@ def _generate_self_signed(cert_file, key_file):
     from cryptography.hazmat.primitives.asymmetric import rsa
     from cryptography.x509.oid import NameOID
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    name = x509.Name([x509.NameAttribute(NameOID.ORGANIZATION_NAME, 'PegaProx'),
-                      x509.NameAttribute(NameOID.COMMON_NAME, 'PegaProx witness')])
+    name = x509.Name([x509.NameAttribute(NameOID.ORGANIZATION_NAME, 'Portal Proxmox UI'),
+                      x509.NameAttribute(NameOID.COMMON_NAME, 'Portal Proxmox UI witness')])
     now = datetime.now(timezone.utc)
     # pinned by its fingerprint, not checked by a chain: the dates are not what makes it
     # trusted, and a witness should not stop answering one day because a year went by
@@ -626,7 +626,7 @@ class Witness:
         if kind is None:
             if any(p == path for p, _m in ROUTES):
                 return 405, {'error': 'Method not allowed'}
-            return 404, {'error': 'Not found - this is a PegaProx witness'}
+            return 404, {'error': 'Not found - this is a Portal Proxmox UI witness'}
         if len(body or b'') > MAX_BODY:
             return 413, {'error': 'Too large'}
         try:
@@ -1239,7 +1239,7 @@ class Witness:
             raise WitnessError(f'--url {own_url} still holds the placeholder - put the name or address the members '
                                'reach this witness at in its place, as in https://witness.example.com:5005')
         try:
-            info = ha_wire.decode_code(ha_wire.WITNESS_CODE_PREFIX, code, 'a PegaProx witness code')
+            info = ha_wire.decode_code(ha_wire.WITNESS_CODE_PREFIX, code, 'a Portal Proxmox UI witness code')
         except ha_wire.WireError as e:
             raise WitnessError(str(e))
         url = ha_wire.valid_https_url(own_url or '')
@@ -1326,7 +1326,7 @@ class Witness:
         while its group has no witness: a new code from this witness's own leader means
         that leader let it go."""
         try:
-            info = ha_wire.decode_code(ha_wire.WITNESS_CODE_PREFIX, code, 'a PegaProx witness code')
+            info = ha_wire.decode_code(ha_wire.WITNESS_CODE_PREFIX, code, 'a Portal Proxmox UI witness code')
         except ha_wire.WireError as e:
             raise WitnessError(str(e))
         paired = self.st.get('paired') or {}
@@ -2122,7 +2122,7 @@ def cmd_health(args):
 
 def parser():
     p = argparse.ArgumentParser(prog='pegaprox-witness',
-                                description='The witness of a PegaProx group: a third vote for '
+                                description='The witness of a Portal Proxmox UI group: a third vote for '
                                             'automatic failover, and nothing else.',
                                 epilog='Firewall the witness port so that only the networks of '
                                        'the members reach it. Where you cannot, name those '

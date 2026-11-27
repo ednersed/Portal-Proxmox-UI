@@ -141,6 +141,9 @@ def test_the_seed_holds_the_cases_it_promises(server_zone):
 
 # --- the routes ------------------------------------------------------------------------------
 
+DROPPED_PATHS = ('/insights/', '/costs/', '/power/', '/chargeback')
+
+
 def _routes(now):
     """(label, method, path) of every read held against the golden file."""
     now = int(now)
@@ -261,9 +264,6 @@ def _first_difference(a, b, path='$'):
 # --- the states of the stored history ---------------------------------------------------------
 
 STATES = ('new', 'legacy', 'half', 'downgrade')
-_ALL_TWINS = {'_cost_stats_cols', '_sizing_stats_cols', '_compute_power_cols'}
-TWINS_RUN = {'new': _ALL_TWINS, 'legacy': set(), 'half': _ALL_TWINS - {'_compute_power_cols'},
-             'downgrade': _ALL_TWINS}
 
 
 def _old_save(snapshot):
@@ -337,17 +337,6 @@ def _write(state, fleet):
     return written
 
 
-def _spy_twins(monkeypatch):
-    """How often the history reports read guests from columns (the *_cols twins)."""
-    from pegaprox.api import costs, insights, power
-    calls = []
-    for mod, name in ((costs, '_cost_stats_cols'), (insights, '_sizing_stats_cols'),
-                      (power, '_compute_power_cols')):
-        real = getattr(mod, name)
-        monkeypatch.setattr(mod, name, lambda *a, _real=real, _name=name, **k: calls.append(_name) or _real(*a, **k))
-    return calls
-
-
 @pytest.mark.parametrize('state', STATES)
 def test_every_history_route_answers_as_recorded(api, seed, server_zone, monkeypatch, state):
     if os.environ.get('PEGAPROX_REGEN_GOLDEN') == '1' and state != 'new':
@@ -358,7 +347,6 @@ def test_every_history_route_answers_as_recorded(api, seed, server_zone, monkeyp
 
     fleet = seedlib.golden_fleet(now)
     written = _write(state, fleet)
-    twins = _spy_twins(monkeypatch)
     seedlib.install(seed.db, api.set_manager, fleet, tenants={
         'default': {'name': 'Default', 'clusters': []},
         'acme': {'name': 'ACME Süd', 'clusters': ['cluster_1', 'cluster_3']},
@@ -368,6 +356,15 @@ def test_every_history_route_answers_as_recorded(api, seed, server_zone, monkeyp
     answers = {'_rows_written': {'status': 0, 'json': written}}
     for label, method, path in _routes(now):
         _cold()
+        # Portal Proxmox UI: insights, costs and power are not served. The golden file is
+        # upstream's; what this fork serves is held against it, and the on-demand snapshot
+        # is taken the way the removed /api/insights/force-snapshot took it.
+        if path.split('?')[0].endswith('/force-snapshot'):
+            from pegaprox.background.metrics import collect_metrics_snapshot, save_metrics_snapshot
+            save_metrics_snapshot(collect_metrics_snapshot())
+            continue
+        if any(part in path for part in DROPPED_PATHS):
+            continue
         resp = root.post(path) if method == 'POST' else root.get(path)
         rec = answers[label] = _record(resp)
         assert rec['status'] in (200, 404), (label, rec)
@@ -386,16 +383,10 @@ def test_every_history_route_answers_as_recorded(api, seed, server_zone, monkeyp
             fh.write(text)
         return
     with open(GOLDEN, encoding='utf-8') as fh:
-        want = fh.read()
+        want = _dump({k: v for k, v in json.loads(fh.read()).items() if k in answers})
     if text != want:
         golden = json.loads(want)
         moved = [label for label in set(golden) | set(answers) if golden.get(label) != answers.get(label)]
         detail = [f'{label}: {_first_difference(golden.get(label), answers.get(label))}' for label in sorted(moved)[:8]]
         pytest.fail(f'{len(moved)} route(s) answer differently from the recording:\n  ' + '\n  '.join(detail)
                     + ('' if moved else '\n  (same values, different bytes: key order or number form)'))
-    # and the column twins did answer some of them: where every row of a window has its
-    # guests in columns the reports read those, a row of the old shape still in a window
-    # sends it the dict way. Half converted, only the hourly windows (every 12th id, so
-    # even ones) are all converted, and those reach back to the rows before #965 that
-    # leave the power model nothing to read from columns.
-    assert set(twins) == TWINS_RUN[state], (state, sorted(set(twins)))

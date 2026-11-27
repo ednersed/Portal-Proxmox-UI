@@ -391,8 +391,9 @@ def test_only_virtiofs0_to_9_and_only_on_a_vm(api, admin):
     for key in ('virtiofs10', 'virtiofs', 'virtiofsx', 'virtiofs01'):
         r = admin.put(CFG, json={key: 'share'})
         assert r.status_code == 400 and 'virtiofs0 to virtiofs9' in r.get_json()['error'], key
+    # Portal Proxmox UI: a container config is refused before any check, containers are gone
     r = admin.put(f'/api/clusters/{CID}/vms/pve1/lxc/101/config', json={'virtiofs0': 'share'})
-    assert r.status_code == 400 and 'container' in r.get_json()['error']
+    assert r.status_code == 404 and r.get_json()['code'] == 'REMOVED'
     # one bad key stops the whole change
     r = admin.put(CFG, json={'cores': 4, 'virtiofs0': 'share', 'virtiofs1': 'share,cache=fast'})
     assert r.status_code == 400

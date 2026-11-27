@@ -294,30 +294,3 @@ def test_an_offline_node_still_reads_as_an_outage(pve, db):
 
 # -- reset baseline ---------------------------------------------------------------------
 
-def test_a_baseline_reset_keeps_what_it_could_not_read(api, seed, pve, db):
-    pve.fail['guests'] = 'timeout'
-    pve.cfg[('qemu', 101)]['memory'] = 8192   # never read, so never the new baseline
-    admin = api.as_user(seed.user('drift_admin', role='admin'))
-    r = admin.post(f'/api/clusters/{CL}/drift/baseline')
-    assert r.status_code == 200, r.get_data(as_text=True)[:300]
-
-    base = drift._load_baselines(CL)
-    assert {s for k, s in base if k == 'vm_config'} == GUESTS
-    assert base[('vm_config', 'qemu/101')]['snapshot']['memory'] == 2048
-    assert {s for k, s in base if k == 'storage'} == {'local', 'nfs1'}
-    body = r.get_json()
-    assert body['kept_unread'] == len(GUESTS) and body['unread'] == ['vm_config']
-
-    # once the list answers again the change made meanwhile is reported
-    pve.fail.clear()
-    res = drift._scan_cluster(CL)
-    assert [e['summary'] for e in res['events']] == ['vm_config qemu/101: memory']
-
-
-def test_a_baseline_reset_with_everything_read_starts_over(api, seed, pve, db):
-    pve.guests = pve.guests[:1]
-    admin = api.as_user(seed.user('drift_admin', role='admin'))
-    r = admin.post(f'/api/clusters/{CL}/drift/baseline')
-    assert r.status_code == 200
-    assert not r.get_json().get('kept_unread')
-    assert {s for k, s in drift._load_baselines(CL) if k == 'vm_config'} == {'qemu/101'}

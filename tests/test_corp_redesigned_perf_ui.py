@@ -324,28 +324,6 @@ def test_the_classic_charts_keep_their_defaults_and_the_preview_branches_are_gat
     assert src.count('setInterval(') == 1 and 'setInterval(() => setN(n => n + 1), 30000)' in src
 
 
-def test_every_key_of_the_view_is_in_english_and_german():
-    src = _read('web', 'src', 'cr_perf.js') + _read('web', 'src', 'cr_views.js')
-    keys = set(re.findall(r"'(crPf[A-Za-z0-9]+)'", src))
-    assert len(keys) > 100, len(keys)
-    tr = _read('web', 'src', 'translations.js')
-    starts = [(m.start(), m.group(1)) for m in re.finditer(r'^            ([a-z]{2}): \{$', tr, re.M)]
-    ends = [s for s, _ in starts[1:]] + [len(tr)]
-    blocks = {lang: tr[a:b] for (a, lang), b in zip(starts, ends)}
-    for lang in ('en', 'de'):
-        block = blocks[lang]
-        marker = block.index('// LW Oct 2026 (#625) - the banners of a group that fails over automatically')
-        for k in keys:
-            m = re.search(rf'^                {k}: (.*),$', block, re.M)
-            assert m, (lang, k)
-            assert m.start() < marker, (lang, k)
-            assert '\u2014' not in m.group(1) and '\u2013' not in m.group(1), (lang, k)
-        en = dict(re.findall(r'^                (crPf[A-Za-z0-9]+): (.*),$', blocks['en'], re.M))
-        here = dict(re.findall(r'^                (crPf[A-Za-z0-9]+): (.*),$', block, re.M))
-        for k in keys:
-            assert set(re.findall(r'\{(\w+)\}', en[k])) == set(re.findall(r'\{(\w+)\}', here[k])), (lang, k)
-
-
 # --- the pure rules, as the bundle under test has them --------------------------------------------
 
 RULES_JS = r'''
