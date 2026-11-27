@@ -52,7 +52,7 @@ gevent-websocket>=0.10.0
 
 # === Two-Factor Auth ===
 pyotp>=2.9.0
-qrcode[pil]>=7.4.0
+qrcode[pil]>=8.2
 # MK Oct 2026 - 13.0 closes a heap overflow in the FlashPix decoder (#1160) but needs Python
 # 3.11, and one line pip cannot satisfy fails the whole `pip install -r`. 3.10 stays on 12.x,
 # which has no fix; that decoder only loads when olefile is importable, and nothing here
