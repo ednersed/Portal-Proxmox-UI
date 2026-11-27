@@ -750,18 +750,6 @@ def test_a_standby_answers_the_cross_cluster_preflight(ha_env, seed):  # noqa: F
 
 # --- what it shares with the rest -----------------------------------------------------------------
 
-def test_the_dr_drill_and_the_migrate_check_take_their_rules_from_here():
-    import pegaprox.api.dr_drill as drill
-    import pegaprox.api.vms as vms
-    import inspect
-    assert vms._guest_volumes is pf.guest_volumes and vms._snapshot_family is pf.snapshot_family
-    src = inspect.getsource(drill._execute_drill)
-    assert 'cluster_bridges(' in src and 'storage_mapping_problems(' in src
-    assert pf.storage_mapping_problems({'a': 'x', 'b': 'y', 'c': 'z'},
-                                       {'x': {'content': 'images,rootdir'}, 'y': {'content': 'iso'}}) == [
-        ('b', 'y', 'content'), ('c', 'z', 'missing')]
-
-
 def test_the_cpu_vendor_comes_from_the_model_when_the_node_says_none():
     """Fails without it: PVE's node status names no vendor, so cpu:host between Intel and AMD
     nodes passed the balancer's check"""

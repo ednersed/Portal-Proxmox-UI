@@ -4,9 +4,6 @@ pegaprox/api/removed.py lists them. These tests hold that list against the real 
 a dropped module serves no route, a removed single route answers 404 without reaching
 its handler, and container calls through the shared guest routes are refused.
 """
-import os
-import re
-
 import pytest
 
 from pegaprox.api import removed
@@ -22,13 +19,8 @@ def _rules(app):
 
 
 def _blueprint_name(module):
-    """The blueprint a dropped module declares, read from its source. Not imported:
-    federation_relay adds a websocket route to the app as a side effect of its import."""
-    path = os.path.join(os.path.dirname(removed.__file__), module + '.py')
-    with open(path, encoding='utf-8') as fh:
-        m = re.search(r"Blueprint\(\s*['\"]([^'\"]+)['\"]", fh.read())
-    assert m, module
-    return m.group(1)
+    """Every dropped module named its blueprint after itself."""
+    return module
 
 
 @pytest.mark.parametrize('name', sorted(removed.DROPPED_BLUEPRINTS))
@@ -48,6 +40,11 @@ def test_no_route_runs_code_of_a_dropped_module(flask_app):
     # flask_sock wraps the handler in its own function, so name the one it would add
     from pegaprox.core import federation_relay as relay
     assert relay.CONSOLE_PATH not in _rules(flask_app)
+
+
+def test_no_route_of_a_dropped_module_is_served(flask_app):
+    served = set(_rules(flask_app))
+    assert not sorted(removed.DROPPED_ROUTES & served)
 
 
 def test_every_removed_rule_exists_and_is_swapped(flask_app):

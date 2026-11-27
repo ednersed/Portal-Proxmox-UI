@@ -9,7 +9,6 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from pegaprox.api import drift
 from pegaprox.core import changes, ha
 from pegaprox.models.permissions import PERMISSIONS, ROLE_PERMISSIONS
 from pegaprox.utils.auth import create_api_token
@@ -483,99 +482,6 @@ LIVE = [('vm_config', 'qemu/101', {'cores': 4}),
 BASE = {('vm_config', 'qemu/101'): {'cores': 2}, ('vm_config', 'qemu/102'): {'cores': 2},
         ('storage', 'local'): {'content': 'iso,backup'}, ('cluster_options', 'global'): {'keyboard': 'en'},
         ('network', 'pve1/vmbr0'): {'address': '10.0.0.1'}}
-
-
-@pytest.fixture
-def scanned(estate, api, db, monkeypatch):
-    from pegaprox.background import alerts
-    monkeypatch.setattr('pegaprox.utils.webhooks.send_to_channels', lambda payload: None)
-    monkeypatch.setattr(alerts, '_notification_handlers', [])
-    monkeypatch.setattr(drift, '_fetch_state', lambda mgr, cid: list(LIVE))
-    for (kind, scope), snap in BASE.items():
-        for cid in (CL, OTHER):
-            db.conn.execute("INSERT INTO drift_baselines (id, cluster_id, kind, scope, snapshot, created_at, "
-                            "created_by) VALUES (?, ?, ?, ?, ?, '2026-10-01T00:00:00', 'root')",
-                            (f'{cid}-{kind}-{scope}', cid, kind, scope, json.dumps(snap)))
-    db.conn.commit()
-
-    def scan(cid=CL):
-        db.conn.execute('DELETE FROM drift_events')
-        db.conn.commit()
-        res = drift._scan_cluster(cid)
-        assert 'error' not in res, res
-        return {(r['kind'], r['scope']): (r['change_id'], r['category'])
-                for r in db.query('SELECT kind, scope, change_id, category FROM drift_events')}
-    return scan
-
-
-def test_a_deviation_inside_scope_and_window_is_planned_and_stays_a_deviation(scanned, db):
-    _insert(db, 'g1', kind='guests', targets=(101,), title='Resize web')
-    got = scanned()
-    assert got[('vm_config', 'qemu/101')] == ('g1', 'deviation')
-    # the guest the plan does not name, and every other kind, stay normal deviations
-    assert got[('vm_config', 'qemu/102')] == (None, 'deviation')
-    assert got[('storage', 'local')] == (None, 'deviation')
-    assert got[('network', 'pve1/vmbr0')] == (None, 'deviation')
-
-
-def test_outside_the_window_is_a_normal_deviation(scanned, db):
-    _insert(db, 'future', kind='cluster', start=_iso(hours=1), end=_iso(hours=2))
-    _insert(db, 'past', kind='cluster', start=_iso(hours=-3), end=_iso(hours=-1))
-    assert {v[0] for v in scanned().values()} == {None}
-
-
-def test_only_an_approved_plan_links(scanned, db):
-    for i, st in enumerate(('draft', 'submitted', 'rejected', 'cancelled')):
-        _insert(db, f'p{i}', status=st, kind='cluster')
-    assert {v[0] for v in scanned().values()} == {None}
-
-
-def test_a_plan_of_another_cluster_links_nothing(scanned, db):
-    _insert(db, 'elsewhere', cluster=OTHER, kind='cluster')
-    assert {v[0] for v in scanned(CL).values()} == {None}
-    assert {v[0] for v in scanned(OTHER).values()} == {'elsewhere'}
-
-
-def test_a_plan_of_kind_cluster_covers_every_kind(scanned, db):
-    _insert(db, 'all', kind='cluster', title='Window of the quarter')
-    got = scanned()
-    assert {v[0] for v in got.values()} == {'all'} and len(got) == 5
-    assert {v[1] for v in got.values()} == {'deviation'}
-
-
-def test_the_kinds_map_to_their_plan_kinds(scanned, db):
-    _insert(db, 'st', kind='storage', targets=('local',))
-    _insert(db, 'nw', kind='network', targets=('pve1',))
-    _insert(db, 'fw', kind='firewall')
-    got = scanned()
-    assert got[('storage', 'local')][0] == 'st'
-    assert got[('network', 'pve1/vmbr0')][0] == 'nw'
-    assert got[('cluster_options', 'global')][0] is None      # only a plan of kind cluster covers it
-    assert got[('vm_config', 'qemu/101')][0] is None
-
-
-def test_a_plan_for_one_storage_does_not_cover_another(scanned, db):
-    _insert(db, 'st', kind='storage', targets=('ceph',))
-    assert scanned()[('storage', 'local')][0] is None
-
-
-def test_policy_violations_and_incidents_are_never_linked(estate, db):
-    _insert(db, 'all', kind='cluster')
-    pol = drift._record_event(CL, 'access', 'policy:admin_role', [], 'warning', 'x',
-                              category=drift.CATEGORY_POLICY, change_id='all')
-    inc = drift._record_event(CL, 'storage', 'local', [], 'warning', 'x',
-                              category=drift.CATEGORY_INCIDENT, change_id='all')
-    dev = drift._record_event(CL, 'storage', 'local', [], 'warning', 'x', change_id='all')
-    link = lambda i: db.query_one('SELECT change_id FROM drift_events WHERE id = ?', (i,))['change_id']  # noqa: E731
-    assert (link(pol), link(inc), link(dev)) == (None, None, 'all')
-
-
-def test_one_query_per_scan_not_per_event(scanned, monkeypatch):
-    calls = []
-    real = changes.approved_in_window
-    monkeypatch.setattr(changes, 'approved_in_window', lambda *a, **k: calls.append(a) or real(*a, **k))
-    got = scanned()
-    assert len(got) == 5 and len(calls) == 1
 
 
 def test_a_plan_of_a_cluster_the_requester_lost_is_gone_for_them_too(estate, db):

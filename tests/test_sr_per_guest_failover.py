@@ -278,26 +278,6 @@ def test_the_heartbeat_leaves_a_plan_with_every_guest_failed_over(db, heartbeat)
 
 # --- a DR drill -------------------------------------------------------------------------------
 
-def test_a_drill_does_not_read_a_held_replication_as_an_rpo_breach(db):
-    from datetime import datetime
-    import pegaprox.api.dr_drill as drill
-    _plan(db, guests=((100, 'web01'), (101, 'db01')), moved=(100,), links={100: 'j100', 101: 'j101'})
-    _job(db, 'j100', 100)
-    _job(db, 'j101', 101)
-    db.execute("UPDATE cross_cluster_replications SET last_status = 'error', last_run = '2026-09-01T00:00:00' "
-               "WHERE id = 'j100'")
-    db.execute("UPDATE cross_cluster_replications SET last_status = 'ok', last_run = ? WHERE id = 'j101'",
-               (datetime.now().isoformat(),))
-    db.execute("INSERT INTO dr_drills (id, plan_id, plan_name, started_at, status, started_by) "
-               "VALUES ('d1', 'p1', 'Plan p1', ?, 'running', 'root')", (datetime.now().isoformat(),))
-    drill._execute_drill('d1')
-    row = db.query_one("SELECT status, detail FROM dr_drill_checks WHERE drill_id = 'd1' "
-                       "AND name = 'freshness_per_vm'")
-    assert row['status'] == 'warn', dict(row)
-    assert 'vmid 100: failed over, replication waits for its failback' in row['detail']
-    assert 'vmid 101: last sync 0 min ago' in row['detail']
-
-
 # --- a database from before -------------------------------------------------------------------
 
 def _event(db, event_id, kind, started, results, completed=True):

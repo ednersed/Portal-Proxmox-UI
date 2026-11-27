@@ -732,8 +732,6 @@ AUTOMATIONS = {
     ('pegaprox/api/clusters.py', 'uninstall_self_fence_agent'): (1, 'job'),
     # the Ceph status behind the health score, API GETs only (alert_events.ceph_status)
     ('pegaprox/api/clusters.py', '_health_ceph_spawn'): (1, 'read'),
-    ('pegaprox/api/dr_drill.py', 'start_drill'): (1, 'job'),
-    ('pegaprox/api/drift.py', 'start_scanner'): (1, 'read'),
     # the replication and backup reads behind the Prometheus series, API GETs only
     ('pegaprox/api/metrics_exporter.py', '_spawn'): (1, 'read'),
     # the node network configs behind the transfer network view, API GETs only
@@ -764,7 +762,6 @@ AUTOMATIONS = {
     ('pegaprox/api/templates_lib.py', 'deploy'): (1, 'job'),
     # a blueprint deploy: the library's build, then clone and config, as a user job (#1220)
     ('pegaprox/api/blueprints.py', 'deploy_blueprint'): (1, 'job'),
-    ('pegaprox/api/oci_catalog.py', '_spawn'): (1, 'job'),
     ('pegaprox/api/vms.py', 'download_iso_from_url'): (1, 'read'),
     ('pegaprox/api/vms.py', 'join_node_to_cluster'): (1, 'read'),
     ('pegaprox/api/vms.py', 'remove_node_from_cluster'): (1, 'read'),

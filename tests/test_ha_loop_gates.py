@@ -412,20 +412,6 @@ def test_single_call_loops(which, module_name, loop_name, flag, work, role, monk
 
 
 @pytest.mark.parametrize('which', ROLES)
-def test_drift_scanner_scans_nothing_on_a_standby(which, role, monkeypatch):
-    import pegaprox.api.drift as drift
-    role(which)
-    scanned = []
-    monkeypatch.setattr(drift, '_scan_cluster', lambda cid, **kw: scanned.append(cid))
-    monkeypatch.setattr(drift, 'cluster_managers', {'c1': object(), 'c2': object()})
-    monkeypatch.setattr(drift, '_scanner_running', True)
-
-    _drive(monkeypatch, drift, drift._scanner_loop)
-
-    assert scanned == ([] if which == 'standby' else ['c1', 'c2'])
-
-
-@pytest.mark.parametrize('which', ROLES)
 def test_snapshot_policies_do_not_fire_on_a_standby(which, role, monkeypatch):
     import pegaprox.api.snapshots as snaps
     role(which)

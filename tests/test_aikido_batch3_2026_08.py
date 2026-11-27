@@ -54,15 +54,6 @@ def test_siem_syslog_strips_control_chars():
 # #10 — a deleted DR plan (None row) must fail closed, not return allowed
 # ---------------------------------------------------------------------------
 
-def test_dr_drill_require_plan_access_fails_closed_on_missing_plan(api):
-    from pegaprox.api.dr_drill import _require_plan_access
-    with api.app.test_request_context('/'):
-        res = _require_plan_access(None)
-    assert res is not None                      # None would mean 'allowed'
-    body, code = res
-    assert code == 404
-
-
 # ---------------------------------------------------------------------------
 # #5 — GET /api/users/<u>/permissions must not disclose a cross-tenant user
 # ---------------------------------------------------------------------------

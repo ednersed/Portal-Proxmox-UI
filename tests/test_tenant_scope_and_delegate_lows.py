@@ -27,7 +27,6 @@ from unittest.mock import MagicMock
 
 import pytest
 
-import pegaprox.api.costs as costs
 import pegaprox.api.users as usersapi
 import pegaprox.globals as ppglobals
 import pegaprox.utils.rbac as rbac
@@ -339,30 +338,6 @@ def test_a_plain_jwks_answer_still_reports_its_keys(api, seed, monkeypatch):
 
 
 # --- the chargeback lists only the guests the caller may see -------------------------------
-
-@pytest.fixture
-def billed(api, seed, monkeypatch):
-    seed.db.execute('''INSERT INTO clusters (id, name, host, user, pass_encrypted)
-                       VALUES (?, ?, '10.0.0.1', 'root@pam', 'x')''', (CL, CL))
-    seed.tenant('t', [CL])
-    rbac.invalidate_tenants_cache()
-    mgr = api.make_fake_manager(CL, get_vm_resources=[
-        {'vmid': 100, 'name': 'mine', 'node': 'n1', 'type': 'qemu', 'maxdisk': 0},
-        {'vmid': 200, 'name': 'theirs', 'node': 'n1', 'type': 'qemu', 'maxdisk': 0}])
-    mgr.config.name = CL
-    api.set_manager(CL, mgr)
-    vm = {'cpu': 10, 'mem': 10, 'maxmem': 1024 ** 3, 'maxcpu': 1, 'r': 1, 't': 'qemu'}
-    monkeypatch.setattr(costs, '_load_history',
-                        lambda cid, days=30: [(time.time(), {'vms': {'100': vm, '200': vm}})])
-    _membership(CL, {100: ('qemu', 'p1'), 200: ('qemu', 'p2')})
-    return seed
-
-
-def _billed_vms(client):
-    r = client.get('/api/tenants/t/chargeback')
-    assert r.status_code == 200, r.get_json()
-    return {str(row['vmid']) for row in r.get_json()['rows']}, r.get_json()
-
 
 # --- an unreadable tenant table is no "no range" -------------------------------------------
 

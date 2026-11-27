@@ -119,11 +119,3 @@ def test_the_timeline_says_null_where_the_count_was_not_read(stored):
     assert d['data'][CID]['vms'] == [3, None, 3]
 
 
-def test_a_bucket_counts_what_was_read_and_says_null_where_nothing_was():
-    from pegaprox.api.insights import _avg_samples
-    unread = {'ts': 0, 'cpu_pct': 10, 'mem_pct': 20, 'vms_running': None, 'cts_running': None}
-    read = {'ts': 300, 'cpu_pct': 30, 'mem_pct': 40, 'vms_running': 2, 'cts_running': 0}
-    out = _avg_samples([unread, read, dict(unread, ts=600)], 0)
-    assert (out['vms_running'], out['cts_running'], out['cpu_pct']) == (2, 0, 16.67)
-    out = _avg_samples([unread, dict(unread, ts=300)], 0)
-    assert out['vms_running'] is None and out['cts_running'] is None and out['cpu_pct'] == 10

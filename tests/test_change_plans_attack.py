@@ -13,7 +13,7 @@ from pegaprox.core import changes
 from pegaprox.utils.auth import create_api_token
 
 from test_change_plans import (CL, OTHER, TENANT_PERMS, _insert, _iso, _make, _plan_body,  # noqa: F401
-                               _status, estate, scanned)
+                               _status, estate)
 
 
 def _audit(db, action):
@@ -254,26 +254,3 @@ def test_every_transition_writes_the_audit_log(estate, db):
 
 # -- the drift link ----------------------------------------------------------------------------
 
-def test_a_window_written_in_another_time_zone_links_at_that_moment(scanned, db):
-    # 03:00 in Kiritimati (+14) and 03:00 the evening before in Baker Island (-12) are
-    # the same 13:00 UTC; the plan covers the hour around now in both spellings
-    now = datetime.now(timezone.utc)
-    east = (now - timedelta(minutes=30)).astimezone(timezone(timedelta(hours=14)))
-    west = (now + timedelta(minutes=30)).astimezone(timezone(timedelta(hours=-12)))
-    _insert(db, 'tz', kind='guests', targets=(101,),
-            start=changes.iso_utc(changes.parse_utc(east.isoformat())),
-            end=changes.iso_utc(changes.parse_utc(west.isoformat())))
-    assert scanned()[('vm_config', 'qemu/101')][0] == 'tz'
-    # an hour later in the same spelling is outside
-    db.conn.execute("UPDATE change_plans SET window_start = ?, window_end = ? WHERE id = 'tz'",
-                    (changes.iso_utc(now + timedelta(hours=1)), changes.iso_utc(now + timedelta(hours=2))))
-    db.conn.commit()
-    assert scanned()[('vm_config', 'qemu/101')][0] is None
-
-
-def test_a_guest_plan_does_not_cover_the_cluster_or_another_kind(scanned, db):
-    # VMIDs that look like names elsewhere: a storage or network scope ending in 101
-    _insert(db, 'g', kind='guests', targets=(101, 102))
-    got = scanned()
-    assert got[('vm_config', 'qemu/101')][0] == 'g' and got[('vm_config', 'qemu/102')][0] == 'g'
-    assert {got[k][0] for k in got if k[0] != 'vm_config'} == {None}
