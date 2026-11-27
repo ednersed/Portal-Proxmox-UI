@@ -536,8 +536,9 @@
                         // LW May 2026 — persist air-gap flag for the next page
                         // load so the boot script knows to skip CDN/font fetches.
                         try {
-                            if (d.air_gap_mode) localStorage.setItem('pegaprox-air-gap', '1');
-                            else localStorage.removeItem('pegaprox-air-gap');
+                            // Portal Proxmox UI: assets are always local, so the lazy loaders
+                            // never reach for a CDN, whatever the air-gap setting says
+                            localStorage.setItem('pegaprox-air-gap', '1');
                         } catch (_) {}
                         if (d.authenticated) {
                             // NS: portal_only users must not access main dashboard

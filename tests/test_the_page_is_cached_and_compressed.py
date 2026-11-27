@@ -363,11 +363,11 @@ def test_the_security_headers_stay_on_the_page_and_its_304(fetch, page):
     assert again.status_code == 304
     for r in (first, again):
         assert r.headers['X-Content-Type-Options'] == 'nosniff'
-        assert r.headers['X-Frame-Options'] == 'SAMEORIGIN'
+        assert r.headers['X-Frame-Options'] == 'DENY'
         assert r.headers['Referrer-Policy'] == 'strict-origin-when-cross-origin'
         assert 'geolocation=()' in r.headers['Permissions-Policy']
         csp = r.headers['Content-Security-Policy']
-        assert "default-src 'self'" in csp and "frame-ancestors 'self'" in csp
+        assert "default-src 'self'" in csp and "frame-ancestors 'none'" in csp
         assert 'sandbox' not in csp
 
 

@@ -420,30 +420,25 @@ def create_app():
     @app.after_request
     def add_security_headers(response):
         response.headers['X-Content-Type-Options'] = 'nosniff'
-        # NS May 2026 (#381) — relaxed from DENY to SAMEORIGIN so plugins
-        # can ship a frontend UI that the dashboard embeds in an iframe tab.
-        # Cross-origin clickjacking remains prevented; same-origin embedding
-        # is the documented plugin-frontend contract.
-        response.headers['X-Frame-Options'] = 'SAMEORIGIN'
+        # Portal Proxmox UI: no plugins, so nothing embeds a page of this origin: DENY
+        response.headers['X-Frame-Options'] = 'DENY'
         response.headers['X-XSS-Protection'] = '1; mode=block'
         response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
         response.headers['Permissions-Policy'] = 'geolocation=(), microphone=(), camera=()'
 
-        # MK: Mar 2026 - tightened CSP, removed dead tailwindcss CDN ref (#118)
-        # NS May 2026 (#381) — frame-ancestors 'self' instead of 'none' to
-        # match the X-Frame-Options switch above. This is the modern equivalent.
+        # Portal Proxmox UI: every script, style and font is served from /static, so the
+        # CSP names no other origin. 'unsafe-eval' stays out: Babel runs at build time
+        # (web/Dev/build.sh). ws:/wss: stay open for the VNC/terminal sockets, which may use
+        # a port of their own. frame-ancestors 'none' goes with X-Frame-Options DENY.
         csp = (
             "default-src 'self'; "
-            # NS Jul 2026 (CodeAnt config) — 'unsafe-eval' dropped: Babel is pre-compiled at build
-            # time (web/Dev/build.sh) and never runs in the browser, so nothing needs eval().
-            "script-src 'self' 'unsafe-inline' "
-                "https://cdn.jsdelivr.net; "
-            "style-src 'self' 'unsafe-inline' "
-                "https://fonts.googleapis.com https://cdn.jsdelivr.net; "
-            "font-src 'self' data: https://fonts.gstatic.com https://fonts.googleapis.com; "
+            "script-src 'self' 'unsafe-inline'; "
+            "style-src 'self' 'unsafe-inline'; "
+            "font-src 'self' data:; "
             "img-src 'self' data: blob:; "
-            "connect-src 'self' wss: ws: https://cdn.jsdelivr.net; "
-            "frame-ancestors 'self'; "
+            "connect-src 'self' wss: ws:; "
+            "object-src 'none'; "
+            "frame-ancestors 'none'; "
             "base-uri 'self'; "
             "form-action 'self'"
         )
@@ -1166,68 +1161,12 @@ def download_static_files():
         print("  Run: npx tailwindcss -i input.css -o static/css/tailwind.min.css --minify")
         failed += 1
 
-    # LW: Mar 2026 - download Google Fonts for offline (#118)
-    print("\nDownloading Google Fonts for offline use...")
-    os.makedirs('static/fonts', exist_ok=True)
-
-    _gfonts = {
-        'plus-jakarta-sans': {
-            'family': 'Plus Jakarta Sans',
-            'weights': {
-                '400': 'https://fonts.gstatic.com/s/plusjakartasans/v8/LDIbaomQNQcsA88c7O9yZ4KMCoOg4IA6-91aHEjcWuA_KU7NShXUEKi4Rw.woff2',
-                '500': 'https://fonts.gstatic.com/s/plusjakartasans/v8/LDIbaomQNQcsA88c7O9yZ4KMCoOg4IA6-91aHEjcWuA_AU7NShXUEKi4Rw.woff2',
-                '600': 'https://fonts.gstatic.com/s/plusjakartasans/v8/LDIbaomQNQcsA88c7O9yZ4KMCoOg4IA6-91aHEjcWuA_zUnNShXUEKi4Rw.woff2',
-                '700': 'https://fonts.gstatic.com/s/plusjakartasans/v8/LDIbaomQNQcsA88c7O9yZ4KMCoOg4IA6-91aHEjcWuA_9EnNShXUEKi4Rw.woff2',
-                '800': 'https://fonts.gstatic.com/s/plusjakartasans/v8/LDIbaomQNQcsA88c7O9yZ4KMCoOg4IA6-91aHEjcWuA_KUnNShXUEKi4Rw.woff2',
-            }
-        },
-        'jetbrains-mono': {
-            'family': 'JetBrains Mono',
-            'weights': {
-                '400': 'https://fonts.gstatic.com/s/jetbrainsmono/v18/tDbY2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKxjPVmUsaaDhw.woff2',
-                '500': 'https://fonts.gstatic.com/s/jetbrainsmono/v18/tDbY2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8-axjPVmUsaaDhw.woff2',
-                '600': 'https://fonts.gstatic.com/s/jetbrainsmono/v18/tDbY2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8FapjPVmUsaaDhw.woff2',
-                '700': 'https://fonts.gstatic.com/s/jetbrainsmono/v18/tDbY2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8LapjPVmUsaaDhw.woff2',
-            }
-        }
-    }
-
-    font_css = "/* LW: Mar 2026 - local Google Fonts for offline mode (#118) */\n"
-    for font_id, font_info in _gfonts.items():
-        for weight, url in font_info['weights'].items():
-            fname = f"{font_id}-{weight}.woff2"
-            dest = f"static/fonts/{fname}"
-            print(f"  {fname}...", end=' ')
-            try:
-                req = urllib.request.Request(url, headers={
-                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-                })
-                with urllib.request.urlopen(req, timeout=30, context=ctx) as response:
-                    data = response.read()
-                with open(dest, 'wb') as f:
-                    f.write(data)
-                print(f"OK ({len(data):,} bytes)")
-                success += 1
-            except Exception as e:
-                print(f"FAILED: {e}")
-                failed += 1
-
-            font_css += f"""@font-face {{
-  font-family: '{font_info['family']}';
-  font-style: normal;
-  font-weight: {weight};
-  font-display: swap;
-  src: url('/static/fonts/{fname}') format('woff2');
-}}
-"""
-
-    try:
-        with open('static/css/fonts.css', 'w') as f:
-            f.write(font_css)
-        print("  fonts.css... OK")
-        success += 1
-    except Exception as e:
-        print(f"  fonts.css... FAILED: {e}")
+    # Portal Proxmox UI: the fonts (Manrope, JetBrains Mono; Latin and Cyrillic) are part of
+    # the repository, static/fonts and static/css/fonts.css. Nothing to download.
+    if os.path.exists('static/css/fonts.css'):
+        print("\n  fonts are bundled (static/fonts), skipping")
+    else:
+        print("\n  WARNING: static/css/fonts.css missing!")
         failed += 1
 
     # Download noVNC for offline VNC console

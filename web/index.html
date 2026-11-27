@@ -197,84 +197,70 @@
         // always try /static first; CDN only fires if local 404s AND the
         // air-gap flag isn't set. The flag is persisted to localStorage by
         // the auth-check handler in contexts.js.
-        var _isAirGapped = function() {
-            // NS Jul 2026 (offline): also honour a SESSION-only auto-latch set when
-            // the browser turns out to have no internet (navigator.onLine lies on
-            // isolated LANs). The backend still injects the persisted flag when
-            // air_gap_mode is enabled; this window flag catches "no internet but
-            // air-gap not enabled" so lazy modal loaders skip dead CDN fallbacks.
-            try { if (window.__pegaproxAirGap === true) return true; } catch (_) {}
-            try { return localStorage.getItem('pegaprox-air-gap') === '1'; }
-            catch (_) { return false; }
-        };
+        // Portal Proxmox UI: always local, never a CDN (see loadScriptWithFallback)
+        var _isAirGapped = function() { return true; };
+        try { window.__pegaproxAirGap = true; } catch (_) {}
+        // the lazy loaders in web/src read this flag: with it set they never try a CDN
+        try { localStorage.setItem('pegaprox-air-gap', '1'); } catch (_) {}
+        // Portal Proxmox UI: every library ships in /static and the CSP allows no other
+        // origin, so there is no CDN fallback. The cdnUrl argument is kept for the call sites.
         function loadScriptWithFallback(cdnUrl, localUrl, integrityKey) {
             return new Promise(function(resolve) {
                 var local = document.createElement('script');
                 local.src = localUrl;
                 local.onload = resolve;
                 local.onerror = function() {
-                    if (_isAirGapped()) {
-                        console.error('[air-gap] local asset missing, refusing CDN fetch:', localUrl);
-                        resolve();
-                        return;
-                    }
-                    console.warn('Local asset missing, falling back to CDN:', cdnUrl);
-                    var cdn = document.createElement('script');
-                    cdn.src = cdnUrl;
-                    if (integrityKey && SRI_HASHES[integrityKey]) {
-                        cdn.integrity = SRI_HASHES[integrityKey];
-                        cdn.crossOrigin = 'anonymous';
-                    }
-                    cdn.onload = resolve;
-                    cdn.onerror = function() {
-                        console.error('Both local and CDN failed for', localUrl);
-                        resolve();
-                    };
-                    document.head.appendChild(cdn);
+                    console.error('Local asset missing:', localUrl);
+                    resolve();
                 };
                 document.head.appendChild(local);
             });
         }
         
-        // Load in sequence - JSX pre-compiled, Babel loads but skips
-        // Edit web/src/*.js, then run web/Dev/build.sh
+        // Load in sequence
         loadScriptWithFallback(
-            'https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js',
+            null,
             '/static/js/react.production.min.js',
             'react@18.3.1'
         ).then(function() {
             return loadScriptWithFallback(
-                'https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js',
+                null,
                 '/static/js/react-dom.production.min.js',
                 'react-dom@18.3.1'
             );
         }).then(function() {
             return loadScriptWithFallback(
-                'https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js',
+                null,
+                '/static/js/babel.min.js',
+                'babel@7.29.2'
+            );
+        }).then(function() {
+            return loadScriptWithFallback(
+                null,
                 '/static/js/chart.umd.min.js',
                 'chart.js@4.5.1'
             );
         }).then(function() {
             return loadScriptWithFallback(
-                'https://cdn.jsdelivr.net/npm/marked@15.0.7/marked.min.js',
+                null,
                 '/static/js/marked.min.js',
                 'marked@15.0.7'
             );
         }).then(function() {
             return loadScriptWithFallback(
-                'https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js',
+                null,
                 '/static/js/purify.min.js',
                 'dompurify@3.2.4'
             );
         }).then(function() {
             return loadScriptWithFallback(
-                'https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js',
+                null,
                 '/static/js/jspdf.umd.min.js',
                 'jspdf@2.5.2'
             );
         }).then(function() {
             return loadScriptWithFallback(
-                'https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js',
+                null,
                 '/static/js/jspdf.plugin.autotable.min.js',
                 'jspdf-autotable@3.8.4'
             );
@@ -573,7 +559,7 @@
         }
     </style>
     
-    <!-- noVNC - lazy loaded when needed (local-first, CDN fallback skipped on air-gap) -->
+    <!-- noVNC - lazy loaded when needed, from /static only -->
     <script>
         window.loadNoVNC = function() {
             return new Promise((resolve, reject) => {
@@ -582,16 +568,8 @@
                 script.type = 'module';
                 script.src = '/static/js/rfb.js';
                 script.onerror = function() {
-                    if (_isAirGapped && _isAirGapped()) {
-                        console.error('[air-gap] /static/js/rfb.js missing; not falling back to CDN');
-                        resolve();
-                        return;
-                    }
-                    this.src = 'https://cdn.jsdelivr.net/npm/@novnc/novnc@1.4.0/core/rfb.js';
-                    if (SRI_HASHES['novnc@1.4.0']) {
-                        this.integrity = SRI_HASHES['novnc@1.4.0'];
-                        this.crossOrigin = 'anonymous';
-                    }
+                    console.error('/static/js/rfb.js missing');
+                    resolve();
                 };
                 script.onload = resolve;
                 document.head.appendChild(script);
@@ -602,7 +580,7 @@
     <!-- Fonts -->
     <style>
         :root {
-            --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            --font-sans: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
             --font-mono: 'JetBrains Mono', 'SF Mono', 'Fira Code', 'Fira Mono', 'Roboto Mono', monospace;
             /* MK: Mar 2026 - RGB channel defaults for Tailwind opacity modifiers (#118) */
             --color-primary-rgb: 229, 112, 0;
@@ -618,34 +596,8 @@
             --color-info-rgb: 88, 166, 255;
         }
     </style>
-    <!-- LW May 2026 — Google Fonts only attempted when localStorage flag isn't
-         set to air-gap. We persist that flag the moment Settings → Air-gap
-         toggles, so subsequent loads stay 100% local. system-ui fallback in
-         --font-sans handles missing fonts gracefully. -->
-    <script>
-        (function() {
-            try {
-                if (localStorage.getItem('pegaprox-air-gap') === '1') return;
-            } catch (_) {}
-            var fontHref = 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap';
-            var l = document.createElement('link');
-            l.rel = 'stylesheet';
-            l.href = fontHref;
-            l.media = 'print';
-            // NS Jul 2026 (offline): Google Fonts is the one external-only asset (no
-            // bundled woff2). If it fails or hasn't loaded within 3s, assume there's
-            // no internet and latch a SESSION-only air-gap flag so every later lazy
-            // modal loader (xterm/noVNC/html2canvas) skips its CDN fallback and uses
-            // the bundled local asset instead of hanging ~30s on a dead connect. Not
-            // persisted → a reload with internet back re-evaluates. Harmless if wrong:
-            // the CDN branch is only a fallback, locals are always present.
-            var _latchOffline = function() { try { window.__pegaproxAirGap = true; } catch (_) {} };
-            l.onload = function() { this.media = 'all'; };
-            l.onerror = function() { this.remove(); _latchOffline(); };
-            setTimeout(function() { if (l.media !== 'all') _latchOffline(); }, 3000);
-            document.head.appendChild(l);
-        })();
-    </script>
+    <!-- Portal Proxmox UI: fonts are bundled (static/fonts), Latin and Cyrillic -->
+    <link rel="stylesheet" href="/static/css/fonts.css">
     
     <script>
         // ============================================
@@ -1151,7 +1103,7 @@
             theme: {
                 extend: {
                     fontFamily: {
-                        sans: ['Plus Jakarta Sans', 'sans-serif'],
+                        sans: ['Manrope', 'sans-serif'],
                         mono: ['JetBrains Mono', 'monospace'],
                     },
                     colors: {
@@ -3559,7 +3511,7 @@
         .cloud-cluster-card { display:flex; flex-direction:column; gap:var(--space-xs); }
         .cloud-cluster-head { display:flex; align-items:center; justify-content:space-between; gap:var(--space-sm); }
         .cloud-cluster-name { font-weight:600; color:var(--color-text); }
-        .cloud-cluster-host { font-size:0.8rem; color:var(--cloud-text-muted); font-family:ui-monospace,monospace; }
+        .cloud-cluster-host { font-size:0.8rem; color:var(--cloud-text-muted); font-family:var(--font-mono); }
         .cloud-cluster-meta { font-size:0.78rem; color:var(--cloud-text-secondary); }
         .cloud-table-card { padding:0; overflow:hidden; }
         .cloud-table { width:100%; border-collapse:collapse; font-size:0.85rem; }
@@ -3571,7 +3523,7 @@
         .cloud-table-name { display:inline-flex; align-items:center; gap:var(--space-sm); font-weight:500; }
         .cloud-table-name-icon { color:var(--cloud-text-secondary); display:inline-flex; }
         .cloud-table-name-icon svg { width:16px; height:16px; }
-        .cloud-table-mono { font-family:ui-monospace,monospace; color:var(--cloud-text-secondary); }
+        .cloud-table-mono { font-family:var(--font-mono); color:var(--cloud-text-secondary); }
         .cloud-table-note { padding:var(--space-sm) var(--space-md); font-size:0.78rem; color:var(--cloud-text-muted); border-top:1px solid var(--cloud-divider); }
         .cloud-cell-meter { display:flex; align-items:center; gap:var(--space-sm); min-width:120px; }
         .cloud-cell-meter .cloud-meter { flex:1 1 auto; }
@@ -3767,7 +3719,7 @@
         .cloud-task-dot { width:8px; height:8px; border-radius:50%; flex:0 0 auto; }
         .cloud-task-dot.is-run { background:#38bdf8; } .cloud-task-dot.is-ok { background:#2dd4a7; } .cloud-task-dot.is-err { background:#f87171; }
         .cloud-task-type { font-weight:600; color:var(--color-text); min-width:96px; }
-        .cloud-task-target { color:var(--cloud-text-secondary); font-family:ui-monospace,monospace; }
+        .cloud-task-target { color:var(--cloud-text-secondary); font-family:var(--font-mono); }
         .cloud-task-node { color:var(--cloud-text-muted); }
         .cloud-task-time { margin-left:auto; color:var(--cloud-text-muted); white-space:nowrap; }
 
@@ -7023,7 +6975,9 @@ const lockLoad=loadUiLock();try{// Add cache-busting to prevent stale data
 const r=await fetch(`${API_URL}/auth/check?t=${Date.now()}`,{credentials:'include',headers:{'Cache-Control':'no-cache, no-store, must-revalidate','Pragma':'no-cache'}});if(r&&r.ok){const d=await r.json();// NS: removed session response log (leaked session_id to console)
 // LW May 2026 — persist air-gap flag for the next page
 // load so the boot script knows to skip CDN/font fetches.
-try{if(d.air_gap_mode)localStorage.setItem('pegaprox-air-gap','1');else localStorage.removeItem('pegaprox-air-gap');}catch(_){}if(d.authenticated){// NS: portal_only users must not access main dashboard
+try{// Portal Proxmox UI: assets are always local, so the lazy loaders
+// never reach for a CDN, whatever the air-gap setting says
+localStorage.setItem('pegaprox-air-gap','1');}catch(_){}if(d.authenticated){// NS: portal_only users must not access main dashboard
 // LW Oct 2026 (#810) - send them to the portal instead of signing them out,
 // the session stays. Loading stays on so the login form never flashes.
 if(d.user?.portal_only&&!window.location.pathname.startsWith('/portal')){window.location.replace('/portal');return;}const lock=await lockLoad;// before setUser: an exempt admin's dashboard opens in their own language
