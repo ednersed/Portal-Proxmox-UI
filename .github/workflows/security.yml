@@ -62,5 +62,13 @@ jobs:
           IMAGE=${IMAGE,,}
           docker pull "$IMAGE"
           /tmp/trivy image --scanners vuln --no-progress "$IMAGE"
-          /tmp/trivy image --scanners vuln --no-progress --skip-db-update \
-            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$IMAGE"
+          /tmp/trivy image --scanners vuln --no-progress --skip-db-update --quiet \
+            --severity HIGH,CRITICAL --ignore-unfixed --format json -o /tmp/trivy-gate.json "$IMAGE"
+          # one line per finding that fails the build: package, installed -> fixed, id, where
+          jq -r '.Results[]? | .Vulnerabilities[]? |
+            "\(.PkgName) \(.InstalledVersion) -> \(.FixedVersion)  \(.VulnerabilityID) \(.Severity)  \(.PkgPath // "-")"' \
+            /tmp/trivy-gate.json | sort -u | tee /tmp/trivy-gate.txt
+          if [ -s /tmp/trivy-gate.txt ]; then
+            echo "::error::fixable HIGH/CRITICAL vulnerabilities in the image, see the list above"
+            exit 1
+          fi
