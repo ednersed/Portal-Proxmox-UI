@@ -648,10 +648,6 @@ def create_app():
         ('POST', '/api/plugins/rescan'),
         ('DELETE', '/api/plugins/<plugin_id>'),
         ('POST', '/api/clusters/<cluster_id>/pools/refresh-cache'),
-        # a security key is bound to the host the browser sees, and the active would
-        # answer for its own
-        ('POST', '/api/webauthn/register/begin'),
-        ('POST', '/api/webauthn/register/finish'),
         # rows of tables every instance keeps for itself, named by an id from this one's
         # copy: on the active the same id is another row, or none. Not the drift, alert
         # and inbox acks: a forwarding standby reads those lists from the active
@@ -659,6 +655,16 @@ def create_app():
         ('DELETE', '/api/auto-install/runs/<run_id>'),
         ('POST', '/api/insights/force-snapshot'),
     ))
+    # A security key is bound to the host the browser sees, and the active would answer
+    # for its own - unless the RP ID is pinned (PEGAPROX_WEBAUTHN_RP_ID, the same on
+    # every member): then the active registers the key for the host the browser is on,
+    # and the standby hands the registration over like any other write.
+    from pegaprox.api.webauthn import pinned_rp_id as _webauthn_pinned_rp_id
+    if not _webauthn_pinned_rp_id():
+        _STANDBY_NOT_FORWARDED = _STANDBY_NOT_FORWARDED | frozenset((
+            ('POST', '/api/webauthn/register/begin'),
+            ('POST', '/api/webauthn/register/finish'),
+        ))
     # The plugin proxy, and the plugin routes behind it that open a console. A plugin
     # handler serves every method from one function and most never look at which one
     # they got, so a GET reaches their write paths too: on a standby nothing of a plugin
