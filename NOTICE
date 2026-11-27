@@ -1,3 +1,17 @@
+Portal Proxmox UI — NOTICE
+=========================
+
+Portal Proxmox UI is a MODIFIED VERSION of PegaProx (AGPL-3.0), based on
+PegaProx v1.5.1 (https://github.com/PegaProx/project-pegaprox, commit
+4a64e6a8e8f8dc3be31e2af7e71fafc56110b26c). It has been modified since
+2026-11-27; the git history of this repository lists every change.
+Modifications: Copyright (C) 2026 the Portal Proxmox UI contributors,
+licensed under the same AGPL-3.0 and the same additional terms below.
+
+The upstream NOTICE follows unchanged.
+
+================================================================================
+
 PegaProx — NOTICE
 =================
 

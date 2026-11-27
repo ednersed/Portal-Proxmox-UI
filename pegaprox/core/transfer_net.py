@@ -2,7 +2,7 @@
 """Transfer network of a cluster - MK Oct 2026
 
 A cluster can name a network (transfer_network, a CIDR) for the traffic that comes in
-from other clusters. The remote migrations PegaProx starts towards it (by hand, in bulk,
+from other clusters. The remote migrations Portal Proxmox UI starts towards it (by hand, in bulk,
 for a cross-cluster replication, a Site Recovery run or the cross-cluster balancer) then
 dial the target node at its address in that network instead of the management host, so
 the disks stop crossing the management network. Migrations inside a cluster are PVE's
@@ -16,8 +16,8 @@ endpoint pins is the one the node reports for itself through the API we are sign
 to, not whatever answers on the transfer address. A node without an address in the
 network keeps the management host, and the caller says so.
 
-Where PegaProx relays replication data over SSH itself, a node's transfer address is
-used only when PegaProx reaches it and the host key there is the one pinned for the
+Where Portal Proxmox UI relays replication data over SSH itself, a node's transfer address is
+used only when Portal Proxmox UI reaches it and the host key there is the one pinned for the
 node's management address (the caller connects with pinned_as, ssh_security.pin_as).
 
 The temporary token such a migration authenticates with at the target goes when its task
@@ -330,7 +330,7 @@ TOKEN_DELETE_PAUSE = 150
 
 def token_expiry():
     """The expire a migration token is created with: PVE refuses it a day after the
-    longest drop_token_when_done waits for its task, so a token PegaProx never got to
+    longest drop_token_when_done waits for its task, so a token Portal Proxmox UI never got to
     delete (a restart or a lost lease during the migration, a delete that failed) does
     not keep the rights of its user on the target for good."""
     return int(time.time()) + TOKEN_MAX_SECONDS + 86400
@@ -423,9 +423,9 @@ def _drop_token(target_mgr, token_name, what, logger, settle):
 # --- SSH relay -------------------------------------------------------------------------
 
 def transfer_ssh_address(mgr, node, mgmt_ip):
-    """A member node's address in its cluster's transfer network for an SSH relay PegaProx
+    """A member node's address in its cluster's transfer network for an SSH relay Portal Proxmox UI
     runs itself, or None: then the management address stays. Never mgmt_ip itself, and not
-    an address PegaProx failed to use in the last ten minutes. The caller connects there
+    an address Portal Proxmox UI failed to use in the last ten minutes. The caller connects there
     with pinned_as=mgmt_ip, so it is used only where the host key matches that pin."""
     net = network_of(mgr)
     if net is None or not _is_member(mgr, node):

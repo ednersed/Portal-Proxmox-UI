@@ -114,7 +114,7 @@ def test_the_rolling_update_says_why_proxmox_ha_did_not_take_the_node(api, seed,
     logs = '\n'.join(state['logs'])
     for node in ('pve1', 'pve2'):
         assert (f"Proxmox HA did not set its maintenance flag: cannot enable maintenance mode for node "
-                f"'{node}' - HA stack is disarmed - PegaProx moves the guests itself") in logs, logs
+                f"'{node}' - HA stack is disarmed - Portal Proxmox UI moves the guests itself") in logs, logs
 
 
 def test_a_rolling_update_on_a_cluster_without_ha_says_nothing_about_the_flag(api, seed, fast):  # noqa: F811

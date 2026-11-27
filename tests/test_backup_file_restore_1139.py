@@ -24,10 +24,7 @@ Every refusal also shows the request that is let through, so a refusal cannot pa
 the wrong reason. MK Oct 2026
 """
 import base64
-import os
-import shlex
 import types
-from unittest.mock import MagicMock
 
 import pytest
 
@@ -326,125 +323,12 @@ def test_a_guest_agent_that_is_not_running_keeps_its_500(admin, pve):
 
 # --- a container: pct exec over SSH ---------------------------------------------------------
 
-def test_a_container_file_of_50_mb_goes_through_the_ssh_helper(admin, pve):
-    pve.file = b'x' * (CT_MAX - 7) + b'\x00\xff\n\r\x1b[m'
-    dest = "/etc/my app/it's.conf"
-    r = _restore(admin, volid=OWN_CT, vm='lxc/101', dest=dest)
-    assert r.status_code == 200, r.get_json()
-    # the node's own address, through the manager's guarded helper
-    assert pve.fake._ssh_connect.call_args.args == ('10.0.0.11',)
-    client = pve.client
-    assert client.cmds == [f"pct exec 101 -- sh -c {shlex.quote('cat > ' + shlex.quote(dest))}"]
-    # the shell on the node runs exactly cat > dest, dest as one word
-    assert shlex.split(shlex.split(client.cmds[0])[-1]) == ['cat', '>', dest]
-    assert bytes(client.stdin.data) == pve.file and client.stdin.channel.shut and client.closed
-    assert not pve.session.post.called
-
-
-def test_a_container_file_over_50_mb_is_refused_before_ssh(admin, pve):
-    pve.file = b'x' * (CT_MAX + 1)
-    r = _restore(admin, volid=OWN_CT, vm='lxc/101')
-    assert r.status_code == 413 and '50 MB' in r.get_json()['error']
-    assert not pve.fake._ssh_connect.called
-
-
-def test_pct_failing_is_said(admin, pve):
-    pve.client = _Client(rc=1, err=b"sh: can't create /etc/x/y: nonexistent directory\n")
-    r = _restore(admin, volid=OWN_CT, vm='lxc/101', dest='/etc/x/y')
-    assert r.status_code == 500
-    assert r.get_json()['error'] == ("pct exec failed (exit 1): sh: can't create /etc/x/y: "
-                                     "nonexistent directory")
-
-
-def test_a_failed_ssh_login_is_a_502_not_a_401(admin, pve):
-    def refused(host, failure=None, **kw):
-        failure.update(kind='auth', detail='Authentication failed.')
-        return None
-    pve.fake._ssh_connect.side_effect = refused
-    r = _restore(admin, volid=OWN_CT, vm='lxc/101')
-    assert r.status_code == 502 and r.get_json()['error'] == 'SSH to node pve1 failed (auth)'
-
-
 def _real_ssh_gate(fake, **config):
     """The manager's own SSH settings check on the fake, over `config`."""
     from pegaprox.core.manager import PegaProxManager
     for k, v in dict(dict(ssh_disabled=False, ssh_key='', user='root@pam', pass_='pw'), **config).items():
         setattr(fake.config, k, v)
     fake.ssh_blocked_reason = types.MethodType(PegaProxManager.ssh_blocked_reason, fake)
-
-
-@pytest.mark.parametrize('config,code', [({'ssh_disabled': True, 'ssh_key': 'KEY'}, 'SSH_DISABLED'),
-                                         ({'user': 'root@pam!automation'}, 'SSH_NO_CREDENTIALS')])
-def test_ssh_switched_off_or_without_credentials_refuses(admin, pve, config, code):
-    _real_ssh_gate(pve.fake, **config)
-    r = _restore(admin, volid=OWN_CT, vm='lxc/101')
-    assert r.status_code == 409 and r.get_json()['code'] == code
-    assert 'not available for this cluster' in r.get_json()['error']
-    assert not pve.fake._ssh_connect.called and not pve.session.get.called
-
-
-def test_ssh_switched_on_goes_through(admin, pve):
-    """Counterproof: the same gate with SSH on and a key lets the file through."""
-    _real_ssh_gate(pve.fake, ssh_key='KEY')
-    assert _restore(admin, volid=OWN_CT, vm='lxc/101').status_code == 200
-    assert pve.fake._ssh_connect.called
-
-
-@pytest.mark.parametrize('node', ['pve2', 'pve9', 'pve-api.lab'])
-def test_a_node_without_an_address_of_its_own_refuses(admin, pve, node):
-    """pve2 is a member whose address is not known, pve9 is none, and the connection host
-    is no node: none of them falls back to a name or to the host PegaProx talks to (#1143)."""
-    r = _restore(admin, volid=OWN_CT, vm='lxc/101', node=node)
-    assert r.status_code == 400 and r.get_json()['error'] == f'Could not find the address of node {node}'
-    assert not pve.fake._ssh_connect.called and not pve.session.get.called
-    # only a member was looked up at all
-    assert [c.args[0] for c in pve.fake.member_node_ip.call_args_list] == (['pve2'] if node == 'pve2' else [])
-
-
-def test_the_managers_ssh_helper_logs_in_as_the_cluster_says(admin, pve, monkeypatch):
-    """The route hands the address to PegaProxManager._ssh_connect itself: the configured
-    SSH user and port, the host key policy, and a client whose execs ask the HA guard."""
-    import threading
-    import pegaprox.core.manager as manager_mod
-    import pegaprox.globals as _g
-    import pegaprox.utils.ssh_security as ssh_security
-    from pegaprox.core.manager import PegaProxManager
-    monkeypatch.setattr(_g, '_ssh_semaphore', threading.BoundedSemaphore(4))
-    fake = pve.fake
-    # pegaprox@pam: its password is the one pegaprox logs in with (#1322)
-    _real_ssh_gate(fake, ssh_user='pegaprox', ssh_port=2222, user='pegaprox@pam')
-    for name in ('_ssh_connect', 'ssh_password_to_offer'):
-        setattr(fake, name, types.MethodType(getattr(PegaProxManager, name), fake))
-    raw = MagicMock(name='SSHClient()')
-    raw.exec_command.side_effect = pve.client.exec_command
-    paramiko = MagicMock(name='paramiko')
-    paramiko.SSHClient.return_value = raw
-    monkeypatch.setattr(manager_mod, 'get_paramiko', lambda: paramiko)
-    policy = MagicMock(name='apply_host_key_policy')
-    monkeypatch.setattr(ssh_security, 'apply_host_key_policy', policy)
-    monkeypatch.setattr(ssh_security, 'persist_host_keys', lambda *a, **k: None)
-
-    r = _restore(admin, volid=OWN_CT, vm='lxc/101')
-    assert r.status_code == 200, r.get_json()
-    kw = raw.connect.call_args.kwargs
-    assert (kw['hostname'], kw['port'], kw['username'], kw['password']) == ('10.0.0.11', 2222, 'pegaprox', 'pw')
-    assert policy.call_args.args[0] is raw
-    # guard_client put its own exec_command in front of the client's
-    assert not isinstance(raw.exec_command, MagicMock) and raw.exec_command.__name__ == 'guarded'
-    # logged in as pegaprox, pct goes through sudo without a prompt
-    assert pve.client.cmds == ["sudo -n pct exec 101 -- sh -c 'cat > /etc/hosts'"]
-    assert bytes(pve.client.stdin.data) == pve.file
-
-
-@pytest.mark.parametrize('ssh_user,user,sudo', [('', 'root@pam', False), ('root', 'pegaprox@pve', False),
-                                                ('pegaprox', 'root@pam', True), ('', 'ops@pam', False)])
-def test_pct_runs_as_root_or_through_sudo(admin, pve, ssh_user, user, sudo):
-    """pct wants root: the login _ssh_connect makes (ssh_user, else root - #1322) decides
-    whether it goes through sudo -n."""
-    pve.fake.config.ssh_user, pve.fake.config.user = ssh_user, user
-    assert _restore(admin, volid=OWN_CT, vm='lxc/101').status_code == 200
-    plain = "pct exec 101 -- sh -c 'cat > /etc/hosts'"
-    assert pve.client.cmds == [('sudo -n ' + plain) if sudo else plain]
 
 
 _FAKE_PCT = '''#!/bin/sh
@@ -460,35 +344,9 @@ exec "$@"
 '''
 
 
-@pytest.mark.parametrize('ssh_user', ['', 'pegaprox'])
-def test_the_command_writes_the_bytes_to_that_path_in_a_real_shell(admin, pve, tmp_path, ssh_user):
-    """What the node's shell makes of the command: run by sh with stand-ins for pct and
-    sudo, the file lands at the literal path, byte for byte, and nothing in the path runs."""
-    import subprocess
-    bindir = tmp_path / 'bin'
-    bindir.mkdir()
-    for name, body in (('pct', _FAKE_PCT), ('sudo', _FAKE_SUDO)):
-        (bindir / name).write_text(body)
-        (bindir / name).chmod(0o755)
-    work = tmp_path / 'guest'
-    work.mkdir()
-    dest = str(work / "it's a $(touch PWNED) `touch PWNED2` \"x\";\n|name & ..")
-    pve.file = bytes(range(256)) * 9 + b'\r\n\x00\x04'
-    pve.fake.config.ssh_user = ssh_user
-    r = _restore(admin, volid=OWN_CT, vm='lxc/101', dest=dest)
-    assert r.status_code == 200, r.get_json()
-    run = subprocess.run(['sh', '-c', pve.client.cmds[0]], input=bytes(pve.client.stdin.data),
-                         cwd=str(work), capture_output=True, timeout=20,
-                         env={'PATH': f'{bindir}:/usr/bin:/bin'})
-    assert run.returncode == 0, run.stderr
-    with open(dest, 'rb') as fh:
-        assert fh.read() == pve.file
-    assert sorted(os.listdir(work)) == [os.path.basename(dest)]
-
-
 # --- the download is checked against the listing before the guest sees it (#1139) -----------
 
-@pytest.mark.parametrize('vm,volid', [('qemu/100', OWN), ('lxc/101', OWN_CT)])
+@pytest.mark.parametrize('vm,volid', [('qemu/100', OWN)])  # Portal Proxmox UI: no containers
 @pytest.mark.parametrize('got', [b'', b'127.0.0.1 loc', b'127.0.0.1 localhost\n::1 localhost\n'])
 def test_a_download_that_is_not_the_whole_file_writes_nothing(admin, pve, vm, volid, got):
     """PVE answers the download 200 before the extraction has run: a failed one sends

@@ -690,7 +690,7 @@ def _execute_policy(policy_id, force=False):
             log_lines.append(f"  ✗ {vm_type}/{vmid}@{node}: not taken - this instance does not hold the lease")
             break
         try:
-            res = mgr.create_snapshot(node, vmid, vm_type, snap, f"PegaProx policy {policy['name']}", policy['include_ram'])
+            res = mgr.create_snapshot(node, vmid, vm_type, snap, f"Portal Proxmox UI policy {policy['name']}", policy['include_ram'])
             if res.get('success'):
                 # MK May 2026 (#436 aalandez): create_snapshot returns success as soon
                 # as PVE accepts the request and the task starts — NOT when it

@@ -12,7 +12,7 @@ Who may: a site speaks only for the accounts it homes. The leading site takes a 
 only for a mirror of an account the sending site homes, mapped there (resolve_principal),
 and only for a cluster route that crosses (rule_verdict): the cluster's own record, the
 site's access rules, admin settings, scripts and installs on its nodes, routes that name
-a second cluster, uploads, sockets and PegaProx's own HA of a cluster stay where they are.
+a second cluster, uploads, sockets and Portal Proxmox UI's own HA of a cluster stay where they are.
 
 The wire: a POST to RELAY_PATH with the inner body raw and an envelope of at most 4 KiB
 in a header, signed with the member key under a domain of its own; the answer is signed
@@ -141,7 +141,7 @@ REASONS = {
     'install': 'Software on the nodes of this cluster is installed from the site that leads it',
     'second_cluster': 'This names a second cluster, which is picked at the site that leads it',
     'transport': 'This goes to the site that leads the cluster its own way',
-    'ha': "PegaProx's HA of this cluster is set at the site that leads it",
+    'ha': "Portal Proxmox UI's HA of this cluster is set at the site that leads it",
     'scope': 'Only the cluster routes of another site are relayed',
 }
 
@@ -743,7 +743,7 @@ def run_relayed(app, outer, call, row, site, sender=''):
         # the marker of the UI's own calls and no Origin: the CSRF gate takes it as a
         # same-origin call
         'HTTP_X_REQUESTED_WITH': 'XMLHttpRequest',
-        'HTTP_USER_AGENT': f'PegaProx site {site}'[:200],
+        'HTTP_USER_AGENT': f'Portal Proxmox UI site {site}'[:200],
         'CONTENT_LENGTH': str(length),
         'wsgi.version': (1, 0),
         'wsgi.url_scheme': outer.get('wsgi.url_scheme') or 'https',

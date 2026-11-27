@@ -375,12 +375,12 @@ def validate_answer(text):
 
     if 'post-installation-webhook' in data:
         if any(_WEBHOOK_HEADER.match(line) for line in text.splitlines()):
-            warnings.append('The [post-installation-webhook] section is replaced by PegaProx so it can track the install')
+            warnings.append('The [post-installation-webhook] section is replaced by Portal Proxmox UI so it can track the install')
         else:
             # dotted or inline form: we can only replace the table form, and two
             # definitions of the same table are a parse error on the installer
             errors.append('Write post-installation-webhook as its own [post-installation-webhook] table, '
-                          'or leave it out - PegaProx adds its own')
+                          'or leave it out - Portal Proxmox UI adds its own')
 
     if plain:
         warnings.append('This answer file stores the root password in clear text. '

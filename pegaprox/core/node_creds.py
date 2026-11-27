@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Root passwords of single nodes, for clusters whose nodes do not share one (#1136).
 
-MK Oct 2026 - PegaProx offered every node of a cluster the cluster's one password. Nodes
+MK Oct 2026 - Portal Proxmox UI offered every node of a cluster the cluster's one password. Nodes
 with a root password of their own (good practice, and common) refused every SSH step and
 every API login at a fallback host. Such a node keeps its password here, in
 cluster_node_credentials, sealed like clusters.pass_encrypted, and a password step to it
@@ -293,7 +293,7 @@ def check_in_background(cluster_id, delay=5.0):
 
 def note_membership(cluster_id, names):
     """The nodes the cluster lists right now. The row of a node missing from it for
-    LEAVE_GRACE goes (a node removed elsewhere than in PegaProx); a node that turns up
+    LEAVE_GRACE goes (a node removed elsewhere than in Portal Proxmox UI); a node that turns up
     again keeps its row. Looks at most once a SWEEP_EVERY, and only on the active."""
     if not cluster_id or not names:
         return []

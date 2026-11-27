@@ -95,18 +95,6 @@ def _seed_plan(db):
     db.conn.commit()
 
 
-def test_site_recovery_readiness_foreign_denied(api, seed, db):
-    u = _pool_user(seed)
-    _seed_plan(db)
-    assert api.as_user(u).post('/api/site-recovery/plans/plan1/readiness').status_code == 403
-
-
-def test_site_recovery_cancel_foreign_denied(api, seed, db):
-    u = _pool_user(seed)
-    _seed_plan(db)
-    assert api.as_user(u).post('/api/site-recovery/plans/plan1/cancel').status_code == 403
-
-
 # ── #6 get_user_vm_access cross-tenant ────────────────────────────────────────
 def test_vm_access_cross_tenant_denied(api, seed):
     seed.tenant('tenant_a', clusters=[])

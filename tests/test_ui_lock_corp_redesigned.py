@@ -49,36 +49,6 @@ def _stored():
 
 # --- a) saving and reading it ------------------------------------------------------------------
 
-def test_a_json_save_pins_the_redesign_and_it_reads_back(api, admin):
-    r = admin.post('/api/settings/server', json={'ui_layout_lock': REDESIGN, 'ui_language_lock': '',
-                                                 'ui_lock_admins': False})
-    assert r.status_code == 200, r.get_data(as_text=True)
-    assert _stored() == REDESIGN
-    assert admin.get('/api/settings/server').get_json()['ui_layout_lock'] == REDESIGN
-    assert api.anon().get('/api/interface/lock').get_json() == {'layout': REDESIGN, 'language': '',
-                                                                'admins': False}
-
-
-def test_the_form_the_ui_sends_pins_it_too(admin):
-    r = admin.post('/api/settings/server', content_type='multipart/form-data',
-                   data={'domain': '', 'port': '5000', 'ui_layout_lock': REDESIGN,
-                         'ui_language_lock': '', 'ui_lock_admins': 'false'})
-    assert r.status_code == 200, r.get_data(as_text=True)
-    assert _stored() == REDESIGN
-
-
-def test_the_change_is_audited_with_the_value(admin, db):
-    assert admin.post('/api/settings/server', json={'ui_layout_lock': REDESIGN}).status_code == 200
-    rows = db.conn.execute("SELECT details FROM audit_log WHERE action = 'settings.interface_lock'").fetchall()
-    assert any(REDESIGN in (r[0] or '') for r in rows), rows
-
-
-def test_a_stored_redesign_lock_is_in_effect_not_dropped(api, db):
-    # a restored config carries it as a plain string; it must not read as "users choose"
-    _pin(db, REDESIGN)
-    assert api.anon().get('/api/interface/lock').get_json()['layout'] == REDESIGN
-
-
 @pytest.mark.parametrize('value', ['Corporate-Redesigned', 'corporate-redesigned2', 'redesigned'])
 def test_anything_near_it_is_still_refused(admin, db, value):
     _pin(db, 'modern')
@@ -89,39 +59,5 @@ def test_anything_near_it_is_still_refused(admin, db, value):
 
 # --- b) who it holds ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize('other', ['corporate', 'modern', 'cloud', 'classic'])
-def test_a_held_user_cannot_leave_the_redesign(api, db, other):
-    _pin(db, REDESIGN)
-    alice = api.as_user(_person(db, 'alice', layout=REDESIGN))
-    r = alice.put('/api/user/preferences', json={'ui_layout': other})
-    body = r.get_json()
-    assert (r.status_code, body.get('code'), body.get('field')) == (403, 'UI_LOCKED', 'ui_layout')
-    assert body['lock']['layout'] == REDESIGN
-    assert db.get_user('alice')['ui_layout'] == REDESIGN
-
-
-def test_a_held_user_can_send_the_pinned_redesign(api, db):
-    _pin(db, REDESIGN)
-    bob = api.as_user(_person(db, 'bob', layout='modern'))
-    r = bob.put('/api/user/preferences', json={'ui_layout': REDESIGN, 'layout_chosen': True})
-    assert r.status_code == 200, r.get_data(as_text=True)
-    assert db.get_user('bob')['ui_layout'] == REDESIGN
-
-
-def test_an_admin_is_exempt_unless_the_lock_says_so(api, db):
-    _pin(db, REDESIGN, admins=False)
-    root = api.as_user(_person(db, 'boss', role='admin', layout=REDESIGN))
-    assert root.put('/api/user/preferences', json={'ui_layout': 'corporate'}).status_code == 200
-    _pin(db, REDESIGN, admins=True)
-    r = root.put('/api/user/preferences', json={'ui_layout': 'modern'})
-    assert (r.status_code, r.get_json().get('code')) == (403, 'UI_LOCKED')
-
-
 # --- c) a corporate lock is the classic one ----------------------------------------------------
 
-def test_a_corporate_lock_still_refuses_the_redesign(api, db):
-    _pin(db, 'corporate')
-    alice = api.as_user(_person(db, 'alice', layout='corporate'))
-    r = alice.put('/api/user/preferences', json={'ui_layout': REDESIGN})
-    assert (r.status_code, r.get_json().get('code')) == (403, 'UI_LOCKED')
-    assert db.get_user('alice')['ui_layout'] == 'corporate'

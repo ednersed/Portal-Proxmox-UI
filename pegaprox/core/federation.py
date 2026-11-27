@@ -1,4 +1,4 @@
-"""The federation of PegaProx instances: up to eight sites, each leading its own clusters.
+"""The federation of Portal Proxmox UI instances: up to eight sites, each leading its own clusters.
 
 Instances pair by a one-time code. From then on they form a federation:
 

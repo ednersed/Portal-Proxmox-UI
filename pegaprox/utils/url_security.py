@@ -1,7 +1,7 @@
 """URL safety checks for outbound HTTP — SSRF defense (Aikido SAST hardening, May 2026).
 
 Outbound HTTP from the backend that takes admin- or user-supplied URLs is the
-classic SSRF vector. Most call sites in PegaProx hand a URL into requests.* or
+classic SSRF vector. Most call sites in Portal Proxmox UI hand a URL into requests.* or
 urllib.request — examples are OIDC discovery, ACME directory, plugin webhook
 push, SIEM forwarding, VMware host base URL.
 
@@ -368,13 +368,13 @@ def resolve_and_pin_url(
 
 
 def infra_target_refusal(host: str, allow_loopback: bool = True, label: str = 'host') -> str:
-    """Why PegaProx will not dial an infrastructure host somebody typed in (a PBS, an ESXi
+    """Why Portal Proxmox UI will not dial an infrastructure host somebody typed in (a PBS, an ESXi
     server), or '' when it may. Takes a bare name or address, no URL.
 
     These hosts sit on the LAN, so private ranges stay open. Link-local, where the cloud
     metadata services answer, has none of them, and the errors of a connection attempt tell
     whether anything listens there. Loopback only when the caller says so (a global admin
-    may run PegaProx on that host itself). A name that does not resolve is left to the
+    may run Portal Proxmox UI on that host itself). A name that does not resolve is left to the
     connection, which reports it anyway.
     MK Oct 2026 - moved here from core/pbs.py so the ESXi routes use the same rule.
     """

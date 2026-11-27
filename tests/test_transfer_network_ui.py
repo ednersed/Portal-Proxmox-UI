@@ -100,7 +100,7 @@ def test_no_dash_in_what_this_change_added():
 
 
 def test_the_austrian_flag_stays():
-    assert "{ code: 'de', flag: '\U0001F1E6\U0001F1F9'" in _read('web', 'src', 'contexts.js')
+    assert "{ code: 'ru', flag: '\U0001F1F7\U0001F1FA', label: 'RU'," in _read('web', 'src', 'contexts.js')
 
 
 def test_every_class_is_in_the_static_tailwind_build():

@@ -1,4 +1,4 @@
-"""Generate an OpenAPI 3.1 description of the PegaProx HTTP API.
+"""Generate an OpenAPI 3.1 description of the Portal Proxmox UI HTTP API.
 
 MK Sep 2026 (#104, #693) - external tooling (an Ansible collection, a community
 Terraform provider) kept stalling on the same thing: there is no machine-readable
@@ -363,10 +363,10 @@ def spec(app, version):
     return {
         'openapi': '3.1.0',
         'info': {
-            'title': 'PegaProx API',
+            'title': 'Portal Proxmox UI API',
             'version': version,
             'description': (
-                'Multi-cluster management API for Proxmox VE, ESXi and XCP-ng.\n\n'
+                'Multi-cluster management API for Proxmox VE.\n\n'
                 'Generated from the live route table. Path, method, parameter, tag '
                 'and permission information is derived from the application itself. '
                 'Request and response body schemas are being filled in per resource '
@@ -375,7 +375,7 @@ def spec(app, version):
             'license': {'name': 'AGPL-3.0-only',
                         'url': 'https://www.gnu.org/licenses/agpl-3.0.html'},
         },
-        'servers': [{'url': '/', 'description': 'The PegaProx instance itself'}],
+        'servers': [{'url': '/', 'description': 'The Portal Proxmox UI instance itself'}],
         'components': {
             'securitySchemes': {
                 'apiToken': {

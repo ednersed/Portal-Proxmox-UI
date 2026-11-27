@@ -200,61 +200,6 @@ def test_the_cleanup_removes_its_clone_once(db, monkeypatch):
     assert tgt.deleted == [90100]
 
 
-def test_a_guest_added_after_the_test_failover_was_authorized_is_not_cloned(api, seed, db, monkeypatch):
-    import pegaprox.api.site_recovery as srapi
-    import pegaprox.background.site_recovery as srw
-    boss = seed.user('boss', role='admin')
-    _cluster(api, 'src')
-    tgt = _cluster(api, 'tgt')
-    _plan(db)
-    db.execute("INSERT INTO site_recovery_vms (id, plan_id, vmid, vm_name) VALUES ('v1', 'p1', 100, 'web')")
-    spawned = []
-    monkeypatch.setattr(srapi, '_safe_spawn_failover',
-                        lambda func, plan_id, *args: spawned.append((func, plan_id, args)))
-    r = api.as_user(boss).post('/api/site-recovery/plans/p1/test', json={})
-    assert r.status_code == 200, r.get_data(as_text=True)
-    # a second request puts another guest in before the worker reads the plan
-    db.execute("INSERT INTO site_recovery_vms (id, plan_id, vmid, vm_name) VALUES ('v2', 'p1', 200, 'db')")
-
-    tgt.get_node_status.return_value = {'d1': {}}
-    tgt.get_vms.return_value = [{'vmid': 100}, {'vmid': 200}]
-    tgt.clone_vm.return_value = {'success': True}
-    tgt.vm_action.return_value = {'success': True}
-    monkeypatch.setattr(srw, '_broadcast_progress', lambda *a, **k: None)
-    monkeypatch.setattr(srw.sr_boot_shots, 'pending', lambda guests: None)
-    (func, plan_id, args), = spawned
-    func(plan_id, *args)
-    assert [c.args[1] for c in tgt.clone_vm.call_args_list] == [100]
-
-
-@pytest.mark.parametrize('route', ['test', 'failover'])
-def test_a_guest_added_while_the_route_checks_the_plan_is_not_handed_on(api, seed, db, monkeypatch, route):
-    # NS Oct 2026 - the per-guest checks can wait on the cluster (pool lookups), and a guest
-    # added meanwhile was in the list the worker got, unchecked
-    import pegaprox.api.site_recovery as srapi
-    boss = seed.user('boss', role='admin')
-    _cluster(api, 'src')
-    _cluster(api, 'tgt')
-    _plan(db)
-    db.execute("INSERT INTO site_recovery_vms (id, plan_id, vmid, vm_name) VALUES ('v1', 'p1', 100, 'web')")
-    real = rbac.user_can_access_vm
-
-    def _racing(user, cluster_id, vmid, *a, **kw):
-        if not db.query_one("SELECT id FROM site_recovery_vms WHERE id = 'v2'"):
-            db.execute("INSERT INTO site_recovery_vms (id, plan_id, vmid, vm_name) "
-                       "VALUES ('v2', 'p1', 200, 'db')")
-        return real(user, cluster_id, vmid, *a, **kw)
-
-    monkeypatch.setattr(rbac, 'user_can_access_vm', _racing)
-    spawned = []
-    monkeypatch.setattr(srapi, '_safe_spawn_failover',
-                        lambda func, plan_id, *args: spawned.append(args))
-    r = api.as_user(boss).post(f'/api/site-recovery/plans/p1/{route}', json={})
-    assert r.status_code == 200, r.get_data(as_text=True)
-    args, = spawned
-    assert [int(v) for v in args[-1]] == [100], 'the worker was handed a guest nobody checked'
-
-
 # --- incremental replica args (#1058) ----------------------------------------------------
 
 class _Target:

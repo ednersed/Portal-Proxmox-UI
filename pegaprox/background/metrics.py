@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-PegaProx Metrics Collection - Layer 7
+Portal Proxmox UI Metrics Collection - Layer 7
 Background metrics snapshot collection.
 """
 
@@ -316,7 +316,7 @@ def load_metrics_range(start, end, pick, cluster_id=None, parts=None):
     MK Oct 2026 - cluster_id and parts ('nodes', 'vms' or 'head') say what pick reads:
     of a converted row only that part of that cluster is read then, and pick gets a map of
     just that ({cluster_id: {'nodes': ...}}; the guests come one at a time, as a chart of
-    one guest asks for them). Rows an older PegaProx wrote are parsed whole, as before."""
+    one guest asks for them). Rows an older Portal Proxmox UI wrote are parsed whole, as before."""
     from pegaprox.core.dbcrypto import run_heavy_read, _heavy_sem
     if end <= start:
         return []

@@ -13,6 +13,10 @@
         
         // NS: Central version constant - keep in sync with backend PEGAPROX_VERSION
         const PEGAPROX_VERSION = "1.5.1";
+        // Portal Proxmox UI: product name shown in the interface, and where users get the
+        // source of this build (AGPL-3.0 §13) - the backend serves it as a tarball.
+        const PRODUCT_NAME = 'Portal Proxmox UI';
+        const PRODUCT_SOURCE_URL = '/source.tar.gz';
         const DEBUG = false; // set true for verbose logging
 
         // Human-readable cluster label. Rename only writes display_name; name is

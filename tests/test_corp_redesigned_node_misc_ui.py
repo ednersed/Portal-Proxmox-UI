@@ -225,19 +225,6 @@ def test_rules_timeline_tones_are_the_task_centers(misc_page):
     assert more(AUDIT) and more({'details': 'x'}) and not more(TL_BASE['events'][0]) and not more(None)
 
 
-def test_every_new_text_exists_in_english_and_german():
-    src = open(os.path.join(ROOT, 'web', 'src', 'cr_nodemisc.js'), encoding='utf-8').read()
-    keys = sorted(set(re.findall(r"'(cr(?:Tl|Sh|Sub)[A-Z][A-Za-z]*)'", src)))
-    assert len(keys) >= 35, keys
-    tr = open(os.path.join(ROOT, 'web', 'src', 'translations.js'), encoding='utf-8').read()
-    de = tr[tr.index('\n            de: {'):tr.index('\n            en: {')]
-    en = tr[tr.index('\n            en: {'):tr.index('\n            zh: {')]
-    for k in keys:
-        assert re.search(rf'\n\s+{k}: ', en), f'{k} missing in en'
-        assert re.search(rf'\n\s+{k}: ', de), f'{k} missing in de'
-    assert '\u2014' not in src and '\u2013' not in src
-
-
 # --- the timeline ------------------------------------------------------------------------------
 
 def test_runtime_the_node_timeline_is_the_task_centers_table(open_app):

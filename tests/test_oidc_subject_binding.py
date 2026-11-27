@@ -36,7 +36,7 @@ from tests.test_oidc_fallback_name_1141 import (  # noqa: F401 - idp and signer 
     SUB, _accounts, _id_token, _key, _seed_oidc, _sign_in, idp, signer,
 )
 
-UNMATCHED = 'This sign-in could not be matched to a PegaProx account. Contact an administrator.'
+UNMATCHED = 'This sign-in could not be matched to a Portal Proxmox UI account. Contact an administrator.'
 LOCAL_OWNS = 'A local account with this username already exists. Contact an administrator.'
 NOT_EXACT = 'is taken only by its exact name'
 OID = 'object-id-of-wanda'

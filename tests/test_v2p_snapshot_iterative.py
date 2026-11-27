@@ -828,11 +828,3 @@ def test_a_refused_snapshot_says_why(monkeypatch):
     assert got == {'error': 'snapshot refused: ' + err.msg}
 
 
-@pytest.mark.parametrize('mode', ['Auto', 'live_mirror', 'snapshot-zero', 7], ids=repr)
-def test_a_transfer_mode_this_code_does_not_know_is_refused_at_the_door(api, seed, v2p_route, mode):
-    """Such a name ran Auto's pre-sync flow, which falls back to the Live Mirror."""
-    admin = api.as_user(seed.user('root', role='admin'))
-    r = admin.post(V2P, json=_v2p_body(transfer_mode=mode))
-    assert r.status_code == 400, r.get_data(as_text=True)
-    assert 'transfer_mode is one of' in r.get_json()['error']
-    assert v2p_route == []

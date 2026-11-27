@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-PegaProx VMware/vCenter Integration - Layer 5
+Portal Proxmox UI VMware/vCenter Integration - Layer 5
 Connects to vCenter Server or standalone ESXi hosts via REST API.
 """
 
@@ -24,7 +24,7 @@ from pegaprox.globals import vmware_managers
 
 
 def esxi_target_refusal(host, allow_loopback: bool = True) -> str:
-    """Why PegaProx will not dial an ESXi host somebody typed in, or '' when it may.
+    """Why Portal Proxmox UI will not dial an ESXi host somebody typed in, or '' when it may.
 
     MK Oct 2026 - add, update and test-connection dialled any host, and the error of the
     attempt told whether something listened there. Same rule as the PBS twin: the LAN stays
@@ -403,7 +403,7 @@ class VMwareManager:
         """
         code = getattr(resp, 'status_code', None)
         if code in (301, 302, 303, 307, 308):
-            return f'ESXi host {self.host} answered with a redirect (HTTP {code}), which PegaProx does not follow'
+            return f'ESXi host {self.host} answered with a redirect (HTTP {code}), which Portal Proxmox UI does not follow'
         return ''
 
     def _build_validated_url(self, path: str, query: str = '') -> str:
@@ -1668,7 +1668,7 @@ class VMwareManager:
         The VM continues running, writing to a delta file.
         This lets us copy the base VMDK safely via SSHFS."""
         return self.create_snapshot(vm_id, '_pegaprox_migration_snap',
-            'PegaProx live migration - do not delete manually', False, True)
+            'Portal Proxmox UI live migration - do not delete manually', False, True)
     
     def delete_migration_snapshot(self, vm_id: str) -> dict:
         """Delete the migration snapshot, consolidating delta back into base.

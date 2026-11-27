@@ -388,7 +388,7 @@ def work(run):
             if not ha.is_active():
                 stop = 'This instance no longer acts on the clusters (it is a standby now)'
             elif cluster_managers.get(run.cluster_id) is None:
-                stop = 'The cluster is gone from PegaProx'
+                stop = 'The cluster is gone from Portal Proxmox UI'
             if stop:
                 with _lock:
                     run.state, run.reason = 'stopped', stop
@@ -431,7 +431,7 @@ def work(run):
     except Exception as e:
         logging.error(f"[BULK-MIGRATE] run {run.id} broke off: {e}", exc_info=True)
         with _lock:
-            run.state, run.reason = 'stopped', 'The run broke off - see the PegaProx log'
+            run.state, run.reason = 'stopped', 'The run broke off - see the Portal Proxmox UI log'
         _end_waiting(run, 'cancelled', 'Not started: the run broke off')
         _let_go(run)
     finally:

@@ -27,7 +27,7 @@ guests that ran on that host during the interval:
     co2_kg  = kwh × kg_co2_per_kwh
 
 Each snapshot stands for the time up to the next one (capped, so a gap where
-PegaProx was down is not bridged). The monthly figure extrapolates from the
+Portal Proxmox UI was down is not bridged). The monthly figure extrapolates from the
 hours actually covered and says how many were missing.
 
 Default rates (admin-editable):
@@ -145,7 +145,7 @@ def _host_profile(node, profiles, rates):
 
 def _intervals(snapshots, step=300):
     """Hours each snapshot stands for: up to the next one, at most 3 steps of the
-    cadence they were read at, so a gap (PegaProx down, collector stuck) counts as
+    cadence they were read at, so a gap (Portal Proxmox UI down, collector stuck) counts as
     missing instead of bridged. The cadence is the caller's, not taken from the
     data: in a sparse history a long gap would be the typical step."""
     ts = [s[0] for s in snapshots]

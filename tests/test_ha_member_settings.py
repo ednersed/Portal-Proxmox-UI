@@ -554,7 +554,7 @@ def test_the_texts_name_what_is_lost(ha_env):
     ha = ha_env.ha
     found = {f['code']: f for f in ha.auto_findings(_layout('111'))}
     assert found['ALL_ONE_SITE'] == {'code': 'ALL_ONE_SITE', 'level': 'info', 'member': None, 'site': 'dc1',
-                                     'text': 'Survives the loss of any 1 member. A site outage stops PegaProx '
+                                     'text': 'Survives the loss of any 1 member. A site outage stops Portal Proxmox UI '
                                              'automation until the site is back.'}
     found = {f['code']: f for f in ha.auto_findings(_layout('1111', '1'))}
     assert found['ALL_ONE_SITE']['text'].startswith('Survives the loss of any 2 members.')
@@ -673,7 +673,7 @@ def test_a_two_node_cluster_without_a_verified_fence_is_said_once(ha_env, monkey
     assert _cluster_codes(ha, st) == {('TWO_NODE_NO_FENCE', 'c1'), ('TWO_NODE_NO_FENCE', 'c4')}
     f = next(f for f in ha.auto_findings(st) if f.get('cluster') == 'c1')
     assert f['level'] == 'warn' and f['text'] == ('Two-node cluster lab has no verified hardware fence. '
-                                                  'PegaProx will not recover it automatically.')
+                                                  'Portal Proxmox UI will not recover it automatically.')
     rows = {r['id']: r for r in ha.split_safety(st)['clusters']}
     assert rows['c1']['two_node'] is True and rows['c3']['unsafe_two_node'] is True and rows['c4']['two_node']
     assert rows['c5']['two_node'] is False and rows['c5']['ready'] is True
@@ -804,7 +804,7 @@ def test_a_quarantined_vote_counts_for_no_loss_the_group_survives(auto, seed):
         for n in 'abcd':
             ha.set_member_site(IDS[n], 'dc1')
     found = {f['code']: f for f in _status(auto)['split_safety']['findings']}
-    assert found['ALL_ONE_SITE']['text'] == ('Survives the loss of no member. A site outage stops PegaProx '
+    assert found['ALL_ONE_SITE']['text'] == ('Survives the loss of no member. A site outage stops Portal Proxmox UI '
                                              'automation until the site is back.')
 
 

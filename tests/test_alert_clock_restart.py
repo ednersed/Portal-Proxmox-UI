@@ -49,7 +49,7 @@ def test_a_node_clock_off_alerts_once_on_every_path_and_resolves(cluster, sent, 
     assert sent.names() == ['Clock of pve1 is off by 10 s']
     (hook, ids), = sent.hooks
     assert ids == ['hook1'] and hook['event'] == 'firing' and hook['metric'] == 'clock_drift'
-    assert hook['current_value'] == '+10.2 s' and 'ahead of PegaProx' in hook['message']
+    assert hook['current_value'] == '+10.2 s' and 'ahead of Portal Proxmox UI' in hook['message']
     assert len(sent.mail) == 1 and 'Offset: +10.2 s' in sent.mail[0][2]
     row, = _open(db)
     assert (row['target_type'], row['target_id'], row['object_key']) == ('node', 'pve1', 'clock:pve1')
@@ -71,8 +71,8 @@ def test_a_clock_behind_says_so(cluster, sent, monkeypatch, db):
     _times(cluster, pve1=-20, pve2=1)
     E.check_event_alerts(NOW)
     assert sent.names() == ['Clock of pve1 is off by 20 s']
-    assert 'behind PegaProx, the limit is 5 s' in sent.push[0]['message']
-    assert 'PegaProx host' not in sent.push[0]['message']
+    assert 'behind Portal Proxmox UI, the limit is 5 s' in sent.push[0]['message']
+    assert 'Portal Proxmox UI host' not in sent.push[0]['message']
 
 
 def test_whole_seconds_too_close_to_call_change_nothing(cluster, sent, monkeypatch, db):
@@ -109,7 +109,7 @@ def test_every_node_off_alike_points_at_this_host(cluster, sent, monkeypatch, db
     _times(cluster, pve1=30, pve2=31)
     E.check_event_alerts(NOW)
     assert sorted(sent.names()) == ['Clock of pve1 is off by 30 s', 'Clock of pve2 is off by 31 s']
-    assert all('the clock of the PegaProx host may be the one that is wrong' in d['message'] for d in sent.push)
+    assert all('the clock of the Portal Proxmox UI host may be the one that is wrong' in d['message'] for d in sent.push)
 
 
 def test_far_off_is_critical(cluster, sent, monkeypatch, db):

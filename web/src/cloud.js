@@ -416,9 +416,6 @@
                 { label: t('cloudNavDashboard'), items: [{ id: 'overview', label: t('overview'), icon: 'Grid' }] },
                 { label: t('cloudNavCompute'), items: [
                     { id: 'vms', label: t('virtualMachines'), icon: 'Server' },
-                    { id: 'containers', label: t('containers'), icon: 'Box' },
-                    // LW Oct 2026 - containers from OCI images
-                    { id: 'apps', label: t('ociTabLabel'), icon: 'Container' },
                 ] },
                 { label: t('storage'), items: [
                     { id: 'datastores', label: t('datastores'), icon: 'Database' },
@@ -436,7 +433,6 @@
                     { id: 'backups', label: t('backups'), icon: 'Archive' },
                     { id: 'replication', label: t('replication'), icon: 'Copy' },
                     { id: 'pbs', label: t('backupServers'), icon: 'Server' },
-                    { id: 'siterecovery', label: t('siteRecovery'), icon: 'LifeBuoy' },
                 ] },
                 { label: t('automation'), items: [
                     { id: 'schedules', label: t('schedules'), icon: 'Clock' },
@@ -449,7 +445,6 @@
                 { label: t('cloudNavInfrastructure'), items: [
                     { id: 'clusters', label: t('cloudNavClusters'), icon: 'Cloud' },
                     { id: 'nodes', label: t('hosts'), icon: 'Cpu' },
-                    ...(canAutoInstall ? [{ id: 'autoinstall', label: t('cloudNavAutoInstall'), icon: 'Disc' }] : []),
                     // LW Oct 2026 - directory, PCI and USB mappings of the selected cluster
                     { id: 'mappings', label: t('rmTitle'), icon: 'Link' },
                     { id: 'ha', label: t('cloudNavHa'), icon: 'Shield' },
@@ -457,11 +452,6 @@
                 ] },
                 { label: t('cloudNavMonitoring'), items: [{ id: 'monitoring', label: t('cloudNavMonitoring'), icon: 'Activity' }] },
                 { label: t('reports'), items: [
-                    { id: 'insights', label: t('insights'), icon: 'Zap' },
-                    { id: 'costs', label: t('cloudNavCosts'), icon: 'DollarSign' },
-                    { id: 'power', label: t('powerTitle'), icon: 'Zap' },
-                    // LW Oct 2026 - what-if simulator of the selected cluster
-                    { id: 'whatif', label: t('whatifTitle'), icon: 'Scale' },
                     { id: 'apihealth', label: t('apiHealth'), icon: 'Activity' },
                     { id: 'cve', label: t('cveScanner'), icon: 'Shield' },
                 ] },
@@ -476,11 +466,9 @@
             if (isAdmin) {
                 groups.push({ label: t('cloudNavGovernance'), items: [
                     { id: 'compliance', label: t('compliance'), icon: 'Shield' },
-                    { id: 'drift', label: t('cloudNavConfigDrift'), icon: 'Activity' },
                     { id: 'siem', label: 'SIEM', icon: 'AlertTriangle' },
                 ] });
                 groups.push({ label: t('cloudNavSystem'), items: [
-                    { id: 'plugins', label: t('plugins'), icon: 'Box' },
                     { id: 'users', label: t('users'), icon: 'Users' },
                     { id: 'settings', label: t('settings'), icon: 'Settings' },
                 ] });
@@ -488,21 +476,16 @@
             return (
                 <nav className={'cloud-nav' + (collapsed ? ' cloud-nav-collapsed' : '')}>
                     <div className="cloud-nav-brand">
-                        {/* NS 2026-07: real PegaProx pegasus logo (was a generic Cloud icon).
-                            Cloud-theme-aware: white pegasus on the dark shell, dark pegasus on
-                            the light theme. Falls back to the Cloud icon if the asset 404s. */}
+                        {/* Portal Proxmox UI app icon; falls back to the Cloud icon if the asset 404s. */}
                         <span className="cloud-nav-brand-mark">
                             <img
-                                src={(typeof document !== 'undefined' && document.body && document.body.dataset.cloudTheme === 'light')
-                                    ? '/images/pegaprox-logo-light.png'
-                                    : '/images/pegaprox-logo-dark.png'}
-                                alt="PegaProx"
+                                src={'/images/portal-logo.png'}
+                                alt={PRODUCT_NAME}
                                 onError={(e) => { e.target.style.display = 'none'; const s = e.target.nextSibling; if (s) s.style.display = 'inline-flex'; }}
                             />
                             <span className="cloud-nav-brand-fallback" style={{ display: 'none' }}><Icons.Cloud /></span>
                         </span>
-                        {!collapsed && <span className="cloud-nav-brand-text">PegaProx</span>}
-                        {!collapsed && <span className="cloud-chip cloud-chip-preview">PREVIEW</span>}
+                        {!collapsed && <span className="cloud-nav-brand-text" title={PRODUCT_NAME}>{PRODUCT_NAME}</span>}
                     </div>
                     <div className="cloud-nav-scroll">
                         {groups.map(group => (
@@ -636,11 +619,9 @@
 
             const kpis = [
                 { icon: 'Server', value: vms.length, label: t('cloud.vms') || 'Virtual Machines', accent: '#6366f1', sub: `${vms.filter(v => v.status === 'running').length} ${t('cloud.runningUnit') || 'running'}`, nav: 'vms' },
-                { icon: 'Box', value: cts.length, label: t('cloud.containers') || 'Containers', accent: '#14b8a6', sub: `${cts.filter(v => v.status === 'running').length} ${t('cloud.runningUnit') || 'running'}`, nav: 'containers' },
                 { icon: 'Cpu', value: nodeNames.length, label: t('cloud.hosts') || 'Hosts', accent: '#a855f7', sub: `${connected}/${safeClusters.length} ${t('cloud.clustersUnit') || 'clusters'}`, nav: 'nodes' },
-                { icon: 'Activity', value: running.length, label: t('cloud.runningGuests') || 'Running guests', accent: '#22c55e', sub: `${safeRes.length} ${t('cloud.totalUnit') || 'total'}`, nav: null },
-                { icon: 'Cpu', value: vcpu, label: t('cloud.vcpuAllocated') || 'vCPU allocated', accent: '#0ea5e9', sub: null, nav: null },
-                { icon: 'MemoryStick', value: cloudBytesToGiB(ramAllocB).toFixed(1) + ' GiB', label: t('cloud.ramAllocated') || 'RAM allocated', accent: '#f59e0b', sub: null, nav: null },
+                { icon: 'Cpu', value: vcpu, label: t('cloud.vcpuAllocated') || 'vCPU allocated', accent: '#0ea5e9', sub: `${t('cloud.avgCpu') || 'Avg CPU'} ${Math.round(cpuAvg)}%`, nav: null },
+                { icon: 'MemoryStick', value: cloudBytesToGiB(ramAllocB).toFixed(1) + ' GiB', label: t('cloud.ramAllocated') || 'RAM allocated', accent: '#f59e0b', sub: `${t('cloud.avgRam') || 'Avg RAM'} ${Math.round(memAvg)}%`, nav: null },
             ];
 
             return (
@@ -2101,7 +2082,7 @@
                                     <div className="cloud-util-row"><span>{t('twoNodeMode') || '2-node mode'}</span><span>{sbp.two_node_mode ? 'Yes' : 'No'}</span></div>
                                     <div className="cloud-util-row"><span>{t('storageHeartbeat') || 'Storage heartbeat'}</span><span>{sbp.storage_heartbeat_enabled ? (sbp.storage_heartbeat_path || (t('enabled') || 'Enabled')) : (t('disabled') || 'Disabled')}</span></div>
                                     <div className="cloud-util-row"><span>{t('recoveryDelay') || 'Recovery delay'}</span><span>{sbp.recovery_delay != null ? sbp.recovery_delay + 's' : '—'}</span></div>
-                                    {sbp.pegaprox_vmid ? <div className="cloud-util-row"><span>PegaProx VM</span><span>#{sbp.pegaprox_vmid}</span></div> : null}
+                                    {sbp.pegaprox_vmid ? <div className="cloud-util-row"><span>Portal Proxmox UI VM</span><span>#{sbp.pegaprox_vmid}</span></div> : null}
                                 </div>
                             </div>
                         </React.Fragment>
@@ -2166,23 +2147,14 @@
             );
         }
 
-        // NS 2026-06-11 — sponsors show in every layout, Cloud included. Same slots
-        // + OC button as the classic footer, just sized for the cloud content area.
-        // Reuses the global SponsorSlot so the mirror/GitHub self-heal applies here too.
+        // Portal Proxmox UI: page footer - product line + the required legal notice
+        // (AGPL-3.0 §7(b), see NOTICE). No sponsor slots: they loaded images from upstream
+        // servers on every page view.
         function CloudSponsorFooter({ t }) {
-            const label = (typeof t === 'function' && t('thanksToSponsors')) || 'Thanks to our Sponsors';
             return (
-                <footer className="cloud-sponsors" style={{ marginTop: 28, paddingTop: 18, borderTop: '1px solid rgba(127,127,127,0.18)', textAlign: 'center' }}>
-                    <div style={{ fontSize: 12, opacity: 0.65, marginBottom: 12 }}>❤️ {label}</div>
-                    <div style={{ display: 'flex', justifyContent: 'center', gap: 12, flexWrap: 'wrap' }}>
-                        {[1, 2, 3, 4, 5, 6, 7, 8].map(num => <SponsorSlot key={num} num={num} />)}
-                    </div>
-                    <div style={{ marginTop: 14 }}>
-                        <a href="https://opencollective.com/pegaprox" target="_blank" rel="noopener noreferrer" title="Contribute on Open Collective">
-                            <img src="/images/oc_contribute_button.png" alt="Contribute on Open Collective" style={{ height: 26, opacity: 0.9 }} />
-                        </a>
-                    </div>
-                    <LegalNotice style={{marginTop: 12}} />
+                <footer className="cloud-sponsors" style={{ marginTop: 28, paddingTop: 14, borderTop: '1px solid rgba(127,127,127,0.18)', textAlign: 'center' }}>
+                    <div style={{ fontSize: 12, opacity: 0.6 }}>{PRODUCT_NAME} {PEGAPROX_VERSION}</div>
+                    <LegalNotice style={{marginTop: 6}} />
                 </footer>
             );
         }
@@ -2490,7 +2462,8 @@
             }, [selectedCluster, clusters]);
 
             const safeClusters = Array.isArray(clusters) ? clusters : [];
-            const safeResources = Array.isArray(clusterResources) ? clusterResources : [];
+            // Portal Proxmox UI manages virtual machines only: containers never reach the shell
+            const safeResources = Array.isArray(clusterResources) ? clusterResources.filter(r => r && r.type !== 'lxc') : [];
             // server-computed, already false for tenant/cluster-confined users; a standby
             // installs nothing (#625), like the sidebar entry in the other two layouts. Not
             // even a forwarding one: the answer URL it would show is this instance's own.
@@ -2653,7 +2626,7 @@
             const toBlueprints = canBp && !haReadOnly && pveCluster ? () => selectSection('templates') : undefined;
 
             // detail crumb when open
-            const crumbs = ['Cloud', sectionLabels[section] || 'Overview'];
+            const crumbs = ['Portal Proxmox', sectionLabels[section] || 'Overview'];
             if (detailRes && (section === 'vms' || section === 'containers')) crumbs.push(detailRes.name || ('#' + detailRes.vmid));
 
             let body;
@@ -2666,13 +2639,6 @@
                         break;
                     case 'vms':
                         body = <CloudInstanceList rows={vms} kind="qemu" clusterId={cid} act={act} onOpen={openDetail} onCreate={act.createVm} onBlueprints={toBlueprints} t={T} />;
-                        break;
-                    case 'containers':
-                        body = <CloudInstanceList rows={cts} kind="lxc" clusterId={cid} act={act} onOpen={openDetail} onCreate={act.createVm} t={T} />;
-                        break;
-                    case 'apps':
-                        // raw t: every string of the tab is translated, and it fills {placeholders} in
-                        body = <div className="cloud-mounted"><OciCatalogTab clusters={safeClusters} clusterId={cid} authFetch={authFetch} addToast={addToast} t={t} /></div>;
                         break;
                     case 'datastores':
                         body = <CloudDatastores datastores={clusterDatastores} t={T} />;
@@ -2720,9 +2686,6 @@
                     case 'pbs':
                         body = <CloudPBS t={T} />;
                         break;
-                    case 'siterecovery':
-                        body = <div className="cloud-mounted"><SiteRecoveryTab clusters={safeClusters} selectedCluster={selectedCluster} authFetch={authFetch} addToast={addToast} t={T} isCorporate={false} srProgress={{}} user={currentUser} /></div>;
-                        break;
                     case 'monitoring':
                         body = <CloudMonitoring clusterId={cid} t={T} />;
                         break;
@@ -2762,18 +2725,6 @@
                             </div>
                         );
                         break;
-                    case 'insights':
-                        body = <div className="cloud-mounted"><InsightsTab clusterId={cid} clusterName={selectedCluster && selectedCluster.name} authFetch={authFetch} addToast={addToast} t={T} isAdmin={isAdmin} /></div>;
-                        break;
-                    case 'costs':
-                        body = <div className="cloud-mounted"><CostDashboardTab clusterId={cid} clusterName={selectedCluster && selectedCluster.name} authFetch={authFetch} addToast={addToast} t={T} isAdmin={isAdmin} /></div>;
-                        break;
-                    case 'power':
-                        body = <div className="cloud-mounted"><PowerCarbonTab clusterId={cid} clusterName={selectedCluster && selectedCluster.name} authFetch={authFetch} addToast={addToast} t={T} isAdmin={isAdmin} /></div>;
-                        break;
-                    case 'whatif':
-                        body = <div className="cloud-mounted">{cid && <WhatIfTab clusterId={cid} authFetch={authFetch} />}</div>;
-                        break;
                     case 'apihealth':
                         body = <div className="cloud-mounted"><ApiLatencyDashboard clusterId={cid} authFetch={authFetch} apiUrl={API_URL} t={T} /></div>;
                         break;
@@ -2785,27 +2736,14 @@
                             ? <div className="cloud-mounted"><ChangesTab clusterId={cid} authFetch={authFetch} addToast={addToast} t={t} canRequest={holdsPerm('changes.request')} /></div>
                             : <CloudDashboard clusters={safeClusters} resources={safeResources} metrics={clusterMetrics} dcStatus={dcStatus} tasks={tasks} onNav={selectSection} t={T} />;
                         break;
-                    case 'drift':
-                        body = <div className="cloud-mounted"><DriftTab clusterId={cid} clusterName={selectedCluster && selectedCluster.name} authFetch={authFetch} addToast={addToast} t={T} isAdmin={isAdmin} /></div>;
-                        break;
                     case 'siem':
                         body = <div className="cloud-mounted"><SIEMTab addToast={addToast} t={T} getAuthHeaders={() => ({})} /></div>;
                         break;
                     case 'alerts':
                         body = <div className="cloud-mounted"><AlertChannelsPanel t={T} addToast={addToast} getAuthHeaders={() => ({})} /></div>;
                         break;
-                    case 'autoinstall':
-                        // raw t on purpose: T gives undefined on a miss, and the panel strings
-                        // t() results together into confirms and labels
-                        body = canAutoInstall
-                            ? <div className="cloud-mounted"><AutoInstallPanel t={t} addToast={addToast} getAuthHeaders={() => ({})} clusters={safeClusters} /></div>
-                            : <CloudDashboard clusters={safeClusters} resources={safeResources} metrics={clusterMetrics} dcStatus={dcStatus} tasks={tasks} onNav={selectSection} t={T} />;
-                        break;
                     case 'updates':
                         body = <div className="cloud-mounted"><UpdateManagerSection clusterId={cid} clusterName={selectedCluster && (selectedCluster.display_name || selectedCluster.name)} addToast={addToast} /></div>;
-                        break;
-                    case 'plugins':
-                        body = <CloudPlugins clusterId={cid} t={T} />;
                         break;
                     case 'scripts':
                         body = <CloudScripts clusterId={cid} t={T} />;
@@ -2820,10 +2758,10 @@
                         body = <CloudTasks tasks={tasks} t={T} />;
                         break;
                     case 'users':
-                        body = <CloudClassicLauncher title={T('cloud.users') || 'Users'} icon="Users" text={T('cloud.usersClassic') || 'User, group and ACL management is available in the classic PegaProx layout.'} onExit={onExitCloud} t={T} />;
+                        body = <CloudClassicLauncher title={T('cloud.users') || 'Users'} icon="Users" text={T('cloud.usersClassic') || 'User, group and ACL management is available in the classic Portal Proxmox UI layout.'} onExit={onExitCloud} t={T} />;
                         break;
                     case 'settings':
-                        body = <CloudClassicLauncher title={T('cloud.settings') || 'Settings'} icon="Settings" text={T('cloud.settingsClassic') || 'Full settings (auth, backups, monitoring, integrations) live in the classic PegaProx layout.'} onExit={onExitCloud} t={T} />;
+                        body = <CloudClassicLauncher title={T('cloud.settings') || 'Settings'} icon="Settings" text={T('cloud.settingsClassic') || 'Full settings (auth, backups, monitoring, integrations) live in the classic Portal Proxmox UI layout.'} onExit={onExitCloud} t={T} />;
                         break;
                     default:
                         body = <CloudDashboard clusters={safeClusters} resources={safeResources} metrics={clusterMetrics} dcStatus={dcStatus} tasks={tasks} onNav={selectSection} t={T} />;

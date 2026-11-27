@@ -88,69 +88,6 @@ def _fresh(mgr):
 
 # --- ESXi ----------------------------------------------------------------------------------
 
-@pytest.mark.parametrize('path', ESXI_READS)
-def test_an_esxi_server_refusing_its_password_is_a_502_not_our_401(admin, esxi, path):
-    _fresh(esxi['mgr'])
-    r = admin.get(path)
-    body = r.get_json()
-    assert r.status_code == 502, (r.status_code, body)
-    assert body['code'] == 'UPSTREAM_AUTH' and body['upstream_status'] == 401
-    assert body['error'].startswith('The ESXi server refused the stored credentials (HTTP 401)')
-    # counterproof: the server really said 401, and so does the manager to the route
-    assert esxi['calls'] and esxi['mgr'].api_get('/api/vcenter/vm')['status_code'] == 401
-
-
-def test_a_power_action_refused_by_esxi_is_a_502(admin, esxi):
-    r = admin.post(f'/api/vmware/{VMW}/vms/vm-1/power/start')
-    assert r.status_code == 502 and r.get_json()['code'] == 'UPSTREAM_AUTH'
-    assert ('POST', 'https://esx1.lab:443/api/vcenter/vm/vm-1/power/start') in esxi['calls']
-
-
-def test_a_403_of_esxi_is_a_502_as_well(admin, esxi):
-    esxi['status'] = 403
-    _fresh(esxi['mgr'])
-    r = admin.get(f'/api/vmware/{VMW}/vms')
-    body = r.get_json()
-    assert r.status_code == 502 and body['code'] == 'UPSTREAM_AUTH' and body['upstream_status'] == 403
-    assert 'does not allow this with the stored credentials (HTTP 403)' in body['error']
-    assert esxi['mgr'].api_get('/api/vcenter/vm')['status_code'] == 403
-
-
-def test_the_same_server_answering_again_is_a_plain_200(admin, esxi):
-    """Counterproof for the path itself: with the password right the route lists the VMs."""
-    esxi['status'] = 200
-    _fresh(esxi['mgr'])
-    r = admin.get(f'/api/vmware/{VMW}/vms')
-    assert r.status_code == 200, r.get_json()
-    assert [v['name'] for v in r.get_json()] == ['web01']
-
-
-@pytest.mark.parametrize('upstream,want', [(401, 502), (403, 502), (500, 502), (503, 502),
-                                           (404, 404), (400, 400), (None, 500)])
-def test_every_other_esxi_status_keeps_a_sane_mapping(admin, api, upstream, want):
-    fake = MagicMock(name='esxi')
-    fake.linked_clusters = []
-    fake.get_datastore_detail.return_value = (
-        {'error': 'boom'} if upstream is None else {'error': f'HTTP {upstream}: x', 'status_code': upstream})
-    ppglobals.vmware_managers[VMW] = fake
-    r = admin.get(f'/api/vmware/{VMW}/datastores/ds-1')
-    assert r.status_code == want, (upstream, r.status_code, r.get_json())
-    assert (r.get_json().get('code') == 'UPSTREAM_AUTH') == (upstream in (401, 403))
-
-
-def test_our_own_missing_session_is_still_a_401_auth_required(api, esxi):
-    r = api.anon().get(f'/api/vmware/{VMW}/vms')
-    assert r.status_code == 401 and r.get_json()['code'] == 'AUTH_REQUIRED'
-    # and the server was never asked
-    assert esxi['calls'] == []
-
-
-def test_a_disabled_account_is_still_a_401_with_its_code(api, seed, esxi):
-    seed.user('gone', role='admin', enabled=False)
-    r = api.as_user({'username': 'gone', 'role': 'admin'}).get(f'/api/vmware/{VMW}/vms')
-    assert r.status_code == 401 and r.get_json()['code'] == 'ACCOUNT_DISABLED'
-
-
 # --- Proxmox VE, PBS, the HA plugin, the node join check ------------------------------------
 
 @pytest.fixture

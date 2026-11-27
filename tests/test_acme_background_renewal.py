@@ -112,8 +112,8 @@ def test_a_listener_that_keeps_its_pair_asks_for_a_restart(ssl_dir, renewal, cap
 
     audited = renewal()
 
-    assert 'Not served yet, restart PegaProx to serve it' in audited[0][2]
-    assert any('restart PegaProx to serve it' in m for m in _warnings(caplog))
+    assert 'Not served yet, restart Portal Proxmox UI to serve it' in audited[0][2]
+    assert any('restart Portal Proxmox UI to serve it' in m for m in _warnings(caplog))
 
 
 def test_without_a_tls_listener_a_renewal_is_audited_quietly(ssl_dir, renewal, caplog):

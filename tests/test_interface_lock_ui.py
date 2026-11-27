@@ -78,13 +78,6 @@ def test_the_description_names_the_option_the_select_shows(lang):
     assert _value(block, 'uiLockUsersChoose') in _value(block, 'uiLockDesc'), lang
 
 
-def test_portuguese_is_the_brazilian_of_its_block():
-    block = _blocks()['pt']
-    said = ' '.join(_value(block, key) for key in KEYS)
-    for european in ('utilizador', 'Definições', 'guardad'):
-        assert european not in said, european
-
-
 def test_the_cloud_rule_is_gone():
     """Cloud opens Users and Settings in place, so it holds admins like any other layout.
     The warning that said otherwise, and its key, are gone."""
@@ -94,26 +87,6 @@ def test_the_cloud_rule_is_gone():
     cloud = _read('web', 'src', 'cloud.js')
     pick = _between(cloud, 'const selectSection = (id) => {', 'const openDetail')
     assert "if (id === 'settings' || id === 'users') { onOpenSettings && onOpenSettings(); return; }" in pick
-
-
-def test_the_layouts_are_the_ones_the_server_pins(card):
-    from pegaprox.api.helpers import UI_LAYOUT_LOCKS
-    ctx = _read('web', 'src', 'contexts.js')
-    found = re.search(r"const UI_LOCK_LAYOUTS = \[([^\]]*)\];", ctx)
-    assert found
-    # LW Nov 2026 - a layout id may carry a hyphen (corporate-redesigned can be pinned)
-    assert re.findall(r"'([\w-]+)'", found.group(1)) == list(UI_LAYOUT_LOCKS)
-    layout_select = _between(card, 'id="ui-layout-lock"', '</select>')
-    assert re.findall(r'<option value="([\w-]*)"', layout_select) == [''] + list(UI_LAYOUT_LOCKS)
-
-
-def test_the_card_loads_and_sends_its_three_fields(card):
-    modal = _read('web', 'src', 'settings_modal.js')
-    for key in ('ui_layout_lock', 'ui_language_lock', 'ui_lock_admins'):
-        assert f"formData.append('{key}'" in modal, key
-        assert f'{key}: data.{key}' in modal, key
-    assert "formData.append('ui_lock_admins', serverSettings.ui_lock_admins ? 'true' : 'false')" in modal
-    assert 'languageChoices(t).map' in card
 
 
 def test_no_dash_in_what_this_change_added(card):

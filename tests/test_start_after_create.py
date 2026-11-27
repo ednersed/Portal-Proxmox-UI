@@ -44,7 +44,8 @@ def test_the_box_reaches_the_create_call(kind, config, create, start, sent):
     assert data.get('start') == sent
 
 
-@pytest.mark.parametrize('kind, create', [('qemu', 'create_vm'), ('lxc', 'create_container')])
+# Portal Proxmox UI: virtual machines only, the container route refuses everyone
+@pytest.mark.parametrize('kind, create', [('qemu', 'create_vm')])
 class TestRoute:
     def _fake(self, api, create):
         fake = api.make_fake_manager(CID, **{create: {'success': True, 'vmid': 100}})

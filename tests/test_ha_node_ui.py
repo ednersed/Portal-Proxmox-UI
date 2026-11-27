@@ -740,7 +740,6 @@ def test_no_ha_key_is_defined_twice_in_a_language(lang):
     assert len(keys) > 300, len(keys)
     twice = sorted({k for k in keys if keys.count(k) > 1})
     assert not twice, (lang, twice)
-    assert _value(_blocks()['de'], 'highAvailability') == 'Hochverfügbarkeit (HA)'
 
 
 def test_the_split_brain_dialog_says_what_the_agent_does_now(modal):
@@ -753,9 +752,9 @@ def test_the_split_brain_dialog_says_what_the_agent_does_now(modal):
     en_explain, en_two = _value(blocks['en'], 'selfFenceExplain'), _value(blocks['en'], 'twoNodeModeDesc')
     for needle in ('Quorum decides first', 'three or more votes (a QDevice counts)', 'loses quorum stops its own VMs',
                    'Where quorum cannot decide (two votes, or quorum gets forced)',
-                   'asks the PegaProx instances who leads', 'when no leader answers',
+                   'asks the Portal Proxmox UI instances who leads', 'when no leader answers',
                    'on two nodes without a QDevice (fence strategy WAIT) it only logs this and keeps them running',
-                   'not started again on that node automatically, the PegaProx VM aside'):
+                   'not started again on that node automatically, the Portal Proxmox UI VM aside'):
         assert needle in en_explain, needle
     for needle in ('only after the failed node was powered off and read back as off', 'Fencing per node',
                    'unless unsafe two-node recovery is on'):
@@ -791,7 +790,7 @@ def test_what_the_dialog_says_is_what_the_agent_does():
     check = _block(script, 'check() {', '\n}\n')
     # quorum: not quorate is enough; tiebreak: no majority asks the leader, no answer fences
     assert check.index('quorum)') < check.index('WHY="not quorate"') < check.index('tiebreak)')
-    assert check.index('if leader_answers; then') < check.index('and no PegaProx leader answers"')
+    assert check.index('if leader_answers; then') < check.index('and no Portal Proxmox UI leader answers"')
     fence = _block(script, 'self_fence() {', '\n}\n')
     # WAIT logs and returns before anything is stopped
     wait = fence.index('if [ "$FENCE_STRATEGY" = "wait" ]; then')
@@ -812,7 +811,7 @@ def test_no_em_dash_in_anything_new(node_ui, modal, notes):
 
 
 def test_the_austrian_flag_stays():
-    assert "{ code: 'de', flag: '\U0001F1E6\U0001F1F9', label: 'DE'" in _read('web', 'src', 'contexts.js')
+    assert "{ code: 'ru', flag: '\U0001F1F7\U0001F1FA', label: 'RU'," in _read('web', 'src', 'contexts.js')
 
 
 # -- styling, icons, bundle --------------------------------------------------------------------

@@ -600,44 +600,6 @@ SCENARIOS = {'node_failure': {'type': 'node_failure', 'nodes': ['n1']},
              'headroom': {'type': 'headroom', 'depth': 1}}
 
 
-@pytest.mark.parametrize('scenario', sorted(SCENARIOS))
-@pytest.mark.parametrize('kind', CONFINED)
-def test_the_whatif_report_has_the_load_of_their_nodes_only(who, mgr, kind, scenario):
-    _whatif_cluster(mgr)
-    r = who[kind].post(f'{BASE}/whatif', json=SCENARIOS[scenario])
-    assert r.status_code == 200, r.data
-    body = r.get_json()
-    assert {row['node'] for row in body['nodes']} <= THEIRS and body['nodes'], (kind, body['nodes'])
-    assert body['reserve'] is None
-    if scenario == 'headroom':
-        assert body['headroom']['combinations'] == [] and body['headroom']['checked'] > 0
-    assert 'n2' not in json.dumps({k: body[k] for k in ('nodes', 'limits', 'headroom') if k in body})
-    # the counts stay whole, as they do for the guests
-    assert body['summary']['guests'] == len(GUESTS)
-
-
-@pytest.mark.parametrize('scenario', sorted(SCENARIOS))
-def test_the_whatif_report_of_an_operator_is_whole(who, mgr, scenario):
-    _whatif_cluster(mgr)
-    body = who['operator'].post(f'{BASE}/whatif', json=SCENARIOS[scenario]).get_json()
-    assert 'n2' in {row['node'] for row in body['nodes']} and body['reserve']
-    if scenario == 'headroom':
-        assert body['headroom']['combinations']
-
-
-def test_the_whatif_run_says_when_it_could_not_read_their_guests(who, mgr, monkeypatch):
-    """The run reads the cluster fine; which of its nodes are the caller's is what failed."""
-    from pegaprox.api import helpers
-
-    def broken(*a, **kw):
-        raise RuntimeError('cluster/resources broke off')
-    _whatif_cluster(mgr)
-    monkeypatch.setattr(helpers, 'guest_nodes_of', broken)
-    r = who['acl_user'].post(f'{BASE}/whatif', json=SCENARIOS['node_failure'])
-    assert r.status_code == 503 and 'your guests' in r.get_json()['error'], r.data
-    assert who['operator'].post(f'{BASE}/whatif', json=SCENARIOS['node_failure']).status_code == 200
-
-
 def _search_nodes(client, q='type:node'):
     r = client.get(f'/api/global/search?q={q}')
     assert r.status_code == 200, r.data

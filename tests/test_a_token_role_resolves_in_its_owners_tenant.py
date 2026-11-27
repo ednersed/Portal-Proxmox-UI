@@ -54,11 +54,6 @@ def estate(db, seed):
     _role(db, 'a-ops', 'tenant_a')
     _role(db, 'b-ops', 'tenant_b')
     _role(db, 'g-ops')
-    for table in ('cost_rates', 'power_rates'):
-        for cid in ('c_home', 'c_a', 'c_b'):
-            db.conn.execute(f"INSERT OR IGNORE INTO {table} (cluster_id, updated_at) VALUES (?, ?)",
-                            (cid, datetime.now().isoformat()))
-    db.conn.commit()
     rbac.invalidate_tenants_cache()
     return {
         'mallory': seed.user('mallory', role='user'),
@@ -94,9 +89,12 @@ def _bearer(api, token, path, method='get'):
     return getattr(api.anon(), method)(path, headers={'Authorization': f'Bearer {token}'})
 
 
+# Portal Proxmox UI: upstream probed with the cost rates of a cluster, which this fork does not
+# serve. The alert mutes of a cluster are the same kind of read: any role, the cluster gate,
+# nothing from Proxmox.
 def _reach(api, token):
     return [c for c in ('c_home', 'c_a', 'c_b')
-            if _bearer(api, token, f'/api/cost/rates/{c}').status_code == 200]
+            if _bearer(api, token, f'/api/clusters/{c}/alert-mutes').status_code == 200]
 
 
 # --- minting -------------------------------------------------------------------------
@@ -177,21 +175,21 @@ def test_the_route_still_mints_an_own_tenant_role(api, estate):
 def test_a_token_minted_before_the_check_is_refused_on_use(api, db, estate):
     """The token reached tenant_b's cluster that its owner never could."""
     token = _plant(db, 'mallory', 'b-ops')
-    r = _bearer(api, token, '/api/cost/rates/c_b')
+    r = _bearer(api, token, '/api/clusters/c_b/alert-mutes')
     assert r.status_code == 401, r.get_json()
 
 
 def test_such_a_token_is_refused_outright_not_rescoped(api, db, estate):
     token = _plant(db, 'mallory', 'b-ops')
-    assert _bearer(api, token, '/api/cost/rates/c_home').status_code == 401
+    assert _bearer(api, token, '/api/clusters/c_home/alert-mutes').status_code == 401
 
 
 def test_the_owner_moved_off_the_role_takes_the_token_with_them(api, seed, estate):
     """#1049: bea minted b-ops while she held it, then an admin put her on `user`."""
     token = _mint(api, estate['bea']).get_json()['token']
-    assert _bearer(api, token, '/api/cost/rates/c_b').status_code == 200
+    assert _bearer(api, token, '/api/clusters/c_b/alert-mutes').status_code == 200
     seed.user('bea', role='user')
-    assert _bearer(api, token, '/api/cost/rates/c_b').status_code == 401
+    assert _bearer(api, token, '/api/clusters/c_b/alert-mutes').status_code == 401
 
 
 def test_a_deleted_role_takes_its_tokens_with_it(api, db, estate):
@@ -200,13 +198,13 @@ def test_a_deleted_role_takes_its_tokens_with_it(api, db, estate):
     db.conn.execute("DELETE FROM custom_roles WHERE name = 'a-ops'")
     db.conn.commit()
     rbac.invalidate_roles_cache()
-    assert _bearer(api, token, '/api/cost/rates/c_a').status_code == 401
+    assert _bearer(api, token, '/api/clusters/c_a/alert-mutes').status_code == 401
 
 
 def test_a_session_of_the_same_owner_is_untouched(api, db, estate):
     """Only the token is refused; the account keeps working."""
     _plant(db, 'mallory', 'b-ops')
-    r = api.as_user(estate['mallory']).get('/api/cost/rates/c_home')
+    r = api.as_user(estate['mallory']).get('/api/clusters/c_home/alert-mutes')
     assert r.status_code == 200
 
 
@@ -231,28 +229,6 @@ def test_a_builtin_token_of_a_tenant_role_holder_stays_in_her_tenant(api, seed, 
     _unconfine_default(seed)
     token = authmod.create_api_token('bea', 'ci', role='viewer')['token']
     assert _reach(api, token) == ['c_b']
-
-
-@pytest.mark.parametrize('path', ['/api/cost/rates', '/api/power/rates'])
-def test_the_rate_lists_are_cut_to_the_owner(api, seed, estate, path):
-    """Both put the token's role in place of the owner's, so the cut had nothing to cut to."""
-    _unconfine_default(seed)
-    token = authmod.create_api_token('bea', 'ci', role='viewer')['token']
-    r = _bearer(api, token, path)
-    assert r.status_code == 200
-    assert sorted(x['cluster_id'] for x in r.get_json()['rates']) == ['__default__', 'c_b']
-
-
-@pytest.mark.parametrize('path', ['/api/cost/rates', '/api/power/rates'])
-def test_the_rate_lists_still_scope_a_session_and_an_admin_viewer_token(api, estate, path):
-    r = api.as_user(estate['mallory']).get(path)
-    assert sorted(x['cluster_id'] for x in r.get_json()['rates']) == ['__default__', 'c_home']
-    r = api.as_user(estate['root']).get(path)
-    assert sorted(x['cluster_id'] for x in r.get_json()['rates']) == \
-        ['__default__', 'c_a', 'c_b', 'c_home']
-    token = authmod.create_api_token('root', 'ci', role='viewer')['token']
-    r = _bearer(api, token, path)
-    assert sorted(x['cluster_id'] for x in r.get_json()['rates']) == ['__default__', 'c_home']
 
 
 def test_the_sse_token_carries_the_owners_scope(api, seed, estate):
@@ -292,7 +268,7 @@ def test_a_stream_from_an_older_sse_token_starts_in_the_owners_scope(api, seed, 
     sse = _bearer(api, token, '/api/sse/token', method='post').get_json()['token']
     assert _stream_clusters(api, sse) == ['c_b']
     seed.user('bea', role='user')
-    assert _bearer(api, token, '/api/cost/rates/c_b').status_code == 401
+    assert _bearer(api, token, '/api/clusters/c_b/alert-mutes').status_code == 401
     assert _stream_clusters(api, sse) == []
 
 

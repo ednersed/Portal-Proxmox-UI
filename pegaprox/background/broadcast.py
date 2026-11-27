@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-PegaProx Broadcast Thread - Layer 7
+Portal Proxmox UI Broadcast Thread - Layer 7
 SSE/WebSocket resource broadcast loop.
 """
 

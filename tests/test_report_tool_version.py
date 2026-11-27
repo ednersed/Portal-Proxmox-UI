@@ -43,7 +43,7 @@ def test_the_constant_is_declared_before_the_report_uses_it():
     report would then say 'version unknown', so pin the order."""
     h = _BUNDLE.read_text(encoding='utf-8')
     decl = h.find('const PEGAPROX_VERSION=')
-    use = h.find("'PegaProx '+(typeof PEGAPROX_VERSION")
+    use = h.find("'Portal Proxmox UI '+(typeof PEGAPROX_VERSION")
     assert decl != -1, 'the version constant is not in the bundle at all'
     assert use != -1, 'the report no longer builds its tool field the expected way'
     assert decl < use, 'constants.js is concatenated after dashboard.js - the report would ' \

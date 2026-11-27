@@ -346,7 +346,7 @@ def test_without_auto_create_a_missing_account_is_refused_as_on_the_active(ha_en
     before = _oidc_row(db, 'olga')
     _idp(monkeypatch, {'auto_create_users': False}, erin=_claims('erin'), olga=_claims('olga'))
     # MK Nov 2026 - in the words a held name gets (test_oidc_subject_binding.py)
-    missing = 'This sign-in could not be matched to a PegaProx account. Contact an administrator.'
+    missing = 'This sign-in could not be matched to a Portal Proxmox UI account. Contact an administrator.'
     for role, peer in (('standby', None), ('active', _peer_record())):
         if role == 'standby':
             _standby_of_active(ha_env)

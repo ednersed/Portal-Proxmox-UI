@@ -363,24 +363,6 @@ def test_runtime_it_fits_without_sideways_scroll(open_app, engine, size):
     assert app.errors == []
 
 
-def test_every_new_key_is_in_english_and_german_before_the_pinned_block():
-    src = open(os.path.join(ROOT, 'web', 'src', 'translations.js'), encoding='utf-8').read()
-    code = open(os.path.join(ROOT, 'web', 'src', 'cr_modules.js'), encoding='utf-8').read()
-    keys = sorted(set(re.findall(r"'(crSnap[A-Za-z]+)'", code)))
-    assert len(keys) >= 20
-    starts = [(m.start(), m.group(1)) for m in re.finditer(r'^            ([a-z]{2}): \{$', src, re.M)]
-    ends = [s for s, _ in starts[1:]] + [len(src)]
-    blocks = {lang: src[a:b] for (a, lang), b in zip(starts, ends)}
-    for lang in ('en', 'de'):
-        marker = blocks[lang].index('// LW Oct 2026 (#625) - the banners of a group that fails over automatically')
-        for k in keys:
-            found = re.findall(rf'^                {k}: "((?:[^"\\]|\\.)*)",$', blocks[lang], re.M)
-            assert len(found) == 1, (lang, k)
-            assert '\u2014' not in found[0] and '\u2013' not in found[0], (lang, k)
-            assert 'preview' not in found[0].lower(), (lang, k)
-            assert blocks[lang].index(f'                {k}: ') < marker, (lang, k)
-
-
 LAB = dict(CLUSTER, id='c2', name='Lab', display_name='Lab', host='10.0.0.2')
 LAB_SNAP = {'vmid': 300, 'vm_name': 'lab01', 'vm_type': 'qemu', 'node': 'pve1', 'snapshot_name': 'lab-baseline',
             'snapshot_date': '2026-09-01 10:00', 'snapshot_ts': 1788256800, 'age': '59 days', 'cluster_id': 'c2'}

@@ -5,7 +5,7 @@ cluster with an API token of it. Here that token is made for the one migration b
 that leads the target cluster, after its own checks of the user, and with only the rights
 the migration needs there: privilege separation, Sys.Incoming and Sys.Audit on the root, the
 guest's VMID, the target storages, the bridges and a custom CPU model (ACLs of the token, on
-roles of its own). Never the full rights of the account PegaProx uses there, which is what a
+roles of its own). Never the full rights of the account Portal Proxmox UI uses there, which is what a
 migration between two clusters of one instance hands the source node.
 
 The site the user works at leads the migration: it asks the target's site for the token
@@ -304,7 +304,7 @@ def _mint(mgr, cluster_id, user, username, name, node, vm_type, vmid, storages, 
 
 
 def _make_token(mgr, name, vmid, storages, bridges, cpu=None, expire=None):
-    """A privilege-separated API token of the cluster's PegaProx account with the ACLs one
+    """A privilege-separated API token of the cluster's Portal Proxmox UI account with the ACLs one
     migration needs (cpu: the custom CPU model of the VM, None for none; expire: its end as
     mgr.token_expire gave it, None to ask it here); dropped again when any step fails."""
     base = f'https://{mgr.host}:{mgr.api_port}/api2/json'
@@ -315,7 +315,7 @@ def _make_token(mgr, name, vmid, storages, bridges, cpu=None, expire=None):
             r = mgr._api_put(f'{base}/access/roles/{roleid}', data={'privs': privs})
             if r.status_code != 200:
                 raise MigrationRefused(502, 'The target cluster refused the roles of a migration '
-                                            'token - its PegaProx account needs '
+                                            'token - its Portal Proxmox UI account needs '
                                             'Permissions.Modify and Sys.Modify: '
                                             + _pve_error(r))
     # the way past PVE's rule that a token makes no token (#1389), with an expire the
@@ -323,7 +323,7 @@ def _make_token(mgr, name, vmid, storages, bridges, cpu=None, expire=None):
     if expire is None:
         expire = mgr.token_expire(_expiry())
     r, why = mgr._token_request('POST', name, {'privsep': 1, 'expire': expire,
-                                               'comment': 'PegaProx migration from another site'})
+                                               'comment': 'Portal Proxmox UI migration from another site'})
     if r is None:
         raise MigrationRefused(409, 'The target cluster made no migration token: ' + why)
     if r.status_code != 200:

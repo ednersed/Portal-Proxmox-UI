@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-PegaProx LDAP Authentication - Layer 4
+Portal Proxmox UI LDAP Authentication - Layer 4
 """
 
 import copy
@@ -231,7 +231,7 @@ def ldap_tls_hint(err, server=''):
     return ''
 
 
-LDAP_REFERRAL_HINT = ('The directory referred the search to another server, and PegaProx does not '
+LDAP_REFERRAL_HINT = ('The directory referred the search to another server, and Portal Proxmox UI does not '
                       'follow that referral (with the certificate check on, it would reach that '
                       'server unchecked). Use the Global Catalog port (3268, or 3269 with LDAPS) or a '
                       'base DN inside the domain of this server.')

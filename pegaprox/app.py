@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-PegaProx Flask App Factory - Layer 8
+Portal Proxmox UI Flask App Factory - Layer 8
 Creates and configures the Flask application.
 """
 
@@ -420,30 +420,25 @@ def create_app():
     @app.after_request
     def add_security_headers(response):
         response.headers['X-Content-Type-Options'] = 'nosniff'
-        # NS May 2026 (#381) — relaxed from DENY to SAMEORIGIN so plugins
-        # can ship a frontend UI that the dashboard embeds in an iframe tab.
-        # Cross-origin clickjacking remains prevented; same-origin embedding
-        # is the documented plugin-frontend contract.
-        response.headers['X-Frame-Options'] = 'SAMEORIGIN'
+        # Portal Proxmox UI: no plugins, so nothing embeds a page of this origin: DENY
+        response.headers['X-Frame-Options'] = 'DENY'
         response.headers['X-XSS-Protection'] = '1; mode=block'
         response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
         response.headers['Permissions-Policy'] = 'geolocation=(), microphone=(), camera=()'
 
-        # MK: Mar 2026 - tightened CSP, removed dead tailwindcss CDN ref (#118)
-        # NS May 2026 (#381) — frame-ancestors 'self' instead of 'none' to
-        # match the X-Frame-Options switch above. This is the modern equivalent.
+        # Portal Proxmox UI: every script, style and font is served from /static, so the
+        # CSP names no other origin. 'unsafe-eval' stays out: Babel runs at build time
+        # (web/Dev/build.sh). ws:/wss: stay open for the VNC/terminal sockets, which may use
+        # a port of their own. frame-ancestors 'none' goes with X-Frame-Options DENY.
         csp = (
             "default-src 'self'; "
-            # NS Jul 2026 (CodeAnt config) — 'unsafe-eval' dropped: Babel is pre-compiled at build
-            # time (web/Dev/build.sh) and never runs in the browser, so nothing needs eval().
-            "script-src 'self' 'unsafe-inline' "
-                "https://cdn.jsdelivr.net; "
-            "style-src 'self' 'unsafe-inline' "
-                "https://fonts.googleapis.com https://cdn.jsdelivr.net; "
-            "font-src 'self' data: https://fonts.gstatic.com https://fonts.googleapis.com; "
+            "script-src 'self' 'unsafe-inline'; "
+            "style-src 'self' 'unsafe-inline'; "
+            "font-src 'self' data:; "
             "img-src 'self' data: blob:; "
-            "connect-src 'self' wss: ws: https://cdn.jsdelivr.net; "
-            "frame-ancestors 'self'; "
+            "connect-src 'self' wss: ws:; "
+            "object-src 'none'; "
+            "frame-ancestors 'none'; "
             "base-uri 'self'; "
             "form-action 'self'"
         )
@@ -653,10 +648,6 @@ def create_app():
         ('POST', '/api/plugins/rescan'),
         ('DELETE', '/api/plugins/<plugin_id>'),
         ('POST', '/api/clusters/<cluster_id>/pools/refresh-cache'),
-        # a security key is bound to the host the browser sees, and the active would
-        # answer for its own
-        ('POST', '/api/webauthn/register/begin'),
-        ('POST', '/api/webauthn/register/finish'),
         # rows of tables every instance keeps for itself, named by an id from this one's
         # copy: on the active the same id is another row, or none. Not the drift, alert
         # and inbox acks: a forwarding standby reads those lists from the active
@@ -664,6 +655,16 @@ def create_app():
         ('DELETE', '/api/auto-install/runs/<run_id>'),
         ('POST', '/api/insights/force-snapshot'),
     ))
+    # A security key is bound to the host the browser sees, and the active would answer
+    # for its own - unless the RP ID is pinned (PEGAPROX_WEBAUTHN_RP_ID, the same on
+    # every member): then the active registers the key for the host the browser is on,
+    # and the standby hands the registration over like any other write.
+    from pegaprox.api.webauthn import pinned_rp_id as _webauthn_pinned_rp_id
+    if not _webauthn_pinned_rp_id():
+        _STANDBY_NOT_FORWARDED = _STANDBY_NOT_FORWARDED | frozenset((
+            ('POST', '/api/webauthn/register/begin'),
+            ('POST', '/api/webauthn/register/finish'),
+        ))
     # The plugin proxy, and the plugin routes behind it that open a console. A plugin
     # handler serves every method from one function and most never look at which one
     # they got, so a GET reaches their write paths too: on a standby nothing of a plugin
@@ -873,9 +874,7 @@ def create_app():
     # before any plugin is loaded: one that hooks into requests turns it off
     app.wsgi_app = _LeaseFastPath(app, app.wsgi_app, _default_max)
 
-    # Load enabled plugins
-    from pegaprox.api.plugins import load_enabled_plugins
-    load_enabled_plugins(app)
+    # Portal Proxmox UI: no plugins (pegaprox/api/removed.py)
 
     return app
 
@@ -908,7 +907,10 @@ _LENGTH_RE = re.compile(r'[0-9]{1,9}')
 # refuse_odd_route_arguments looks at the cluster and PBS routes only)
 _STOOD_IN_FOR = {
     'before': ('validate_request', 'check_ip_whitelist', 'hold_portal_only_accounts',
-               'refuse_odd_route_arguments', 'refuse_writes_on_standby', 'count_around_a_read'),
+               'refuse_odd_route_arguments', 'refuse_writes_on_standby', 'count_around_a_read',
+               # Portal Proxmox UI (api/removed.py): refuses a container route, the lease
+               # routes take no guest
+               '_lxc_guard'),
     'after': ('compress_response', 'add_security_headers', 'tell_the_members_about_a_write',
               'say_no_lease_after_a_refused_write', '_say_we_hold_the_key'),
 }
@@ -1103,7 +1105,7 @@ def download_static_files():
     import re as _re
 
     print("=" * 60)
-    print("PegaProx Static Files Downloader")
+    print("Portal Proxmox UI Static Files Downloader")
     print("=" * 60)
     print()
 
@@ -1168,68 +1170,12 @@ def download_static_files():
         print("  Run: npx tailwindcss -i input.css -o static/css/tailwind.min.css --minify")
         failed += 1
 
-    # LW: Mar 2026 - download Google Fonts for offline (#118)
-    print("\nDownloading Google Fonts for offline use...")
-    os.makedirs('static/fonts', exist_ok=True)
-
-    _gfonts = {
-        'plus-jakarta-sans': {
-            'family': 'Plus Jakarta Sans',
-            'weights': {
-                '400': 'https://fonts.gstatic.com/s/plusjakartasans/v8/LDIbaomQNQcsA88c7O9yZ4KMCoOg4IA6-91aHEjcWuA_KU7NShXUEKi4Rw.woff2',
-                '500': 'https://fonts.gstatic.com/s/plusjakartasans/v8/LDIbaomQNQcsA88c7O9yZ4KMCoOg4IA6-91aHEjcWuA_AU7NShXUEKi4Rw.woff2',
-                '600': 'https://fonts.gstatic.com/s/plusjakartasans/v8/LDIbaomQNQcsA88c7O9yZ4KMCoOg4IA6-91aHEjcWuA_zUnNShXUEKi4Rw.woff2',
-                '700': 'https://fonts.gstatic.com/s/plusjakartasans/v8/LDIbaomQNQcsA88c7O9yZ4KMCoOg4IA6-91aHEjcWuA_9EnNShXUEKi4Rw.woff2',
-                '800': 'https://fonts.gstatic.com/s/plusjakartasans/v8/LDIbaomQNQcsA88c7O9yZ4KMCoOg4IA6-91aHEjcWuA_KUnNShXUEKi4Rw.woff2',
-            }
-        },
-        'jetbrains-mono': {
-            'family': 'JetBrains Mono',
-            'weights': {
-                '400': 'https://fonts.gstatic.com/s/jetbrainsmono/v18/tDbY2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKxjPVmUsaaDhw.woff2',
-                '500': 'https://fonts.gstatic.com/s/jetbrainsmono/v18/tDbY2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8-axjPVmUsaaDhw.woff2',
-                '600': 'https://fonts.gstatic.com/s/jetbrainsmono/v18/tDbY2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8FapjPVmUsaaDhw.woff2',
-                '700': 'https://fonts.gstatic.com/s/jetbrainsmono/v18/tDbY2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8LapjPVmUsaaDhw.woff2',
-            }
-        }
-    }
-
-    font_css = "/* LW: Mar 2026 - local Google Fonts for offline mode (#118) */\n"
-    for font_id, font_info in _gfonts.items():
-        for weight, url in font_info['weights'].items():
-            fname = f"{font_id}-{weight}.woff2"
-            dest = f"static/fonts/{fname}"
-            print(f"  {fname}...", end=' ')
-            try:
-                req = urllib.request.Request(url, headers={
-                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-                })
-                with urllib.request.urlopen(req, timeout=30, context=ctx) as response:
-                    data = response.read()
-                with open(dest, 'wb') as f:
-                    f.write(data)
-                print(f"OK ({len(data):,} bytes)")
-                success += 1
-            except Exception as e:
-                print(f"FAILED: {e}")
-                failed += 1
-
-            font_css += f"""@font-face {{
-  font-family: '{font_info['family']}';
-  font-style: normal;
-  font-weight: {weight};
-  font-display: swap;
-  src: url('/static/fonts/{fname}') format('woff2');
-}}
-"""
-
-    try:
-        with open('static/css/fonts.css', 'w') as f:
-            f.write(font_css)
-        print("  fonts.css... OK")
-        success += 1
-    except Exception as e:
-        print(f"  fonts.css... FAILED: {e}")
+    # Portal Proxmox UI: the fonts (Manrope, JetBrains Mono; Latin and Cyrillic) are part of
+    # the repository, static/fonts and static/css/fonts.css. Nothing to download.
+    if os.path.exists('static/css/fonts.css'):
+        print("\n  fonts are bundled (static/fonts), skipping")
+    else:
+        print("\n  WARNING: static/css/fonts.css missing!")
         failed += 1
 
     # Download noVNC for offline VNC console
@@ -1326,7 +1272,7 @@ def download_static_files():
             novnc_failed += 1
             failed += 1
 
-    rfb_entry = '''// noVNC entry point for PegaProx offline mode
+    rfb_entry = '''// noVNC entry point for Portal Proxmox UI offline mode
 // Auto-generated by --download-static
 export { default } from '/static/js/novnc/core/rfb.js';
 export * from '/static/js/novnc/core/rfb.js';
@@ -1348,7 +1294,7 @@ export * from '/static/js/novnc/core/rfb.js';
 
     if failed == 0:
         print("\nAll static files downloaded!")
-        print("  PegaProx can run fully offline now (including VNC console)")
+        print("  Portal Proxmox UI can run fully offline now (including VNC console)")
     else:
         print("\nSome downloads failed, will use CDN fallback")
 
@@ -1411,7 +1357,7 @@ def _tls_setup_failed(reason, path):
         return None
     raise SystemExit(
         "%s\n  Refusing to serve plaintext on the TLS port. Fix the certificate, or put "
-        "PegaProx behind a reverse proxy (the reverse_proxy setting), or set "
+        "Portal Proxmox UI behind a reverse proxy (the reverse_proxy setting), or set "
         "PEGAPROX_ALLOW_PLAINTEXT=1 to serve cleartext there on purpose." % detail)
 
 
@@ -1463,9 +1409,9 @@ def _generate_self_signed(cert_file, key_file, domain, app_name):
     cert.get_subject().C = "DE"
     cert.get_subject().ST = "State"
     cert.get_subject().L = "City"
-    cert.get_subject().O = app_name or "PegaProx"
-    cert.get_subject().OU = app_name or "PegaProx"
-    cert.get_subject().CN = domain or app_name or "PegaProx"
+    cert.get_subject().O = app_name or "Portal Proxmox UI"
+    cert.get_subject().OU = app_name or "Portal Proxmox UI"
+    cert.get_subject().CN = domain or app_name or "Portal Proxmox UI"
     cert.set_serial_number(1000)
     cert.gmtime_adj_notBefore(0)
     cert.gmtime_adj_notAfter(365 * 24 * 60 * 60)
@@ -1506,7 +1452,7 @@ def _acme_renewal_check():
     expires = (get_cert_info(SSL_DIR) or {}).get('expires', '?')
     if serves(SSL_CERT_FILE) is False:
         error = load_error(SSL_CERT_FILE)
-        todo = f"it does not load: {error}" if error else "restart PegaProx to serve it"
+        todo = f"it does not load: {error}" if error else "restart Portal Proxmox UI to serve it"
         logging.warning(f"[ACME] Certificate for {domain} renewed (expires {expires}), but the "
                         f"previous one is still served, {todo}")
         log_audit('system', 'settings.acme_renewed',
@@ -1551,7 +1497,7 @@ def _blank(path, err):
         return False
 
 
-def _resolve_ssl_context(reverse_proxy, domain='', app_name='PegaProx',
+def _resolve_ssl_context(reverse_proxy, domain='', app_name='Portal Proxmox UI',
                          cert_file=SSL_CERT_FILE, key_file=SSL_KEY_FILE):
     """(cert, key) for the TLS listener, or None for plaintext.
 
@@ -1644,7 +1590,7 @@ def _start_managers(config, only=None):
             manager = PegaProxManager(cluster_id, config_obj)
             manager.start()
             g.cluster_managers[cluster_id] = manager
-            print(f"Started PegaProx manager for cluster: {cluster_data['name']}")
+            print(f"Started Portal Proxmox UI manager for cluster: {cluster_data['name']}")
 
     pbs_ids = vmw_ids = None
     if only is not None:
@@ -1673,7 +1619,7 @@ def _start_managers(config, only=None):
 
 
 def main(debug_mode=False):
-    """Main entry point - starts PegaProx server."""
+    """Main entry point - starts Portal Proxmox UI server."""
     from pegaprox.utils.auth import (load_users, load_sessions, backfill_initialized_marker,
                                      initialization_state, INIT_UNINITIALIZED, INIT_UNKNOWN,
                                      INIT_NO_ACCOUNTS, SETUP_REOPEN_FILE)
@@ -1685,7 +1631,6 @@ def main(debug_mode=False):
     from pegaprox.background.password_expiry import start_password_expiry_thread
     from pegaprox.background.cross_cluster_lb import start_cross_cluster_lb_thread
     from pegaprox.background.cross_cluster_replication import start_cross_cluster_replication_thread
-    from pegaprox.background.syslog_server import start_syslog_server
     from pegaprox.api.schedules import start_scheduler as start_actions_scheduler
     from pegaprox.api.helpers import load_server_settings, acme_dns_config_from_settings
     from pegaprox.utils.rbac import get_pool_membership_cache
@@ -1881,7 +1826,7 @@ def main(debug_mode=False):
     if _init_state == INIT_UNINITIALIZED:
         print("\n" + "=" * 50)
         print("FIRST-RUN SETUP REQUIRED")
-        print("  No admin account exists yet — open the PegaProx URL")
+        print("  No admin account exists yet — open the Portal Proxmox UI URL")
         print("  in a browser to create the first administrator via the")
         print("  setup wizard. /api/auth/login is disabled until that")
         print("  is done.")
@@ -1902,7 +1847,7 @@ def main(debug_mode=False):
         print("  This install holds configuration but no user account.")
         print("  Login and the setup wizard are refused. To create a new")
         print("  administrator, create this file on the server, then open")
-        print(f"  the PegaProx URL: {SETUP_REOPEN_FILE}")
+        print(f"  the Portal Proxmox UI URL: {SETUP_REOPEN_FILE}")
         print("=" * 50 + "\n")
 
     # MK Sep 2026 (#625) - a standby holds the configuration and acts on none of it.
@@ -1975,24 +1920,9 @@ def main(debug_mode=False):
     start_reconnect_loop()
     print("Started PBS reconnect thread")
 
-    try:
-        start_syslog_server()
-        print("Started integrated syslog server")
-    except Exception as e:
-        logging.warning(f"Syslog server failed to start: {e}")
+    # Portal Proxmox UI: no syslog receiver (it took unauthenticated UDP/TCP on 1514)
 
-    # #625: not on a standby - the plans are the active's, and so is any run in flight.
-    # The reset of DR plans a crash left running or testing (#238) is start_heartbeat's
-    # recover_orphan_runs, which asks ha.is_active() right before it writes. A copy of
-    # it here wrote on the role read once above.
-    if not standby:
-        from pegaprox.background.site_recovery import start_heartbeat
-        start_heartbeat()
-        print("Started site recovery heartbeat monitor")
-
-        # Start plugin background tasks
-        from pegaprox.api.plugins import start_plugin_backgrounds
-        start_plugin_backgrounds()
+    # Portal Proxmox UI: no site recovery heartbeat and no plugin tasks (pegaprox/api/removed.py)
 
     # #625: pulls from the active on a standby, watches the peer on an active,
     # idles while unpaired
@@ -2078,7 +2008,7 @@ def main(debug_mode=False):
     # stays "TLS unless a reverse proxy terminates it"; wiring the toggle up properly
     # is its own change (#638).
     domain = server_settings.get('domain', '')
-    app_name = server_settings.get('app_name', 'PegaProx')
+    app_name = server_settings.get('app_name', 'Portal Proxmox UI')
     if reverse_proxy:
         print("SSL disabled (handled by reverse proxy)")
 
@@ -2140,7 +2070,7 @@ def main(debug_mode=False):
             return
 
     # Fallback to Flask development server
-    print("Starting PegaProx with Flask development server")
+    print("Starting Portal Proxmox UI with Flask development server")
     print("WARNING: Not recommended for production!")
     print("Install gevent for better performance: pip install gevent")
 
@@ -2881,7 +2811,7 @@ def _start_gevent_server(app, bind_host, port, ssl_context, domain, workers):
     """Start production server with Gevent."""
     from gevent.pywsgi import WSGIServer
 
-    print(f"Starting PegaProx with Gevent WSGIServer ({workers} greenlets)", flush=True)
+    print(f"Starting Portal Proxmox UI with Gevent WSGIServer ({workers} greenlets)", flush=True)
     print("Mode: Production (async I/O optimized)", flush=True)
 
     # #945.5 - simple-websocket writes frames with a bare send(), which is allowed

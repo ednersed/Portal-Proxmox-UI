@@ -17,7 +17,7 @@ import re
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-LANGS = ['de', 'en', 'zh', 'pl', 'fr', 'es', 'pt', 'ko', 'it', 'ru']
+LANGS = ['en', 'ru']
 STATE_KEYS = ['httpRedirectStateSamePort', 'httpRedirectStateExtra', 'httpRedirectStateExtraFailed',
               'httpRedirectStateOff', 'httpRedirectStateNone', 'httpRedirectReasonPrivilege',
               'httpRedirectReasonInUse']

@@ -6,7 +6,7 @@ and they fell back to "set it under Settings > Server". This goes through
 dbcrypto.connect(), so it works on a plain database and on an encrypted one, with the key
 the server itself resolves.
 
-Run it as the user PegaProx runs as, in the directory it runs in, once the first start
+Run it as the user Portal Proxmox UI runs as, in the directory it runs in, once the first start
 has created the database. It takes effect at the next start. It never creates a key and
 never encrypts: a database the server has not opened yet is the server's to set up.
 """
@@ -29,18 +29,18 @@ def main(argv) -> int:
     # root in /var/lib/pegaprox would leave a -wal and -shm the service cannot open
     if not constants.CONFIG_OWNED_BY_US:
         print(f'{os.path.dirname(db_path)} belongs to another user: run this as the user '
-              'PegaProx runs as', file=sys.stderr)
+              'Portal Proxmox UI runs as', file=sys.stderr)
         return 3
     state = dbcrypto.file_state(db_path)
     if state in ('missing', 'empty'):
-        print(f'no database at {db_path} yet: start PegaProx once, then set the port',
+        print(f'no database at {db_path} yet: start Portal Proxmox UI once, then set the port',
               file=sys.stderr)
         return 4
     if dbcrypto.is_encrypted():
         # MK Nov 2026 - with PEGAPROX_DISABLE_AUTO_ENCRYPT no start encrypts it, and
         # dbcrypto.connect() opens it plain
         if state == 'plain' and not dbcrypto.auto_encrypt_disabled():
-            print(f'{db_path} is still plain SQLite, the next start of PegaProx encrypts it: '
+            print(f'{db_path} is still plain SQLite, the next start of Portal Proxmox UI encrypts it: '
                   'set the port after that', file=sys.stderr)
             return 4
         if state != 'plain' and keystore.peek_master_key() is None:
@@ -64,5 +64,5 @@ def main(argv) -> int:
     except Exception as e:
         print(f'could not write the port into {db_path}: {e}', file=sys.stderr)
         return 5
-    print(f'port {port} is in {db_path}, PegaProx listens on it from its next start')
+    print(f'port {port} is in {db_path}, Portal Proxmox UI listens on it from its next start')
     return 0

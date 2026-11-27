@@ -6,12 +6,12 @@ cluster its endpoint names. qemu-server 9.2.21 and pve-container 6.1.25 (the gue
 of Proxmox VE 9.3) raised the version of that tunnel from 2 to 3: such a source aborts
 against a target that reports 2 with "Remote tunnel endpoint too old, upgrade required".
 It does so in the task, once the target reserved the VMID, which is after every step
-PegaProx takes before a migration: a cross-cluster replication run had removed the old
+Portal Proxmox UI takes before a migration: a cross-cluster replication run had removed the old
 replica by then. An older source still migrates into a newer target.
 
 So the installed qemu-server (for a VM) or pve-container (for a container) of the source
 node and of the node the guest lands on are compared before anything is made or removed.
-They come from /nodes/<n>/apt/versions (Sys.Audit on the node, in the role PegaProx
+They come from /nodes/<n>/apt/versions (Sys.Audit on the node, in the role Portal Proxmox UI
 documents), read at most every TTL seconds per node; a move that would be refused is read
 again before it is refused. A version that cannot be read refuses nothing, as before,
 unless the caller asks for strict, which reads every version fresh: a replication run
@@ -122,7 +122,7 @@ def _bare(host):
 def _endpoint_node(mgr, host, refresh=False):
     """The node behind host, the one the endpoint of a remote migrate into mgr's cluster
     names. PVE's remote_migrate asks that host's /cluster/status for the node marked local:
-    the host PegaProx talks to answers it for itself, another one (config.host while the
+    the host Portal Proxmox UI talks to answers it for itself, another one (config.host while the
     HA fallback talks to a fallback host) is found by its node name or cluster address."""
     key, now = (_cid(mgr), host), time.time()
     with _lock:

@@ -149,7 +149,7 @@ def _key_status() -> dict:
             'source': 'none',
             'source_path': None,
             'config_dir': config_dir,
-            'message': (f"No master key found, also not in {config_dir}. PegaProx creates one "
+            'message': (f"No master key found, also not in {config_dir}. Portal Proxmox UI creates one "
                         "there on its first start. If it has run before, this looked in the wrong "
                         "place: run it as the service user from the directory the service runs in."),
         }
@@ -399,8 +399,8 @@ def _recommendation_for(mk: MasterKey) -> Optional[str]:
         # with it can no longer be read
         return (
             "The master key sits in the config directory, next to the database it protects. "
-            f"To move it out: stop PegaProx, copy {where} to /etc/pegaprox/secret.key "
-            "(mode 0640, owner root, group of the service user), start PegaProx and check that "
+            f"To move it out: stop Portal Proxmox UI, copy {where} to /etc/pegaprox/secret.key "
+            "(mode 0640, owner root, group of the service user), start Portal Proxmox UI and check that "
             "this status shows /etc/pegaprox/secret.key. Do not delete the old file: the "
             "database layer reads old field values with it too, so a backup of the config "
             "directory still holds the key and has to be kept as secret (docs/SECURITY.md). "

@@ -7,14 +7,9 @@
         // dark pegasus only when corporate light is active; everywhere else the white pegasus
         // looks correct against the dark backgrounds. reads body data-attr so it updates
         // synchronously with the corp-theme toggle.
+        // Portal Proxmox UI: one app icon (gradient tile) that reads on light and dark
         function getLogoSrc() {
-            try {
-                return document.body?.dataset?.corpTheme === 'light'
-                    ? '/images/pegaprox-logo-light.png'
-                    : '/images/pegaprox-logo-dark.png';
-            } catch (_) {
-                return '/images/pegaprox-logo-dark.png';
-            }
+            return '/images/portal-logo.png';
         }
 
         // MK: Apr 2026 - PDF generator with professional template
@@ -26,7 +21,7 @@
         async function _loadPdfLogo() {
             if (_pdfLogoCache) return _pdfLogoCache;
             try {
-                const resp = await fetch('/images/pegaprox-logo-light.png');
+                const resp = await fetch('/images/portal-logo.png');
                 const blob = await resp.blob();
                 return new Promise((resolve) => {
                     const reader = new FileReader();
@@ -65,7 +60,7 @@
             doc.setFont('helvetica', 'bold');
             doc.setFontSize(16);
             doc.setTextColor(233, 236, 239); // #e9ecef
-            doc.text(title || 'PegaProx Report', margin + 24, 12);
+            doc.text(title || 'Portal Proxmox UI Report', margin + 24, 12);
             doc.setFontSize(9);
             doc.setFont('helvetica', 'normal');
             doc.setTextColor(150, 160, 170);
@@ -196,7 +191,7 @@
                 doc.setFont('helvetica', 'normal');
                 doc.setFontSize(7);
                 doc.setTextColor(140, 140, 140);
-                doc.text(`PegaProx ${PEGAPROX_VERSION ? 'v' + PEGAPROX_VERSION : ''}`, margin, pageH - 4);
+                doc.text(`Portal Proxmox UI ${PEGAPROX_VERSION ? 'v' + PEGAPROX_VERSION : ''}`, margin, pageH - 4);
                 doc.text('Confidential', pageW / 2, pageH - 4, { align: 'center' });
                 doc.text(`Page ${i} / ${totalPages}`, pageW - margin, pageH - 4, { align: 'right' });
             }
@@ -244,18 +239,12 @@
                     <a href={`${LEGAL_REPO}/blob/main/LICENSE`} target="_blank"
                        rel="noopener noreferrer" style={link}>AGPL-3.0</a>
                     {'\u00A0· '}
-                    <a href={LEGAL_REPO} target="_blank" rel="noopener noreferrer"
+                    {/* Portal Proxmox UI: "Source" is the Corresponding Source of THIS modified
+                        version (§13), served by the instance itself (see /source.tar.gz in
+                        pegaprox/api/static_files.py). The upstream funding link is dropped, which
+                        the upstream comment above names as lawful. */}
+                    <a href={PRODUCT_SOURCE_URL} target="_blank" rel="noopener noreferrer"
                        style={link}>Source</a>
-                    {'\u00A0· '}
-                    {/* The funding link sits INSIDE this element on purpose. Not because §7(b)
-                        reaches it — it does not, and NOTICE deliberately keeps naming only the
-                        four attribution elements above so the term stays narrow enough to hold.
-                        It is here because this element is the one thing that renders on every
-                        surface there is, which makes it the widest honest reach a
-                        donation-funded project has. Removing just this link is lawful;
-                        removing the element it lives in is not. */}
-                    <a href="https://opencollective.com/pegaprox" target="_blank"
-                       rel="noopener noreferrer" style={link}>Donate</a>
                 </div>
             );
         }
@@ -1303,68 +1292,6 @@
             );
         }
 
-        // Sponsor Slot Component - loads PNG from /images/sponsors/
-        function SponsorSlot({ num }) {
-            const { t } = useTranslation();
-            const [hasImage, setHasImage] = useState(true);
-            
-            // Sponsor URLs - edit these to add sponsor links
-            const sponsorLinks = {
-                1: 'https://socialfurr.com',
-                2: 'https://www.netwolk.ch',
-                3: 'https://expertize.nl/',  // Banner Oranje - Platinum
-                4: 'https://netzware.at/',  // Netzware - Platinum
-                5: 'https://www.occentus.net/',  // Occentus Network - Platinum
-
-                6: 'https://www.factorfx.com/',  // FactorFX - Platinum
-                7: null,
-                8: null
-            };
-            
-            const handleImageError = () => {
-                setHasImage(false);
-            };
-            
-            const url = sponsorLinks[num];
-            const isEmptySlot = url === null;
-            const imageSrc = `/images/sponsors/sponsor${num}.png`;
-
-            if (!hasImage || isEmptySlot) {
-                // Show "Wanted" placeholder
-                return(
-                    <a
-                        href="mailto:sponsor@pegaprox.com?subject=Sponsorship%20Inquiry"
-                        className="group"
-                        title={t('becomeSponsor') || 'Become a sponsor'}
-                    >
-                        <div className="w-12 h-12 rounded-lg bg-proxmox-card border border-dashed border-proxmox-border flex flex-col items-center justify-center hover:border-proxmox-orange/50 transition-all hover:scale-105">
-                            <span className="text-sm">🎯</span>
-                        </div>
-                    </a>
-                );
-            }
-
-            const content = (
-                <div className="w-12 h-12 rounded-lg bg-proxmox-card border border-proxmox-border p-1 flex items-center justify-center hover:border-proxmox-orange/50 transition-all hover:scale-105 overflow-hidden">
-                    <img 
-                        src={imageSrc}
-                        alt={`Sponsor ${num}`}
-                        className="w-full h-full object-contain opacity-80 group-hover:opacity-100 transition-opacity"
-                        onError={handleImageError}
-                    />
-                </div>
-            );
-            
-            if (url) {
-                return(
-                    <a href={url} target="_blank" rel="noopener noreferrer" className="group">
-                        {content}
-                    </a>
-                );
-            }
-            
-            return <div className="group">{content}</div>;
-        }
 
         // Notification Toast
         // LW: Simple toast - auto-closes after 3s
@@ -4393,7 +4320,7 @@ pre{white-space:pre-wrap;word-break:break-all;border:1px solid #ccc;padding:12px
                                     </div>
                                     <div style={{ background: 'rgba(245,79,71,0.08)', border: '1px solid rgba(245,79,71,0.4)',
                                                   borderRadius: '4px', padding: '8px 10px', fontSize: '12px', color: '#f54f47' }}>
-                                        ⚠ {t('pbsEncryptionKeyShown') || 'The key is shown'} <strong>{t('pbsOnce') || 'once'}</strong>. {t('pbsEncryptionKeyNotRetained') || 'PegaProx does not retain a copy.'}
+                                        ⚠ {t('pbsEncryptionKeyShown') || 'The key is shown'} <strong>{t('pbsOnce') || 'once'}</strong>. {t('pbsEncryptionKeyNotRetained') || 'Portal Proxmox UI does not retain a copy.'}
                                     </div>
                                     {err && <div style={{ color: '#f54f47', fontSize: '12px' }}>{err}</div>}
                                     <div className="flex justify-end">

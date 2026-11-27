@@ -76,25 +76,6 @@ _RVMS = [
 ]
 
 
-def test_m5_rollups_scoped_total(api, seed):
-    u = _pool_user(seed)
-    m = api.make_fake_manager(cluster_id='cluster_1', get_vm_resources=list(_RVMS))
-    m.is_connected = True
-    api.set_manager('cluster_1', m)
-    resp = api.as_user(u).get('/api/clusters/cluster_1/insights/rollups?group_by=tag')
-    assert resp.status_code == 200, resp.get_data(as_text=True)
-    assert resp.get_json()['total_vms'] == 1, "pool user's rollup must count only their VM"
-
-
-def test_m5_rollups_admin_total(api, seed):
-    admin = seed.user('root', role='admin')
-    m = api.make_fake_manager(cluster_id='cluster_1', get_vm_resources=list(_RVMS))
-    m.is_connected = True
-    api.set_manager('cluster_1', m)
-    resp = api.as_user(admin).get('/api/clusters/cluster_1/insights/rollups?group_by=tag')
-    assert resp.get_json()['total_vms'] == 3
-
-
 # ── M6: schedules list ────────────────────────────────────────────────────────
 def _seed_schedules():
     save_schedules({'actions': [

@@ -43,17 +43,13 @@ The line looks like this (yours carries your code and the checksum of your leade
 installer):
 
 ```sh
-cd "$(mktemp -d)" && for u in https://raw.githubusercontent.com/PegaProx/project-pegaprox/main/packaging/witness/install.sh https://updates.pegaprox.com/packaging/witness/install.sh; do curl -fsSL --connect-timeout 10 --max-time 120 -o install.sh "$u" && echo '<sha256>  install.sh' | sha256sum -c --status && break; rm -f install.sh; done; [ -f install.sh ] || curl -fsSLko install.sh --noproxy '*' 'https://<leader>:5000/api/ha/witness/installer'; { echo '<sha256>  install.sh' | sha256sum -c || { echo 'pegaprox-witness: no install.sh that matches this line - ...' >&2; false; }; } && printf '%s\n' '<code>' | $([ "$(id -u)" -eq 0 ] || echo sudo) sh install.sh --code -
+cd "$(mktemp -d)" && curl -fsSLko install.sh --noproxy '*' 'https://<leader>:5000/api/ha/witness/installer'; { [ -f install.sh ] || { echo 'pegaprox-witness: could not download install.sh from ...' >&2; false; }; } && { echo '<sha256>  install.sh' | sha256sum -c || { echo 'pegaprox-witness: no install.sh that matches this line - ...' >&2; false; }; } && printf '%s\n' '<code>' | $([ "$(id -u)" -eq 0 ] || echo sudo) sh install.sh --code -
 ```
 
-It downloads the installer from GitHub, or from updates.pegaprox.com (the mirror of the
-GitHub repository) when GitHub does not answer, and runs it only if it matches the
-checksum your leader worked out from its own copy. Where neither has that exact file
-(your leader runs another release than the one on GitHub, or the host has no internet),
-it takes the installer from your leader instead - `-k` there only because the checksum
-is checked before anything runs. Each of the two downloads gives up after 10 seconds
-without a connection (two minutes in all), so a host whose way out is dropped gets to
-the leader in about 20 seconds.
+It downloads the installer from your leader and runs it only if it matches the checksum
+your leader worked out from its own copy - `-k` there only because the checksum is
+checked before anything runs. (Upstream PegaProx tries GitHub and its mirror first;
+Portal Proxmox UI does not, they carry PegaProx and not this fork.)
 
 The code goes to the installer on its input (`printf` is part of your shell, and
 `--code -` reads it from there), never as an argument: any user of the witness host
@@ -87,8 +83,7 @@ the code is used: a NAT that maps one port to another is not supported.
 The witness and the installer talk to the members directly, never through a proxy that
 the environment names (`https_proxy` in /etc/environment, for example): the line fetches
 the installer from your leader with `--noproxy '*'` too, as a proxy often does not reach
-it (Squid, for one, only tunnels to port 443 by default). Only the downloads from GitHub
-and the mirror go through a proxy where one is set.
+it (Squid, for one, only tunnels to port 443 by default).
 
 **Run it again** to repair the witness: `sudo sh /opt/pegaprox-witness/install.sh`. It
 puts back the command and the unit, updates from the leader and brings the start script
@@ -133,23 +128,14 @@ use Docker.
 ### Docker
 
 ```sh
-docker run -d --name pegaprox-witness --restart unless-stopped -p 5005:5005 -v pegaprox-witness:/app/witness ghcr.io/pegaprox/pegaprox:<version> witness run --join '<code>' --url 'https://<witness-host>:5005'
+docker run -d --name pegaprox-witness --restart unless-stopped -p 5005:5005 -v pegaprox-witness:/app/witness ghcr.io/ednersed/portal-proxmox-ui:<version> witness run --join '<code>' --url 'https://<witness-host>:5005'
 ```
 
 Replace `<witness-host>` with the name or address the members reach this host at - the
 container cannot know it (left in, the witness refuses it and says so). The image is
-that of your leader's release; a leader that follows the Testing branch names
-`ghcr.io/pegaprox/pegaprox-testing:latest`, which every push to Testing builds. Release
-1.2.0 and older have no witness in their image: a leader that runs one of them (and
-does not follow Testing) shows no Docker line, and says so - use the Linux line there.
-The release image is built for amd64, arm64 and 32-bit ARM (armv7, from the release
-after 1.2.0 on), the Testing image for amd64 and arm64: on a 32-bit Raspberry Pi OS with
-the Testing image, Docker answers "no matching manifest" - use the Linux line there.
-The first start pairs with the code; every start after just
-runs (the code is used up by then, that is fine). Its state lives in the volume
-`pegaprox-witness`. With a new code on a volume that is still paired, it pairs anew only
-once the old group let the witness go; otherwise `docker logs pegaprox-witness` says
-what to do.
+that of your leader's release (`ghcr.io/ednersed/portal-proxmox-ui:<version>`, the
+version in `version.json`); it is built for amd64. The image is private: run
+`docker login ghcr.io` on the witness host first (docs/deploy.md).
 
 ### By hand, from a checkout
 
@@ -281,7 +267,7 @@ holds its state, so `leave` runs in a container of its own, of the image it runs
 
 ```sh
 docker stop pegaprox-witness
-docker run --rm -v pegaprox-witness:/app/witness ghcr.io/pegaprox/pegaprox:<version> witness leave
+docker run --rm -v pegaprox-witness:/app/witness ghcr.io/ednersed/portal-proxmox-ui:<version> witness leave
 docker rm pegaprox-witness && docker volume rm pegaprox-witness
 ```
 
@@ -341,8 +327,7 @@ installer of the release your leader ran when it made the code. Run
 `sudo sh /opt/pegaprox-witness/install.sh` on a witness host that is installed, or make a
 new code with Add witness.
 
-**"could not download install.sh from ...".** Nothing came from GitHub, the mirror or
-your leader. A new code does not help here: the line above it is curl's own reason.
+**"could not download install.sh from ...".** Nothing came from your leader. A new code does not help here: the line above it is curl's own reason.
 Check the leader's address as this host reaches it, a firewall in between, and a 403,
 which is the leader's IP allow list - add this host in Settings > Security.
 

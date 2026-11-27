@@ -610,36 +610,6 @@ LOCAL_ANSWER = {
 }
 
 
-def test_the_console_posts_run_here_on_a_serving_standby(fwd, seed, monkeypatch):
-    from pegaprox.globals import ws_tokens
-    g = fwd
-    admin = _built(g, seed, 'b')
-    reg = _registry(monkeypatch)
-    entries = sorted(_hook_lists(g.api.app)['_STANDBY_CONSOLES'])
-    assert sorted(rule for _m, rule in entries) == sorted(LOCAL_ANSWER)
-    before = set(ws_tokens)
-    g.calls.clear()
-    with g.at('b'):
-        for method, rule in entries:
-            r = getattr(admin, method.lower())(_concrete(rule), json={})
-            assert r.status_code == 409 and r.get_json()['code'] == 'HA_STANDBY', (rule, r.data)
-    assert reg.asked == [] and set(ws_tokens) == before and _forward_calls(g) == []
-
-    _serve(g, 'b')
-    with g.at('b'):
-        for method, rule in entries:
-            reg.asked.clear()
-            r = getattr(admin, method.lower())(_concrete(rule), json={})
-            assert r.status_code == LOCAL_ANSWER[rule], (rule, r.status_code, r.data)
-            if rule.startswith('/api/clusters/'):
-                assert r.get_json()['error'] == 'Cluster not found' and reg.asked, rule
-            elif rule.startswith('/api/vmware/'):
-                assert r.get_json()['error'] == 'VMware server not found'
-            else:
-                assert r.get_json()['token'] in ws_tokens
-    assert _forward_calls(g) == []
-
-
 PLUGIN_CONSOLE = '/api/plugins/probe/api/vm/console'
 
 
@@ -665,113 +635,6 @@ def plugin_console(fwd, probe, monkeypatch):
     monkeypatch.setitem(plugins._plugin_routes, 'probe', dict(plugins._plugin_routes['probe'],
                                                                **{'vm/console': console}))
     return opened
-
-
-def test_a_serving_standby_opens_a_plugin_console_the_leader_runs(fwd, seed, plugin_console):
-    """Consoles are local where users are served, a plugin's too: the browser connects to
-    the instance that opened it. Only for a plugin loaded here that the synced
-    plugin_state says is switched on, any method, and never forwarded."""
-    g = fwd
-    admin = _built(g, seed, 'b')
-    _plugin_state('probe', True)
-    _serve(g, 'b')
-    g.calls.clear()
-    with g.at('b'):
-        assert admin.get(f'{PLUGIN_CONSOLE}?cluster_id=c1&vmid=100').get_json() == {'ticket': 'x'}
-        assert admin.post(PLUGIN_CONSOLE, json={}).status_code == 200
-    assert plugin_console == ['standby', 'standby'] and _forward_calls(g) == []
-
-
-@pytest.mark.parametrize('state', [False, None, 'unloaded'])
-def test_a_plugin_the_leader_does_not_run_opens_no_console_here(fwd, seed, plugin_console, monkeypatch, state):
-    """Switched off on the leader (the module stays loaded here until a restart), never
-    switched on, or switched on there and not loaded here: 409, the console is the
-    leader's."""
-    import pegaprox.api.plugins as plugins
-    g = fwd
-    admin = _built(g, seed, 'b')
-    _plugin_state('probe', True if state == 'unloaded' else state)
-    if state == 'unloaded':
-        monkeypatch.delitem(plugins._loaded_plugins, 'probe')
-    _serve(g, 'b')
-    g.calls.clear()
-    with g.at('b'):
-        for call in (admin.get, admin.post):
-            r = call(PLUGIN_CONSOLE)
-            assert r.status_code == 409, (call, r.data)
-            assert r.get_json() == {'code': 'HA_STANDBY', 'error': 'This plugin is not running on this '
-                                    'instance - open its console on the leader.'}
-    assert plugin_console == [] and _forward_calls(g) == []
-    # counterproof: switched on and loaded, the same call opens here
-    _plugin_state('probe', True)
-    monkeypatch.setitem(plugins._loaded_plugins, 'probe', types.SimpleNamespace())
-    with g.at('b'):
-        assert admin.get(PLUGIN_CONSOLE).status_code == 200
-    assert plugin_console == ['standby']
-
-
-def test_a_plugin_console_stays_refused_where_no_console_opens(fwd, seed, plugin_console):
-    """A standby that does not serve users, and an API token on one that does: refused
-    as before, and nothing reaches the leader."""
-    g = fwd
-    admin = _built(g, seed, 'b')
-    _plugin_state('probe', True)
-    token = _api_token()
-    g.calls.clear()
-    with g.at('b'):
-        for call in (admin.post, admin.get):
-            r = call(PLUGIN_CONSOLE)
-            assert r.status_code == 409 and r.get_json()['code'] == 'HA_STANDBY', r.data
-            assert 'open its console on the leader' not in r.get_json()['error']
-    _serve(g, 'b')
-    with g.at('b'):
-        r = g.api.anon().get(PLUGIN_CONSOLE, headers=token)
-        assert r.status_code == 409 and r.get_json()['code'] == 'HA_STANDBY', r.data
-    assert plugin_console == [] and _forward_calls(g) == []
-    # counterproof: the browser session on the serving standby opens it here, the
-    # plugin's other calls go to the leader, and the leader opens it for its own
-    with g.at('b'):
-        assert admin.get(PLUGIN_CONSOLE).status_code == 200
-        assert admin.post('/api/plugins/probe/api/record', json={}).status_code == 200
-        assert admin.get('/api/plugins/probe/api/record').status_code == 200
-    assert len(_forward_calls(g)) == 2 and plugin_console == ['standby']
-    with g.at('a'):
-        assert admin.get(PLUGIN_CONSOLE).status_code == 200
-    assert plugin_console == ['standby', 'active']
-
-
-def test_the_client_portal_console_hands_out_a_token_of_the_serving_standby(fwd, seed, monkeypatch):
-    """The portal opens its noVNC socket on the instance it was loaded from, with the ws
-    token and the VNC ticket vm/console handed it: both from this process."""
-    import pegaprox.api.plugins as plugins
-    import plugins.client_portal as portal
-    from pegaprox.globals import ws_tokens
-    g = fwd
-    admin = _built(g, seed, 'b')
-    monkeypatch.setitem(plugins._loaded_plugins, 'client_portal', portal)
-    monkeypatch.setitem(plugins._plugin_routes, 'client_portal', {})
-    portal.register(None)
-    mgr = _fake_manager(g.api)
-    mgr.get_vm_resources.return_value = [{'vmid': 100, 'node': 'n1', 'type': 'qemu'}]
-    mgr.get_vnc_ticket.return_value = {'success': True, 'ticket': 'PVEVNC:x', 'port': '5900'}
-    monkeypatch.setattr(portal, 'cluster_managers', {CID: mgr})
-    _plugin_state('client_portal', True)
-    _serve(g, 'b')
-    before = set(ws_tokens)
-    path = f'/api/plugins/client_portal/api/vm/console?cluster_id={CID}&vmid=100'
-    g.calls.clear()
-    with g.at('b'):
-        r = admin.get(path)
-    assert r.status_code == 200 and r.get_json()['success'] is True, r.data
-    token = r.get_json()['ws_token']
-    assert token in ws_tokens and token not in before
-    assert mgr.get_vnc_ticket.call_count == 1 and _forward_calls(g) == []
-    # counterproof: switched off on the leader, the portal console is not handed out here
-    _plugin_state('client_portal', False)
-    with g.at('b'):
-        r = admin.get(path)
-    assert r.status_code == 409 and 'on the leader' in r.get_json()['error']
-    assert set(ws_tokens) - before == {token} and mgr.get_vnc_ticket.call_count == 1
 
 
 _CONSOLE_MARKERS = ('create_ws_token', 'get_vnc_ticket', 'get_spice_ticket', 'vncproxy',
@@ -1162,12 +1025,9 @@ def test_the_system_ssh_fallback_is_strict_on_a_standby(group, known_hosts, monk
 
 # --- what only the leader's tables hold ----------------------------------------------------------
 
+# Portal Proxmox UI: without the drift scanner and the push inbox, which it does not serve
 LEADER_VIEWS = {
     '/api/clusters/<cluster_id>/active-alerts': f'/api/clusters/{CID}/active-alerts',
-    '/api/clusters/<cluster_id>/drift/status': f'/api/clusters/{CID}/drift/status',
-    '/api/clusters/<cluster_id>/drift/events': f'/api/clusters/{CID}/drift/events?status=all',
-    '/api/clusters/<cluster_id>/drift/policy': f'/api/clusters/{CID}/drift/policy',
-    '/api/push/inbox': '/api/push/inbox?unread=1',
     '/api/migration-history': f'/api/migration-history?cluster_id={CID}',
     '/api/clusters/<cluster_id>/vms/<int:vmid>/migration-history':
         f'/api/clusters/{CID}/vms/100/migration-history',
@@ -1205,7 +1065,8 @@ def recorded(fwd, monkeypatch):
 
 def test_the_leader_views_are_forwarded_reads(api):
     from pegaprox.core import ha
-    assert set(LEADER_VIEWS) == ha.LEADER_ONLY_READS
+    from pegaprox.api.removed import dropped_rules
+    assert set(LEADER_VIEWS) == ha.LEADER_ONLY_READS - dropped_rules()
     assert ha.LEADER_ONLY_READS < ha.FORWARDED_READS
 
 
@@ -1231,69 +1092,6 @@ def _failing_forward(g, monkeypatch, how):
     monkeypatch.setattr(g.ha, '_peer_call', call)
 
 
-@pytest.mark.parametrize('how', ['no_answer', 'down', 'refused', 'unreadable'])
-def test_a_leader_view_is_never_the_standbys_own_rows(fwd, seed, recorded, monkeypatch, how):
-    """When the leader does not answer, the list says so (503) instead of showing the
-    standby's own rows: those carry ids of its own, and an ack picked from them would be
-    forwarded and name another row on the leader."""
-    g = fwd
-    admin = _built(g, seed, 'b')
-    for rule in LEADER_VIEWS:
-        recorded.swap(rule, 'GET')
-    recorded.swap('/api/vmware/migrations', 'GET')
-    _failing_forward(g, monkeypatch, how)
-    for rule, path in sorted(LEADER_VIEWS.items()):
-        with g.at('b') as ha:
-            ha._note_source_heard(IDS['a'], True)
-            r = admin.get(path)
-        assert r.status_code == 503, (rule, r.status_code, r.data)
-        assert r.get_json()['code'] == 'HA_ACTIVE_UNREACHABLE', rule
-    # the leader may have run it (its answer got lost on the way), this instance did not
-    assert [s for s in recorded.seen if s['role'] != 'active'] == []
-    # counterproof: the progress of a job falls back to this instance's own copy
-    with g.at('b') as ha:
-        ha._note_source_heard(IDS['a'], True)
-        r = admin.get('/api/vmware/migrations')
-    assert r.status_code == 200 and r.get_json() == {'on': 'standby'}, r.data
-    assert [s['role'] for s in recorded.seen if s['role'] != 'active'] == ['standby']
-
-
-def test_a_leader_view_answers_here_while_nothing_is_forwarded(fwd, seed, recorded):
-    """No attempt, no refusal: forwarding switched off, or an API token. The route
-    answers as it did before."""
-    from pegaprox.utils.auth import create_api_token
-    g = fwd
-    admin = _built(g, seed, 'b')
-    rule = '/api/clusters/<cluster_id>/drift/events'
-    recorded.swap(rule, 'GET')
-    token = {'Authorization': f"Bearer {create_api_token('root', 'automation', role='admin')['token']}"}
-    g.calls.clear()
-    with g.at('b') as ha:
-        assert g.api.anon().get(LEADER_VIEWS[rule], headers=token).get_json() == {'on': 'standby'}
-        ha.set_forward_writes(False)
-        assert admin.get(LEADER_VIEWS[rule]).get_json() == {'on': 'standby'}
-    assert _forward_calls(g) == []
-
-
-def test_a_leader_view_says_so_while_the_leader_is_known_to_be_away(fwd, seed, recorded):
-    """Forwarding is on and the leader is known to be away: no attempt, and the view
-    says the leader keeps it rather than showing this instance's own rows. The
-    progress of a job still answers from here."""
-    g = fwd
-    admin = _built(g, seed, 'b')
-    rule = '/api/clusters/<cluster_id>/drift/events'
-    recorded.swap(rule, 'GET')
-    recorded.swap('/api/vmware/migrations', 'GET')
-    g.calls.clear()
-    with g.at('b') as ha:
-        ha._note_source_heard(IDS['a'], False)
-        assert ha.forwarding() is False and ha.forward_writes() is True
-        r = admin.get(LEADER_VIEWS[rule])
-        assert r.status_code == 503 and r.get_json()['code'] == 'HA_ACTIVE_UNREACHABLE', r.data
-        assert admin.get('/api/vmware/migrations').get_json() == {'on': 'standby'}
-    assert _forward_calls(g) == []
-
-
 @pytest.mark.parametrize('rule', sorted(LEADER_VIEWS))
 def test_a_view_only_the_leader_fills_comes_from_the_leader(fwd, seed, recorded, rule):
     g = fwd
@@ -1317,55 +1115,6 @@ def test_a_view_only_the_leader_fills_comes_from_the_leader(fwd, seed, recorded,
         r = admin.get(path)
     assert r.status_code == 200 and r.get_json() == {'on': 'standby'}
     assert _forward_calls(g) == []
-
-
-@pytest.mark.parametrize('method, rule', sorted(ACKS))
-def test_an_acknowledgement_goes_to_the_leader(fwd, seed, recorded, method, rule):
-    g = fwd
-    admin = _built(g, seed, 'b')
-    lists = _hook_lists(g.api.app)
-    assert (method, rule) not in lists['_STANDBY_NOT_FORWARDED']
-    # the two that name rows of this instance's own tables stay kept back
-    assert {('DELETE', '/api/auto-install/runs/<run_id>'),
-            ('POST', '/api/insights/force-snapshot')} <= lists['_STANDBY_NOT_FORWARDED']
-    recorded.swap(rule, method)
-    g.calls.clear()
-    with g.at('b'):
-        r = admin.post(ACKS[(method, rule)], json={})
-    assert r.status_code == 200 and r.get_json() == {'on': 'active'}, r.data
-    assert _forward_calls(g) == [('b', 'a', 'POST', FORWARD)]
-    assert recorded.seen[-1]['mark']['via'] == URLS['b']
-    assert g.pulls == ['b']
-
-    # forwarding off: refused, as every change is
-    g.calls.clear()
-    with g.at('b') as ha:
-        ha.set_forward_writes(False)
-        r = admin.post(ACKS[(method, rule)], json={})
-    assert r.status_code == 409 and r.get_json()['code'] == 'HA_STANDBY'
-    assert _forward_calls(g) == [] and len(recorded.seen) == 1
-
-
-def test_the_inbox_clear_runs_on_the_leader_as_the_user(fwd, seed):
-    """The real route, not a stand-in: the leader marks the user's rows read."""
-    from datetime import datetime
-    from pegaprox.api.push import _ensure_inbox_table
-    from pegaprox.core.db import get_db
-    g = fwd
-    admin = _built(g, seed, 'b')
-    _ensure_inbox_table()
-    db = get_db()
-    db.conn.cursor().execute(
-        "INSERT INTO push_inbox (username, title, body, severity, url, tag, created_at) "
-        "VALUES ('root', 't', 'b', 'info', '/', 'x', ?)", (datetime.now().isoformat(),))
-    db.conn.commit()
-    g.calls.clear()
-    with g.at('b'):
-        r = admin.post('/api/push/inbox/clear', json={})
-        assert r.status_code == 200 and r.get_json() == {'ok': True}, r.data
-        items = admin.get('/api/push/inbox').get_json()['items']
-    assert _forward_calls(g) == [('b', 'a', 'POST', FORWARD)] * 2
-    assert items and all(i['read_at'] for i in items)
 
 
 # --- a plugin's own page on a standby -----------------------------------------------------

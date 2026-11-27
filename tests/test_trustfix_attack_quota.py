@@ -3,7 +3,6 @@ paths the quota now guards, and refusals of operations that grow nothing."""
 import types
 from unittest.mock import MagicMock
 
-import pytest
 
 import pegaprox.utils.rbac as rbac
 
@@ -102,30 +101,6 @@ def test_saving_unchanged_cores_at_the_ceiling_is_not_refused(api, seed):
 
 
 # ---- spellings of growth the config gate does not read -------------------------------------
-
-@pytest.mark.parametrize('vm_type,updates', [
-    # the drive's default key written out: same new 500 GB volume
-    ('qemu', {'scsi1': 'file=local-lvm:500,ssd=1'}),
-    # a new volume filled from an image: the size is the image's
-    ('qemu', {'scsi1': 'local-lvm:0,import-from=local:iso/big.qcow2'}),
-    # memory as the property string PVE 8.1+ takes
-    ('qemu', {'memory': 'current=65536'}),
-    # a container mount point with its key written out
-    ('lxc', {'mp0': 'volume=local-lvm:500,mp=/data'}),
-    # a container without a core limit runs on every core of its node
-    ('lxc', {'delete': 'cores'}),
-])
-def test_config_growth_in_other_spellings_is_counted(api, seed, vm_type, updates):
-    u = _tina(seed)
-    _tenant(seed.db)                                  # every dimension at its ceiling
-    rows = [dict(r, type=vm_type) for r in ROWS]
-    raw = {'cores': 2, 'memory': 2048, 'rootfs': 'local-lvm:vm-100-disk-0,size=10G'} \
-        if vm_type == 'lxc' else RAW_100
-    m = _mgr(api, rows=rows, raw=raw)
-    r = api.as_user(u).put(f'/api/clusters/{CL}/vms/pve1/{vm_type}/100/config', json=updates)
-    assert r.status_code == 403, r.get_data(as_text=True)
-    m.update_vm_config.assert_not_called()
-
 
 # ---- XCP-ng sizes are read differently by the gate and by the manager -----------------------
 

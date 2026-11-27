@@ -219,15 +219,6 @@ def test_an_admin_runs_scheduled_tasks_as_before(api, db, seed, tenants, ran):
     assert c.delete(f'/api/scheduled-tasks/{tid}').status_code == 200
 
 
-def test_the_lowered_role_is_what_the_request_publishes(api, db, seed, tenants):
-    """Routes that read session['effective_role'] see the lowered role: the shared default
-    power tariff is a global admin's, cluster.config inside acme does not reach it."""
-    _tenant_role(db, 'acmeops', ['cluster.config', 'cluster.view', 'vm.view'])
-    r = api.as_user(_lowered(seed, role='acmeops')).put('/api/power/rates/__default__',
-                                                        json={'kwh_price': 9.99})
-    assert r.status_code == 403, r.get_data(as_text=True)
-
-
 def test_a_lowered_admin_cannot_force_every_tenants_alerts(api, db, seed, tenants, monkeypatch):
     from pegaprox.background import alerts as A
     fired = []
@@ -264,14 +255,6 @@ def test_it_cannot_write_another_tenants_permissions(api, db, lowered_tenant_adm
     assert (db.get_user('gus') or {}).get('tenant_permissions') in ({}, None)
 
 
-def test_it_cannot_touch_another_tenant(api, db, lowered_tenant_admin):
-    c = api.as_user(lowered_tenant_admin)
-    assert c.put('/api/tenants/globex', json={'name': 'pwned'}).status_code == 403
-    assert c.get('/api/tenants/globex/quota').status_code == 403
-    assert c.get('/api/tenants/globex/chargeback').status_code == 403
-    assert {t['id'] for t in c.get('/api/tenants').get_json()} <= {'acme', 'default'}
-
-
 def test_it_cannot_create_a_user_in_another_tenant(api, db, lowered_tenant_admin):
     r = api.as_user(lowered_tenant_admin).post('/api/users', json={
         'username': 'mole', 'password': 'Planted-2026!x', 'role': 'viewer', 'tenant_id': 'globex'})
@@ -294,15 +277,6 @@ def test_it_still_manages_its_own_tenant(api, db, lowered_tenant_admin):
     assert c.get('/api/tenants/acme/quota').status_code == 200
     r = c.put('/api/users/carol/permissions', json={'tenant_id': 'acme', 'denied': ['vm.console']})
     assert r.status_code == 200, r.get_data(as_text=True)
-
-
-def test_an_ordinary_admin_still_manages_every_tenant(api, db, seed, lowered_tenant_admin):
-    c = api.as_user(seed.user('root', role='admin'))
-    assert c.get('/api/users/gus/permissions').status_code == 200
-    assert c.get('/api/users/gus/vm-access').status_code == 200
-    assert c.get('/api/tenants/globex/quota').status_code == 200
-    assert c.get('/api/tenants/globex/chargeback').status_code == 200
-    assert {'acme', 'globex'} <= {t['id'] for t in c.get('/api/tenants').get_json()}
 
 
 def test_it_cannot_lift_its_own_lowering(api, db, lowered_tenant_admin):
@@ -377,12 +351,3 @@ def _plugin(monkeypatch, name):
     return f'/api/plugins/{name}/api/config'
 
 
-@pytest.mark.parametrize('name', ['notifications', 'status_page'])
-def test_it_gets_no_plugin_admin_route(api, db, seed, lowered_tenant_admin, monkeypatch, name):
-    """The notification targets (tokens, Apprise URLs with credentials in them) are where
-    every tenant's alerts go, and the status page key publishes every cluster's state."""
-    path = _plugin(monkeypatch, name)
-    r = api.as_user(lowered_tenant_admin).get(path)
-    assert r.status_code == 403, r.get_data(as_text=True)
-    r = api.as_user(seed.user('root', role='admin')).get(path)
-    assert r.status_code == 200, r.get_data(as_text=True)

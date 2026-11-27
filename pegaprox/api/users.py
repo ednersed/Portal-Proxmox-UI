@@ -263,7 +263,7 @@ def get_user_preferences():
     return jsonify({
         'theme': user.get('theme', '') or default_theme,
         'language': user.get('language', ''),
-        'ui_layout': user.get('ui_layout', 'modern'),
+        'ui_layout': 'cloud',  # Portal Proxmox UI: the only layout
         'taskbar_auto_expand': user.get('taskbar_auto_expand', True),  # NS: Default true for backward compat
         'sidebar_show_vmid': user.get('sidebar_show_vmid', False),  # NS Jul 2026 — corporate sidebar VMIDs
         'default_theme': default_theme
@@ -372,9 +372,9 @@ def update_user_preferences():
             return jsonify({'error': f'Invalid theme: {theme}'}), 400
     
     if 'language' in data:
-        # Allow common language codes
+        # Portal Proxmox UI ships Russian and English only
         lang = data['language']
-        if lang == '' or lang in ['en', 'de', 'es', 'fr', 'it', 'pt', 'nl', 'pl', 'ru', 'zh', 'ja', 'ko']:
+        if lang == '' or lang in ['en', 'ru']:
             user['language'] = lang
         else:
             return jsonify({'error': f'Invalid language: {lang}'}), 400
@@ -384,7 +384,7 @@ def update_user_preferences():
         layout = data['ui_layout']
         # MK Oct 2026 - corporate-redesigned is a skin over Corporate. A lock may name it
         # (UI_LAYOUT_LOCKS); a corporate lock pins its users to the classic one
-        if layout in ['modern', 'classic', 'corporate', 'corporate-redesigned', 'cloud']:
+        if layout == 'cloud':  # Portal Proxmox UI ships the cloud layout only
             user['ui_layout'] = layout
             logging.info(f"update_user_preferences: Setting ui_layout to '{_sl(layout)}' for user '{_sl(username)}'")
         else:
@@ -417,10 +417,10 @@ def update_user_preferences():
         'success': True,
         'theme': user.get('theme', '') or default_theme,
         'language': user.get('language', ''),
-        'ui_layout': user.get('ui_layout', 'modern'),
+        'ui_layout': 'cloud',  # Portal Proxmox UI: the only layout
         'taskbar_auto_expand': user.get('taskbar_auto_expand', True),
         'sidebar_show_vmid': user.get('sidebar_show_vmid', False),
-        'layout_chosen': user.get('layout_chosen', False),
+        'layout_chosen': True,
         'default_theme': default_theme
     })
 
@@ -1099,7 +1099,7 @@ def create_user():
     # the background jobs write their audit entries under these names, and an account
     # holding one would read them as its own
     if is_audit_pseudo_actor(username):
-        return jsonify({'error': f"The username '{username}' is reserved for entries PegaProx "
+        return jsonify({'error': f"The username '{username}' is reserved for entries Portal Proxmox UI "
                                  f"writes itself - choose another"}), 400
     
     # Federation Phase 2: the name may be a mirror of another member's user - saving

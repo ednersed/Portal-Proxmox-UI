@@ -174,21 +174,6 @@ def test_rules_report_states_and_where_rates_come_from(mods_page):
     assert mods_page.evaluate("() => window.PegaProxModules.money(null, 'EUR')") is None
 
 
-def test_every_new_key_is_in_english_and_german_once():
-    src = open(os.path.join(ROOT, 'web', 'src', 'cr_modules.js'), encoding='utf-8').read()
-    keys = set(re.findall(r"t\('(cr(?:Md|Cve|Api|Net)\w+)'\)", src)) | set(re.findall(r"'(cr(?:Md|Cve|Api|Net)[A-Z]\w+)'", src))
-    tr = open(os.path.join(ROOT, 'web', 'src', 'translations.js'), encoding='utf-8').read()
-    de, en = tr.index('            de: {'), tr.index('            en: {')
-    zh = tr.index('            zh: {')
-    assert len(keys) > 100
-    for k in sorted(keys):
-        assert len(re.findall(r'^ +%s:' % k, tr[de:en], re.M)) == 1, ('de', k)
-        assert len(re.findall(r'^ +%s:' % k, tr[en:zh], re.M)) == 1, ('en', k)
-    for line in tr[de:zh].splitlines():
-        if re.match(r'^ +cr(Md|Cve|Api|Net)\w+:', line):
-            assert '\u2014' not in line and '\u2013' not in line and 'preview' not in line.lower(), line
-
-
 # --- CVE Scanner --------------------------------------------------------------------------------
 
 def test_runtime_cve_waits_for_the_button_then_draws_tiles_and_node_rows(open_app):

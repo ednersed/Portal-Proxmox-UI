@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-PegaProx PBS Manager - Layer 5
+Portal Proxmox UI PBS Manager - Layer 5
 Proxmox Backup Server integration.
 """
 
@@ -42,12 +42,12 @@ def _validate_pbs_host(host: str) -> bool:
 
 
 def pbs_target_refusal(host: str, allow_loopback: bool = True) -> str:
-    """Why PegaProx will not dial a PBS host somebody typed in, or '' when it may.
+    """Why Portal Proxmox UI will not dial a PBS host somebody typed in, or '' when it may.
 
     NS Oct 2026 - the format check above let every address through. A PBS sits on the LAN,
     so private ranges stay open, but link-local (where the cloud metadata services answer)
     has no PBS on it, and the errors of a connection attempt tell whether anything listens
-    there. Loopback only for a global admin, who may run PegaProx on the PBS host itself.
+    there. Loopback only for a global admin, who may run Portal Proxmox UI on the PBS host itself.
     A name that does not resolve is left to the connection, which reports it anyway.
     The address rule lives in url_security.infra_target_refusal, ESXi uses it too.
     """
@@ -96,7 +96,7 @@ class _PinnedFingerprintAdapter(requests.adapters.HTTPAdapter):
 
 
 class RedirectRefused(requests.exceptions.RequestException):
-    """The PBS answered with a redirect, which PegaProx does not follow."""
+    """The PBS answered with a redirect, which Portal Proxmox UI does not follow."""
 
 
 def _refuse_redirects(session):
@@ -115,7 +115,7 @@ def _refuse_redirects(session):
         code = getattr(resp, 'status_code', None)
         if code in (301, 302, 303, 307, 308):
             resp.close()
-            raise RedirectRefused(f'PBS answered with a redirect (HTTP {code}), which PegaProx '
+            raise RedirectRefused(f'PBS answered with a redirect (HTTP {code}), which Portal Proxmox UI '
                                   f'does not follow', response=resp)
         return resp
     session.request = no_redirects

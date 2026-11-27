@@ -418,30 +418,6 @@ def test_the_classic_section_stays_and_the_preview_has_its_own_tab():
     assert '\u2014' not in cr and '\u2013' not in cr
 
 
-def test_every_key_of_the_tab_is_in_english_and_german_before_the_pinned_block():
-    cr = _read('web', 'src', 'cr_updates.js') + _read('web', 'src', 'dashboard.js')
-    keys = sorted(set(re.findall(r"'(crUpd[A-Za-z]+)'", cr)))
-    assert len(keys) > 200
-    src = _read('web', 'src', 'translations.js')
-    starts = [(m.start(), m.group(1)) for m in re.finditer(r'^            ([a-z]{2}): \{$', src, re.M)]
-    ends = [s for s, _ in starts[1:]] + [len(src)]
-    blocks = {lang: src[a:b] for (a, lang), b in zip(starts, ends)}
-    vals = {}
-    for lang in ('en', 'de'):
-        marker = blocks[lang].index('// LW Oct 2026 (#625) - the banners of a group that fails over automatically')
-        for k in keys:
-            found = re.findall(rf'^                {k}: "((?:[^"\\]|\\.)*)",$', blocks[lang], re.M)
-            assert len(found) == 1, (lang, k)
-            assert '\u2014' not in found[0] and '\u2013' not in found[0], (lang, k)
-            assert blocks[lang].index(f'                {k}: ') < marker, (lang, k)
-            vals[(lang, k)] = found[0]
-    for k in keys:
-        assert sorted(re.findall(r'\{\w+\}', vals[('en', k)])) == sorted(re.findall(r'\{\w+\}', vals[('de', k)])), k
-    # what the page never says about a node
-    every = ' '.join(v for (lang, _), v in vals.items() if lang == 'en')
-    assert 'reboot required' not in every.lower().replace('reboot-required flag', '')
-
-
 # --- the rules, as the bundle has them ---------------------------------------------------------
 
 RULES = r'''

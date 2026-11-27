@@ -108,14 +108,6 @@ def test_check_affinity_denies_foreign_vm(api, seed):
 # #11 — drift events (config diffs w/ secrets) require admin.audit, not cluster.view
 # ---------------------------------------------------------------------------
 
-def test_drift_events_requires_admin_audit(api, seed):
-    seed.tenant('acme', clusters=['cluster_1'])
-    viewer = seed.user('v', role='viewer', tenant_id='acme', permissions=['cluster.view'])
-    api.set_manager('cluster_1', api.make_fake_manager('cluster_1'))
-    r = api.as_user(viewer).get('/api/clusters/cluster_1/drift/events')
-    assert r.status_code == 403, r.get_data(as_text=True)
-
-
 # ---------------------------------------------------------------------------
 # #13 — check_pbs_access / check_vmware_access floor an admin-owned scoped token (#491)
 # ---------------------------------------------------------------------------

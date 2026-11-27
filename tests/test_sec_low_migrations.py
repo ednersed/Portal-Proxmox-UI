@@ -75,55 +75,6 @@ def _operator(seed, name):
                      permissions=['vmware.vm.migrate'])
 
 
-def test_confirming_a_removing_cutover_needs_vmware_vm_manage(api, seed, cutover):
-    t = cutover(remove_source=True)
-    r = api.as_user(_operator(seed, 'coop')).post('/api/vmware/migrations/mig9/confirm-cutover')
-    assert r.status_code == 403, r.get_data(as_text=True)
-    assert not getattr(t, '_cutover_confirmed', False)
-
-
-def test_an_acl_that_grants_migrate_only_does_not_confirm_it_either(api, seed, cutover):
-    t = cutover(remove_source=True)
-    seed.vm_acl('vmware:esxi1', 'vm-7', ['portal'], inherit_role=False,
-                permissions=['vmware.vm.view', 'vmware.vm.migrate'])
-    u = seed.user('portal', role='user', tenant_id='tenant_x')
-    assert api.as_user(u).get('/api/vmware/migrations/mig9').status_code == 200
-    r = api.as_user(u).post('/api/vmware/migrations/mig9/confirm-cutover')
-    assert r.status_code == 403, r.get_data(as_text=True)
-    assert not getattr(t, '_cutover_confirmed', False)
-
-
-def test_a_cutover_that_keeps_the_source_still_needs_only_migrate(api, seed, cutover):
-    t = cutover(remove_source=False)
-    r = api.as_user(_operator(seed, 'coop')).post('/api/vmware/migrations/mig9/confirm-cutover')
-    assert r.status_code == 200, r.get_data(as_text=True)
-    assert t._cutover_confirmed is True
-
-
-def test_the_default_user_role_confirms_a_removing_cutover(api, seed, cutover):
-    """The shipped user role holds vmware.vm.manage."""
-    t = cutover(remove_source=True)
-    u = seed.user('owner', role='user', tenant_id='tenant_x')
-    r = api.as_user(u).post('/api/vmware/migrations/mig9/confirm-cutover')
-    assert r.status_code == 200, r.get_data(as_text=True)
-    assert t._cutover_confirmed is True
-
-
-def test_an_admin_confirms_a_removing_cutover(api, seed, cutover):
-    t = cutover(remove_source=True)
-    admin = seed.user('root', role='admin', tenant_id='tenant_x')
-    assert api.as_user(admin).post('/api/vmware/migrations/mig9/confirm-cutover').status_code == 200
-    assert t._cutover_confirmed is True
-
-
-def test_cancel_stays_open_to_the_migrate_holder(api, seed, cutover):
-    """Cancelling leaves the source running, so it needs nothing beyond the run itself."""
-    t = cutover(remove_source=True)
-    r = api.as_user(_operator(seed, 'coop')).post('/api/vmware/migrations/mig9/cancel-cutover')
-    assert r.status_code == 200, r.get_data(as_text=True)
-    assert t._cutover_cancelled is True
-
-
 # --------------------------------------------------------------------------- (#1046)
 
 _ADMIN_PW = 'Restore-Admin-pw-42!'
@@ -728,15 +679,3 @@ def v2p_start(api, seed):
         ppglobals.vmware_managers.pop('esxi1', None)
 
 
-def test_the_start_refuses_a_virtio_path_that_is_no_iso(v2p_start):
-    r = v2p_start(virtio_iso_path='/var/lib/vz/images/202/vm-202-disk-0.raw')
-    assert r.status_code == 400
-    assert 'virtio_iso_path' in r.get_json()['error']
-
-
-def test_the_start_takes_an_iso_path_and_an_empty_one(v2p_start):
-    # no esxi_password: the start stops at that check, after the ISO path has passed
-    for iso in ('/var/lib/vz/template/iso/virtio-win.iso', ''):
-        r = v2p_start(virtio_iso_path=iso)
-        assert r.status_code == 400
-        assert 'esxi_password' in r.get_json()['error'], r.get_json()

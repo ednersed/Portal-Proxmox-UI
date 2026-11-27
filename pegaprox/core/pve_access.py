@@ -3,13 +3,13 @@
 
 Two answers from one table, conncheck.PRIVILEGE_NEEDS:
 
-recipe()        the pveum commands for a PegaProx role, a dedicated account and an API
+recipe()        the pveum commands for a Portal Proxmox UI role, a dedicated account and an API
                 token with privilege separation. CORE are the API features every
                 cluster uses, OPTIONAL what a feature adds on top. What no role can give
                 (SSH to the nodes, the changes Proxmox keeps for root@pam) is named, not
                 granted.
 
-capabilities()  per feature of PegaProx that depends on the connection, whether it works
+capabilities()  per feature of Portal Proxmox UI that depends on the connection, whether it works
                 with this cluster and what it needs where it does not. The reasons come
                 from the places that refuse today: ssh_blocked_reason for SSH,
                 ssh_password_for for the paths that sign in by password only,
@@ -125,7 +125,7 @@ def parse_features(raw):
     return [f for f in OPTIONAL if f in picked]
 
 
-def recipe(features=None, pve=9, user='pegaprox@pve', token='pegaprox', role='PegaProx'):
+def recipe(features=None, pve=9, user='portal-proxmox@pve', token='portal', role='PortalProxmoxUI'):
     """The role, the account and the token of a least-privilege connection, as data and as
     the commands to paste on one node. Raises ValueError for a name that cannot go into
     them."""
@@ -150,12 +150,12 @@ def recipe(features=None, pve=9, user='pegaprox@pve', token='pegaprox', role='Pe
     token_id = f'{user}!{token}'
     priv_text = ','.join(privs)
     head = [f'pveum role add {role} --privs "{priv_text}"',
-            f'pveum user add {user} --comment "PegaProx"']
+            f'pveum user add {user} --comment "Portal Proxmox UI"']
     account = head + [f'pveum passwd {user}',
                       f'pveum aclmod / --users {user} --roles {role}']
     # privilege separation: the token holds what both the user and its own ACL allow
     with_token = head + [f'pveum aclmod / --users {user} --roles {role}',
-                         f'pveum user token add {user} {token} --privsep 1 --comment "PegaProx"',
+                         f'pveum user token add {user} {token} --privsep 1 --comment "Portal Proxmox UI"',
                          f"pveum aclmod / --tokens '{token_id}' --roles {role}"]
     return {
         'pve': pve, 'role': role, 'user': user, 'token_id': token_id,

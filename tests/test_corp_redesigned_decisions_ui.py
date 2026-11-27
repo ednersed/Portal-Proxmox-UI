@@ -121,24 +121,6 @@ def test_runtime_a_live_interface_change_says_it_can_stay_pending(open_app):
     _no_errors(app)
 
 
-def test_the_live_texts_in_english_and_german():
-    b = _bundle()
-    for want in ('"Bandwidth and IOPS limits go to the running disk: they apply at once when Proxmox VE accepts them. '
-                 'Proxmox VE can keep a limit pending instead, then the save reports the error."',
-                 '"The medium of a CD/DVD drive is changed live: the change applies at once when Proxmox VE accepts it. '
-                 'Proxmox VE can keep it pending instead, then the save reports the error."',
-                 'crVcWhyDiskWritten:"Disk settings such as backup or replication are written to the configuration at once'):
-        assert want in b, want
-    de = _german()
-    texts = list(de.values())
-    assert any('Die Änderung wirkt sofort, wenn Proxmox VE sie auf dem Node annimmt. Proxmox VE kann sie stattdessen '
-               'wartend lassen' in v for v in texts)
-    assert any(v.startswith('Bandbreiten- und IOPS-Limits gehen an die laufende Disk: Sie wirken sofort, wenn '
-                            'Proxmox VE sie annimmt.') for v in texts)
-    assert de['crVcWhyDiskWritten'].startswith(
-        'Disk-Einstellungen wie Backup oder Replikation werden sofort in die Konfiguration geschrieben')
-
-
 # --- 6. Apply on the management path: type the node name -------------------------------------------
 
 def _apply_dialog(page):

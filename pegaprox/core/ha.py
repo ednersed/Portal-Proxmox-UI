@@ -1,4 +1,4 @@
-"""Warm standby for PegaProx itself (#625).
+"""Warm standby for Portal Proxmox UI itself (#625).
 
 Up to four instances form a group: one ACTIVE and up to three STANDBYs. The active
 runs as always. A standby keeps the UI up, pulls the shared configuration from the
@@ -1619,7 +1619,7 @@ def note_managers_started(signature):
 def _refresh_managers():
     """Hand what the running managers read at the moment of use over to them, the way
     the active's PUT /api/clusters/<id> does: setattr on mgr.config, no stop and no
-    start. On a standby also the HA view and the PegaProx node maintenance, which a
+    start. On a standby also the HA view and the Portal Proxmox UI node maintenance, which a
     PVE manager otherwise only reads at its start. Returns how many values changed."""
     from pegaprox import globals as g
     from pegaprox.core.db import get_db
@@ -3443,7 +3443,7 @@ def leave_process():
         try:
             os.execv(sys.executable, [sys.executable] + sys.argv)
         except Exception as e:
-            logging.error(f"[HA] could not exec PegaProx again ({e}) - exiting with {EXIT_RESTART}")
+            logging.error(f"[HA] could not exec Portal Proxmox UI again ({e}) - exiting with {EXIT_RESTART}")
     os._exit(EXIT_RESTART)
 
 
@@ -3477,7 +3477,7 @@ def lock_config_dir(path=None):
         os.close(fd)
         if e.errno in (errno.EWOULDBLOCK, errno.EAGAIN):
             who = f'process {holder}' if holder.isdigit() else 'process'
-            raise HaError(f'Another PegaProx {who} runs on {os.path.dirname(os.path.abspath(path))} '
+            raise HaError(f'Another Portal Proxmox UI {who} runs on {os.path.dirname(os.path.abspath(path))} '
                           '- one config directory takes one process')
         logging.warning(f"[HA] cannot lock {path} ({e}) - running without the config directory lock")
         return None
@@ -3513,7 +3513,7 @@ def _lock_config_dir_msvcrt(path):
         holder = _pid_at_start(fd)
         os.close(fd)
         who = f'process {holder}' if holder.isdigit() else 'process'
-        raise HaError(f'Another PegaProx {who} runs on {os.path.dirname(os.path.abspath(path))} '
+        raise HaError(f'Another Portal Proxmox UI {who} runs on {os.path.dirname(os.path.abspath(path))} '
                       '- one config directory takes one process')
     except OSError as e:
         os.close(fd)
@@ -8620,7 +8620,7 @@ def _clock_jump_alert(rt, by):
         return
     st = _load()
     me = st.get('own_url') or st['instance_id'][:8]
-    message = (f'The clock of PegaProx instance {me} jumped by {by:+.0f} s. Above '
+    message = (f'The clock of Portal Proxmox UI instance {me} jumped by {by:+.0f} s. Above '
                f'{SIGNATURE_WINDOW} s the other members refuse its calls and it cannot lead - '
                'check its time sync (NTP).')
     logging.warning(f"[HA] {message}")
@@ -9859,7 +9859,7 @@ def _site_findings(st, layout, n):
         k = max(0, len(counting) - m)
         lost = 'no member' if not k else f"any {k} member{'' if k == 1 else 's'}"
         out.append(dict(_finding('ALL_ONE_SITE', 'info', f'Survives the loss of {lost}. A site outage '
-                                 'stops PegaProx automation until the site is back.'), site=sites[0]['site']))
+                                 'stops Portal Proxmox UI automation until the site is back.'), site=sites[0]['site']))
         return out
     fatal = [e for e in sites if _counting_outside(counting, e) < m]
     if len(sites) == 2 and len(fatal) == 2:
@@ -9964,7 +9964,7 @@ def _cluster_row(st, cid, mgr, layout, reach_of, url_ids):
     fenceless = two and not unsafe and (not nodes or len(verified) < len(nodes))
     if fenceless:
         found.append(dict(_finding('TWO_NODE_NO_FENCE', 'warn', f'Two-node cluster {name} has no verified '
-                                   'hardware fence. PegaProx will not recover it automatically.'), cluster=cid))
+                                   'hardware fence. Portal Proxmox UI will not recover it automatically.'), cluster=cid))
     elif not row['ready']:
         found.append(dict(_finding('RECOVERY_NOT_READY', 'warn', f'Cluster {name}: node recovery needs '
                                    'agents v2 on every node or a verified IPMI fence.'), cluster=cid,
@@ -11553,10 +11553,10 @@ def _witness_update_check():
 
 
 def check_not_a_witness_dir(path=None):
-    """main(): a PegaProx instance never runs on the state directory of a witness."""
+    """main(): a Portal Proxmox UI instance never runs on the state directory of a witness."""
     folder = path or os.path.dirname(os.path.abspath(LOCK_FILE))
     if os.path.exists(os.path.join(folder, ha_wire.WITNESS_STATE_NAME)):
-        raise HaError(f'{folder} is the state directory of a PegaProx witness - run PegaProx on a '
+        raise HaError(f'{folder} is the state directory of a Portal Proxmox UI witness - run Portal Proxmox UI on a '
                       'config directory of its own')
 
 
@@ -12269,7 +12269,7 @@ def _forced_alert(epoch, cut_out):
     to the audit row. Never raises."""
     st = _load()
     me = st.get('own_url') or st['instance_id'][:8]
-    message = (f'PegaProx instance {me} was forced to lead its HA group at epoch {epoch} and runs '
+    message = (f'Portal Proxmox UI instance {me} was forced to lead its HA group at epoch {epoch} and runs '
                f'in manual mode from now on; {len(cut_out)} member(s) cut out as powered off or '
                'destroyed. See the audit log.')
     alert = {'alert_name': 'HA group: Force leader', 'severity': 'critical', 'metric': 'ha_forced_leader',

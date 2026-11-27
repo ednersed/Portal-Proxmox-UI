@@ -69,7 +69,7 @@ def _b64url_decode(s: str) -> bytes:
     return base64.urlsafe_b64decode(s + pad)
 
 def _current_user():
-    """Return the logged-in username string. PegaProx stores user in
+    """Return the logged-in username string. Portal Proxmox UI stores user in
     request.session (populated by @require_auth), NOT Flask's flask.session."""
     try:
         u = request.session.get('user') if hasattr(request, 'session') else ''
@@ -354,7 +354,7 @@ def _alert_handler(alert_data: dict):
     """Receives every alert from background/alerts.py. Stores it in the inbox of
     each subscriber who may read it and sends their subscriptions a wake-up push."""
     try:
-        title = alert_data.get('alert_name') or 'PegaProx Alert'
+        title = alert_data.get('alert_name') or 'Portal Proxmox UI Alert'
         body = alert_data.get('message') or ''
         sev = alert_data.get('severity', 'info')
         cid = alert_data.get('cluster_id', '')
@@ -618,7 +618,7 @@ def send_test():
     if not user:
         return jsonify({'error': 'session missing', 'code': 'AUTH_REQUIRED'}), 401
     _push_to_inbox(user,
-                   'PegaProx — Test Push',
+                   'Portal Proxmox UI — Test Push',
                    'If you see this, browser notifications are working.',
                    'info', '/', 'test-push')
     _wake_user(user)

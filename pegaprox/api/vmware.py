@@ -2134,7 +2134,7 @@ def _bulk_start_item(app, run, item):
             return {'state': 'skipped', 'note': 'Another migration of this guest is running'}
         mgr = vmware_managers.get(run.vmware_id)
         if mgr is None or s['target_cluster'] not in cluster_managers:
-            return {'state': 'failed', 'note': 'The ESXi server or the target cluster is gone from PegaProx'}
+            return {'state': 'failed', 'note': 'The ESXi server or the target cluster is gone from Portal Proxmox UI'}
         pw = run.password()
         if not pw:
             return {'state': 'cancelled', 'note': 'Not started: the run was cancelled'}
@@ -2335,8 +2335,8 @@ def start_vmware_bulk_migration(vmware_id):
     except Exception as e:
         # registered but nobody works on it: it must not keep the password or the slots
         logging.error(f"[ESXI-BULK] run {run.id} could not be started: {e}", exc_info=True)
-        ebulk.abandon(run, 'The run could not be started - see the PegaProx log')
-        return jsonify({'error': 'The bulk migration could not be started - see the PegaProx log'}), 500
+        ebulk.abandon(run, 'The run could not be started - see the Portal Proxmox UI log')
+        return jsonify({'error': 'The bulk migration could not be started - see the Portal Proxmox UI log'}), 500
     return jsonify({'run': _bulk_view(run)}), 202
 
 

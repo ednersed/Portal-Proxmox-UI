@@ -380,7 +380,7 @@ def _begin(run, item, starter):
         res = starter(run, item) or {}
     except Exception as e:
         logging.error(f"[ESXI-BULK] {run.id}: starting {item['vm_id']} failed: {e}", exc_info=True)
-        res = {'state': 'failed', 'note': 'The migration could not be started - see the PegaProx log'}
+        res = {'state': 'failed', 'note': 'The migration could not be started - see the Portal Proxmox UI log'}
     mid = res.get('migration_id')
     if not mid:
         state = res.get('state') if res.get('state') in ('failed', 'skipped', 'cancelled') else 'failed'
@@ -400,7 +400,7 @@ def _follow(run, item, lookup):
         logging.debug(f"[ESXI-BULK] {run.id}: migration {item.get('migration_id')} unreadable: {e}")
         return False
     if t is None:
-        _item_set(item, 'unknown', 'The migration is no longer known to PegaProx - see the ESXi migrations')
+        _item_set(item, 'unknown', 'The migration is no longer known to Portal Proxmox UI - see the ESXi migrations')
         let_go(run.vmware_id, item['vm_id'], run.holder)
         return True
     status = str(getattr(t, 'status', '') or '')
@@ -435,9 +435,9 @@ def work(run, starter, lookup):
             if not ha.is_active():
                 stop = 'This instance no longer acts on the clusters (it is a standby now)'
             elif vmware_managers.get(run.vmware_id) is None:
-                stop = 'The ESXi server is gone from PegaProx'
+                stop = 'The ESXi server is gone from Portal Proxmox UI'
             elif cluster_managers.get(run.settings.get('target_cluster')) is None:
-                stop = 'The target cluster is gone from PegaProx'
+                stop = 'The target cluster is gone from Portal Proxmox UI'
             if stop:
                 with _lock:
                     run.state, run.reason = 'stopped', stop
@@ -465,7 +465,7 @@ def work(run, starter, lookup):
     except Exception as e:
         logging.error(f"[ESXI-BULK] run {run.id} broke off: {e}", exc_info=True)
         with _lock:
-            run.state, run.reason = 'stopped', 'The run broke off - see the PegaProx log'
+            run.state, run.reason = 'stopped', 'The run broke off - see the Portal Proxmox UI log'
         _end_waiting(run, 'cancelled', 'Not started: the run broke off')
         _let_go(run)
     finally:

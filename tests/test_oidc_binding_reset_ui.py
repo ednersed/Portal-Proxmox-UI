@@ -51,8 +51,8 @@ def test_every_language_has_the_strings():
     for key in ('resetOidcBinding', 'resetOidcBindingHint', 'resetOidcBindingConfirm',
                 'resetOidcBindingDone', 'resetOidcBindingFailed'):
         langs = re.findall(r'^                ' + key + r": '", src, re.M)
-        assert len(langs) == 10, (key, len(langs))
-    assert len(re.findall(r"resetOidcBindingConfirm: '[^\n]*\{user\}[^\n]*@", src)) == 10
+        assert len(langs) == 2, (key, len(langs))
+    assert len(re.findall(r"resetOidcBindingConfirm: '[^\n]*\{user\}[^\n]*@", src)) == 2
 
 
 # --- at runtime -----------------------------------------------------------------------------

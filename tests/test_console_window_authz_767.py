@@ -84,14 +84,6 @@ def test_an_acl_user_cannot_open_a_console_for_a_guest_outside_their_acl(acled):
     assert resp.status_code == 403, resp.get_data(as_text=True)[:200]
 
 
-def test_the_lxc_terminal_leg_refuses_the_same_guest(pooled):
-    """The console window carries the VNC/Term toggle into the popup, so termproxy
-    is reachable from it too and needs the same answer."""
-    resp = _term(pooled, THEIRS)
-
-    assert resp.status_code == 403, resp.get_data(as_text=True)[:200]
-
-
 def test_a_role_without_vm_console_is_refused_on_a_guest_it_can_otherwise_see(api, seed, cluster):
     """A viewer-ish custom role that grants vm.view but withholds vm.console: the guest
     is on their screen, the console must still not open."""

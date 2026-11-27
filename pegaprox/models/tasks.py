@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-PegaProx Task Models - Layer 0
+Portal Proxmox UI Task Models - Layer 0
 No pegaprox imports allowed.
 """
 

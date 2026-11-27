@@ -870,7 +870,7 @@
                                 <div className="p-4 bg-proxmox-darker font-mono text-xs max-h-96 overflow-y-auto">
                                     {updateTask.output_lines?.map((line, idx) => (
                                         <div key={idx} className="py-0.5 text-gray-300 hover:bg-proxmox-card/50">
-                                            <span className="text-gray-600 mr-2">{new Date(line.timestamp).toLocaleTimeString('de-DE')}</span>
+                                            <span className="text-gray-600 mr-2">{new Date(line.timestamp).toLocaleTimeString('ru-RU')}</span>
                                             {line.text}
                                         </div>
                                     ))}

@@ -643,7 +643,7 @@ def _old_mark_refusal(vm, replica, dr_id):
     if there == vmid:
         return None
     head = (f"VMID {vmid} on '{dr_id}' may be another guest: the emergency failover of this one "
-            f"ran before PegaProx kept the VMID it started")
+            f"ran before Portal Proxmox UI kept the VMID it started")
     if why:
         return f"{head}, and {why}"
     return (f"{head}, and its replica is kept as {there}. Check which copy is current, then take "
@@ -1049,7 +1049,7 @@ def execute_test_failover(plan_id, console_vmids=None, authorized_vmids=None):
     if tgt_mgr is None:
         for vm in vms:
             results[str(vm['vmid'])] = {'success': False,
-                                        'error': f"Target cluster '{plan['target_cluster']}' not connected / not configured in PegaProx"}
+                                        'error': f"Target cluster '{plan['target_cluster']}' not connected / not configured in Portal Proxmox UI"}
         logger.error(f"[SR] Test failover: target cluster '{plan['target_cluster']}' unreachable; aborting plan '{_sl(plan['name'])}'")
     replicas = replica_vmids(plan, vms) if tgt_mgr is not None else {}
 
@@ -1104,7 +1104,7 @@ def execute_test_failover(plan_id, console_vmids=None, authorized_vmids=None):
                             if vtype == 'lxc':
                                 _snapn = f"srtest{test_vmid}"
                                 _snr = tgt_mgr.create_snapshot(node_name, target_vmid, vtype, _snapn,
-                                                               description='PegaProx SR test-failover (temporary)')
+                                                               description='Portal Proxmox UI SR test-failover (temporary)')
                                 if isinstance(_snr, dict) and _snr.get('success'):
                                     _temp_snap = _snapn
                                     try:
@@ -1582,7 +1582,7 @@ def heartbeat_loop():
 
 
 def recover_orphan_runs():
-    """One-shot cleanup of in-flight rows left over from a previous PegaProx
+    """One-shot cleanup of in-flight rows left over from a previous Portal Proxmox UI
     process. Without this, `site_recovery_events` rows that were `status=running`
     when the service crashed/restarted stay that way forever — and the matching
     `site_recovery_plans.status` keeps showing 'running' / 'testing' in the UI,

@@ -194,50 +194,6 @@ def _whatif_options():
     }
 
 
-def test_the_whatif_picker_offers_a_confined_caller_its_nodes_and_what_is_on_them(who, mgr, monkeypatch):
-    from pegaprox.core import whatif
-    mgr.cluster_type = 'proxmox'
-    monkeypatch.setattr(whatif, 'options', lambda m: _whatif_options())
-    for kind in CONFINED:
-        r = who[kind].get(f'{BASE}/whatif/options')
-        assert r.status_code == 200, (kind, r.data)
-        body = r.get_json()
-        assert MARK not in r.get_data(as_text=True) and '"n2"' not in r.get_data(as_text=True), kind
-        assert [n['name'] for n in body['nodes']] == ['n1', 'n3']
-        assert body['storages'] == [{'storage': 'local-lvm', 'type': 'lvmthin', 'nodes': ['n1', 'n3'], 'shared': False}]
-        assert body['pbs'] == [{'storage': 'pbs-all', 'nodes': ['n1']}]
-        assert body['bridges'] == [{'name': 'vmbr0', 'nodes': ['n1'], 'vlan_aware': False}]
-        # what the bridge list of their node offers them in the NIC dialog
-        assert body['vnets'] == [{'vnet': 'tenantB', 'zone': 'z1', 'tag': 4242}]
-        assert body['critical_tags'] == {'tags': ['prod'], 'source': 'default'} and 'thresholds' in body
-    for kind in WHOLE:
-        body = who[kind].get(f'{BASE}/whatif/options').get_json()
-        assert {k: v for k, v in body.items() if k != 'thresholds'} == _whatif_options(), kind
-
-
-def test_a_confined_caller_with_no_guest_on_a_node_is_offered_no_vnet(who, mgr, monkeypatch):
-    from pegaprox.api import helpers
-    from pegaprox.core import whatif
-    mgr.cluster_type = 'proxmox'
-    monkeypatch.setattr(whatif, 'options', lambda m: _whatif_options())
-    _pool_member({})
-    helpers.forget_node_scopes()
-    body = who['pool_user'].get(f'{BASE}/whatif/options').get_json()
-    assert body['nodes'] == body['storages'] == body['pbs'] == body['bridges'] == body['vnets'] == []
-
-
-@pytest.mark.parametrize('kind', CONFINED)
-def test_the_whatif_picker_says_so_when_a_confined_callers_guests_cannot_be_read(who, mgr, monkeypatch, kind):
-    from pegaprox.core import whatif
-    mgr.cluster_type = 'proxmox'
-    asked = []
-    monkeypatch.setattr(whatif, 'options', lambda m: asked.append(1) or _whatif_options())
-    mgr.get_vm_resources.return_value = UnreadList()
-    r = who[kind].get(f'{BASE}/whatif/options')
-    assert r.status_code == 503 and MARK not in r.get_data(as_text=True)
-    assert not asked
-
-
 # --- the mappings of a guest's passthrough dialog: the devices of their nodes ---------------
 
 def _mappings_pve(seen):
@@ -286,19 +242,6 @@ def _history():
             'totals': {'cpu_total': 100, 'cpu_used': 20 + i, 'mem_total': 100, 'mem_used': 30 + i},
             'storage': {'tank-' + MARK: {'used': 50 + i, 'total': 100, 'pct': 50 + i}}}))
     return out
-
-
-def test_the_forecast_of_a_confined_caller_has_the_cluster_series_only(who, mgr, monkeypatch):
-    import pegaprox.api.insights as insights
-    monkeypatch.setattr(insights, '_load_history', lambda cid, days=30: _history())
-    for kind in CONFINED:
-        r = who[kind].get(f'{BASE}/insights/forecast')
-        assert r.status_code == 200, (kind, r.data)
-        assert [f['metric'] for f in r.get_json()['forecasts']] == ['cluster_cpu', 'cluster_memory'], kind
-        assert MARK not in r.get_data(as_text=True)
-    for kind in WHOLE:
-        got = who[kind].get(f'{BASE}/insights/forecast').get_json()
-        assert [f['metric'] for f in got['forecasts']] == ['cluster_cpu', 'cluster_memory', 'tank-' + MARK], kind
 
 
 # --- the datacenter options: the MAC prefix the NIC dialog makes addresses with ---------------

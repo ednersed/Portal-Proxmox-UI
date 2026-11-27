@@ -1176,7 +1176,7 @@ def test_alert_channel(cid):
     if not ch:
         return jsonify({'error': 'channel not found'}), 404
     alert = {
-        'alert_name': 'PegaProx test alert',
+        'alert_name': 'Portal Proxmox UI test alert',
         'metric': 'test',
         'current_value': 42,
         'threshold': 0,
@@ -1185,7 +1185,7 @@ def test_alert_channel(cid):
         'target_name': 'pegaprox',
         'cluster_id': 'test-cluster',
         'severity': 'info',
-        'message': 'This is a test alert triggered from PegaProx settings.',
+        'message': 'This is a test alert triggered from Portal Proxmox UI settings.',
         'timestamp': datetime.now().isoformat(),
     }
     ok, why = send_to_channel(ch, alert)

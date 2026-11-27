@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-PegaProx search expressions - the query language of the global search and of the
+Portal Proxmox UI search expressions - the query language of the global search and of the
 text filter of the All Guests table.
 
 MK Oct 2026 - the search took one prefix per query and a comma between tags. This

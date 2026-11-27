@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-PegaProx VMware-to-Proxmox Migration - Layer 5
+Portal Proxmox UI VMware-to-Proxmox Migration - Layer 5
 V2P migration infrastructure.
 """
 
@@ -1965,7 +1965,7 @@ def _run_v2p_migration(task):
                 for _attempt in range(2):
                     snap = vmware_mgr.create_snapshot(
                         task.vm_id, '_pegaprox_clone_snap',
-                        'PegaProx vmkfstools clone - do not delete', memory=False, quiesce=False)
+                        'Portal Proxmox UI vmkfstools clone - do not delete', memory=False, quiesce=False)
                     for _ in range(12):  # poll ~60s — task may finish after the call returns
                         if _clone_snap_present():
                             snap_ok = True; break
@@ -3623,7 +3623,7 @@ def _inject_virtio_drivers(pve_mgr, task):
         "    services = fc(cs, 'Services')\n"
         "    if services is None: continue\n"
         "    svc = navigate(services, ['PegaProxFirstBoot'])\n"
-        "    set_sz(svc, 'DisplayName', 'PegaProx First-Boot Driver Install')\n"
+        "    set_sz(svc, 'DisplayName', 'Portal Proxmox UI First-Boot Driver Install')\n"
         "    set_dword(svc, 'Type', 0x10)\n"
         "    set_dword(svc, 'Start', 2)\n"
         "    set_dword(svc, 'ErrorControl', 0)\n"
@@ -3716,7 +3716,7 @@ def _inject_virtio_drivers(pve_mgr, task):
 
 
 def _ssh_esxi_exec(esxi_host, esxi_user, esxi_pass, cmd, timeout=30):
-    """Run a command on ESXi via sshpass+ssh from this PegaProx host. Returns (rc, stdout, stderr).
+    """Run a command on ESXi via sshpass+ssh from this Portal Proxmox UI host. Returns (rc, stdout, stderr).
 
     NS Apr 2026 — ControlMaster opt-in. V2P migrations issue dozens of SSH calls
     to the same ESXi host (vim-cmd, ls, dd, rm). With ControlMaster the first
@@ -4260,7 +4260,7 @@ def _snapshot_iterative_rounds(pve_mgr, vmware_mgr, task, esxi, disk_keys, vols,
         new = _CATCHUP_SNAP if base['snap'] != _CATCHUP_SNAP else '_pegaprox_clone_snap'
         task.log(f"--- Catch-up round {n}: snapshot {new} ---")
         taken_at = time.monotonic()
-        res = vmware_mgr.create_snapshot(task.vm_id, new, 'PegaProx catch-up round - do not delete',
+        res = vmware_mgr.create_snapshot(task.vm_id, new, 'Portal Proxmox UI catch-up round - do not delete',
                                          memory=False, quiesce=False)
         if new not in (_snapshot_names(vmware_mgr, task.vm_id) or []):
             why = res.get('error') if isinstance(res, dict) else res

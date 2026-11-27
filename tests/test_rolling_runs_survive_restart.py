@@ -392,7 +392,7 @@ def test_a_restart_in_each_phase_leaves_a_paused_run_that_says_where(api, seed, 
     if phase == 'cleanup':
         assert 'INTERRUPTED' in line and 'taking the last nodes out of maintenance' in line, line
     else:
-        assert f"INTERRUPTED - PegaProx stopped while pve1 (1/2) was in phase '{phase}'" in line, line
+        assert f"INTERRUPTED - Portal Proxmox UI stopped while pve1 (1/2) was in phase '{phase}'" in line, line
     stored = _row(db)
     assert stored['status'] == 'paused' and stored['state']['paused_reason'] == 'interrupted'
     # it waits: nothing runs on its own

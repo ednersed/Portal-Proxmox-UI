@@ -562,7 +562,7 @@ def test_house_rules(ours, leader_banner):
         assert EM_DASH not in text
         assert 'VM' + 'ware' not in text and 'v' + 'Center' not in text
     assert ours.count('LW Oct 2026 (#625)') == 1 and leader_banner.count('LW Oct 2026 (#625)') == 1
-    assert "{ code: 'de', flag: '\U0001F1E6\U0001F1F9'," in _read('web', 'src', 'contexts.js')
+    assert "{ code: 'ru', flag: '\U0001F1F7\U0001F1FA', label: 'RU'," in _read('web', 'src', 'contexts.js')
 
 
 def test_the_bundle_was_rebuilt():

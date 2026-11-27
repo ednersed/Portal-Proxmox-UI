@@ -449,7 +449,6 @@ EXITS = {
     ('pegaprox/api/settings.py', 'check_pegaprox_update', 'http-direct'): (1, 'external'),
     ('pegaprox/api/settings.py', 'perform_pegaprox_update', 'http-direct'): (5, 'external'),
     ('pegaprox/api/settings.py', 'get_pegaprox_changelog', 'http-direct'): (1, 'external'),
-    ('pegaprox/api/settings.py', '_get_healed_sponsor', 'http-direct'): (1, 'external'),
     ('pegaprox/background/alerts.py', 'check_update_available_alert', 'http-direct'): (1, 'external'),
     ('pegaprox/background/site_recovery.py', '_fire_webhook', 'http-direct'): (1, 'external'),
     ('pegaprox/utils/webhooks.py', '_post_ntfy', 'http-direct'): (1, 'external'),
@@ -465,7 +464,7 @@ EXITS = {
     ('pegaprox/core/acme.py', '_cloudflare_api', 'http-direct'): (1, 'external'),
     ('pegaprox/api/siem.py', '_http_post', 'http-urllib'): (1, 'external'),
     ('pegaprox/api/push.py', '_send_one', 'http-urllib'): (1, 'external'),
-    ('pegaprox/app.py', 'download_static_files', 'http-urllib'): (3, 'external'),
+    ('pegaprox/app.py', 'download_static_files', 'http-urllib'): (2, 'external'),  # Portal Proxmox UI: no CDN pull
     ('pegaprox/utils/email.py', 'send_email', 'smtp'): (2, 'external'),
     ('pegaprox/api/siem.py', '_send_syslog', 'socket'): (2, 'external'),
     # the group, and the witness calling its members
@@ -535,8 +534,10 @@ def test_the_inventory_counts_what_the_report_says():
     # 261 calls out of this process, 158 (function, kind) pairs in 143 functions; 45 of
     # them guarded at the exit and 87 execs on a client from a guarded factory. No route
     # relies on the write gate alone any more
-    assert sum(n for n, _v in EXITS.values()) == 261 and len(EXITS) == 158
-    assert len({(f, q) for f, q, _k in EXITS}) == 143
+    # Portal Proxmox UI: less the sponsor image of the About tab and one CDN pull of
+    # download_static_files, both gone from this fork
+    assert sum(n for n, _v in EXITS.values()) == 259 and len(EXITS) == 157
+    assert len({(f, q) for f, q, _k in EXITS}) == 142
     assert by['guard'] == 45 and by['client'] == 87
 
 

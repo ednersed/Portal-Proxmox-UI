@@ -274,15 +274,6 @@ def test_placeholders_survive_and_every_text_is_translated():
                 assert value != en, (lang, key)
 
 
-def test_korean_names_a_member_the_way_the_other_ha_keys_do():
-    """The hint of the config version said 구성원 where every other HA key says 멤버."""
-    ko = _blocks()['ko']
-    assert '멤버와 리더가' in _value(ko, 'haCvHint')
-    ha = dict(re.findall(r"^ +((?:pgHa|ha[A-Z])\w*): '(.*)',$", ko, re.M))
-    assert not sorted(k for k, v in ha.items() if '구성원' in v)
-    assert sum('멤버' in v for v in ha.values()) >= 5
-
-
 def test_the_button_names_in_the_explanation_match_the_buttons():
     blocks = _blocks()
     for lang in LANGS:
@@ -294,7 +285,7 @@ def test_no_em_dash_and_the_austrian_flag_stays(copies_ui, copies_banner, panel)
     head = _block(panel, 'const cv = role', 'return (')
     for text in (copies_ui, copies_banner, head, _read('tests', 'test_ha_copies_ui.py')):
         assert EM_DASH not in text
-    assert "{ code: 'de', flag: '\U0001F1E6\U0001F1F9'," in _read('web', 'src', 'contexts.js')
+    assert "{ code: 'ru', flag: '\U0001F1F7\U0001F1FA', label: 'RU'," in _read('web', 'src', 'contexts.js')
 
 
 # -- styling, icons, bundle -------------------------------------------------------------------------

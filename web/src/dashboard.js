@@ -553,7 +553,7 @@
                                                 <th className="px-4 py-2 text-gray-400 font-medium">{t('startTime')}</th>
                                                 <th className="px-4 py-2 text-gray-400 font-medium">{t('endTime')}</th>
                                                 <th className="px-4 py-2 text-gray-400 font-medium">{t('node')}</th>
-                                                <th className="px-4 py-2 text-gray-400 font-medium" title={t('userColumnHint') || 'Shows PegaProx user if available, otherwise Proxmox user'}>{t('user')}</th>
+                                                <th className="px-4 py-2 text-gray-400 font-medium" title={t('userColumnHint') || 'Shows Portal Proxmox UI user if available, otherwise Proxmox user'}>{t('user')}</th>
                                                 <th className="px-4 py-2 text-gray-400 font-medium">{t('description')}</th>
                                                 <th className="px-4 py-2 text-gray-400 font-medium">{t('status')}</th>
                                             </tr>
@@ -597,7 +597,7 @@
                                                             {task.endtime ? fmtDate(task.endtime * 1000) : '-'}
                                                         </td>
                                                         <td className="px-4 py-2 text-white">{task.node || '-'}</td>
-                                                        <td className="px-4 py-2 text-gray-300" title={task.pegaprox_user ? `PegaProx: ${task.pegaprox_user}\nProxmox: ${task.user || '-'}` : (task.user || '-')}>
+                                                        <td className="px-4 py-2 text-gray-300" title={task.pegaprox_user ? `Portal Proxmox UI: ${task.pegaprox_user}\nProxmox: ${task.user || '-'}` : (task.user || '-')}>
                                                             {task.pegaprox_user || (task.user ? task.user.split('@')[0] : '-')}
                                                             {task.pegaprox_user && <span className="ml-1 text-proxmox-orange text-xs">●</span>}
                                                         </td>
@@ -3909,7 +3909,7 @@
                             <svg ref={svgRef}
                                 role="img"
                                 aria-label={isMultiCluster
-                                    ? `PegaProx multi-cluster topology diagram (${frozenMultiCluster.length} clusters)`
+                                    ? `Portal Proxmox UI multi-cluster topology diagram (${frozenMultiCluster.length} clusters)`
                                     : `Cluster topology for ${clusterName} — ${allNodes.length} node(s), ${totalGuests} guests`}
                                 viewBox={`${vbX.toFixed(1)} ${vbY.toFixed(1)} ${vbW.toFixed(1)} ${vbH.toFixed(1)}`}
                                 xmlns="http://www.w3.org/2000/svg"
@@ -3943,13 +3943,13 @@
                                                     width={220} height={42} rx={6}
                                                     fill={topoColor.section} stroke={topoColor.brand} strokeWidth={1.5} />
                                                 <text x={mcLayout.mcW / 2} y={MC_TIER.brand - 4} textAnchor="middle"
-                                                    fill={topoColor.brand} fontSize="16" fontWeight="700" letterSpacing="0.5">PegaProx</text>
+                                                    fill={topoColor.brand} fontSize="16" fontWeight="700" letterSpacing="0.5">Portal Proxmox UI</text>
                                                 <text x={mcLayout.mcW / 2} y={MC_TIER.brand + 12} textAnchor="middle"
                                                     fill={topoColor.muted} fontSize="9" letterSpacing="1">MULTI-CLUSTER TOPOLOGY</text>
                                             </React.Fragment>
                                         ) : (
                                             <React.Fragment>
-                                                <text x={mcLayout.mcW / 2} y={MC_TIER.brand} textAnchor="middle" fill={topoColor.brand} fontSize="16" fontWeight="700" letterSpacing="1.5">PegaProx</text>
+                                                <text x={mcLayout.mcW / 2} y={MC_TIER.brand} textAnchor="middle" fill={topoColor.brand} fontSize="16" fontWeight="700" letterSpacing="1.5">Portal Proxmox UI</text>
                                                 <text x={mcLayout.mcW / 2} y={MC_TIER.brand + 14} textAnchor="middle" fill={topoColor.muted} fontSize="9">Multi-Cluster Topology</text>
                                             </React.Fragment>
                                         )}
@@ -4182,13 +4182,13 @@
                                         <rect x={clusterX - 80} y={10} width={160} height={34} rx={4}
                                             fill={topoColor.section} stroke={topoColor.brand} strokeWidth={1} />
                                         <text x={clusterX} y={26} textAnchor="middle"
-                                            fill={topoColor.brand} fontSize="14" fontWeight="600" letterSpacing="0.4">PegaProx</text>
+                                            fill={topoColor.brand} fontSize="14" fontWeight="600" letterSpacing="0.4">Portal Proxmox UI</text>
                                         <text x={clusterX} y={39} textAnchor="middle"
                                             fill={topoColor.muted} fontSize="9" letterSpacing="0.3">CLUSTER TOPOLOGY</text>
                                     </React.Fragment>
                                 ) : (
                                     <React.Fragment>
-                                        <text x={clusterX} y={28} textAnchor="middle" fill={topoColor.brand} fontSize="16" fontWeight="700" letterSpacing="1.5">PegaProx</text>
+                                        <text x={clusterX} y={28} textAnchor="middle" fill={topoColor.brand} fontSize="16" fontWeight="700" letterSpacing="1.5">Portal Proxmox UI</text>
                                         <text x={clusterX} y={42} textAnchor="middle" fill={topoColor.muted} fontSize="9">Cluster Topology</text>
                                     </React.Fragment>
                                 )}
@@ -9082,7 +9082,7 @@
                                     </div>
                                 </div>
                                 <div className="bg-yellow-500/5 border border-yellow-500/20 rounded p-2 mt-4 text-[11px] text-yellow-300">
-                                    {t('templateDeployHint') || 'PegaProx will SSH into the node, download the cloud image, create the VM and convert it to a template. This can take 1-3 minutes.'}
+                                    {t('templateDeployHint') || 'Portal Proxmox UI will SSH into the node, download the cloud image, create the VM and convert it to a template. This can take 1-3 minutes.'}
                                 </div>
                                 <div className="flex justify-end gap-2 mt-4">
                                     <button onClick={() => setShowDeploy(null)} disabled={submitting}
@@ -11018,7 +11018,7 @@
                     { src: 'cis', name: 'CIS Debian Linux 13 Benchmark', cls: 'text-blue-400', ctrls: cisControls },
                     { src: 'lynis', name: 'Lynis Security Auditing', cls: 'text-purple-400', ctrls: lynisControls },
                     { src: 'stig', name: 'STIG - DoD Security Technical Implementation Guide', cls: 'text-amber-400', ctrls: stigControls },
-                    { src: 'pega', name: 'PegaProx ' + (t('recommendations') || 'Recommendations'), cls: 'text-orange-400', ctrls: pegaControls },
+                    { src: 'pega', name: 'Portal Proxmox UI ' + (t('recommendations') || 'Recommendations'), cls: 'text-orange-400', ctrls: pegaControls },
                     { src: 'vsnfd', name: 'VS-NfD / BSI Grundschutz', cls: 'text-emerald-400', ctrls: vsnfdControls },
                 ],
             };
@@ -11804,7 +11804,7 @@
                         [t('hardeningProfile') || 'Hardening profile', profileLabel],
                         [t('reportingPeriod') || 'Reporting period',   reportingPeriod],
                         [t('classification') || 'Classification',      t('classificationInternal') || 'Internal Use — Audit Working Paper'],
-                        [t('generatedBy') || 'Generated by',           (user?.username || user?.email || 'PegaProx')],
+                        [t('generatedBy') || 'Generated by',           (user?.username || user?.email || 'Portal Proxmox UI')],
                         // LW Sep 2026 - this read window.PEGAPROX_VERSION, but the constant is a
                         // plain `const` in constants.js and const does not become a window
                         // property. The lookup was always undefined, so every audit report ever
@@ -11813,7 +11813,7 @@
                         // scope here (same concatenated bundle, constants.js comes first); the
                         // typeof guard only exists so a future reordering degrades to a visibly
                         // unknown value instead of throwing and killing the whole export.
-                        [t('reportTool') || 'Report tool',             'PegaProx ' + (typeof PEGAPROX_VERSION !== 'undefined' ? PEGAPROX_VERSION : 'version unknown')],
+                        [t('reportTool') || 'Report tool',             'Portal Proxmox UI ' + (typeof PEGAPROX_VERSION !== 'undefined' ? PEGAPROX_VERSION : 'version unknown')],
                         [t('generatedAt') || 'Generated at',           isoTime],
                     ],
                 });
@@ -11904,7 +11904,7 @@
                     })
                     .join(' · ');
                 const controlSetSizeText =
-                    `${fw.controls.length} PegaProx control${fw.controls.length !== 1 ? 's' : ''} in profile, ` +
+                    `${fw.controls.length} Portal Proxmox UI control${fw.controls.length !== 1 ? 's' : ''} in profile, ` +
                     `mapped to ${allRefsForFw.size} ${fw.name} reference${allRefsForFw.size !== 1 ? 's' : ''}` +
                     (familySummary ? ` (${familySummary})` : '') +
                     `; ${overallChecked} data point${overallChecked !== 1 ? 's' : ''} evaluated across ${nodes.length} node${nodes.length !== 1 ? 's' : ''}`;
@@ -11937,7 +11937,7 @@
                             t('family') || 'Family',
                             t('familyName') || 'Name',
                             t('refsCovered') || 'References covered',
-                            t('pegaproxControls') || 'PegaProx controls',
+                            t('pegaproxControls') || 'Portal Proxmox UI controls',
                         ],
                         rows: Object.keys(refsByFamily).sort().map(fam => {
                             const refs = Array.from(refsByFamily[fam]).sort();
@@ -11963,7 +11963,7 @@
                         type: 'table',
                         title: (t('unmappedControls') || 'Controls without a direct framework mapping (informational)'),
                         columns: [
-                            t('pegaproxControl') || 'PegaProx control',
+                            t('pegaproxControl') || 'Portal Proxmox UI control',
                             t('description') || 'Description',
                             t('rationale') || 'Note',
                         ],
@@ -12035,7 +12035,7 @@
                         : `${familyCode} — ${label} (${passedCount}/${totalCtrls} ${t('fullySatisfied') || 'fully satisfied'})`;
                     blocks.push({
                         type: 'table', title: titleStr,
-                        columns: [t('ref') || 'Ref', t('controlTitle') || 'Control Title', t('severity') || 'Severity', t('pegaproxControl') || 'PegaProx control', ...nodes],
+                        columns: [t('ref') || 'Ref', t('controlTitle') || 'Control Title', t('severity') || 'Severity', t('pegaproxControl') || 'Portal Proxmox UI control', ...nodes],
                         rows: ctrls.map(ctrl => {
                             const refsStr = ctrl.refs.length ? ctrl.refs.map(r => r.ref).join('\n') : (t('noDirectMapping') || 'no direct mapping');
                             const titleStr2 = ctrl.refs.length ? ctrl.refs[0].title : ctrl.title;
@@ -12052,7 +12052,7 @@
                     blocks.push({
                         type: 'table',
                         title: `${t('appendixBRemediation') || 'Appendix B — Remediation Plan'} (${failedControls.length} ${failedControls.length === 1 ? (t('failedControl') || 'failed control') : (t('failedControls') || 'failed controls')})`,
-                        columns: [t('priority') || '#', t('severity') || 'Severity', t('timeline') || 'Timeline', t('ref') || 'Ref', t('controlTitle') || 'Title', t('pegaproxControl') || 'PegaProx control', t('affectedNodes') || 'Affected Nodes', t('recommendedAction') || 'Recommended Action'],
+                        columns: [t('priority') || '#', t('severity') || 'Severity', t('timeline') || 'Timeline', t('ref') || 'Ref', t('controlTitle') || 'Title', t('pegaproxControl') || 'Portal Proxmox UI control', t('affectedNodes') || 'Affected Nodes', t('recommendedAction') || 'Recommended Action'],
                         rows: failedControls.map((ctrl, i) => {
                             const refsStr = ctrl.refs.length ? ctrl.refs.map(r => r.ref).join(', ') : ctrl.cid;
                             const titleStr2 = ctrl.refs.length ? ctrl.refs[0].title : ctrl.title;
@@ -12061,14 +12061,14 @@
                             const rem = remediation[ctrl.cid];
                             const remStr = rem
                                 ? `${rem.summary}\n\n${t('howToFix') || 'How to fix'}: ${rem.how_to_fix}`
-                                : (t('useHardeningTool') || 'Use PegaProx Hardening tool to apply') + ` "${ctrl.cid}".`;
+                                : (t('useHardeningTool') || 'Use Portal Proxmox UI Hardening tool to apply') + ` "${ctrl.cid}".`;
                             return [String(i + 1), sevBadge(ctrl.severity), tl, refsStr, titleStr2, ctrl.cid, failNodes, remStr];
                         }),
                     });
                     // Operator-handoff hint — explicitly link the report back to the Hardening UI.
                     blocks.push({
                         type: 'text',
-                        value: t('hardeningUiHint') || 'Operator note: the values in the "PegaProx control" column match the checkbox names in Settings → Compliance → Harden PVE Node. To remediate, select the failed control by that name and click "Apply Selected".',
+                        value: t('hardeningUiHint') || 'Operator note: the values in the "Portal Proxmox UI control" column match the checkbox names in Settings → Compliance → Harden PVE Node. To remediate, select the failed control by that name and click "Apply Selected".',
                     });
                 }
 
@@ -12101,7 +12101,7 @@
                     blocks.push({
                         type: 'table',
                         title: `${t('appendixCEvidence') || 'Appendix C — Evidence'} (${evidenceRows.length} ${t('observations') || 'observations'})`,
-                        columns: [t('ref') || 'Ref', t('pegaproxControl') || 'PegaProx control', t('node') || 'Node', t('checkCommand') || 'Check command', t('expected') || 'Expected', t('observed') || 'Observed'],
+                        columns: [t('ref') || 'Ref', t('pegaproxControl') || 'Portal Proxmox UI control', t('node') || 'Node', t('checkCommand') || 'Check command', t('expected') || 'Expected', t('observed') || 'Observed'],
                         rows: evidenceRows,
                     });
                 }
@@ -12110,7 +12110,7 @@
                 // 10. Appendix D — Glossary (only terms relevant to this report)
                 // ──────────────────────────────────────────────────────────
                 const glossaryRows = [];
-                const baseTerms = ['PegaProx', 'PVE', 'CIS', 'BSI', fw.region === 'EU' ? 'IT-Grundschutz' : 'STIG'];
+                const baseTerms = ['Portal Proxmox UI', 'PVE', 'CIS', 'BSI', fw.region === 'EU' ? 'IT-Grundschutz' : 'STIG'];
                 const usedSlugs = new Set(baseTerms);
                 fw.controls.forEach(cid => {
                     const titleLow = (allTitles[cid] || cid).toLowerCase();
@@ -12147,7 +12147,7 @@
                 const dt = isoTime.slice(0, 10);
                 generatePegaProxPDF({
                     title:     `${fw.name} ${t('complianceReport') || 'Compliance Report'}`,
-                    subtitle:  c.name || 'PegaProx',
+                    subtitle:  c.name || 'Portal Proxmox UI',
                     clusterName: c.name,
                     filename:  `pegaprox-compliance-${fw.id}-${(c.id || 'cluster')}-${dt}.pdf`,
                     content:   blocks,
@@ -14696,19 +14696,7 @@
                 }
             }, [activeTab]);
 
-            // NS May 2026 (#381) — eager-load enabled plugins so the dynamic
-            // plugin frontend tabs can render on first paint, not only after
-            // the user clicks the Plugins management tab. Gated on plugins.view
-            // so non-admins still don't see the listing.
-            useEffect(() => {
-                if (!user?.permissions?.includes?.('plugins.view')) return;
-                (async () => {
-                    try {
-                        const res = await authFetch(`${API_URL}/plugins`);
-                        if (res && res.ok) setEnabledPlugins((await res.json()).filter(p => p.enabled && p.loaded));
-                    } catch (e) {}
-                })();
-            }, [user]);
+            // Portal Proxmox UI: no plugins, nothing to eager-load
 
             // LW: Feb 2026 - Proxmox Backup Server state
             const [pbsServers, setPbsServers] = useState([]);
@@ -14897,57 +14885,6 @@
             const [xhmSourceVms, setXhmSourceVms] = useState([]);
             const xhmSelectedMigrationRef = useRef(null);
             const lastReconnectToast = useRef({});  // cluster_id -> timestamp, avoid toast spam
-
-            // LW Apr 2026: monthly sponsor modal for admins (optional 90-day snooze).
-            // storage: pegaprox_sponsor_v2:<user> = timestamp when it's allowed to show again
-            const [showSponsorNag, setShowSponsorNag] = useState(false);
-            const [sponsorSecondsLeft, setSponsorSecondsLeft] = useState(15);
-            const [sponsorSnooze, setSponsorSnooze] = useState(false);
-            const sponsorTickRef = useRef(null);
-            const _DAY_MS = 86400000;
-            const sponsorKeyRef = useRef('');
-            useEffect(() => {
-                if (!user || !isAdmin) return;
-                const key = `pegaprox_sponsor_v2:${user.username || user.id || 'anon'}`;
-                sponsorKeyRef.current = key;
-                try {
-                    const next = parseInt(localStorage.getItem(key) || '0', 10);
-                    if (next && next > Date.now()) return;   // still in snooze window
-                } catch (_) { return; /* privacy mode / disabled storage */ }
-                const launch = setTimeout(() => {
-                    setShowSponsorNag(true);
-                    setSponsorSecondsLeft(15);
-                    setSponsorSnooze(false);
-                    // baseline: if user just ignores + closes tab, don't show again for 30d
-                    try { localStorage.setItem(key, String(Date.now() + 30 * _DAY_MS)); } catch (_) {}
-                    sponsorTickRef.current = setInterval(() => {
-                        setSponsorSecondsLeft(prev => {
-                            if (prev <= 1) {
-                                clearInterval(sponsorTickRef.current);
-                                sponsorTickRef.current = null;
-                                return 0;
-                            }
-                            return prev - 1;
-                        });
-                    }, 1000);
-                }, 800);
-                return () => {
-                    clearTimeout(launch);
-                    if (sponsorTickRef.current) clearInterval(sponsorTickRef.current);
-                };
-            }, [user, isAdmin]);
-
-            // called when the user clicks Maybe later OR the OC button
-            const dismissSponsorNag = () => {
-                try {
-                    const days = sponsorSnooze ? 90 : 30;
-                    if (sponsorKeyRef.current) {
-                        localStorage.setItem(sponsorKeyRef.current, String(Date.now() + days * _DAY_MS));
-                    }
-                } catch (_) {}
-                setShowSponsorNag(false);
-                setSponsorSnooze(false);
-            };
 
             // NS: auto-clear topology/xhm sidebar when navigating to something else
             useEffect(() => { if (selectedCluster || selectedPBS || selectedVMware || selectedGroup) { setSidebarTopology(false); setSidebarXHM(false); setSidebarWorldmap(false); setSidebarMultiSdn(false); setSidebarAutoInstall(false); setSidebarGuests(false); } }, [selectedCluster, selectedPBS, selectedVMware, selectedGroup]);
@@ -17778,7 +17715,7 @@
                 if (!selectedCluster?.id || !hardenNode) return;
                 const toRoll = Object.keys(hardenSelected).filter(k => hardenSelected[k]);
                 if (!toRoll.length) { addToast(t('noControlsSelected') || 'No controls selected', 'warning'); return; }
-                if (!confirm(t('hardenRollbackConfirm') || `↩️ Restore ${toRoll.length} control(s) on "${hardenNode}" to their pre-apply state?\n\nOnly controls applied through PegaProx (with a saved snapshot) can be rolled back.`)) return;
+                if (!confirm(t('hardenRollbackConfirm') || `↩️ Restore ${toRoll.length} control(s) on "${hardenNode}" to their pre-apply state?\n\nOnly controls applied through Portal Proxmox UI (with a saved snapshot) can be rolled back.`)) return;
                 setHardenApplying(true);
                 try {
                     const resp = await authFetch(`${API_URL}/clusters/${selectedCluster.id}/nodes/${hardenNode}/hardening/rollback`, {
@@ -19275,6 +19212,7 @@
             // VMware Server Functions
             // ============================================================
             const fetchVMwareServers = async () => {
+                return;  // Portal Proxmox UI: no VMware management
                 try {
                     const resp = await authFetch(`${API_URL}/vmware`);
                     if (resp && resp.ok) {
@@ -20102,32 +20040,7 @@
                 }
             };
             
-            // LW: Check for updates on login (admins only)
-            useEffect(() => {
-                if (!isAdmin) return;
-                
-                const checkForUpdate = async () => {
-                    try {
-                        const resp = await fetch(`${API_URL}/pegaprox/check-update`, {
-                            credentials: 'include',
-                            headers: getAuthHeaders()
-                        });
-                        if (resp.ok) {
-                            const data = await resp.json();
-                            if (data.update_available) {
-                                setPendingUpdate(data);
-                                setShowUpdateNotification(true);
-                            }
-                        }
-                    } catch (e) {
-                        console.log('Update check failed:', e);
-                    }
-                };
-                
-                // Delay check slightly to let UI settle
-                const timer = setTimeout(checkForUpdate, 2000);
-                return () => clearTimeout(timer);
-            }, [isAdmin]);
+            // Portal Proxmox UI: no upstream update check, updates come as a new image
 
             useEffect(() => {
                 // NS: seed from sidebar cache to avoid flash on cluster switch
@@ -22016,7 +21929,7 @@
                     {/* PegaProx Logo */}
                     <img
                         src={getLogoSrc()}
-                        alt="PegaProx"
+                        alt="Portal Proxmox UI"
                         className={`${isCorporate ? 'w-8 h-8' : 'w-12 h-12 rounded-xl'} object-contain`}
                         onError={(e) => {
                             e.target.style.display = 'none';
@@ -22029,11 +21942,11 @@
                         </svg>
                     </div>
                     {isCorporate ? (
-                        <span className="text-[13px] font-semibold">PegaProx</span>
+                        <span className="text-[13px] font-semibold">Portal Proxmox UI</span>
                     ) : (
                         <div className="text-left">
-                            <h1 className="text-xl font-bold">PegaProx</h1>
-                            <p className="text-xs text-gray-500">{t('clusterManagement')}</p>
+                            <h1 className="text-xl font-bold">Portal Proxmox UI</h1>
+                            <p className="text-xs text-gray-500">{t('loginSubtitle')}</p>
                         </div>
                     )}
                 </button>
@@ -25624,7 +25537,7 @@
                                                                 value={hardenProfile}
                                                                 onChange={e => { pickHardenProfile(e.target.value); setHardenStatus(null); setHardenSelected({}); }}
                                                                 className="bg-proxmox-dark border border-proxmox-border rounded-lg px-3 py-2 text-sm"
-                                                                title={t('hardenProfileHint') || 'Filter controls by compliance framework. All controls = full CIS+Lynis+STIG+PegaProx set.'}>
+                                                                title={t('hardenProfileHint') || 'Filter controls by compliance framework. All controls = full CIS+Lynis+STIG+Portal Proxmox UI set.'}>
                                                                 <option value="">{t('hardenProfileAll') || 'All controls'}</option>
                                                                 <optgroup label={t('regionEU') || 'EU / DACH'}>
                                                                     <option value="bsi">BSI IT-Grundschutz</option>
@@ -25739,7 +25652,7 @@
                                                                         </div>
                                                                         <div className="flex-1 min-w-0">
                                                                             <div className="flex items-center gap-2 flex-wrap">
-                                                                                <span className={`text-xs font-mono px-1.5 py-0.5 rounded ${source === 'cis' ? 'text-blue-400 bg-blue-500/10' : source === 'lynis' ? 'text-purple-400 bg-purple-500/10' : source === 'pega' ? 'text-orange-400 bg-orange-500/10' : 'text-amber-400 bg-amber-500/10'}`}>{source === 'cis' ? 'CIS' : source === 'lynis' ? 'Lynis' : source === 'pega' ? 'PegaProx' : 'STIG'} {info.ref}</span>
+                                                                                <span className={`text-xs font-mono px-1.5 py-0.5 rounded ${source === 'cis' ? 'text-blue-400 bg-blue-500/10' : source === 'lynis' ? 'text-purple-400 bg-purple-500/10' : source === 'pega' ? 'text-orange-400 bg-orange-500/10' : 'text-amber-400 bg-amber-500/10'}`}>{source === 'cis' ? 'CIS' : source === 'lynis' ? 'Lynis' : source === 'pega' ? 'Portal Proxmox UI' : 'STIG'} {info.ref}</span>
                                                                                 <span className="text-sm font-medium text-white">{info.title}</span>
                                                                                 {applied && <span className="text-xs bg-green-500/20 text-green-400 px-2 py-0.5 rounded">{t('applied') || 'Applied'}</span>}
                                                                                 {notChecked && <span className="text-xs bg-gray-500/20 text-gray-300 px-2 py-0.5 rounded" title={(isVerboseData && ctrlData.not_checked) || t('hardenNotCheckedHint') || 'The check did not return a result, so it is neither passed nor failed and the score leaves it out'}>{t('hardenNotCheckedBadge') || 'Not checked'}</span>}
@@ -25851,7 +25764,7 @@
                                                                     { name: 'CIS Debian Linux 13 Benchmark', ctrls: cisControls, src: 'cis' },
                                                                     { name: 'Lynis Security Auditing', ctrls: lynisControls, src: 'lynis' },
                                                                     { name: 'STIG — DoD Security Technical Implementation Guide', ctrls: stigControls, src: 'stig' },
-                                                                    { name: 'PegaProx ' + (t('recommendations') || 'Recommendations'), ctrls: pegaControls, src: 'pega' },
+                                                                    { name: 'Portal Proxmox UI ' + (t('recommendations') || 'Recommendations'), ctrls: pegaControls, src: 'pega' },
                                                                     { name: 'VS-NfD / BSI Grundschutz (' + (t('informational') || 'informational') + ')', ctrls: vsnfdControls, src: 'vsnfd' },
                                                                 ];
                                                                 const statusLbl = (applied, failed, unread) => failed ? (t('failed') || 'Failed') : applied ? (t('applied') || 'Applied') : unread ? (t('hardenNotCheckedBadge') || 'Not checked') : (t('notApplied') || 'Not applied');
@@ -25965,7 +25878,7 @@
                                                                     <button
                                                                         onClick={rollbackHardening}
                                                                         disabled={hardenApplying || selectedCount === 0}
-                                                                        title={t('hardenRollbackHint') || 'Restore the selected controls to their pre-apply state (only controls applied via PegaProx)'}
+                                                                        title={t('hardenRollbackHint') || 'Restore the selected controls to their pre-apply state (only controls applied via Portal Proxmox UI)'}
                                                                         className={`px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 whitespace-nowrap ${
                                                                             hardenApplying || selectedCount === 0 ? 'bg-gray-700 text-gray-500 cursor-not-allowed' : 'bg-amber-600 hover:bg-amber-500 text-white'
                                                                         }`}
@@ -25986,7 +25899,7 @@
                                                                                     <p className="text-xs text-red-300 mb-2 leading-snug">⚠ {t('cmSshdRootLockoutNote')}</p>
                                                                                     <label className="flex items-start gap-2 text-xs text-red-200 cursor-pointer">
                                                                                         <input type="checkbox" checked={hardenLockoutAck} onChange={e => setHardenLockoutAck(e.target.checked)} className="mt-0.5 accent-red-500" />
-                                                                                        <span>{t('hardenLockoutAck') || "I understand this cuts off PegaProx's own password access to this cluster, and I have console / manual access to recover."}</span>
+                                                                                        <span>{t('hardenLockoutAck') || "I understand this cuts off Portal Proxmox UI's own password access to this cluster, and I have console / manual access to recover."}</span>
                                                                                     </label>
                                                                                 </div>
                                                                             )}
@@ -26056,7 +25969,7 @@
                                                                 <div>
                                                                     <h3 className="text-sm font-semibold text-orange-400 mb-2 flex items-center gap-2">
                                                                         <Icons.Zap className="w-4 h-4" />
-                                                                        PegaProx {t('recommendations') || 'Recommendations'}
+                                                                        Portal Proxmox UI {t('recommendations') || 'Recommendations'}
                                                                     </h3>
                                                                     <div className="space-y-2">
                                                                         {Object.entries(pegaControls).filter(([id]) => id in controls).map(([id, info]) => renderControl(id, info, 'pega'))}
@@ -26102,7 +26015,7 @@
                                                             <div className="text-center py-16">
                                                                 <Icons.Shield className="w-16 h-16 text-gray-700 mx-auto mb-4" />
                                                                 <p className="text-gray-400 mb-2">{t('hardenEmpty') || 'Select a node and click "Check Status"'}</p>
-                                                                <p className="text-gray-600 text-sm">{t('hardenEmptyDesc') || 'PegaProx checks which CIS controls are already applied and lets you enable the remaining ones.'}</p>
+                                                                <p className="text-gray-600 text-sm">{t('hardenEmptyDesc') || 'Portal Proxmox UI checks which CIS controls are already applied and lets you enable the remaining ones.'}</p>
                                                             </div>
                                                         )}
 
@@ -27609,7 +27522,7 @@
                                                     </div>
 
                                                     {/* LW Oct 2026 - where remote migrations into this cluster dial its nodes,
-                                                        next to how PegaProx connects; a standby shows it locked */}
+                                                        next to how Portal Proxmox UI connects; a standby shows it locked */}
                                                     {(selectedCluster.cluster_type || 'proxmox') === 'proxmox' && can('cluster.view') && (
                                                         <div className="pt-4 border-t border-proxmox-border">
                                                             <TransferNetworkSection key={selectedCluster.id} cluster={selectedCluster} clusters={clusters}
@@ -31433,7 +31346,7 @@
                                         </div>
                                         <div className="p-2">
                                             <TopologyView
-                                                clusterName="PegaProx"
+                                                clusterName="Portal Proxmox UI"
                                                 multiCluster={allClusters.filter(c => c.connected).map(cluster => {
                                                     const metrics = sidebarClusterData[cluster.id]?.metrics || {};
                                                     let nodes = Object.entries(metrics)
@@ -32076,7 +31989,7 @@
                                             {pbsForm._showSsh && (
                                                 <div className="mt-3 space-y-3 p-3 bg-proxmox-dark/50 rounded-lg">
                                                     <p className="text-xs text-gray-400">
-                                                        {t('pbsSshHint') || 'SSH is only used for the Update Manager (apt dist-upgrade). If left blank, PegaProx falls back to the PBS web password. Use a dedicated key if your PBS has password-login disabled.'}
+                                                        {t('pbsSshHint') || 'SSH is only used for the Update Manager (apt dist-upgrade). If left blank, Portal Proxmox UI falls back to the PBS web password. Use a dedicated key if your PBS has password-login disabled.'}
                                                     </p>
                                                     <div className="grid grid-cols-2 gap-2">
                                                         <div>
@@ -32970,30 +32883,8 @@
                     */}
                     <footer className="border-t border-proxmox-border bg-proxmox-dark/50 mt-8">
                         <div className="max-w-[800px] mx-auto px-6 py-6">
-                            <div className="text-center mb-4">
-                                <p className="text-sm text-gray-400">
-                                    ❤️ {t('thanksToSponsors') || 'Thanks to our Sponsors'}
-                                </p>
-                            </div>
-                            <div className="flex justify-center gap-3 flex-wrap">
-                                {/* Sponsor logos from /images/sponsors/ folder */}
-                                {[1, 2, 3, 4, 5, 6, 7, 8].map(num => (
-                                    <SponsorSlot key={num} num={num} />
-                                ))}
-                            </div>
-                            {/* LW Apr 2026: OpenCollective contribute CTA under sponsor logos */}
-                            <div className="flex justify-center mt-4">
-                                <a href="https://opencollective.com/pegaprox"
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    title="Contribute on Open Collective">
-                                    <img src="/images/oc_contribute_button.png"
-                                        alt="Contribute to our Collective"
-                                        className="h-8 w-auto hover:opacity-90 transition-opacity" />
-                                </a>
-                            </div>
                             <div className="text-center mt-4 text-xs text-gray-600">
-                                <p>PegaProx {PEGAPROX_VERSION} • {t('madeWithLove') || 'Made with ❤️ for the Proxmox community'}</p>
+                                <p>{PRODUCT_NAME} {PEGAPROX_VERSION}</p>
                             </div>
                             <LegalNotice className="mt-2" />
                         </div>
@@ -33069,7 +32960,7 @@
                                 </div>
                             )}
                             <div className="corp-status-bar-item" style={{borderRight: 'none'}}>
-                                PegaProx {PEGAPROX_VERSION}
+                                Portal Proxmox UI {PEGAPROX_VERSION}
                             </div>
                         </div>
                     )}
@@ -33927,7 +33818,7 @@
                                             name="content" 
                                             required 
                                             rows={12}
-                                            defaultValue={editingScript?.content || (editingScript?.type === 'python' ? '#!/usr/bin/env python3\n# Your script here\n\nprint("Hello from PegaProx!")' : '#!/bin/bash\n# Your script here\n\necho "Hello from PegaProx!"')}
+                                            defaultValue={editingScript?.content || (editingScript?.type === 'python' ? '#!/usr/bin/env python3\n# Your script here\n\nprint("Hello from Portal Proxmox UI!")' : '#!/bin/bash\n# Your script here\n\necho "Hello from Portal Proxmox UI!"')}
                                             placeholder="#!/bin/bash"
                                             className="w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg font-mono text-sm"
                                         />
@@ -34439,7 +34330,7 @@
                                         </div>
                                     ) : (
                                         <>
-                                        <p className="text-xs text-gray-500 mb-4">{t('reconfigureHint') || 'Enter your PegaProx password to verify your identity.'}</p>
+                                        <p className="text-xs text-gray-500 mb-4">{t('reconfigureHint') || 'Enter your Portal Proxmox UI password to verify your identity.'}</p>
                                         <input
                                             type="password"
                                             value={reconfigurePassword}
@@ -34506,129 +34397,6 @@
                             />
                         );
                     })()}
-
-                    {/* LW Apr 2026: one-time centered sponsor modal for admins. 15s forced
-                        read time. Rendered via portal because the corporate layout root has
-                        transforms that break `position: fixed` on descendants (same reason
-                        the toast system uses a portal above). */}
-                    {showSponsorNag && ReactDOM.createPortal(
-                        <div style={{
-                                position: 'fixed',
-                                inset: 0,
-                                zIndex: 99998,
-                                background: 'rgba(0,0,0,0.72)',
-                                backdropFilter: 'blur(3px)',
-                                WebkitBackdropFilter: 'blur(3px)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                padding: 16
-                             }}>
-                            <div style={{
-                                    width: '100%',
-                                    maxWidth: 520,
-                                    borderRadius: 16,
-                                    overflow: 'hidden',
-                                    boxShadow: '0 25px 80px -10px rgba(0,0,0,0.8)',
-                                    background: 'linear-gradient(135deg, #1a2530 0%, #0f1923 100%)',
-                                    border: '1px solid rgba(236,72,153,0.35)',
-                                    animation: 'sponsorNagPopIn 0.35s cubic-bezier(0.34, 1.2, 0.64, 1) both'
-                                 }}>
-                                <div style={{padding: '28px 28px 20px', textAlign: 'center'}}>
-                                    <div style={{
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            width: 64,
-                                            height: 64,
-                                            borderRadius: 16,
-                                            marginBottom: 16,
-                                            background: 'rgba(236,72,153,0.14)',
-                                            border: '1px solid rgba(236,72,153,0.3)'
-                                         }}>
-                                        <Icons.Heart className="w-8 h-8 text-pink-400" />
-                                    </div>
-                                    <h2 style={{fontSize: 24, fontWeight: 700, color: '#fff', marginBottom: 12, lineHeight: 1.2}}>
-                                        {t('sponsorNagTitle') || 'Help keep PegaProx alive'}
-                                    </h2>
-                                    <p style={{fontSize: 14, color: '#cbd5e1', lineHeight: 1.6}}>
-                                        {t('sponsorNagBody') || 'PegaProx is a passion project — we pay for the servers, domains and all those dev hours out of our own pockets. If this tool saves you time and you can spare a bit, we would be incredibly grateful for a tip on Open Collective. Every contribution, big or small, keeps the lights on!'}
-                                    </p>
-                                </div>
-                                <div style={{padding: '0 28px 24px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14}}>
-                                    <a href="https://opencollective.com/pegaprox"
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        onClick={dismissSponsorNag}
-                                        title={t('sponsorNagCta') || 'Support us on Open Collective'}>
-                                        <img src="/images/oc_contribute_button.png"
-                                            alt={t('sponsorNagCta') || 'Support us on Open Collective'}
-                                            style={{height: 40, width: 'auto', transition: 'opacity 0.2s'}}
-                                            onMouseEnter={e => e.currentTarget.style.opacity = '0.9'}
-                                            onMouseLeave={e => e.currentTarget.style.opacity = '1'} />
-                                    </a>
-                                    <button
-                                        disabled={sponsorSecondsLeft > 0}
-                                        onClick={dismissSponsorNag}
-                                        style={{
-                                            padding: '9px 20px',
-                                            borderRadius: 8,
-                                            fontSize: 14,
-                                            fontWeight: 500,
-                                            width: '100%',
-                                            maxWidth: 280,
-                                            transition: 'all 0.2s',
-                                            background: sponsorSecondsLeft > 0 ? 'rgba(255,255,255,0.04)' : 'rgba(255,255,255,0.08)',
-                                            color: sponsorSecondsLeft > 0 ? 'rgba(255,255,255,0.4)' : '#fff',
-                                            cursor: sponsorSecondsLeft > 0 ? 'not-allowed' : 'pointer',
-                                            border: sponsorSecondsLeft > 0 ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(255,255,255,0.15)'
-                                        }}>
-                                        {sponsorSecondsLeft > 0
-                                            ? `${t('sponsorNagDismiss') || 'Maybe later'} (${sponsorSecondsLeft}s)`
-                                            : (t('sponsorNagDismiss') || 'Maybe later')}
-                                    </button>
-                                    {/* LW Apr 2026: 90-day snooze checkbox, clickable only after the 15s read period */}
-                                    <label style={{
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            gap: 8,
-                                            fontSize: 12,
-                                            color: sponsorSecondsLeft > 0 ? 'rgba(255,255,255,0.25)' : 'rgba(255,255,255,0.55)',
-                                            cursor: sponsorSecondsLeft > 0 ? 'not-allowed' : 'pointer',
-                                            userSelect: 'none'
-                                         }}>
-                                        <input type="checkbox"
-                                            checked={sponsorSnooze}
-                                            disabled={sponsorSecondsLeft > 0}
-                                            onChange={e => setSponsorSnooze(e.target.checked)}
-                                            style={{
-                                                width: 14,
-                                                height: 14,
-                                                accentColor: '#ec4899',
-                                                cursor: sponsorSecondsLeft > 0 ? 'not-allowed' : 'pointer'
-                                            }} />
-                                        {t('sponsorNagSnooze90') || "Don't show again for 90 days"}
-                                    </label>
-                                    {/* one more place the attribution travels. Note it carries no
-                                        weight HERE: §7(b) protects the notice, not the box around
-                                        it, and a notice visible one day in ninety would be a poor
-                                        "prominently visible feature" (§0). The load-bearing copies
-                                        are the permanent ones. NS */}
-                                    <LegalNotice style={{marginTop: 10, opacity: 0.45}} />
-                                </div>
-                                {/* countdown bar: fills from 0 -> 100% as the 15s elapses */}
-                                <div style={{height: 4, background: 'rgba(0,0,0,0.4)', position: 'relative', overflow: 'hidden'}}>
-                                    <div style={{
-                                            height: '100%',
-                                            transition: 'width 1s linear',
-                                            width: `${((15 - sponsorSecondsLeft) / 15) * 100}%`,
-                                            background: 'linear-gradient(90deg, #ec4899 0%, #f472b6 100%)'
-                                         }}></div>
-                                </div>
-                            </div>
-                        </div>,
-                        document.body
-                    )}
 
                     {/* Task Bar */}
                     {showTaskBar && (
@@ -34791,185 +34559,6 @@
             );
         }
 
-        // LW: Mar 2026 - First-login layout selection
-        // Shows once for new users so they can pick Modern or Corporate before using the dashboard
-        function LayoutSelectionModal() {
-            const { t } = useTranslation();
-            const { user, updatePreferences } = useAuth();
-            const [saving, setSaving] = useState(false);
-            const [locked, setLocked] = useState(false);
-
-            const pickLayout = async (layout) => {
-                setSaving(true);
-                try {
-                    // Cloud brings its own theme, as when it is picked under My Profile
-                    const result = await updatePreferences(layout === 'cloud'
-                        ? { ui_layout: 'cloud', theme: 'cloud', layout_chosen: true }
-                        : { ui_layout: layout, layout_chosen: true });
-                    // #1189 - pinned by the admin. The refusal brings the lock along and the
-                    // pinned layout takes over, until then say why nothing happened
-                    setLocked(result?.code === 'UI_LOCKED');
-                } catch(e) {
-                    console.error('layout pick failed', e);
-                }
-                setSaving(false);
-            };
-
-            return (
-                <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-[100] p-4">
-                    <div className="bg-proxmox-card border border-proxmox-border rounded-xl w-full max-w-3xl shadow-2xl">
-                        <div className="p-6">
-                            <div className="flex items-center gap-3 mb-2">
-                                <div className="p-2 bg-proxmox-orange/20 rounded-lg">
-                                    <Icons.Grid className="w-6 h-6 text-proxmox-orange" />
-                                </div>
-                                <h2 className="text-lg font-semibold text-white">
-                                    {t('layoutStyle') || 'Layout Style'}
-                                </h2>
-                            </div>
-                            <p className="text-sm text-gray-400 mb-5">
-                                {t('layoutSelectionDesc') || 'Choose your preferred interface style. You can change this anytime under My Profile \u2192 Layout Style.'}
-                            </p>
-
-                            {/* LW Nov 2026 - Corporate Redesigned takes the place of classic Corporate, which
-                                only someone already on it still sees here */}
-                            <div className={`grid grid-cols-1 sm:grid-cols-2 ${user?.ui_layout === 'corporate' ? 'md:grid-cols-4' : 'md:grid-cols-3'} gap-4 mb-4`}>
-                                {/* Modern */}
-                                <button
-                                    onClick={() => pickLayout('modern')}
-                                    disabled={saving}
-                                    className={`p-4 rounded-xl border-2 transition-all hover:scale-[1.03] text-left ${
-                                        (user?.ui_layout || 'modern') === 'modern'
-                                            ? 'border-proxmox-orange ring-2 ring-proxmox-orange/30'
-                                            : 'border-proxmox-border hover:border-gray-500'
-                                    } disabled:opacity-60`}
-                                >
-                                    <div className="h-20 rounded-lg mb-3 relative overflow-hidden bg-proxmox-dark border border-proxmox-border">
-                                        <div className="absolute left-0 top-0 bottom-0 w-6 bg-gradient-to-b from-proxmox-orange/30 to-purple-500/20" />
-                                        <div className="absolute right-2 top-2 left-8 h-2.5 rounded-full bg-proxmox-orange/40" />
-                                        <div className="absolute right-2 top-6 left-8 bottom-2 rounded-lg bg-proxmox-card border border-proxmox-border">
-                                            <div className="flex gap-1.5 p-1.5">
-                                                <div className="w-3 h-2 rounded-full bg-proxmox-orange/50" />
-                                                <div className="w-3 h-2 rounded-full bg-gray-600" />
-                                                <div className="w-3 h-2 rounded-full bg-gray-600" />
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div className="text-center">
-                                        <span className="text-sm font-medium text-white">{t('layoutModern') || 'Modern'}</span>
-                                        <p className="text-xs text-gray-500 mt-0.5">{t('layoutModernDesc') || 'Cards, animations, gradients'}</p>
-                                    </div>
-                                </button>
-
-                                {/* Corporate */}
-                                {user?.ui_layout === 'corporate' && (
-                                    <button
-                                        onClick={() => pickLayout('corporate')}
-                                        disabled={saving}
-                                        className={`p-4 rounded-xl border-2 transition-all hover:scale-[1.03] text-left ${
-                                            user?.ui_layout === 'corporate'
-                                                ? 'border-proxmox-orange ring-2 ring-proxmox-orange/30'
-                                                : 'border-proxmox-border hover:border-gray-500'
-                                        } disabled:opacity-60`}
-                                    >
-                                        <div className="h-20 rounded mb-3 relative overflow-hidden bg-proxmox-dark border border-proxmox-border">
-                                            <div className="absolute left-0 top-0 bottom-0 w-6 bg-proxmox-card border-r border-proxmox-border">
-                                                <div className="mt-2 ml-1.5 space-y-1">
-                                                    <div className="w-3 h-0.5 bg-gray-500" />
-                                                    <div className="w-2.5 h-0.5 bg-gray-600 ml-1" />
-                                                    <div className="w-2.5 h-0.5 bg-gray-600 ml-1" />
-                                                    <div className="w-3 h-0.5 bg-gray-500" />
-                                                    <div className="w-2.5 h-0.5 bg-gray-600 ml-1" />
-                                                </div>
-                                            </div>
-                                            <div className="absolute right-2 top-2 left-8 h-2.5 bg-proxmox-card border-b border-proxmox-border flex items-end gap-1.5 px-1">
-                                                <div className="w-4 h-0.5 bg-proxmox-orange" />
-                                                <div className="w-4 h-0.5 bg-gray-600" />
-                                                <div className="w-4 h-0.5 bg-gray-600" />
-                                            </div>
-                                            <div className="absolute right-2 top-6 left-8 bottom-2 bg-proxmox-card border border-proxmox-border" />
-                                        </div>
-                                        <div className="text-center">
-                                            <span className="text-sm font-medium text-white">{t('layoutCorporate') || 'Corporate'}</span>
-                                            <p className="text-xs text-gray-500 mt-0.5">{t('layoutCorporateDesc') || 'Enterprise style, dense'}</p>
-                                        </div>
-                                    </button>
-                                )}
-                                {/* LW Nov 2026 - Corporate Redesigned, offered from the first login on as under My Profile */}
-                                <button
-                                    onClick={() => pickLayout('corporate-redesigned')}
-                                    disabled={saving}
-                                    data-layout-pick="corporate-redesigned"
-                                    className={`p-4 rounded-xl border-2 transition-all hover:scale-[1.03] text-left ${
-                                        user?.ui_layout === 'corporate-redesigned'
-                                            ? 'border-proxmox-orange ring-2 ring-proxmox-orange/30'
-                                            : 'border-proxmox-border hover:border-gray-500'
-                                    } disabled:opacity-60`}
-                                >
-                                    <div className="h-20 rounded mb-3 relative overflow-hidden border" style={{ background: '#17242c', borderColor: '#344954' }}>
-                                        <div className="absolute left-0 right-0 top-0 h-2.5" style={{ background: '#1c2c35', borderBottom: '1px solid #344954' }}>
-                                            <div className="absolute top-0.5 left-1.5 w-4 h-1" style={{ background: '#55b6d0' }} />
-                                        </div>
-                                        <div className="absolute left-0 top-2.5 bottom-0 w-6" style={{ background: '#1c2c35', borderRight: '1px solid #344954' }}>
-                                            <div className="mt-1.5 ml-1.5 space-y-1">
-                                                <div className="w-3 h-0.5" style={{ background: '#55b6d0' }} />
-                                                <div className="w-2.5 h-0.5 ml-1" style={{ background: '#718792' }} />
-                                                <div className="w-2.5 h-0.5 ml-1" style={{ background: '#718792' }} />
-                                            </div>
-                                        </div>
-                                        <div className="absolute right-2 left-8 bottom-2 space-y-1" style={{ top: 16, background: '#20333e', border: '1px solid #293d47' }}>
-                                            <div className="h-1.5" style={{ background: '#263c47' }} />
-                                            <div className="mx-1 h-0.5" style={{ background: '#344954' }} />
-                                            <div className="mx-1 h-0.5" style={{ background: '#344954' }} />
-                                            <div className="mx-1 h-0.5" style={{ background: '#344954' }} />
-                                        </div>
-                                    </div>
-                                    <div className="text-center">
-                                        <span className="text-sm font-medium text-white">{t('layoutCorporateRedesigned')}</span>
-                                        <p className="text-xs text-gray-500 mt-0.5">{t('layoutCorporateRedesignedDesc')}</p>
-                                    </div>
-                                </button>
-                                {/* LW Oct 2026 - Cloud, offered from the first login on as under My Profile */}
-                                <button
-                                    onClick={() => pickLayout('cloud')}
-                                    disabled={saving}
-                                    data-layout-pick="cloud"
-                                    className={`p-4 rounded-xl border-2 transition-all hover:scale-[1.03] text-left ${
-                                        user?.ui_layout === 'cloud'
-                                            ? 'border-proxmox-orange ring-2 ring-proxmox-orange/30'
-                                            : 'border-proxmox-border hover:border-gray-500'
-                                    } disabled:opacity-60`}
-                                >
-                                    <div className="h-20 rounded-lg mb-3 relative overflow-hidden border" style={{ background: '#0a1628', borderColor: '#1e3a52' }}>
-                                        <div className="absolute inset-1.5 grid grid-cols-2 gap-1">
-                                            <div className="rounded" style={{ background: '#16304a', border: '1px solid #1e3a52' }} />
-                                            <div className="rounded" style={{ background: '#16304a', border: '1px solid #1e3a52' }} />
-                                            <div className="rounded" style={{ background: '#16304a', border: '1px solid #1e3a52' }} />
-                                            <div className="rounded flex items-center justify-center" style={{ background: '#16304a', border: '1px solid #22d3ee' }}>
-                                                <div className="w-3 h-0.5 rounded-full" style={{ background: '#22d3ee' }} />
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div className="text-center">
-                                        <span className="text-sm font-medium text-white inline-flex items-center justify-center gap-1">Cloud <span className="text-[8px] px-1 rounded" style={{ background: 'rgba(34,211,238,0.15)', color: '#22d3ee' }}>PREVIEW</span></span>
-                                        <p className="text-xs text-gray-500 mt-0.5">{t('layoutCloudDesc') || 'Airy card grid, teal'}</p>
-                                    </div>
-                                </button>
-                            </div>
-
-                            {locked && (
-                                <p className="text-xs text-yellow-400 text-center mb-2" data-ui-lock="layout">
-                                    {t('uiLayoutLockedHint') || 'Layout set by your administrator'}
-                                </p>
-                            )}
-                            <p className="text-xs text-gray-500 text-center">
-                                {t('layoutSelectionHint') || 'You can change this anytime under My Profile \u2192 Layout Style'}
-                            </p>
-                        </div>
-                    </div>
-                </div>
-            );
-        }
 
         // NS Sep 2026 (#767) — the console in its own browser window. Same bundle, same
         // origin, so the session carries over; we just skip the whole dashboard and mount
@@ -35022,7 +34611,7 @@
                             status: 'ready', clusterId, vm,
                             info: { vmid: Number(vmid), node, type, host: cluster.host },
                         });
-                        document.title = `${label} — PegaProx`;
+                        document.title = `${label} — Portal Proxmox UI`;
                         // The header hides the vmid as soon as it has a name, so the name has to
                         // come from the cluster and not from the link — otherwise whoever writes
                         // the link chooses the label on someone else's root console. One small
@@ -35039,7 +34628,7 @@
                                 if (real) {
                                     setState(prev => prev.vm
                                         ? { ...prev, vm: { ...prev.vm, name: real } } : prev);
-                                    document.title = `${real} — PegaProx`;
+                                    document.title = `${real} — Portal Proxmox UI`;
                                 }
                             }
                         } catch (_) { /* label stays the vmid */ }
@@ -35156,21 +34745,7 @@
                 return <StandaloneConsole consoleKey={consoleKey} />;
             }
 
-            // LW Oct 2026 (#1189) - an admin pinned the layout, there is no choice to make
-            if (layoutLock) {
-                return <PegaProxDashboard />;
-            }
-
-            // LW: Show layout picker on first login (before dashboard)
-            if (!user.layout_chosen) {
-                return (
-                    <div className="min-h-screen bg-proxmox-darker">
-                        <LayoutSelectionModal />
-                        <LegalNotice className="fixed bottom-0 inset-x-0 z-[60]" />
-                    </div>
-                );
-            }
-
+            // Portal Proxmox UI: one layout, no first-login picker
             return <PegaProxDashboard />;
         }
 

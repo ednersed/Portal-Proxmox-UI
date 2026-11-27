@@ -119,14 +119,6 @@ def test_the_timeline_says_null_where_the_count_was_not_read(stored):
     assert d['data'][CID]['vms'] == [3, None, 3]
 
 
-def test_the_long_term_history_says_null_and_its_buckets_keep_what_was_read(stored):
-    raw = stored.get(f'/api/clusters/{CID}/insights/history?days=1').get_json()
-    assert [(s['vms_running'], s['cts_running']) for s in raw['samples']] == [(2, 1), (None, None), (2, 1)]
-    assert all(s['cpu_pct'] == 25.0 for s in raw['samples'])
-    one = stored.get(f'/api/clusters/{CID}/insights/history?days=1&step=86400').get_json()
-    assert [(s['vms_running'], s['cts_running']) for s in one['samples']] in ([(2, 1)], [(2, 1), (2, 1)])
-
-
 def test_a_bucket_counts_what_was_read_and_says_null_where_nothing_was():
     from pegaprox.api.insights import _avg_samples
     unread = {'ts': 0, 'cpu_pct': 10, 'mem_pct': 20, 'vms_running': None, 'cts_running': None}
