@@ -71,6 +71,22 @@ def _lxc_guard():
     return None
 
 
+def dropped_rules():
+    """The rule strings this fork does not serve: every route of DROPPED_BLUEPRINTS and
+    REMOVED_RULES. Lists of routes kept from upstream (the HA gate, the forwarded reads)
+    may still name them; the tests use this to tell those apart from a typo. Read from
+    the source, not by importing: a dropped module may register a route on the running
+    app at import time (federation_relay does)."""
+    import os
+    import re
+    here = os.path.dirname(os.path.abspath(__file__))
+    rules = set(REMOVED_RULES)
+    for module in DROPPED_BLUEPRINTS:
+        with open(os.path.join(here, module + '.py'), encoding='utf-8') as fh:
+            rules.update(re.findall(r"""\.route\(\s*['"]([^'"]+)['"]""", fh.read()))
+    return rules
+
+
 def apply(app):
     """Swap the views of REMOVED_RULES for a 404 and install the container guard.
     Returns the set of rule strings that were found and removed."""

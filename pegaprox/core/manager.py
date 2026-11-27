@@ -9529,7 +9529,9 @@ if ours; then rm -f "$F" && { rmdir "$D" 2>/dev/null; echo "CLAIM_REMOVED"; } ||
     NODE_AGENT_UNIT = 'pegaprox-agent.service'
     # line 2 of every self-fence script, v1 included: what tells it from a node agent
     # when both lived under the node agent's name
-    FENCE_AGENT_MARKER = '# Portal Proxmox UI Self-Fence Agent'
+    # Portal Proxmox UI: the first line of a v1 agent that upstream PegaProx installed on a node.
+    # It identifies those scripts, so it keeps upstream's words.
+    FENCE_AGENT_MARKER = '# PegaProx Self-Fence Agent'
     FENCE_AGENT_VERSION = 2
     # The two numbers below and the recovery worker's wait belong together, and
     # _ha_fence_timing is the one place that puts them together: the script takes

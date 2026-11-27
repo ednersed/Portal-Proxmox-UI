@@ -6,6 +6,10 @@
 
 <p align="center">Веб-консоль для кластеров Proxmox VE и виртуальных машин: один простой интерфейс в стиле облачной консоли, русский и английский языки.</p>
 
+<p align="center">
+  <img src="https://img.shields.io/badge/version-1.5.1-blue" alt="Version"/>
+</p>
+
 ---
 
 ## Что это
@@ -46,6 +50,10 @@ AGPL-3.0, как и у апстрима. Читайте [LICENSE](LICENSE) и [N
 Пошагово: [docs/deploy.md](docs/deploy.md) (Docker, nginx, внутренний CA, HA-группа, обновление и откат, переход с PegaProx).
 
 ## Разработка
+
+Требования для запуска без контейнера:
+
+- Python 3.10 to 3.13 (3.12 recommended, в образе 3.12)
 
 ```bash
 python3.12 -m venv .venv

@@ -9904,7 +9904,7 @@
                                         <h2 className="text-3xl font-bold text-white">{PRODUCT_NAME}</h2>
                                         <p className="text-xl text-proxmox-orange mt-1">{PEGAPROX_VERSION}</p>
                                         <p className="text-sm text-gray-400 mt-2">{t('productTagline') || 'Proxmox VE cluster and VM management'}</p>
-                                        <p className="text-xs text-gray-500 mt-1">{t('productBasedOn') || 'Based on Portal Proxmox UI, see the license notice below'}</p>
+                                        <p className="text-xs text-gray-500 mt-1">{t('productBasedOn') || 'Based on PegaProx, see the license notice below'}</p>
                                     </div>
 
                                     {/* Credits & Acknowledgments */}

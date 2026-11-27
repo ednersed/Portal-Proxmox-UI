@@ -25,9 +25,11 @@ jobs:
         run: |
           python3 -m venv .venv
           .venv/bin/pip install --upgrade pip
-          .venv/bin/pip install -r requirements.txt -r requirements-dev.txt pytest-xdist
+          .venv/bin/pip install -r requirements.txt -r requirements-dev.txt pytest-xdist pytest-timeout
       - name: Run test suite
-        run: .venv/bin/python -m pytest tests/ -q -n auto
+        # a test that hangs fails after 10 minutes instead of holding the job for hours
+        timeout-minutes: 120
+        run: .venv/bin/python -m pytest tests/ -q -n auto --timeout 600
 
   frontend-build:
     # web/index.html and web/i18n/*.json are committed build output of

@@ -4471,6 +4471,8 @@
                 about: 'About',
                 developmentTeam: 'Development Team',
                 creditsAcknowledgments: 'Credits & Acknowledgments',
+                productTagline: 'Proxmox VE cluster and VM management',
+                productBasedOn: 'Based on PegaProx, see the license notice below',
                 links: 'Links',
 
                 // update Manager
@@ -15923,6 +15925,8 @@
                 about: 'О программе',
                 developmentTeam: 'Команда разработчиков',
                 creditsAcknowledgments: 'Благодарности',
+                productTagline: 'Управление кластерами и ВМ Proxmox VE',
+                productBasedOn: 'Основан на PegaProx, см. лицензионное уведомление ниже',
                 links: 'Ссылки',
 
                 updateManager: 'Менеджер обновлений',

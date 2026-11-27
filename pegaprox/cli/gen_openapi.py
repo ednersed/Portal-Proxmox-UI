@@ -366,7 +366,7 @@ def spec(app, version):
             'title': 'Portal Proxmox UI API',
             'version': version,
             'description': (
-                'Multi-cluster management API for Proxmox VE, ESXi and XCP-ng.\n\n'
+                'Multi-cluster management API for Proxmox VE.\n\n'
                 'Generated from the live route table. Path, method, parameter, tag '
                 'and permission information is derived from the application itself. '
                 'Request and response body schemas are being filled in per resource '

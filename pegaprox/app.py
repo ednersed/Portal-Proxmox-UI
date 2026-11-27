@@ -907,7 +907,10 @@ _LENGTH_RE = re.compile(r'[0-9]{1,9}')
 # refuse_odd_route_arguments looks at the cluster and PBS routes only)
 _STOOD_IN_FOR = {
     'before': ('validate_request', 'check_ip_whitelist', 'hold_portal_only_accounts',
-               'refuse_odd_route_arguments', 'refuse_writes_on_standby', 'count_around_a_read'),
+               'refuse_odd_route_arguments', 'refuse_writes_on_standby', 'count_around_a_read',
+               # Portal Proxmox UI (api/removed.py): refuses a container route, the lease
+               # routes take no guest
+               '_lxc_guard'),
     'after': ('compress_response', 'add_security_headers', 'tell_the_members_about_a_write',
               'say_no_lease_after_a_refused_write', '_say_we_hold_the_key'),
 }
