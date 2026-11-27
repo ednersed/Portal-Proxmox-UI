@@ -620,8 +620,8 @@
             const kpis = [
                 { icon: 'Server', value: vms.length, label: t('cloud.vms') || 'Virtual Machines', accent: '#6366f1', sub: `${vms.filter(v => v.status === 'running').length} ${t('cloud.runningUnit') || 'running'}`, nav: 'vms' },
                 { icon: 'Cpu', value: nodeNames.length, label: t('cloud.hosts') || 'Hosts', accent: '#a855f7', sub: `${connected}/${safeClusters.length} ${t('cloud.clustersUnit') || 'clusters'}`, nav: 'nodes' },
-                { icon: 'Cpu', value: vcpu, label: t('cloud.vcpuAllocated') || 'vCPU allocated', accent: '#0ea5e9', sub: null, nav: null },
-                { icon: 'MemoryStick', value: cloudBytesToGiB(ramAllocB).toFixed(1) + ' GiB', label: t('cloud.ramAllocated') || 'RAM allocated', accent: '#f59e0b', sub: null, nav: null },
+                { icon: 'Cpu', value: vcpu, label: t('cloud.vcpuAllocated') || 'vCPU allocated', accent: '#0ea5e9', sub: `${t('cloud.avgCpu') || 'Avg CPU'} ${Math.round(cpuAvg)}%`, nav: null },
+                { icon: 'MemoryStick', value: cloudBytesToGiB(ramAllocB).toFixed(1) + ' GiB', label: t('cloud.ramAllocated') || 'RAM allocated', accent: '#f59e0b', sub: `${t('cloud.avgRam') || 'Avg RAM'} ${Math.round(memAvg)}%`, nav: null },
             ];
 
             return (
@@ -2626,7 +2626,7 @@
             const toBlueprints = canBp && !haReadOnly && pveCluster ? () => selectSection('templates') : undefined;
 
             // detail crumb when open
-            const crumbs = ['Cloud', sectionLabels[section] || 'Overview'];
+            const crumbs = ['Portal Proxmox', sectionLabels[section] || 'Overview'];
             if (detailRes && (section === 'vms' || section === 'containers')) crumbs.push(detailRes.name || ('#' + detailRes.vmid));
 
             let body;

@@ -21946,7 +21946,7 @@
                     ) : (
                         <div className="text-left">
                             <h1 className="text-xl font-bold">Portal Proxmox UI</h1>
-                            <p className="text-xs text-gray-500">{t('clusterManagement')}</p>
+                            <p className="text-xs text-gray-500">{t('loginSubtitle')}</p>
                         </div>
                     )}
                 </button>

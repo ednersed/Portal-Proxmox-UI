@@ -184,7 +184,8 @@
                             <img
                                 src="/images/portal-logo.png"
                                 alt="Portal Proxmox UI"
-                                className="w-28 h-28 mx-auto mb-4 object-contain drop-shadow-[0_8px_20px_rgba(229,112,0,0.35)]"
+                                className="w-28 h-28 mx-auto mb-4 object-contain"
+                                style={{ filter: 'drop-shadow(0 8px 20px rgba(138,31,201,0.35))' }}
                                 onError={(e) => {
                                     // fallback to styled div if PNG not found
                                     e.target.outerHTML = '<div class="w-24 h-24 mx-auto mb-4 rounded-full bg-gradient-to-br from-proxmox-orange to-orange-600 flex items-center justify-center shadow-lg shadow-orange-500/30"><svg class="w-12 h-12 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2" /></svg></div>';
@@ -218,7 +219,7 @@
                                                 value={username}
                                                 onChange={(e) => setUsername(e.target.value)}
                                                 className="w-full px-4 py-3 bg-proxmox-dark border border-proxmox-border rounded-xl text-white placeholder-gray-500 focus:outline-none focus:border-proxmox-orange transition-colors"
-                                                placeholder="pegaprox"
+                                                placeholder="username"
                                                 autoComplete="username"
                                                 autoFocus
                                             />
@@ -462,7 +463,8 @@
                             <img
                                 src="/images/portal-logo.png"
                                 alt="Portal Proxmox UI"
-                                className="w-28 h-28 mx-auto mb-4 object-contain drop-shadow-[0_8px_20px_rgba(229,112,0,0.35)]"
+                                className="w-28 h-28 mx-auto mb-4 object-contain"
+                                style={{ filter: 'drop-shadow(0 8px 20px rgba(138,31,201,0.35))' }}
                                 onError={(e) => { e.target.style.display = 'none'; }}
                             />
                             <h1 className="text-3xl font-bold text-white mb-2">{t('setupWelcome')}</h1>
