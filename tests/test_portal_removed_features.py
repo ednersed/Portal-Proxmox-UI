@@ -4,7 +4,8 @@ pegaprox/api/removed.py lists them. These tests hold that list against the real 
 a dropped module serves no route, a removed single route answers 404 without reaching
 its handler, and container calls through the shared guest routes are refused.
 """
-import importlib
+import os
+import re
 
 import pytest
 
@@ -20,22 +21,33 @@ def _rules(app):
     return {r.rule: r for r in app.url_map.iter_rules()}
 
 
-def _module_prefixes():
-    """The routes each dropped module declares, read from its own blueprint."""
-    out = {}
-    for name in removed.DROPPED_BLUEPRINTS:
-        mod = importlib.import_module(f'pegaprox.api.{name}')
-        bp = getattr(mod, 'bp')
-        out[name] = bp
-    return out
+def _blueprint_name(module):
+    """The blueprint a dropped module declares, read from its source. Not imported:
+    federation_relay adds a websocket route to the app as a side effect of its import."""
+    path = os.path.join(os.path.dirname(removed.__file__), module + '.py')
+    with open(path, encoding='utf-8') as fh:
+        m = re.search(r"Blueprint\(\s*['\"]([^'\"]+)['\"]", fh.read())
+    assert m, module
+    return m.group(1)
 
 
 @pytest.mark.parametrize('name', sorted(removed.DROPPED_BLUEPRINTS))
 def test_dropped_blueprints_are_not_registered(flask_app, name):
-    bp = _module_prefixes()[name]
-    assert bp.name not in flask_app.blueprints, f'{name} is registered again'
+    bp_name = _blueprint_name(name)
+    assert bp_name not in flask_app.blueprints, f'{name} is registered again'
     endpoints = {r.endpoint for r in flask_app.url_map.iter_rules()}
-    assert not any(e.startswith(bp.name + '.') for e in endpoints), name
+    assert not any(e.startswith(bp_name + '.') for e in endpoints), name
+
+
+def test_no_route_runs_code_of_a_dropped_module(flask_app):
+    """Also the routes added outside a blueprint (flask_sock adds them to the app)."""
+    dropped = {f'pegaprox.api.{n}' for n in removed.DROPPED_BLUEPRINTS}
+    hits = sorted(r.rule for r in flask_app.url_map.iter_rules()
+                  if getattr(flask_app.view_functions.get(r.endpoint), '__module__', '') in dropped)
+    assert not hits, hits
+    # flask_sock wraps the handler in its own function, so name the one it would add
+    from pegaprox.core import federation_relay as relay
+    assert relay.CONSOLE_PATH not in _rules(flask_app)
 
 
 def test_every_removed_rule_exists_and_is_swapped(flask_app):
