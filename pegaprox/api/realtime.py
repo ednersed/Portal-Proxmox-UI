@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-PegaProx Realtime API Routes - Layer 6
+Portal Proxmox UI Realtime API Routes - Layer 6
 WebSocket, SSE, and email test endpoints.
 """
 
@@ -989,7 +989,7 @@ def test_smtp():
             'smtp_user': data.get('smtp_user', ''),
             'smtp_password': real_password,
             'smtp_from_email': data.get('smtp_from_email', ''),
-            'smtp_from_name': data.get('smtp_from_name', 'PegaProx'),
+            'smtp_from_name': data.get('smtp_from_name', 'Portal Proxmox UI'),
             'smtp_tls': data.get('smtp_tls', True),
             'smtp_ssl': data.get('smtp_ssl', False),
             # without the field, test the way the saved setting sends
@@ -1009,9 +1009,9 @@ def test_smtp():
     # Send test email using the same function as alerts
     success, error = send_email(
         to_addresses=[test_email],
-        subject='PegaProx Test Email',
-        body='This is a test email from PegaProx to verify your SMTP settings are working correctly.',
-        html_body='<h2>PegaProx Test Email</h2><p>This is a test email to verify your SMTP settings.</p><p style="color: green;">Your SMTP configuration is working!</p>',
+        subject='Portal Proxmox UI Test Email',
+        body='This is a test email from Portal Proxmox UI to verify your SMTP settings are working correctly.',
+        html_body='<h2>Portal Proxmox UI Test Email</h2><p>This is a test email to verify your SMTP settings.</p><p style="color: green;">Your SMTP configuration is working!</p>',
         smtp_settings=smtp_settings
     )
 

@@ -40,7 +40,7 @@ class _ESXiConfig:
 
 
 class ESXiClusterManager:
-    """Makes an ESXi host look like a PegaProx cluster for XHM.
+    """Makes an ESXi host look like a Portal Proxmox UI cluster for XHM.
     Delegates everything to the underlying VMwareManager."""
 
     cluster_type = 'esxi'

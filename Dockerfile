@@ -1,11 +1,18 @@
+# Portal Proxmox UI: AGPL-3.0 §13 - pack the build context (the complete
+# Corresponding Source of this image) into /app/source.tar.gz, served at
+# /source.tar.gz. A separate stage so the image does not carry the tree twice.
+FROM python:3.12-slim@sha256:ddb0207ae1f0356c2b724d740769b0c5f5f51cc54a0525178f721825f78fe74c AS source
+COPY . /src
+RUN tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='2026-01-01 00:00Z' \
+        --exclude='./config' --exclude='./logs' --exclude='./web/Dev/.build' \
+        -C /src -czf /source.tar.gz .
+
 FROM python:3.12-slim@sha256:ddb0207ae1f0356c2b724d740769b0c5f5f51cc54a0525178f721825f78fe74c
 
-LABEL org.label-schema.name="PegaProx"
-LABEL org.label-schema.description="Modern Multi-Cluster Management for Proxmox VE"
-LABEL org.label-schema.vendor="PegaProx"
-LABEL org.label-schema.url="https://pegaprox.com"
-LABEL org.label-schema.vcs-url="https://github.com/PegaProx/project-pegaprox"
-LABEL maintainer="support@pegaprox.com"
+LABEL org.opencontainers.image.title="Portal Proxmox UI"
+LABEL org.opencontainers.image.description="Proxmox VE cluster and VM management. A modified version of PegaProx."
+LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
+LABEL org.opencontainers.image.source="https://github.com/ednersed/portal-proxmox-ui"
 
 # Install system dependencies
 # MK 2026-06-10 — `apt-get upgrade -y` pulls the latest Debian security patches
@@ -52,6 +59,7 @@ COPY --chown=pegaprox:pegaprox static/ static/
 COPY --chown=pegaprox:pegaprox images/ images/
 COPY --chown=pegaprox:pegaprox plugins/ plugins/
 COPY --chown=pegaprox:pegaprox version.json .
+COPY --from=source --chown=pegaprox:pegaprox /source.tar.gz /app/source.tar.gz
 COPY --chown=pegaprox:pegaprox requirements.txt .
 COPY --chown=pegaprox:pegaprox update.sh .
 # the witness installer: "Add witness" checks the download against this copy's SHA-256,

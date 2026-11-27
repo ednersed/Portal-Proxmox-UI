@@ -6480,7 +6480,7 @@ def get_vm_rrd_api(cluster_id, node, vm_type, vmid, timeframe):
 @bp.route('/api/clusters/<cluster_id>/vms/<int:vmid>/metrics-history', methods=['GET'])
 @require_auth(perms=['vm.view'])
 def get_vm_metrics_history_api(cluster_id, vmid):
-    """CPU and memory of a guest over a picked time range, from PegaProx's stored metrics
+    """CPU and memory of a guest over a picked time range, from Portal Proxmox UI's stored metrics
 
     Query params:
     - from, to: unix seconds, a year apart at most; cut to what is stored
@@ -9185,7 +9185,7 @@ def _refuse_ws_redirect(pve_ws):
             pass
         raise _wsc.WebSocketBadStatusException(
             f'Proxmox VE answered the console upgrade with a redirect (HTTP {status}), '
-            f'which PegaProx does not follow', status)
+            f'which Portal Proxmox UI does not follow', status)
     return pve_ws
 
 
@@ -9240,7 +9240,7 @@ def _resolve_vm_node(mgr, vmid, vm_type='qemu'):
 
 def _free_local_target_vmid(mgr, tgt_vmid, src_vmid, vm_type, target_node):
     """For a pinned local-replication target VMID: if a VM already sits on it,
-    remove it ONLY when it is EXACTLY this job's prior replica — the name PegaProx
+    remove it ONLY when it is EXACTLY this job's prior replica — the name Portal Proxmox UI
     writes is `repl-<src>-<target_node>` (clone_label), so match that exactly rather
     than a loose prefix. Refuse to touch anything else so we never clobber an
     unrelated VM. Returns (ok, error_message). #552 (exact-match hardening sec-review)
@@ -9771,7 +9771,7 @@ def _next_id_refusal(mgr, vmid):
                         f"replica {vmid} kept")
         return (f"The datacenter options of {name} could not be read ({unread or 'no object'}), so "
                 f"whether its next-id setting lets a new guest take VMID {vmid} again is not known. "
-                f"Nothing was removed - the next run tries again (the PegaProx account needs "
+                f"Nothing was removed - the next run tries again (the Portal Proxmox UI account needs "
                 f"Sys.Audit on /).")
     nid = opts.get('next-id')
     if isinstance(nid, str):
@@ -9841,7 +9841,7 @@ def _xcincr_node_ip(mgr, node):
 def _xcincr_ssh(mgr, node, job_id):
     """SSH to a node for the byte relay, or None.
 
-    MK Oct 2026 - at its address in the cluster's transfer network when PegaProx reaches
+    MK Oct 2026 - at its address in the cluster's transfer network when Portal Proxmox UI reaches
     it there and the host key it presents is the one pinned for its management address;
     else, and for the next ten minutes, at the management address as before."""
     mgmt_ip = _xcincr_node_ip(mgr, node)
@@ -10025,7 +10025,7 @@ def _build_incremental_replica_vm(target_mgr, target_node, tgt_vmid, src_cfg, re
 def _execute_replication_incremental(job):
     """#174 aderumier — incremental cross-cluster replication for a VM whose disks
     are ALL Ceph RBD on both source and target. Ships only the snapshot delta via
-    the PegaProx byte-relay (core/incremental_repl) instead of full-cloning +
+    the Portal Proxmox UI byte-relay (core/incremental_repl) instead of full-cloning +
     remote-migrating the whole disk every cycle.
 
     Returns True if it handled the job (success OR a reported failure), or False
@@ -13305,7 +13305,7 @@ async def ssh_handler(websocket):
         if not ws_token and session_id:
             try:
                 print(f"Fetching cluster creds from: {PEGAPROX_URL}/api/internal/cluster-creds/{cluster_id}")
-                # nosec B501 — same-host PegaProx self-signed cert, see MK 2026-06-04 audit
+                # nosec B501 — same-host Portal Proxmox UI self-signed cert, see MK 2026-06-04 audit
                 rc = requests.get(f"{PEGAPROX_URL}/api/internal/cluster-creds/{cluster_id}",
                                   cookies={'session': session_id}, headers=CONSOLE_HEADERS,
                                   timeout=10, verify=False)
@@ -13845,7 +13845,7 @@ async def main():
             raise
 
 def _watch_parent():
-    # the server goes with the PegaProx that started it, also after a kill -9 of that one,
+    # the server goes with the Portal Proxmox UI that started it, also after a kill -9 of that one,
     # which left it holding its port for the next start (start_new_session: no signal
     # reaches it from the parent's group)
     import time as _time
@@ -14618,7 +14618,7 @@ def migration_preflight_api(cluster_id):
                               busy=bulk.busy_vmids(cluster_id), override=override, **_pf_caller(user, cluster_id))
     except Exception as e:
         logging.error(f"[PREFLIGHT] {cluster_id}: {e}", exc_info=True)
-        return jsonify({'error': 'The migration preflight failed - see the PegaProx log'}), 500
+        return jsonify({'error': 'The migration preflight failed - see the Portal Proxmox UI log'}), 500
     return jsonify(res)
 
 
@@ -14730,7 +14730,7 @@ def bulk_migrate_api(cluster_id):
     verdicts = _bulk_preflight(cluster_id, mgr, reach, target_node, online is not False, False, None, 1,
                                _authz_user, override, busy=bulk.busy_vmids(cluster_id))
     if verdicts is None:
-        return jsonify({'error': 'The migration preflight failed - see the PegaProx log'}), 500
+        return jsonify({'error': 'The migration preflight failed - see the Portal Proxmox UI log'}), 500
     log_audit(user, 'vm.bulk_migrated', f"Bulk migration of {len(vms)} VMs to {target_node}", cluster=mgr.config.name)
     _audit_overrides(user, mgr, f"Bulk migration to {target_node}", verdicts)
 
@@ -14875,12 +14875,12 @@ def _start_bulk_run(cluster_id, mgr, data):
                                   override=override, **_pf_caller(user, cluster_id))
         except Exception as e:
             logging.error(f"[PREFLIGHT] dry run of a bulk migration to {target}: {e}", exc_info=True)
-            return jsonify({'error': 'The migration preflight failed - see the PegaProx log'}), 500
+            return jsonify({'error': 'The migration preflight failed - see the Portal Proxmox UI log'}), 500
         return jsonify({'dry_run': True, 'preflight': res, 'steps': res['steps']})
     verdicts = _bulk_preflight(cluster_id, mgr, wanted, target, online, local, mode, parallel, user, override,
                                busy=busy)
     if verdicts is None:
-        return jsonify({'error': 'The migration preflight failed - see the PegaProx log'}), 500
+        return jsonify({'error': 'The migration preflight failed - see the Portal Proxmox UI log'}), 500
     rows = []
     for vmid in wanted:
         g = guests[vmid]
@@ -15066,7 +15066,7 @@ def remote_migrate_vm_api(cluster_id, node, vm_type, vmid):
         target_mgr = cluster_managers.get(target_cluster)
         if (target_cluster == cluster_id or target_mgr is None
                 or getattr(target_mgr, 'cluster_type', 'proxmox') != 'xcpng'):
-            return jsonify({'error': 'Target must be another XCP-ng pool registered in PegaProx'}), 400
+            return jsonify({'error': 'Target must be another XCP-ng pool registered in Portal Proxmox UI'}), 400
         ok, err = check_cluster_access(target_cluster)
         if not ok:
             return err
@@ -15173,7 +15173,7 @@ def _cross_preflight_for(data, src_id, tgt_id, vmids, vm_type, target_node, stor
     except Exception as e:
         # a broken preflight starts nothing: what it would have blocked was let through
         logging.error(f"[PREFLIGHT] cross-cluster {src_id} -> {tgt_id}: {e}", exc_info=True)
-        return None, (jsonify({'error': 'The migration preflight failed - see the PegaProx log'}), 500)
+        return None, (jsonify({'error': 'The migration preflight failed - see the Portal Proxmox UI log'}), 500)
     if args['dry_run']:
         return pf, (jsonify({'dry_run': True, 'preflight': pf, 'steps': pf['steps']}), 200)
     row = pf['guests'][0]
@@ -15271,7 +15271,7 @@ def cross_cluster_preflight_api():
                               scoped=caller_is_scoped(user, src_id), override=override)
     except Exception as e:
         logging.error(f"[PREFLIGHT] cross-cluster {src_id} -> {tgt_id}: {e}", exc_info=True)
-        return jsonify({'error': 'The migration preflight failed - see the PegaProx log'}), 500
+        return jsonify({'error': 'The migration preflight failed - see the Portal Proxmox UI log'}), 500
     return jsonify(res)
 
 
@@ -15553,7 +15553,7 @@ def cross_cluster_migrate_api():
             
             # MK: Add helpful hint for 401 errors
             if '401' in error_msg or 'Unauthorized' in error_msg or 'Broken pipe' in error_msg:
-                error_msg += ". If this persists, check PegaProx version (token cleanup timing was fixed in 0.6.2)"
+                error_msg += ". If this persists, check Portal Proxmox UI version (token cleanup timing was fixed in 0.6.2)"
             
             target_manager.delete_api_token(token_name)
             return jsonify({'error': error_msg}), 500

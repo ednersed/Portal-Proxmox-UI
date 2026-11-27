@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-PegaProx Email Utilities - Layer 3
+Portal Proxmox UI Email Utilities - Layer 3
 SMTP email sending.
 """
 
@@ -63,7 +63,7 @@ def send_email(to_addresses: list, subject: str, body: str, html_body: str = Non
                 return False, "SMTP password could not be decrypted (re-enter it in Settings)"
             smtp_password = raw_smtp_password  # genuinely legacy unencrypted value
     from_email = settings.get('smtp_from_email', '')
-    from_name = settings.get('smtp_from_name', '') or 'PegaProx'
+    from_name = settings.get('smtp_from_name', '') or 'Portal Proxmox UI'
     use_tls = settings.get('smtp_tls', True)
     use_ssl = settings.get('smtp_ssl', False)
     # only an explicit False skips the certificate check

@@ -372,9 +372,9 @@ def update_user_preferences():
             return jsonify({'error': f'Invalid theme: {theme}'}), 400
     
     if 'language' in data:
-        # Allow common language codes
+        # Portal Proxmox UI ships Russian and English only
         lang = data['language']
-        if lang == '' or lang in ['en', 'de', 'es', 'fr', 'it', 'pt', 'nl', 'pl', 'ru', 'zh', 'ja', 'ko']:
+        if lang == '' or lang in ['en', 'ru']:
             user['language'] = lang
         else:
             return jsonify({'error': f'Invalid language: {lang}'}), 400
@@ -1099,7 +1099,7 @@ def create_user():
     # the background jobs write their audit entries under these names, and an account
     # holding one would read them as its own
     if is_audit_pseudo_actor(username):
-        return jsonify({'error': f"The username '{username}' is reserved for entries PegaProx "
+        return jsonify({'error': f"The username '{username}' is reserved for entries Portal Proxmox UI "
                                  f"writes itself - choose another"}), 400
     
     # Federation Phase 2: the name may be a mirror of another member's user - saving

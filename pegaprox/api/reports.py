@@ -1061,7 +1061,7 @@ def _hp_validated(data, catalog):
         version = data.get('version')
         if (data.get('format') != HARDENING_PROFILE_FORMAT or isinstance(version, bool)
                 or version != HARDENING_PROFILE_VERSION):
-            raise _ProfileRefused(f'This is not a hardening profile exported by PegaProx '
+            raise _ProfileRefused(f'This is not a hardening profile exported by Portal Proxmox UI '
                                   f'({HARDENING_PROFILE_FORMAT}, version {HARDENING_PROFILE_VERSION})')
     name = _hp_text(data.get('name'), 'name', HP_NAME_MAX)
     if not name:
@@ -1277,7 +1277,7 @@ def create_hardening_profile():
 
     Body: name (1-64 characters), description (up to 500, may hold line breaks), controls
     (ids from the catalog), params ({control: {parameter: value}}, only for templated
-    controls of the profile). A file exported from PegaProx (format
+    controls of the profile). A file exported from Portal Proxmox UI (format
     pegaprox-hardening-profile, version 1) is taken as it is. 201 with the profile; 400
     for a body that does not pass, 409 for a name in use (in any case) or a full list."""
     refusal = _hp_refuse_confined()
@@ -1533,7 +1533,7 @@ def apply_hardening(cluster_id, node):
         blocked['sshd_hardening'] = {
             'success': False, 'blocked': True,
             'error': 'Blocked: SSH Access Hardening disables root password login and would cut off '
-                     'PegaProx access to this cluster (no SSH key is configured). Add an SSH key to '
+                     'Portal Proxmox UI access to this cluster (no SSH key is configured). Add an SSH key to '
                      'the cluster first, or re-apply with force to override.'
         }
 

@@ -468,7 +468,7 @@ def _backup_config(pve_mgr, base, node, volid):
 def mark_of(task_id):
     """The note a test guest carries as its description: the cleanup removes a guest only
     with this run's note and the test tag."""
-    return f'PegaProx restore test {task_id}'
+    return f'Portal Proxmox UI restore test {task_id}'
 
 
 def _isolated_nic(opts, bridge):
@@ -621,7 +621,7 @@ def sweep(managers):
                 status = dict(row, **{k: details[k] for k in _DETAIL_KEYS if k in details})
                 status.update(logs=details['logs'], phase='done', status='error', cleanup_ok=gone,
                               completed_at=datetime.now().isoformat(),
-                              error='PegaProx stopped while the test ran' + ('' if gone else f'; {note}'))
+                              error='Portal Proxmox UI stopped while the test ran' + ('' if gone else f'; {note}'))
                 status['cause'] = failure_cause(status)
                 _save_result(status)
             else:

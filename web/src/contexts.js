@@ -3,13 +3,13 @@
         // LanguageContext + AuthContext providers
         // ═══════════════════════════════════════════════
         // Language Context
-        // LW: Default is German (de) since thats what we use internally
+        // Portal Proxmox UI: Russian and English only, Russian by default
         const LanguageContext = createContext();
 
         // NS May 2026 (#389): supported language allowlist — reused for input validation
         // both at init (localStorage) and at switch time. Keep in sync with the
         // backend allowlist in pegaprox/api/users.py and the LanguageSwitcher list.
-        const SUPPORTED_LANGS = ['de', 'en', 'it', 'fr', 'es', 'pt', 'ko', 'zh', 'pl', 'ru'];
+        const SUPPORTED_LANGS = ['ru', 'en'];
 
         // map navigator.language ("en-US", "de-AT", ...) onto a supported code, or null
         function _detectBrowserLang() {
@@ -21,15 +21,6 @@
                     if (typeof raw !== 'string' || !raw) continue;
                     const parts = raw.toLowerCase().split(/[-_]/);
                     const base = parts[0];
-                    // This project currently ships Simplified Chinese only. Skip
-                    // explicitly Traditional Chinese preferences so zh-TW/zh-Hant
-                    // can fall through to the user's next preferred language.
-                    if (base === 'zh' && (
-                        parts.includes('hant') ||
-                        parts.includes('tw') ||
-                        parts.includes('hk') ||
-                        parts.includes('mo')
-                    )) continue;
                     if (SUPPORTED_LANGS.includes(base)) return base;
                 }
             } catch (_) { /* navigator unavailable / locked down */ }
@@ -142,7 +133,7 @@
             return load;
         }
 
-        // the user's own language: the stored one, the browser's, German (LanguageProvider)
+        // the user's own language: the stored one, the browser's, Russian (LanguageProvider)
         function _ownLanguage() {
             try {
                 const saved = localStorage.getItem('pegaprox-language');
@@ -150,7 +141,7 @@
             } catch (_) {}
             const detected = _detectBrowserLang();
             if (detected) return detected;
-            return 'de';
+            return 'ru';
         }
 
         // the language the page opens in, as LanguageProvider starts out: the one the cached lock
@@ -297,16 +288,8 @@
         // the switcher's list, also what Settings > Server offers to pin
         function languageChoices(t) {
             return [
-                { code: 'de', flag: '🇦🇹', label: 'DE', title: 'Deutsch' },  // NS: AT flag is intentional (German is spoken in Austria too) — do NOT swap it for the German flag
-                { code: 'en', flag: '🇬🇧', label: 'EN', title: 'English' },
-                { code: 'it', flag: '🇮🇹', label: 'IT', title: 'Italiano' },
-                { code: 'fr', flag: '🇫🇷', label: 'FR', title: 'Français' },
-                { code: 'es', flag: '🇪🇸', label: 'ES', title: 'Español (LATAM)' },
-                { code: 'pt', flag: '🇧🇷', label: 'PT', title: 'Português' },
-                { code: 'ko', flag: '🇰🇷', label: 'KO', title: '한국어' },
-                { code: 'zh', flag: '🇨🇳', label: 'ZH', title: t('languageSimplifiedChinese') },
-                { code: 'pl', flag: '🇵🇱', label: 'PL', title: 'Polski' },
                 { code: 'ru', flag: '🇷🇺', label: 'RU', title: 'Русский' },
+                { code: 'en', flag: '🇬🇧', label: 'EN', title: 'English' },
             ];
         }
 

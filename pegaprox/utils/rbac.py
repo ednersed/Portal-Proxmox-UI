@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-PegaProx RBAC - Layer 4
+Portal Proxmox UI RBAC - Layer 4
 Custom roles, tenants, VM ACLs, pool membership cache.
 """
 

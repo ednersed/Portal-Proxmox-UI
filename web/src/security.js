@@ -605,7 +605,7 @@
                         </div>
                         
                         <p className="text-sm text-gray-400 mb-4">
-                            {t('force2FADesc') || 'Require all users to set up Two-Factor Authentication before they can use PegaProx.'}
+                            {t('force2FADesc') || 'Require all users to set up Two-Factor Authentication before they can use Portal Proxmox UI.'}
                         </p>
                         
                         {settings.force_2fa && (
@@ -623,7 +623,7 @@
                                     />
                                     <div>
                                         <span className="text-sm text-yellow-400 font-medium">{t('force2FAExcludeAdmins') || 'Exclude admin accounts'}</span>
-                                        <p className="text-xs text-gray-500">{t('force2FAExcludeAdminsDesc') || 'Admins can use PegaProx without 2FA'}</p>
+                                        <p className="text-xs text-gray-500">{t('force2FAExcludeAdminsDesc') || 'Admins can use Portal Proxmox UI without 2FA'}</p>
                                     </div>
                                 </label>
                                 
@@ -1049,7 +1049,7 @@
                             {hardening.air_gap_mode && (
                                 <div className="mt-3 p-3 rounded-lg bg-yellow-500/10 border border-yellow-500/30">
                                     <p className="text-xs text-yellow-300">
-                                        ⚠ {t('airGapModeActive') || 'Active — PegaProx will not contact external services. OIDC auto-discovery against public IdPs may break; pin discovery URLs to internal endpoints.'}
+                                        ⚠ {t('airGapModeActive') || 'Active — Portal Proxmox UI will not contact external services. OIDC auto-discovery against public IdPs may break; pin discovery URLs to internal endpoints.'}
                                     </p>
                                 </div>
                             )}
@@ -1079,7 +1079,7 @@
                         </div>
                         
                         <p className="text-xs text-gray-500 mb-4">
-                            {t('securitySelfCheckDisclaimer') || 'Internal self-check across PegaProx security settings — not a formal HIPAA or ISO 27001 assessment, attestation, or certification.'}
+                            {t('securitySelfCheckDisclaimer') || 'Internal self-check across Portal Proxmox UI security settings — not a formal HIPAA or ISO 27001 assessment, attestation, or certification.'}
                         </p>
 
                         {compliance && (

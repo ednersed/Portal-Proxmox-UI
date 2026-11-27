@@ -17,8 +17,8 @@ SRC = 'web/src/'
 # every surface that must carry the short notice, and the file it lives in
 SURFACES = [
     ('auth.js', 3),        # login screen + setup wizard (form and done states)
-    ('dashboard.js', 6),   # 2FA gate, layout picker, console window, sidebar, footer, nag
-    ('cloud.js', 2),       # cloud nav + cloud sponsor footer
+    ('dashboard.js', 5),   # 2FA gate, layout picker, console window, sidebar, footer
+    ('cloud.js', 2),       # cloud nav + cloud footer
 ]
 
 
@@ -39,6 +39,20 @@ def test_the_notice_says_what_section_7b_requires_it_to_say():
     assert '© 2025-2026 PegaProx Team' in ui
     assert 'AGPL-3.0' in ui and 'LICENSE' in ui
     assert 'https://pegaprox.com' in ui and 'project-pegaprox' in ui
+
+
+def test_source_links_offer_this_builds_source():
+    """Portal Proxmox UI is a modified version: §13 wants its users offered the source of
+    THIS version, so both source links point at the archive the instance serves itself."""
+    ui = _read('ui.js')
+    notice = ui[ui.index('function LegalNotice('):ui.index('function _hexToRgb')]
+    about = _read('settings_modal.js')
+    consts = _read('constants.js')
+
+    assert "PRODUCT_SOURCE_URL = '/source.tar.gz'" in consts
+    assert 'href={PRODUCT_SOURCE_URL}' in notice and '>Source</a>' in notice
+    legal = about[about.index('REQUIRED LEGAL NOTICE'):]
+    assert 'href={PRODUCT_SOURCE_URL}' in legal[:legal.index('Made with')]
 
 
 @pytest.mark.parametrize('name,count', SURFACES)
@@ -110,17 +124,6 @@ def test_notice_file_and_interface_agree():
     assert 'this term covers the notices described above' in notice
 
 
-def test_the_funding_link_rides_along_with_the_notice():
-    """The widest honest reach we have: the notice renders on every surface, so putting the
-    donation link inside that element puts it on every surface too — login, setup, sidebar,
-    console window, cloud nav, footer. That is worth more than a clause could be."""
-    ui = _read('ui.js')
-    notice = ui[ui.index('function LegalNotice('):]
-    notice = notice[:notice.index('function _hexToRgb')]
-
-    assert 'opencollective.com/pegaprox' in notice
-
-
 def test_the_notice_term_does_not_claim_the_funding_link():
     """The whole point of keeping it narrow. A §7 additional term reaching past the
     enumerated cases is a further restriction a recipient may strike out — and they would
@@ -145,8 +148,6 @@ def test_the_page_footer_and_the_notice_stay_coupled():
     footer = dash[start:end]
 
     assert '<LegalNotice' in footer, 'the notice left the footer — the coupling is gone'
-    assert 'opencollective.com/pegaprox' in footer
-    assert 'SponsorSlot' in footer
 
 
 def test_the_footer_is_not_rendered_conditionally():

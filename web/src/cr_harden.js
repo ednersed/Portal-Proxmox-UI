@@ -16,7 +16,7 @@
         const CR_HD_LOGIN = ['pam_nullok_removal', 'session_limit', 'inactive_accounts', 'pve_fail2ban'];
         // the two SSH controls save the same file at their first apply
         const CR_HD_SSH_PAIR = ['ssh_crypto', 'sshd_hardening'];
-        const CR_HD_SRC = { cis: 'CIS', lynis: 'Lynis', stig: 'STIG', pega: 'PegaProx', vsnfd: 'VS-NfD' };
+        const CR_HD_SRC = { cis: 'CIS', lynis: 'Lynis', stig: 'STIG', pega: 'Portal Proxmox UI', vsnfd: 'VS-NfD' };
         // their apply changes nothing on the node (an alias, or a report only)
         const crHdAuditOnly = (id) => id === 'net_protocols' || String(id).startsWith('vsnfd_');
         const crHdStatus = (v) => {

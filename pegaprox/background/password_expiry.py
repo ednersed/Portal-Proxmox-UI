@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-PegaProx Password Expiry Check - Layer 7
+Portal Proxmox UI Password Expiry Check - Layer 7
 Background password expiry monitoring.
 """
 
@@ -111,17 +111,17 @@ def check_password_expiry():
             display_name = user.get('display_name', username)
             
             if days_until_expiry <= 0:
-                subject = f"[PegaProx] Password expired / Passwort abgelaufen"
+                subject = f"[Portal Proxmox UI] Password expired / Passwort abgelaufen"
                 body = f"""Hello {display_name},
 
-Your PegaProx password has expired. Please change it as soon as possible.
+Your Portal Proxmox UI password has expired. Please change it as soon as possible.
 
 You can still log in, but you will be prompted to change your password.
 
 Username: {username}
 
 Best regards,
-Your PegaProx System
+Your Portal Proxmox UI System
 
 ---
 
@@ -134,19 +134,19 @@ Sie können sich weiterhin anmelden, werden aber aufgefordert Ihr Passwort zu ä
 Benutzername: {username}
 
 Mit freundlichen Grüßen,
-Ihr PegaProx System"""
+Ihr Portal Proxmox UI System"""
             else:
-                subject = f"[PegaProx] Password expires in {days_until_expiry} days / Passwort läuft ab"
+                subject = f"[Portal Proxmox UI] Password expires in {days_until_expiry} days / Passwort läuft ab"
                 body = f"""Hello {display_name},
 
-Your PegaProx password will expire in {days_until_expiry} days.
+Your Portal Proxmox UI password will expire in {days_until_expiry} days.
 
 Please change your password in time to avoid any interruptions.
 
 Username: {username}
 
 Best regards,
-Your PegaProx System
+Your Portal Proxmox UI System
 
 ---
 
@@ -159,7 +159,7 @@ Bitte ändern Sie Ihr Passwort rechtzeitig um Unterbrechungen zu vermeiden.
 Benutzername: {username}
 
 Mit freundlichen Grüßen,
-Ihr PegaProx System"""
+Ihr Portal Proxmox UI System"""
             
             success, error = send_email([email], subject, body)
             if success:

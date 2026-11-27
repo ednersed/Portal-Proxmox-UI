@@ -698,7 +698,7 @@ def _guest_nodes(mgr):
 
 def _offline_nodes(mgr):
     """Set of node names the manager currently reports NOT online. Uses the
-    node status PegaProx already tracks (get_node_status), so a node reboot or
+    node status Portal Proxmox UI already tracks (get_node_status), so a node reboot or
     power outage is visible to the drift scanner without any new collector.
     Best effort: any error means NO node is considered offline, i.e. removal
     detection behaves exactly as before - never mask a removal because the

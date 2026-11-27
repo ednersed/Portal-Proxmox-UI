@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-PegaProx Metrics Store - Layer 7
+Portal Proxmox UI Metrics Store - Layer 7
 How the 5-minute metrics snapshots are kept: per cluster, in parts.
 
 MK Oct 2026 - a snapshot was one JSON blob of the whole fleet in metrics_history.data,
@@ -23,10 +23,10 @@ listed them in) only changes when a guest is created, deleted, moved or resized,
 kept once in metrics_roster and shared by every snapshot that has it.
 
 metrics_history.fmt says where a row's payload is: 0 JSON in data (every row an older
-PegaProx wrote, not converted yet), 1 JSON in data on purpose (it does not fit the parts),
+Portal Proxmox UI wrote, not converted yet), 1 JSON in data on purpose (it does not fit the parts),
 2 in metrics_part with data ''. The readers take all three in the same query and order,
 and the backfill below converts 0 to 1 or 2 in the background, newest first. An older
-PegaProx reads data '' as a row it cannot parse and skips it.
+Portal Proxmox UI reads data '' as a row it cannot parse and skips it.
 
 Every body is little-endian, whatever the host is (array.byteswap on a big-endian one).
 """
@@ -574,7 +574,7 @@ def _insert_parts(cur, db_path, sid, plan, learned, replace=False):
 
 def _sweep(cur):
     """Rosters no snapshot uses any more, and parts whose snapshot is gone: pruned by an
-    older PegaProx after a downgrade, which knows nothing of the parts."""
+    older Portal Proxmox UI after a downgrade, which knows nothing of the parts."""
     cur.execute('DELETE FROM metrics_roster WHERE last_snap < (SELECT MIN(id) FROM metrics_history)')
     cur.execute('DELETE FROM metrics_part WHERE snap_id < COALESCE((SELECT MIN(id) FROM metrics_history), ?)',
                 (1 << 62,))
@@ -772,7 +772,7 @@ class LazyCluster(Mapping):
 class ClusterWindow:
     """One cluster's snapshots of a time window, oldest first: the sequence of (ts_unix,
     cluster) that helpers.load_metrics_window handed out before, for the same rows. A row
-    an older PegaProx wrote comes as the dict parsed from it, a converted one as a
+    an older Portal Proxmox UI wrote comes as the dict parsed from it, a converted one as a
     LazyCluster. need() reads parts for all snapshots of the window in one go."""
 
     def __init__(self, cluster_id, rows):
@@ -1067,7 +1067,7 @@ def _columns(results, rows, hosts):
 def guest_columns(history, hosts=False):
     """GuestColumns of a ClusterWindow whose every snapshot has its guests in columns (and,
     with hosts, the power model's host sums), else None: a list a test hands in, a row an
-    older PegaProx wrote that the backfill has not reached yet, guests kept as JSON, rows
+    older Portal Proxmox UI wrote that the backfill has not reached yet, guests kept as JSON, rows
     before #965. Then the dict engines run as before. hosts also reads the nodes. Runs
     where it is called (the report's worker thread)."""
     if not isinstance(history, ClusterWindow) or not history._rows:
@@ -1144,7 +1144,7 @@ def _window_rows(results, cluster_id, window):
 def cluster_window(cluster_id, where, params):
     """ClusterWindow of the snapshots `where` selects (helpers.load_metrics_window's
     predicate), oldest first, for one cluster. One read: the rows, the heads of the
-    converted ones and which parts they have; rows an older PegaProx wrote are parsed in
+    converted ones and which parts they have; rows an older Portal Proxmox UI wrote are parsed in
     the worker as before, and only this cluster is kept of them."""
     window = ClusterWindow(cluster_id, [])
     sql = f'SELECT id, timestamp, data, fmt FROM metrics_history {where} ORDER BY timestamp ASC'
@@ -1248,7 +1248,7 @@ def _backfill_job(delay=0):
 
 
 def start_backfill(delay=60):
-    """The background conversion of the rows an older PegaProx wrote, `delay` seconds from
+    """The background conversion of the rows an older Portal Proxmox UI wrote, `delay` seconds from
     now; once per process. Every HA instance converts its own (the tables are local).
     A thread: a greenlet where gevent patched threading, a thread of its own under the
     threaded server (PEGAPROX_NO_GEVENT), where a greenlet would wait for a hub that never

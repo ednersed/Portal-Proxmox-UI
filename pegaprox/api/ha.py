@@ -2869,7 +2869,7 @@ def _run_forwarded(call, user, via):
         # host with its brackets against one without
         'HTTP_X_REQUESTED_WITH': 'XMLHttpRequest',
         'HTTP_X_SESSION_ID': sid,
-        'HTTP_USER_AGENT': f'PegaProx standby {via}'[:200],
+        'HTTP_USER_AGENT': f'Portal Proxmox UI standby {via}'[:200],
         'CONTENT_LENGTH': str(len(call['body'])),
         'wsgi.version': (1, 0),
         'wsgi.url_scheme': outer.get('wsgi.url_scheme') or 'https',

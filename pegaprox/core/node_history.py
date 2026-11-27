@@ -11,7 +11,7 @@ its own. Quorum comes from the reads of /cluster/status the HA monitor makes any
 a partition that holds every node is quorate.
 
 A node seen for the first time is only written when it is not online: a fresh start of
-PegaProx is no event. Where each node stood is read back from the newest rows once per
+Portal Proxmox UI is no event. Where each node stood is read back from the newest rows once per
 cluster, so a restart reports what changed while it was down and nothing else.
 
 Only an instance that may act records (ha.is_active). The table is per host

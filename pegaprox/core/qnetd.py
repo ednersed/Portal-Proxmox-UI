@@ -4,9 +4,9 @@
 A QNetd host is reached through one small root helper (packaging/qnetd/pegaprox-qnetd-helper,
 PROTOCOL below) in one of three ways:
 
-  local    PegaProx's own machine: the root-owned socket unit packaging/qnetd/install.sh
+  local    Portal Proxmox UI's own machine: the root-owned socket unit packaging/qnetd/install.sh
            sets up (pegaprox-qnetd-helper.socket, LOCAL_SOCKET) starts the helper for each
-           connection. One JSON line in and one out, as with the sidecar. PegaProx cannot
+           connection. One JSON line in and one out, as with the sidecar. Portal Proxmox UI cannot
            replace a root-owned helper, so an older one is reported ("re-run install.sh")
            and not used.
   ssh      any Linux host: a stored login (password or key, sealed in the database), the
@@ -16,7 +16,7 @@ PROTOCOL below) in one of three ways:
   sidecar  the QNetd container next to a Docker install: one JSON line in and one out on
            a Unix socket (PEGAPROX_QNETD_SOCKET).
 
-The CA key never leaves the QNetd host. What PegaProx carries is what `pvecm qdevice setup`
+The CA key never leaves the QNetd host. What Portal Proxmox UI carries is what `pvecm qdevice setup`
 copies with scp: the CA certificate to every node, the certificate request from one node to
 the QNetd, the signed certificate back, and the PKCS#12 bundle from that node to the others.
 The bundle holds the cluster's private key: it travels on the stdin of the command that
@@ -130,7 +130,7 @@ class HelperError(Exception):
 
 
 class NodeError(Exception):
-    """A node PegaProx cannot run a command on, or a command that failed there."""
+    """A node Portal Proxmox UI cannot run a command on, or a command that failed there."""
 
 
 # ---------------------------------------------------------------------------
@@ -358,7 +358,7 @@ class _UnixHelper:
         except (FileNotFoundError, ConnectionRefusedError):
             raise HelperError(f'{self.what} does not listen at {self.path}{self.missing}')
         except PermissionError:
-            raise HelperError(f'PegaProx may not use {self.path} (its owner or group is not PegaProx\'s)'
+            raise HelperError(f'Portal Proxmox UI may not use {self.path} (its owner or group is not Portal Proxmox UI\'s)'
                               f'{self.missing}')
         except OSError as e:
             raise HelperError(f'the socket of {self.what} does not answer ({type(e).__name__})')
@@ -691,7 +691,7 @@ def _version_info(ans):
 
 
 def local_helper_copy():
-    """(bytes, protocol) of the helper this PegaProx ships, or (None, 0)."""
+    """(bytes, protocol) of the helper this Portal Proxmox UI ships, or (None, 0)."""
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     for path in (os.path.join(root, 'packaging', 'qnetd', 'pegaprox-qnetd-helper'), HELPER_PATH):
         try:
@@ -766,7 +766,7 @@ def _pin_ca(rec, fingerprint, learn):
             rec['ca_sha256'] = fingerprint
         return
     if pinned != fingerprint:
-        raise HelperError('the CA of this QNetd host is not the one PegaProx pinned: it is another '
+        raise HelperError('the CA of this QNetd host is not the one Portal Proxmox UI pinned: it is another '
                           'host or was set up again. Reset the CA pin if that is intended')
 
 
@@ -1028,7 +1028,7 @@ class NodeShell:
         failure = {}
         client = mgr._ssh_connect(ip, retries=2, retry_delay=1.0, connect_timeout=15, failure=failure)
         if client is None:
-            raise NodeError(f"node {node}: PegaProx cannot log in over SSH "
+            raise NodeError(f"node {node}: Portal Proxmox UI cannot log in over SSH "
                             f"({failure.get('kind') or 'failed'})")
         self._client = client
         rc, out, _e = self._exec('id -u', None, 15, 64)
@@ -1383,7 +1383,7 @@ def _fw_view(ans, fallback_port):
 
 def manual_rules(backend, port, sources):
     """What an admin runs (for pve-firewall: puts under [RULES] of host.fw) to open `port`
-    for `sources` on a firewall PegaProx does not change; the helper's own lines win."""
+    for `sources` on a firewall Portal Proxmox UI does not change; the helper's own lines win."""
     lines = []
     for s in sources:
         v6 = ':' in s
@@ -1433,7 +1433,7 @@ def _install_problem(rec):
     """For a plan: what stops the run from putting its helper on this ssh host, or ''."""
     payload, proto = local_helper_copy()
     if payload is None or proto < PROTOCOL:
-        return f'this PegaProx has no helper of protocol {PROTOCOL} to put on the QNetd host'
+        return f'this Portal Proxmox UI has no helper of protocol {PROTOCOL} to put on the QNetd host'
     probe = getattr(transport_for(rec), 'install_problem', None)
     if probe is None:
         return ''
@@ -1560,7 +1560,7 @@ def inspect(cid, mgr, rec, install_packages=False, confirm_unverified=False, bus
                     pm = info['package_manager']
                     if pm is None:
                         raise HelperError('corosync-qnetd or the NSS tools are missing on the QNetd host, and '
-                                          'it has no package manager PegaProx knows (apt, dnf, yum, zypper): '
+                                          'it has no package manager Portal Proxmox UI knows (apt, dnf, yum, zypper): '
                                           'install them there by hand')
                     q['packages'] = {'package_manager': pm, 'packages': info['packages'] or list(QNETD_PACKAGES[pm])}
                     # the helper requires TLS on a corosync-qnetd it installs itself, only
@@ -1594,9 +1594,9 @@ def inspect(cid, mgr, rec, install_packages=False, confirm_unverified=False, bus
             if problem:
                 check('qnetd_ready', False, problem)
             else:
-                check('qnetd_ready', True, ('The QNetd host has no PegaProx helper yet' if q['helper'] == 'install'
+                check('qnetd_ready', True, ('The QNetd host has no Portal Proxmox UI helper yet' if q['helper'] == 'install'
                                             else 'The helper on the QNetd host is outdated')
-                      + ': the setup puts the one of this PegaProx there first, then sets up corosync-qnetd')
+                      + ': the setup puts the one of this Portal Proxmox UI there first, then sets up corosync-qnetd')
         except HelperError as e:
             check('qnetd_ready', False, str(e))
 
@@ -1609,7 +1609,7 @@ def inspect(cid, mgr, rec, install_packages=False, confirm_unverified=False, bus
                             'packages': None, 'old_store': None, 'port_open': None, 'source_address': None,
                             'error': errors.get(n['name'])} for n in nodes}
         check('node_access', not errors and len(shells) == count,
-              'PegaProx can run commands on every node' if not errors and len(shells) == count
+              'Portal Proxmox UI can run commands on every node' if not errors and len(shells) == count
               else '; '.join(sorted(errors.values()))[:600] or 'Not every node can be reached')
 
         probes = _per_node(shells, lambda s: s.run(probe_script(address or '', rec['port']), timeout=30), 30) \
@@ -1698,7 +1698,7 @@ def inspect(cid, mgr, rec, install_packages=False, confirm_unverified=False, bus
             nosrc = [n for n in own.nodes if not own.sources.get(n)]
             if kind == 'sidecar':
                 check('firewall', False, 'Docker publishes the port of the QNetd container itself: open it on '
-                                         'the Docker host, PegaProx does not')
+                                         'the Docker host, Portal Proxmox UI does not')
             elif own.deferred:
                 own.firewall_open = True
             elif fw is None:
@@ -1708,7 +1708,7 @@ def inspect(cid, mgr, rec, install_packages=False, confirm_unverified=False, bus
             elif not fw['managed']:
                 manual = (expand_manual(fw['manual'], sources) if sources else fw['manual']) or \
                     manual_rules(fw['backend'], fw['port'], sources)
-                check('firewall', False, f"PegaProx does not change {fw['backend'] or 'this firewall'} on the "
+                check('firewall', False, f"Portal Proxmox UI does not change {fw['backend'] or 'this firewall'} on the "
                                          f"QNetd host: open TCP port {fw['port']} for the nodes by hand"
                       + (f': {manual}' if manual else ''))
             else:
@@ -1733,7 +1733,7 @@ def inspect(cid, mgr, rec, install_packages=False, confirm_unverified=False, bus
         else:
             hint = ''
             if plan and fw and fw['managed'] and not open_firewall:
-                hint = f": PegaProx can open it in the firewall of the QNetd host ({fw['backend']})"
+                hint = f": Portal Proxmox UI can open it in the firewall of the QNetd host ({fw['backend']})"
             check('qnetd_port', False, f"Not reachable from: {', '.join(closed)} (port {rec['port']}){hint}")
 
         if name:
@@ -1791,7 +1791,7 @@ def inspect(cid, mgr, rec, install_packages=False, confirm_unverified=False, bus
         elif product_uuid is None:
             check('not_own_vm', False, 'Not checked: the QNetd host did not answer')
         elif not product_uuid:
-            check('not_own_vm', None, 'The QNetd host has no readable SMBIOS UUID: PegaProx cannot tell '
+            check('not_own_vm', None, 'The QNetd host has no readable SMBIOS UUID: Portal Proxmox UI cannot tell '
                                       'whether it is a guest of this cluster. Confirm that it is not')
         elif any(u == product_uuid for u in node_uuids.values()):
             # the node itself under another address, or a container on it: no VM config
@@ -1832,7 +1832,7 @@ def plan_opts(opts):
 
 def _qnetd_view(rec):
     """The QNetd host as a plan names it: as the nodes dial it, and for an ssh host the
-    machine PegaProx logs in to (the helper, the packages and the firewall rules go there;
+    machine Portal Proxmox UI logs in to (the helper, the packages and the firewall rules go there;
     what SshTransport connects to)."""
     view = {'id': rec.get('id'), 'kind': rec.get('kind'), 'address': rec.get('address'),
             'port': clean_port(rec.get('port'), None)}
@@ -1871,7 +1871,7 @@ def plan_digest(basis, items=(), warnings=()):
 
 
 def ha_members():
-    """How many PegaProx instances the HA group has as this one knows it; 1 without one."""
+    """How many Portal Proxmox UI instances the HA group has as this one knows it; 1 without one."""
     try:
         from pegaprox.core import ha
         return 1 + len(ha.members() or [])
@@ -1899,11 +1899,11 @@ def _plan_items(report, ctx, rec, o, sources):
 
     q = ctx.qnetd
     if q['helper'] == 'install':
-        item('qnetd_helper_install', 'qnetd', f'Install the PegaProx helper on the QNetd host ({HELPER_PATH}, '
+        item('qnetd_helper_install', 'qnetd', f'Install the Portal Proxmox UI helper on the QNetd host ({HELPER_PATH}, '
                                               'owned by root)', path=HELPER_PATH)
     elif q['helper'] == 'update':
-        item('qnetd_helper_update', 'qnetd', 'Replace the outdated PegaProx helper on the QNetd host with the '
-                                             f'one of this PegaProx ({HELPER_PATH})', path=HELPER_PATH)
+        item('qnetd_helper_update', 'qnetd', 'Replace the outdated Portal Proxmox UI helper on the QNetd host with the '
+                                             f'one of this Portal Proxmox UI ({HELPER_PATH})', path=HELPER_PATH)
     if ctx.deferred:
         # what init does then, the helper tells once it is there: each only where needed
         item('qnetd_packages', 'qnetd', 'Install corosync-qnetd and the NSS tools with the package manager of '
@@ -1986,15 +1986,15 @@ def _plan_warnings(mgr, report, ctx, rec, firewall):
 
     members = ha_members()
     if rec.get('kind') in ('local', 'sidecar') and members > 1:
-        warn('ha_group_local', f"PegaProx runs as a group of {members} instances: a {rec['kind']} QNetd host is the "
+        warn('ha_group_local', f"Portal Proxmox UI runs as a group of {members} instances: a {rec['kind']} QNetd host is the "
                                'machine of the one that acts now, and after a switchover the nodes reach no QNetd '
                                'there. Use a Linux host over SSH outside the group, the witness host for example',
              kind=rec['kind'], members=members)
     if report.get('needs_confirmation'):
-        warn('unverified_host', 'PegaProx cannot tell whether the QNetd host is a guest of this cluster. If it is '
+        warn('unverified_host', 'Portal Proxmox UI cannot tell whether the QNetd host is a guest of this cluster. If it is '
                                 'one, its vote falls with the node it runs on')
     if firewall and firewall['manual'] and firewall['blocking'] is not False:
-        warn('firewall_manual', f"PegaProx does not change the firewall of the QNetd host ({firewall['backend']}): "
+        warn('firewall_manual', f"Portal Proxmox UI does not change the firewall of the QNetd host ({firewall['backend']}): "
                                 f"open TCP port {firewall['port']} for the nodes by hand",
              backend=firewall['backend'], manual=firewall['manual'])
     n = _ha_resource_count(mgr) if report.get('node_count') else 0
@@ -2150,7 +2150,7 @@ def launch(job, fn, *args):
         except Exception as e:
             log.error(f"[qnetd] job {job.id} broke off: {type(e).__name__}: {e}", exc_info=True)
             with _lock:
-                job.state, job.error = 'failed', 'The job broke off - see the PegaProx log'
+                job.state, job.error = 'failed', 'The job broke off - see the Portal Proxmox UI log'
         finally:
             with _lock:
                 if job.state == 'running':
@@ -2356,14 +2356,14 @@ def _agree_plan(job, cid, mgr, rec, opts):
                 False, False)
     except Exception as e:
         log.error(f"[qnetd] plan of {cid} broke off: {type(e).__name__}: {e}", exc_info=True)
-        _failed(job, cid, mgr, rec, _Ctx(), row, 'plan', f'{type(e).__name__} - see the PegaProx log', False, False)
+        _failed(job, cid, mgr, rec, _Ctx(), row, 'plan', f'{type(e).__name__} - see the Portal Proxmox UI log', False, False)
     return None
 
 
 def _setup_one(job, cid, mgr, rec, opts, shared=None, agreed=None):
     """The plan the admin agreed to, read again (or `agreed`, the (plan, basis) of a plan
     step a bulk run made before it changed anything); then the QNetd host, its firewall,
-    the preflight and the steps of `pvecm qdevice setup` 4-10 with PegaProx relaying the
+    the preflight and the steps of `pvecm qdevice setup` 4-10 with Portal Proxmox UI relaying the
     files. Returns True when the cluster has its QDevice."""
     from pegaprox.core.db import get_db
     from pegaprox.core import qdevice
@@ -2543,7 +2543,7 @@ def _setup_one(job, cid, mgr, rec, opts, shared=None, agreed=None):
         return _failed(job, cid, mgr, rec, ctx, row, failed_step, message, changed, wrote_conf, fw)
     except Exception as e:
         log.error(f"[qnetd] setup of {cid} broke off at {step}: {type(e).__name__}: {e}", exc_info=True)
-        return _failed(job, cid, mgr, rec, ctx, row, step, f'{type(e).__name__} - see the PegaProx log',
+        return _failed(job, cid, mgr, rec, ctx, row, step, f'{type(e).__name__} - see the Portal Proxmox UI log',
                        changed, wrote_conf, fw)
     finally:
         _close(ctx.shells)
@@ -2588,7 +2588,7 @@ def run_setup(job, rec, opts):
     with _lock:
         job.clusters[cid]['state'] = 'running'
     if mgr is None:
-        job.log(cid, 'plan', 'failed', 'The cluster is gone from PegaProx')
+        job.log(cid, 'plan', 'failed', 'The cluster is gone from Portal Proxmox UI')
         with _lock:
             job.clusters[cid].update(state='failed', failed_step='plan', error='The cluster is gone')
             job.state = 'failed'
@@ -2624,7 +2624,7 @@ def run_bulk(job, rec, opts):
         fresh = get_qnetd(rec['id']) if mgr is not None else None
         if mgr is not None and fresh is not None:
             return mgr, fresh
-        why, error = (('The cluster is gone from PegaProx', 'The cluster is gone') if mgr is None
+        why, error = (('The cluster is gone from Portal Proxmox UI', 'The cluster is gone') if mgr is None
                       else ('The QNetd host was deleted', 'The QNetd host is gone'))
         job.log(cid, 'plan', 'failed', why)
         with _lock:
@@ -2705,7 +2705,7 @@ def run_remove(job):
             job.state, job.error = 'failed', _short(msg, 600)
 
     if mgr is None:
-        return fail('remove', 'The cluster is gone from PegaProx')
+        return fail('remove', 'The cluster is gone from Portal Proxmox UI')
     entries = _cluster_status(mgr)
     if entries is None:
         return fail('remove', 'The cluster status cannot be read')

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-PegaProx Alert Monitoring - Layer 7
+Portal Proxmox UI Alert Monitoring - Layer 7
 Background alert checking and notification.
 """
 
@@ -521,7 +521,7 @@ def check_and_send_alerts():
         if triggered:
             # Send alert
             alert_name = alert.get('name', f'{metric} Alert')
-            subject = f"[PegaProx Alert] {alert_name}"
+            subject = f"[Portal Proxmox UI Alert] {alert_name}"
             body = f"""
 Alert: {alert_name}
 Target: {target_type.capitalize()} - {target_name}
@@ -539,7 +539,7 @@ This is an automated alert from PegaProx.
             # threshold are floats so format-spec coercion already kills any payload.
             _e = html_lib.escape
             html_body = f"""
-<h2 style="color: #e74c3c;">⚠️ PegaProx Alert: {_e(str(alert_name))}</h2>
+<h2 style="color: #e74c3c;">⚠️ Portal Proxmox UI Alert: {_e(str(alert_name))}</h2>
 <table style="border-collapse: collapse; width: 100%; max-width: 500px;">
 <tr><td style="padding: 8px; border: 1px solid #ddd;"><strong>Target</strong></td><td style="padding: 8px; border: 1px solid #ddd;">{_e(str(target_type).capitalize())} - {_e(str(target_name))}</td></tr>
 <tr><td style="padding: 8px; border: 1px solid #ddd;"><strong>Metric</strong></td><td style="padding: 8px; border: 1px solid #ddd;">{_e(str(metric).upper())}</td></tr>
@@ -682,9 +682,9 @@ def check_update_available_alert():
     # compose + send
     release_date = remote.get('release_date') or ''
     changelog = remote.get('changelog', []) or []
-    subject = f"[PegaProx] Update available — {latest}"
+    subject = f"[Portal Proxmox UI] Update available — {latest}"
     body_lines = [
-        f"A new PegaProx release is available: {latest}",
+        f"A new Portal Proxmox UI release is available: {latest}",
         f"Current version: {PEGAPROX_VERSION}",
         f"Released: {release_date}" if release_date else '',
         '',
@@ -700,7 +700,7 @@ def check_update_available_alert():
     # the release notes; escape them all before they hit the email's HTML body.
     html_items = ''.join(f"<li>{html_lib.escape(str(c))}</li>" for c in changelog[:10])
     html_body = (
-        f"<h2>PegaProx update available</h2>"
+        f"<h2>Portal Proxmox UI update available</h2>"
         f"<p>A new release <b>{html_lib.escape(str(latest))}</b> is available.</p>"
         f"<p>Current: <code>{html_lib.escape(PEGAPROX_VERSION)}</code>"
         + (f" · Released: {html_lib.escape(str(release_date))}" if release_date else '') + "</p>"
@@ -801,7 +801,7 @@ def _emit_node_status_event(cluster_id, node, new_status, message, severity, rec
 
     if recipients:
         try:
-            subject = f"[PegaProx] {alert_data['alert_name']}"
+            subject = f"[Portal Proxmox UI] {alert_data['alert_name']}"
             body = f"{message}\n\nCluster: {cluster_id}\nNode: {node}\nTime: {alert_data['timestamp']}\n"
             # MK May 2026 - alert_data['alert_name'] is user-defined; message comes
             # from the watcher (mostly safe) but cluster_id can be free-form. Escape
@@ -1118,7 +1118,7 @@ def _send_metric_resolved(items):
                      f"<p>{html_lib.escape(message)}</p>"
                      f"<p><b>Cluster:</b> {html_lib.escape(str(cluster_id))}</p>")
         try:
-            dispatch_alert(rule, alert_data, f"[PegaProx] {name}", body, html_body, recipients)
+            dispatch_alert(rule, alert_data, f"[Portal Proxmox UI] {name}", body, html_body, recipients)
         except Exception as e:
             logging.debug(f"[AlertCheck] resolved note for {rule.get('id')} failed: {e}")
 

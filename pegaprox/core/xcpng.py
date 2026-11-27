@@ -265,7 +265,7 @@ class XcpngManager:
                     XenAPI.Session(url, ignore_ssl=not self.config.ssl_verification))
                 session.xenapi.login_with_password(
                     self.config.user, self.config.pass_,
-                    '1.0', 'PegaProx'
+                    '1.0', 'Portal Proxmox UI'
                 )
                 replaced, self._session = self._session, session
                 self.is_connected = True
@@ -1327,7 +1327,7 @@ class XcpngManager:
             disk_bytes = disk_gb * 1024 * 1024 * 1024
             vdi_rec = {
                 'name_label': f'{vm_name} disk 0',
-                'name_description': 'Created by PegaProx',
+                'name_description': 'Created by Portal Proxmox UI',
                 'SR': target_sr,
                 'virtual_size': str(disk_bytes),
                 'type': 'user',
@@ -1805,7 +1805,7 @@ class XcpngManager:
                 del self._active_tasks[tid]
 
     def get_tasks(self, limit=50) -> list:
-        """Return active/recent tasks in PegaProx format."""
+        """Return active/recent tasks in Portal Proxmox UI format."""
         with self._task_lock:
             tasks = []
             for task_id, info in list(self._active_tasks.items())[-limit:]:
@@ -1945,7 +1945,7 @@ class XcpngManager:
 
             vdi_rec = {
                 'name_label': disk_config.get('name', f'disk-{vmid}'),
-                'name_description': f'Added via PegaProx',
+                'name_description': f'Added via Portal Proxmox UI',
                 'SR': sr_ref,
                 'virtual_size': str(size_bytes),
                 'type': 'user',
@@ -2668,7 +2668,7 @@ class XcpngManager:
                 # XAPI ISO import is via VDI create + HTTP upload
                 vdi_rec = {
                     'name_label': _sanitize_str(filename),
-                    'name_description': 'Uploaded via PegaProx',
+                    'name_description': 'Uploaded via Portal Proxmox UI',
                     'SR': sr_ref,
                     'virtual_size': '0',  # will be set by import
                     'type': 'user',
@@ -4063,7 +4063,7 @@ sed -i -e '/^Ciphers /d' -e '/^KexAlgorithms /d' -e '/^MACs /d' \
   -e '/^IgnoreRhosts /d' /etc/ssh/sshd_config
 cat >> /etc/ssh/sshd_config << 'SSHEOF'
 
-# CIS SSH Cryptographic Hardening - applied by PegaProx
+# CIS SSH Cryptographic Hardening - applied by Portal Proxmox UI
 Ciphers aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes192-ctr,aes128-ctr
 KexAlgorithms curve25519-sha256,curve25519-sha256@libssh.org,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512
 MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com,hmac-sha2-512,hmac-sha2-256
@@ -4600,7 +4600,7 @@ echo DONE""",
         # NS Oct 2026 (#1088, #1048) - this logged into the caller's target_endpoint
         # with THIS pool's user and password
         if not isinstance(target_pool, XcpngManager) or target_pool is self:
-            return {'success': False, 'error': 'Target must be another XCP-ng pool registered in PegaProx'}
+            return {'success': False, 'error': 'Target must be another XCP-ng pool registered in Portal Proxmox UI'}
 
         api = self._api()
         if not api:
@@ -4621,7 +4621,7 @@ echo DONE""",
             remote_session = ha_transport.guard_xapi(XenAPI.Session(
                 target_pool._get_xapi_url(), ignore_ssl=not tcfg.ssl_verification))
             remote_session.xenapi.login_with_password(
-                tcfg.user, tcfg.pass_, '1.0', 'PegaProx')
+                tcfg.user, tcfg.pass_, '1.0', 'Portal Proxmox UI')
 
             # build migrate_send params
             dest = {
@@ -5370,7 +5370,7 @@ echo DONE""",
 
     def backup_vm(self, node, vmid, vm_type='qemu', **kwargs):
         # NS: XCP-ng backups are done via Xen Orchestra, not built-in
-        self.logger.warning(f"backup_vm called for {vmid} but XCP-ng backup not supported via PegaProx")
+        self.logger.warning(f"backup_vm called for {vmid} but XCP-ng backup not supported via Portal Proxmox UI")
         return None
 
     # alerts compat

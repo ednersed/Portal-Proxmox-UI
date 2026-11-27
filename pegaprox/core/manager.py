@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-PegaProx Cluster Manager - Layer 5
+Portal Proxmox UI Cluster Manager - Layer 5
 Main cluster management: Proxmox API, load balancing, HA.
 """
 
@@ -53,7 +53,7 @@ class LoginNotTaken(Exception):
 
 
 class RedirectRefused(requests.exceptions.RequestException):
-    """A Proxmox VE API answered with a redirect, which PegaProx does not follow."""
+    """A Proxmox VE API answered with a redirect, which Portal Proxmox UI does not follow."""
 
 
 def _refuse_redirects(session):
@@ -76,7 +76,7 @@ def _refuse_redirects(session):
             from urllib.parse import urlsplit
             resp.close()
             raise RedirectRefused(f'Proxmox VE at {urlsplit(url).hostname} answered with a redirect '
-                                  f'(HTTP {code}), which PegaProx does not follow', response=resp)
+                                  f'(HTTP {code}), which Portal Proxmox UI does not follow', response=resp)
         return resp
     session.request = no_redirects
     return session
@@ -202,7 +202,7 @@ def management_token_form(policy, ahead):
     if policy.get('require-privilege-separation'):
         return None
     return {'privsep': '0', 'expire': str(management_token_expire(policy, ahead)),
-            'comment': 'PegaProx management token'}
+            'comment': 'Portal Proxmox UI management token'}
 
 
 def _new_management_token_name():
@@ -242,7 +242,7 @@ class _RenewalUnanswered(Exception):
 
 class _SecretLost(Exception):
     """PVE renewed the secret of the token in place, and its answer with the new one never
-    came: the secret PegaProx has is dead."""
+    came: the secret Portal Proxmox UI has is dead."""
 
 
 def _passes(resp):
@@ -297,7 +297,7 @@ def _keep_management_token(cluster_id, rec):
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         raise urllib.error.HTTPError(req.full_url, code, 'Proxmox VE answered with a redirect, '
-                                     'which PegaProx does not follow', headers, fp)
+                                     'which Portal Proxmox UI does not follow', headers, fp)
 
 
 def pve_opener(context=None):
@@ -1529,7 +1529,7 @@ class PegaProxManager:
     def api_port(self) -> int:
         """Proxmox API port — defaults to 8006 but overridable per-cluster.
         MK May 2026 — added so deployments with non-standard PVE listen ports
-        (firewall constraints, jumpbox setups) can use PegaProx without
+        (firewall constraints, jumpbox setups) can use Portal Proxmox UI without
         forcing a reverse-proxy in front of PVE (which would terminate TLS
         and create a MitM-able intermediate hop)."""
         return getattr(self.config, 'api_port', 8006)
@@ -1589,7 +1589,7 @@ class PegaProxManager:
     def _auth_refused(self, session):
         """PVE answered 401 to a request sent over `session`: the login is dropped and the
         401 counted against the breaker (#444).
-        MK Nov 2026 - not so for a management token PegaProx made itself, which the API token
+        MK Nov 2026 - not so for a management token Portal Proxmox UI made itself, which the API token
         policy of the cluster (PVE 9.3) lets run out while we run. Its first 401 has
         connect_to_proxmox log in with the password and make a new one right away, and a
         password PVE refuses arms the breaker there as before. A request still out with it
@@ -1613,7 +1613,7 @@ class PegaProxManager:
             self._register_auth_failure()
         elif remint:
             self.logger.warning(f"[AUTH] cluster '{self.config.name}': PVE no longer takes the API "
-                                f"token {token_user} PegaProx made for it - logging in with the "
+                                f"token {token_user} Portal Proxmox UI made for it - logging in with the "
                                 f"password to make a new one")
             self.connect_to_proxmox()
 
@@ -1854,7 +1854,7 @@ class PegaProxManager:
     def _auto_capture_upid(self, response):
         """MK May 2026 — every PVE write call that creates an async task returns
         a UPID in `data` (e.g. `UPID:pve1:000ABC:0123:...:qmstart:100:root@pam!tok:`).
-        Sniff it on the way back, look up the calling PegaProx user from the Flask
+        Sniff it on the way back, look up the calling Portal Proxmox UI user from the Flask
         request context, persist the binding. Catches every endpoint that doesn't
         manually call register_task_user — which is the long tail (snapshots,
         config edits, migrations, replication runs, …). Any failure here MUST
@@ -2088,18 +2088,18 @@ class PegaProxManager:
                                        "Password login only returns a partial ticket that cannot be used "
                                        "for API access. Either add the cluster with an API token "
                                        "(Datacenter → Permissions → API Tokens), or temporarily disable "
-                                       "two-factor authentication on the account to add it (PegaProx "
+                                       "two-factor authentication on the account to add it (Portal Proxmox UI "
                                        "creates an API token automatically), then re-enable it.")
                                 if stale_token:
                                     # the token that kept this account working is gone
-                                    msg = (f"Proxmox no longer takes the API token {stale_token} PegaProx "
+                                    msg = (f"Proxmox no longer takes the API token {stale_token} Portal Proxmox UI "
                                            f"made for this cluster: it has expired (an API token policy "
                                            f"of the cluster gives new tokens an end) or was removed. "
                                            f"{self.config.user} has two-factor authentication enabled, so "
-                                           f"PegaProx cannot log in to make a new one. Reconfigure the "
+                                           f"Portal Proxmox UI cannot log in to make a new one. Reconfigure the "
                                            f"cluster with an API token of {self.config.user} as its login "
                                            f"(user@realm!tokenid and its secret), or turn two-factor "
-                                           f"authentication off for {self.config.user} until PegaProx has "
+                                           f"authentication off for {self.config.user} until Portal Proxmox UI has "
                                            f"connected and made a new token, then on again.")
                                 self.logger.warning(f"{host}: account requires 2FA (NeedTFA) — password auth cannot proceed")
                                 self._ticket = None
@@ -2247,7 +2247,7 @@ class PegaProxManager:
         ticket, csrf = login or (self._ticket, self._csrf_token)
         if replaces:
             # out of the config whether a new one comes or not
-            self.logger.warning(f"PVE no longer takes the API token {replaces} PegaProx made for this "
+            self.logger.warning(f"PVE no longer takes the API token {replaces} Portal Proxmox UI made for this "
                                 f"cluster (expired or removed) - making a new one")
             self.config.api_token_user = ''
             self.config.api_token_secret = ''
@@ -2274,7 +2274,7 @@ class PegaProxManager:
                 self.logger.warning(
                     f"Not creating an API token for {user}: the API token policy of this cluster wants "
                     f"privilege separation, and such a token holds no right without ACLs of its own. "
-                    f"PegaProx stays on password logins, which two-factor authentication on {user} "
+                    f"Portal Proxmox UI stays on password logins, which two-factor authentication on {user} "
                     f"would end")
                 resp = None
             else:
@@ -2310,14 +2310,14 @@ class PegaProxManager:
                     self._hold_token_end(full_tokenid, ends)
                     if ends:
                         self.logger.info(f"API token {full_tokenid} expires {datetime.fromtimestamp(ends)} "
-                                         f"under the API token policy of the cluster; PegaProx renews it "
+                                         f"under the API token policy of the cluster; Portal Proxmox UI renews it "
                                          f"before then")
                     save_config()
             elif resp is not None:
                 # 400 = a token of that name (made by hand?), 403 = no permission, 500 = PVE or its
                 # API token policy said no - the cluster goes on with the password
                 self.logger.warning(f"Could not create an API token for {user}: HTTP {resp.status_code} "
-                                    f"{_pve_message(getattr(resp, 'text', ''))} - PegaProx stays on password "
+                                    f"{_pve_message(getattr(resp, 'text', ''))} - Portal Proxmox UI stays on password "
                                     f"logins, which two-factor authentication on {user} would end")
         except Exception as e:
             self.logger.warning(f"API token creation failed (non-critical): {type(e).__name__}: {e}")
@@ -4446,7 +4446,7 @@ class PegaProxManager:
                 if v.get('node') == node_name and v.get('type') in ('qemu', 'lxc') and not v.get('template')}
 
     def held_ha_rules(self):
-        """#954 - {rule: [owner, ...]} of the Proxmox HA rules PegaProx holds off."""
+        """#954 - {rule: [owner, ...]} of the Proxmox HA rules Portal Proxmox UI holds off."""
         held = {}
         for rule, _t, _at, owner in get_db().get_suspended_ha_rules(self.id):
             held.setdefault(rule, []).append(owner)
@@ -4470,7 +4470,7 @@ class PegaProxManager:
         it, and restore_suspended_ha_rules() switches them on again.
 
         owner holds them; with node it is that node's maintenance, and only the rules over a
-        guest of the node count. A rule PegaProx holds off for somebody else already is held
+        guest of the node count. A rule Portal Proxmox UI holds off for somebody else already is held
         for this owner as well, so it stays off until the last of them lets go.
 
         Returns (held off, could not be switched off)."""
@@ -4583,7 +4583,7 @@ class PegaProxManager:
                       cluster=self.config.name)
         if left:
             self.logger.error(f"[MAINT] Negative affinity rules still OFF: {', '.join(left)} - "
-                              f"PegaProx retries; or run `ha-manager rules set resource-affinity <rule> --disable 0`")
+                              f"Portal Proxmox UI retries; or run `ha-manager rules set resource-affinity <rule> --disable 0`")
         return on, left
 
     def _restore_suspended_ha_rules_if_due(self):
@@ -6431,7 +6431,7 @@ class PegaProxManager:
     def _apply_ha_settings(self, saved_ha):
         """ha_failure_threshold and ha_config from a cluster's stored ha_settings.
 
-        __init__ builds them here. On a PegaProx standby ha._refresh_managers calls it
+        __init__ builds them here. On a Portal Proxmox UI standby ha._refresh_managers calls it
         again after a sync (#625): the HA monitor never runs there, so these are only
         what the HA page shows. Keys the running process put into ha_config itself
         and the stored settings do not carry (fence_strategy, scsi_keys, node_ips)
@@ -6554,7 +6554,7 @@ class PegaProxManager:
                 # started on a new leader at all
                 ha.when_active(self.start_ha_monitor, 'ha-monitor-start')
             else:
-                self.logger.info("HA monitor not started - this PegaProx instance is a standby")
+                self.logger.info("HA monitor not started - this Portal Proxmox UI instance is a standby")
             return
         # start HA thread
         if self.ha_thread and self.ha_thread.is_alive():
@@ -6684,7 +6684,7 @@ class PegaProxManager:
                                  daemon=True).start()
             else:
                 self.logger.info("[HA] Self-fence agents left running - the HA monitor did not "
-                                 "run on this PegaProx instance")
+                                 "run on this Portal Proxmox UI instance")
         
         self.logger.info("[HA] High Availability monitor stopped")
     
@@ -6701,7 +6701,7 @@ class PegaProxManager:
                     # not there this moment. It waits; a lease that is lost ends it
                     time.sleep(1)
                     continue
-                self.logger.warning("[HA] HA monitor ends - this PegaProx instance is a standby now")
+                self.logger.warning("[HA] HA monitor ends - this Portal Proxmox UI instance is a standby now")
                 break
             # MK Nov 2026 - an enrolled cluster this instance holds no live federation lease
             # on is the leading site's to watch and to fence: this tick checks nothing
@@ -6722,7 +6722,7 @@ class PegaProxManager:
                     update_counter = 0
                     # a member was paired or removed: the agents still name the old group
                     if self._ha_agent_members_changed():
-                        self._ha_redeploy_in_background('the PegaProx instances changed')
+                        self._ha_redeploy_in_background('the Portal Proxmox UI instances changed')
 
             except Exception as e:
                 self.logger.error(f"[HA] Error in HA monitor: {e}")
@@ -6884,7 +6884,7 @@ class PegaProxManager:
         # recovery waits out its delay stops at the next step, instead of racing the new
         # active until the restart replaces the process.
         if not ha.is_active():
-            self.logger.warning(f"[HA] Not recovering {failed_node} - this PegaProx instance is a standby")
+            self.logger.warning(f"[HA] Not recovering {failed_node} - this Portal Proxmox UI instance is a standby")
             self.ha_recovery_in_progress.pop(failed_node, None)
             return
         
@@ -6954,7 +6954,7 @@ class PegaProxManager:
                         self._ha_release_recovery_lock(failed_node)
                         return
             if not ha.is_active():
-                self.logger.warning(f"[HA] Recovery of {failed_node} dropped - this PegaProx instance stepped down")
+                self.logger.warning(f"[HA] Recovery of {failed_node} dropped - this Portal Proxmox UI instance stepped down")
                 return
             # MK Nov 2026 - the wait above outlasts a federation lease: an enrolled cluster
             # whose lease ran out meanwhile is the leading site's to recover
@@ -7024,7 +7024,7 @@ class PegaProxManager:
             
             # Now handle based on combined results
             if not ha.is_active():
-                self.logger.warning(f"[HA] Recovery of {failed_node} dropped - this PegaProx instance stepped down")
+                self.logger.warning(f"[HA] Recovery of {failed_node} dropped - this Portal Proxmox UI instance stepped down")
                 return
             if node_is_alive:
                 # NODE IS ALIVE! This is a network split!
@@ -7063,7 +7063,7 @@ class PegaProxManager:
                         # the SSH stop above can take a while; a step-down that came in
                         # meanwhile leaves the node to the new active (#625)
                         if not ha.is_active():
-                            self.logger.warning(f"[HA] Recovery of {failed_node} dropped - this PegaProx instance stepped down")
+                            self.logger.warning(f"[HA] Recovery of {failed_node} dropped - this Portal Proxmox UI instance stepped down")
                             return
                         self.logger.info(f"[HA] SSH stop failed, using POISON PILL via storage...")
                         if not ha.confirm_step(f'the poison pill for {failed_node}', ha.NEED_SAME_GOAL):
@@ -7151,7 +7151,7 @@ class PegaProxManager:
             # Optional: Hardware fencing (IPMI/iLO if configured)
             # ============================================
             if not ha.is_active():
-                self.logger.warning(f"[HA] Recovery of {failed_node} dropped - this PegaProx instance stepped down")
+                self.logger.warning(f"[HA] Recovery of {failed_node} dropped - this Portal Proxmox UI instance stepped down")
                 return
             # the power-off of the failed node is the same goal for any leader (5.4)
             if not ha.confirm_step(f'fencing {failed_node}', ha.NEED_SAME_GOAL):
@@ -7208,7 +7208,7 @@ class PegaProxManager:
             for i, vm in enumerate(vms_on_failed_node):
                 if not ha.is_active():
                     self.logger.warning(f"[HA] Recovery of {failed_node} stopped after {recovered} VM(s) "
-                                        "- this PegaProx instance stepped down")
+                                        "- this Portal Proxmox UI instance stepped down")
                     break
                 vmid = vm.get('vmid')
                 vm_name = vm.get('name', f'VM {vmid}')
@@ -7254,7 +7254,7 @@ class PegaProxManager:
                 # next to the new active (#625)
                 if not ha.is_active():
                     self.logger.warning(f"[HA] Recovery of {failed_node} stopped after {recovered} VM(s) "
-                                        "- this PegaProx instance stepped down")
+                                        "- this Portal Proxmox UI instance stepped down")
                     break
                 self.logger.info(f"[HA] Attempting to recover {vm_name} ({vmid}) to {target_node}")
                 
@@ -7273,7 +7273,7 @@ class PegaProxManager:
                         left = vms_on_failed_node[rest:]
                     else:
                         self.logger.warning(f"[HA] Recovery of {failed_node} stopped after {recovered} VM(s) "
-                                            "- this PegaProx instance stepped down")
+                                            "- this Portal Proxmox UI instance stepped down")
                     break
                 
                 if success:
@@ -8710,9 +8710,9 @@ class PegaProxManager:
     # that changes /etc/pve or corosync is refused at the node unless the claim is
     # ours. Nothing is written to /etc/pve/pegaprox while it is off.
 
-    CLAIM_WARNING = ('With the cluster claim on, PegaProx writes the file /etc/pve/pegaprox/claim into '
+    CLAIM_WARNING = ('With the cluster claim on, Portal Proxmox UI writes the file /etc/pve/pegaprox/claim into '
                      'the cluster file system of this cluster (and takes the lock directory '
-                     '/etc/pve/priv/lock/pegaprox-claim while it does). The file names the PegaProx '
+                     '/etc/pve/priv/lock/pegaprox-claim while it does). The file names the Portal Proxmox UI '
                      'instance that acts on the cluster. Node recovery then runs only while the claim '
                      'is this instance\'s, and its SSH steps are refused at the node otherwise.')
     CLAIM_RESIDUAL = ('The cluster claim is off: an SSH step that a former leader had already sent when '
@@ -8791,7 +8791,7 @@ if ours; then rm -f "$F" && { rmdir "$D" 2>/dev/null; echo "CLAIM_REMOVED"; } ||
     @classmethod
     def _claim_by_hand(cls, epoch, instance):
         """The command an admin runs on one node to take this instance's claim away
-        when PegaProx could not: it removes the file only while it is ours, by the
+        when Portal Proxmox UI could not: it removes the file only while it is ours, by the
         rule of _claim_remove_cmd."""
         e, i = cls._claim_ident(epoch, instance)
         return (f'read -r e i _ < /etc/pve/pegaprox/claim && [ "$i" = {i} ] && [ "$e" -le {e} ] 2>/dev/null '
@@ -8880,7 +8880,7 @@ if ours; then rm -f "$F" && { rmdir "$D" 2>/dev/null; echo "CLAIM_REMOVED"; } ||
 
         'ours' is the only state a recovery goes ahead on. A foreign claim under a
         higher epoch means this instance is the stale one; under our epoch, that a
-        second PegaProx acts on this cluster. Both are refused and reported."""
+        second Portal Proxmox UI acts on this cluster. Both are refused and reported."""
         if not self._ha_claim_enabled():
             return {'state': 'off'}
         if not ha.is_active():
@@ -8898,7 +8898,7 @@ if ours; then rm -f "$F" && { rmdir "$D" 2>/dev/null; echo "CLAIM_REMOVED"; } ||
         elif result['state'] == 'same':
             self._ha_refuse('ha.claim_foreign',
                             f"instance {result['instance']} holds the cluster claim under our epoch "
-                            f"({epoch}) - two PegaProx instances act on this cluster")
+                            f"({epoch}) - two Portal Proxmox UI instances act on this cluster")
         elif result['state'] == 'unreadable':
             self._ha_refuse('ha.claim_foreign', "/etc/pve/pegaprox/claim is there but is no claim - "
                                                 "release it from the HA settings")
@@ -8925,11 +8925,11 @@ if ours; then rm -f "$F" && { rmdir "$D" 2>/dev/null; echo "CLAIM_REMOVED"; } ||
         'readonly': 'the cluster is not quorate, so /etc/pve takes no writes',
         'busy': 'the claim lock is held by another writer',
         'failed': 'the file could not be removed',
-        'standby': 'this PegaProx instance is a standby and changes nothing on a cluster',
+        'standby': 'this Portal Proxmox UI instance is a standby and changes nothing on a cluster',
     }
 
     def _ha_claim_retire(self, every_node=False):
-        """HA is switched off for this cluster, the cluster leaves PegaProx, or the
+        """HA is switched off for this cluster, the cluster leaves Portal Proxmox UI, or the
         claim is switched off in the HA settings (#625): our claim goes out of
         /etc/pve/pegaprox and the claim is switched off. The file stayed behind
         before, with nobody left to remove it once the cluster was deleted.
@@ -8958,7 +8958,7 @@ if ours; then rm -f "$F" && { rmdir "$D" 2>/dev/null; echo "CLAIM_REMOVED"; } ||
                   'instance': result.get('instance'), 'epoch': result.get('epoch'),
                   'warning': None, 'by_hand': None}
         if state == 'foreign':
-            whose = (f"names another PegaProx instance ({result.get('instance')}, epoch {result['epoch']})"
+            whose = (f"names another Portal Proxmox UI instance ({result.get('instance')}, epoch {result['epoch']})"
                      if result.get('epoch') is not None else "is not a claim of this instance")
             report['warning'] = f"/etc/pve/pegaprox/claim {whose} and was left where it is."
         elif state not in ('removed', 'absent'):
@@ -9529,7 +9529,7 @@ if ours; then rm -f "$F" && { rmdir "$D" 2>/dev/null; echo "CLAIM_REMOVED"; } ||
     NODE_AGENT_UNIT = 'pegaprox-agent.service'
     # line 2 of every self-fence script, v1 included: what tells it from a node agent
     # when both lived under the node agent's name
-    FENCE_AGENT_MARKER = '# PegaProx Self-Fence Agent'
+    FENCE_AGENT_MARKER = '# Portal Proxmox UI Self-Fence Agent'
     FENCE_AGENT_VERSION = 2
     # The two numbers below and the recovery worker's wait belong together, and
     # _ha_fence_timing is the one place that puts them together: the script takes
@@ -9539,19 +9539,19 @@ if ours; then rm -f "$F" && { rmdir "$D" 2>/dev/null; echo "CLAIM_REMOVED"; } ||
     FENCE_AGENT_INTERVAL = 5
 
     _SELF_FENCE_AGENT_SCRIPT = r'''#!/bin/bash
-# PegaProx Self-Fence Agent
+# Portal Proxmox UI Self-Fence Agent
 # Split-brain prevention on the node itself. v2: corosync quorum decides first.
 
 AGENT_VERSION=2
 # quorum   - 3 or more votes, or a qdevice: a node that is not quorate for T_SF
 #            fences itself, whoever else it still reaches
 # tiebreak - two nodes, or quorum gets forced on failure: quorum cannot settle it,
-#            so a node that lost its peers asks the PegaProx instances who leads
+#            so a node that lost its peers asks the Portal Proxmox UI instances who leads
 # off      - no corosync cluster here: nothing to split from, never fences
 MODE="__MODE__"
 # 1 where the cluster has three or more votes: a node without quorum is then the
 # minority side whatever the mode, and a leader that answers does not change that.
-# 0 also where PegaProx forces quorum without a fence (unsafe two-node recovery):
+# 0 also where Portal Proxmox UI forces quorum without a fence (unsafe two-node recovery):
 # the node that is left has no quorum until then, and the leader decides for it
 MINORITY_FENCES="__MINORITY_FENCES__"
 # MK 2026-06-03: 'wait' (2-node WITHOUT qdevice) logs and keeps the VMs running:
@@ -9561,7 +9561,7 @@ FENCE_STRATEGY="__FENCE_STRATEGY__"
 # the votes of the whole cluster as they were at install time. corosync's own
 # "Expected votes" drops with `pvecm expected 1`, this does not.
 CLUSTER_VOTES=__CLUSTER_VOTES__
-MEMBERS="__MEMBERS__"           # space-separated base URLs of the PegaProx instances
+MEMBERS="__MEMBERS__"           # space-separated base URLs of the Portal Proxmox UI instances
 CLUSTER_ID="__CLUSTER_ID__"
 AGENT_TOKEN="__AGENT_TOKEN__"
 PEGAPROX_VMID="__PEGAPROX_VMID__"
@@ -9609,7 +9609,7 @@ is_quorate() {
 # votes. "Quorate" alone does not say that: corosync's two_node option and
 # `pvecm expected 1` both leave a single node quorate. Asked of corosync, not of
 # the network: the peers' management addresses fall silent together with the way
-# to PegaProx when a management switch is down, while corosync on its own link
+# to Portal Proxmox UI when a management switch is down, while corosync on its own link
 # still counts every member.
 majority_present() {
     local all=$CLUSTER_VOTES
@@ -9618,9 +9618,9 @@ majority_present() {
 }
 
 # Quorate although corosync was told to expect fewer votes than the cluster has:
-# that is `pvecm expected`, which PegaProx runs on the node that is left when it
+# that is `pvecm expected`, which Portal Proxmox UI runs on the node that is left when it
 # forces quorum. That node is the side that goes on, with or without a leader in
-# reach - a PegaProx restart must not stop its guests. corosync itself keeps the
+# reach - a Portal Proxmox UI restart must not stop its guests. corosync itself keeps the
 # quorum at a majority of the nodes that were there when it was lowered, so of
 # those only one side stays quorate. Its two_node option keeps its two expected
 # votes and is not this.
@@ -9635,7 +9635,7 @@ hmac() {
         -e 'local $/; my $d = <STDIN>; print hmac_sha256_hex($d, $ENV{AGENT_KEY})' 2>/dev/null
 }
 
-# One PegaProx instance. It answers "leader <epoch> <mac>" while it leads; both the
+# One Portal Proxmox UI instance. It answers "leader <epoch> <mac>" while it leads; both the
 # question and the answer are keyed with AGENT_TOKEN over a fresh nonce, so the
 # certificate does not have to be trusted and an old answer cannot be replayed.
 ask_member() {
@@ -9728,24 +9728,24 @@ check() {
             # quorum cannot settle it here: the side that still reaches the
             # leader stays up
             if leader_answers; then
-                [ $HELD -eq 0 ] && log "No majority of the cluster in sight ($TOTAL_VOTES of $CLUSTER_VOTES votes), but a PegaProx leader answers - staying up"
+                [ $HELD -eq 0 ] && log "No majority of the cluster in sight ($TOTAL_VOTES of $CLUSTER_VOTES votes), but a Portal Proxmox UI leader answers - staying up"
                 HELD=1
                 return 0
             fi
             HELD=0
-            WHY="no majority of the cluster in sight ($TOTAL_VOTES of $CLUSTER_VOTES votes), and no PegaProx leader answers"
+            WHY="no majority of the cluster in sight ($TOTAL_VOTES of $CLUSTER_VOTES votes), and no Portal Proxmox UI leader answers"
             return 1 ;;
     esac
     return 0
 }
 
 # What a fence stopped is not started again from here, however the node comes to
-# be in order again. The other nodes are back and PegaProx may have recovered the
+# be in order again. The other nodes are back and Portal Proxmox UI may have recovered the
 # guests there or be at it, or quorum was forced on a node that is still cut off,
 # whose /etc/pve is the copy from before the split. To corosync these look the same
 # as the one case where a start would be safe, and a guest whose config is moved
 # from under it runs twice. What was stopped is in the log; starting it is the
-# admin's call. The PegaProx VM is the one exception, as before: watch_pegaprox
+# admin's call. The Portal Proxmox UI VM is the one exception, as before: watch_pegaprox
 # starts it on a node in order while no leader answers.
 self_fence() {
     local but=""
@@ -9770,13 +9770,13 @@ self_fence() {
     log "In order again, resuming."
     but=""
     if [ -n "$PEGAPROX_VMID" ] && [ -n "$MEMBERS" ] && ! quorum_forced 2>/dev/null; then
-        but=" (but the PegaProx VM $PEGAPROX_VMID, while no PegaProx leader answers)"
+        but=" (but the Portal Proxmox UI VM $PEGAPROX_VMID, while no Portal Proxmox UI leader answers)"
     fi
     log "Nothing is started automatically$but: the guests this fence stopped stay down until they are started by hand"
     BAD_SINCE=""
 }
 
-# MK: try to bring back PegaProx when it is down but the cluster is healthy
+# MK: try to bring back Portal Proxmox UI when it is down but the cluster is healthy
 try_restart_pegaprox_vm() {
     [ -z "$PEGAPROX_VMID" ] && return 1
 
@@ -9792,7 +9792,7 @@ try_restart_pegaprox_vm() {
     fi
 
     log "════════════════════════════════════════════════════════"
-    log "PEGAPROX DOWN - attempting PegaProx VM $PEGAPROX_VMID restart"
+    log "PEGAPROX DOWN - attempting Portal Proxmox UI VM $PEGAPROX_VMID restart"
     log "════════════════════════════════════════════════════════"
 
     # check if we can see this VM at all
@@ -9810,39 +9810,39 @@ try_restart_pegaprox_vm() {
         log "Starting VM $PEGAPROX_VMID..."
         qm start $PEGAPROX_VMID 2>&1 | tee -a "$LOG_FILE" 2>/dev/null
         # no waiting for it here: the loop has to keep looking at quorum, and it
-        # logs when PegaProx answers again
+        # logs when Portal Proxmox UI answers again
     else
-        log "VM already running - PegaProx might still be booting"
+        log "VM already running - Portal Proxmox UI might still be booting"
     fi
     return 0
 }
 
-# only with a PegaProx VM configured, and only while the cluster is in order
+# only with a Portal Proxmox UI VM configured, and only while the cluster is in order
 watch_pegaprox() {
     [ -n "$PEGAPROX_VMID" ] && [ -n "$MEMBERS" ] || return 0
     # not on a quorum somebody forced: this node may be the one that is cut off, and
     # its /etc/pve the copy from before the split
     if quorum_forced 2>/dev/null; then MGR_DOWN_SINCE=""; return 0; fi
     if leader_answers; then
-        [ -n "$MGR_DOWN_SINCE" ] && log "PegaProx answers again"
+        [ -n "$MGR_DOWN_SINCE" ] && log "Portal Proxmox UI answers again"
         MGR_DOWN_SINCE=""
         return 0
     fi
     now_cs
     if [ -z "$MGR_DOWN_SINCE" ]; then
         MGR_DOWN_SINCE=$NOW
-        log "No PegaProx leader answers, the cluster is in order"
+        log "No Portal Proxmox UI leader answers, the cluster is in order"
     elif [ $((NOW - MGR_DOWN_SINCE)) -ge "$T_SF_CS" ]; then
         try_restart_pegaprox_vm
         MGR_DOWN_SINCE=""
     fi
 }
 
-log "PegaProx Self-Fence Agent v$AGENT_VERSION starting (mode: $MODE, strategy: $FENCE_STRATEGY)"
-log "Cluster votes: $CLUSTER_VOTES | PegaProx: ${MEMBERS:-not asked}"
-log "PegaProx VMID: ${PEGAPROX_VMID:-not configured}"
+log "Portal Proxmox UI Self-Fence Agent v$AGENT_VERSION starting (mode: $MODE, strategy: $FENCE_STRATEGY)"
+log "Cluster votes: $CLUSTER_VOTES | Portal Proxmox UI: ${MEMBERS:-not asked}"
+log "Portal Proxmox UI VMID: ${PEGAPROX_VMID:-not configured}"
 if [ -n "$MEMBERS" ] && [ -z "$(hmac probe)" ]; then
-    log "ERROR: cannot sign the leader question (perl with Digest::SHA is needed) - no PegaProx leader will be heard"
+    log "ERROR: cannot sign the leader question (perl with Digest::SHA is needed) - no Portal Proxmox UI leader will be heard"
 fi
 
 while true; do
@@ -9865,7 +9865,7 @@ done
 '''
 
     _FENCE_AGENT_SERVICE = '''[Unit]
-Description=PegaProx Self-Fence Agent
+Description=Portal Proxmox UI Self-Fence Agent
 After=network.target pve-cluster.service corosync.service
 
 [Service]
@@ -9934,7 +9934,7 @@ WantedBy=multi-user.target
             if not self._agent_url_ok(u) and u not in said:
                 said.add(u)        # the monitor asks every minute, the log hears it once
                 self.logger.error(f"[HA] {u[:200]!r} is no address a node agent can ask - the nodes will "
-                                  "not hear this PegaProx instance")
+                                  "not hear this Portal Proxmox UI instance")
         return [u for u in urls if self._agent_url_ok(u)]
 
     def _ha_agent_token(self):
@@ -9988,7 +9988,7 @@ WantedBy=multi-user.target
         two votes, or two_node_mode / force_quorum_on_failure - quorum cannot tell the
         sides of a split apart there, so the instances are asked who leads. mode
         'off': a node that is in no corosync cluster. Only tiebreak clusters, and
-        clusters with a PegaProx VM to restart, get the member list baked in.
+        clusters with a Portal Proxmox UI VM to restart, get the member list baked in.
 
         detect=False goes by what the last look at corosync found, if there was one."""
         seen = self.ha_config.get('fence_strategy') or {}
@@ -10038,7 +10038,7 @@ WantedBy=multi-user.target
         intervals later, and then comes `wait`, which is what the recovery worker
         sleeps.
 
-        On a node whose agent is not v2 (none, or the one of an older PegaProx) the
+        On a node whose agent is not v2 (none, or the one of an older Portal Proxmox UI) the
         wait is recovery_delay as the admin set it, as before. Where v2 runs it is
         never short of fence_delay + margin: a recovery that came first would start
         guests elsewhere that the node is still about to stop. That holds for a
@@ -10103,7 +10103,7 @@ WantedBy=multi-user.target
             raise ValueError(f'no agent plan: {mode}/{strategy}')
         members = [u for u in (plan.get('members') or []) if self._agent_url_ok(u)]
         if mode == 'tiebreak' and not members:
-            raise ValueError('a tiebreak cluster needs the address of a PegaProx instance')
+            raise ValueError('a tiebreak cluster needs the address of a Portal Proxmox UI instance')
         votes = plan.get('expected_votes')
         votes = votes if isinstance(votes, int) and not isinstance(votes, bool) and 0 < votes < 1000 else 0
         cluster_id = str(self.id)
@@ -10145,7 +10145,7 @@ WantedBy=multi-user.target
     def _fence_agent_install_cmd(cls, script_b64, unit_b64, root=''):
         """Install the self-fence agent under its own names. A node agent on the node is
         left alone; the script under the node agent's name goes only when it is the
-        self-fence agent an older PegaProx put there."""
+        self-fence agent an older Portal Proxmox UI put there."""
         script = shlex.quote(root + cls.FENCE_AGENT_PATH)
         unit = shlex.quote(f'{root}/etc/systemd/system/{cls.FENCE_AGENT_UNIT}')
         old_unit = shlex.quote(f'{root}/etc/systemd/system/{cls.NODE_AGENT_UNIT}')
@@ -10173,7 +10173,7 @@ echo "AGENT_INSTALLED"
 
     @classmethod
     def _fence_agent_uninstall_cmd(cls, root=''):
-        """Remove the self-fence agent: its own files, and the one an older PegaProx
+        """Remove the self-fence agent: its own files, and the one an older Portal Proxmox UI
         left under the node agent's name. A node agent stays."""
         script = shlex.quote(root + cls.FENCE_AGENT_PATH)
         unit = shlex.quote(f'{root}/etc/systemd/system/{cls.FENCE_AGENT_UNIT}')
@@ -10195,7 +10195,7 @@ echo "AGENT_UNINSTALLED"
 
     @classmethod
     def _fence_agent_ctl_cmd(cls, action, root=''):
-        """systemctl start or stop for the self-fence agent, the one an older PegaProx
+        """systemctl start or stop for the self-fence agent, the one an older Portal Proxmox UI
         left under the node agent's name included. A node agent is not touched."""
         if action not in ('start', 'stop'):
             raise ValueError(action)
@@ -10253,7 +10253,7 @@ fi
             return False
 
     def _get_pegaprox_server_ip(self) -> str:
-        """Get the IP address of this PegaProx server that nodes can reach"""
+        """Get the IP address of this Portal Proxmox UI server that nodes can reach"""
         import socket
         
         # Try to get the IP we use to connect to the cluster
@@ -10302,7 +10302,7 @@ fi
             # corosync is read once for the cluster, not once per node
             plan = self._ha_agent_plan()
             self.logger.info(f"[HA]   Mode: {plan['mode']}, strategy: {plan['strategy']}, "
-                             f"PegaProx instances asked: {' '.join(plan['members']) or 'none'}")
+                             f"Portal Proxmox UI instances asked: {' '.join(plan['members']) or 'none'}")
 
             for node_name, node_ip in ips.items():
                 if not node_ip:
@@ -10410,7 +10410,7 @@ fi
     @classmethod
     def _agent_check_cmd(cls, members=(), root=''):
         """What one node runs for the install check: which agents it has, in which
-        version, whether they run, and which PegaProx instances it can reach."""
+        version, whether they run, and which Portal Proxmox UI instances it can reach."""
         fence, node = shlex.quote(root + cls.FENCE_AGENT_PATH), shlex.quote(root + cls.NODE_AGENT_PATH)
         lines = [
             f"F={fence}; N={node}",
@@ -10473,7 +10473,7 @@ fi
     def _ha_check_agents(self):
         """The install check (#625): which agents every node runs and in which
         version, read over SSH, 8 nodes at a time. In 'nodes' a node that did not
-        answer maps to None. Nodes whose self-fence agent asks the PegaProx instances
+        answer maps to None. Nodes whose self-fence agent asks the Portal Proxmox UI instances
         also try each of them once. None when the API host lists no nodes."""
         ips = self._ha_node_ip_map()
         if ips is None:
@@ -10525,18 +10525,18 @@ fi
         return {'nodes': results, 'expected_version': self.FENCE_AGENT_VERSION,
                 'mode': plan['mode'], 'strategy': plan['strategy'], 'members': plan['members']}
 
-    FENCE_AGENT_OUTDATED = ('The self-fence agent on {nodes} is version 1: it pings one PegaProx address '
+    FENCE_AGENT_OUTDATED = ('The self-fence agent on {nodes} is version 1: it pings one Portal Proxmox UI address '
                             'and does not go by the quorum of the cluster. It keeps running as it is. '
                             'Install the self-fence agent again from the HA settings to replace it with '
                             'version {version}.')
     # saving the HA settings used to install on every node. It leaves a version 1
     # agent alone now, so that one decides by what it was installed with
-    FENCE_AGENT_OUTDATED_SETTINGS = ('A change of the PegaProx VM ID or of the two-node settings does not '
+    FENCE_AGENT_OUTDATED_SETTINGS = ('A change of the Portal Proxmox UI VM ID or of the two-node settings does not '
                                      'reach the version 1 agent on {nodes}: it keeps the settings it was '
                                      'installed with until the self-fence agent is installed again from '
                                      'the HA settings.')
     FENCED_SURVIVOR_NOTE = ('Under the safety rules a node that loses quorum stops its own guests: when it is '
-                            'the last node left, PegaProx brings back the guests of the failed nodes after a '
+                            'the last node left, Portal Proxmox UI brings back the guests of the failed nodes after a '
                             "verified fence, and the last node's own guests stay stopped until an admin "
                             "starts them. The 'unsafe two-node recovery' switch keeps the old behaviour (the "
                             'leader decides, the survivor keeps its guests) at the old risk.')
@@ -10544,7 +10544,7 @@ fi
     def _ha_fence_agent_status(self):
         """What the HA status says about the self-fence agents: the version every
         node was last seen with, which of them still run the agent of an older
-        PegaProx (the UI offers the install for those), and per node how long
+        Portal Proxmox UI (the UI offers the install for those), and per node how long
         after its failure a recovery starts at the earliest."""
         seen = self.ha_config.get('fence_agent_versions')
         versions = {n: v for n, v in (seen.items() if isinstance(seen, dict) else ())
@@ -10595,10 +10595,10 @@ fi
         it. `only` names the one node to look at, for a node that is back; `wait`
         waits for a pass that is running instead of leaving it to that one.
 
-        The script on a node goes stale. It names the PegaProx instances, and one
+        The script on a node goes stale. It names the Portal Proxmox UI instances, and one
         that was paired after the install, or that leads after a failover, is not in
         it: a tiebreak node then asks instances that are gone, hears no leader and
-        fences itself, and a node with a PegaProx VM starts the old one again. The
+        fences itself, and a node with a Portal Proxmox UI VM starts the old one again. The
         install ran from two places only, the install route and a change of the
         two-node settings. Now also when the HA monitor starts (every new leader
         starts it), when the member list changed, and when a node is back.
@@ -10606,7 +10606,7 @@ fi
         Every node is asked for the version and the hash of its script, 8 at a
         time, and what it answers is what the HA status reports. Only a node whose
         agent is v2 already and whose script differs gets the new one. The agent of
-        an older PegaProx is left exactly as it is, under whichever name it runs:
+        an older Portal Proxmox UI is left exactly as it is, under whichever name it runs:
         it decides differently from v2, and replacing it is the admin's call,
         through the install from the HA settings. A cluster without a v2 agent gets
         the look and nothing else, no agent token and no look at corosync."""
@@ -10694,7 +10694,7 @@ fi
                              args=(why, only), daemon=True).start()
 
     def _ha_agent_members_changed(self) -> bool:
-        """Whether the PegaProx instances the agents were given are still the ones of
+        """Whether the Portal Proxmox UI instances the agents were given are still the ones of
         the group. Asked on monitor passes, so nothing here goes to a node."""
         if not self.ha_config.get('self_fence_installed'):
             return False
@@ -11136,7 +11136,7 @@ fi
     
     # Minimal node agent script - embedded as string for auto-deployment
     _NODE_AGENT_SCRIPT = '''#!/bin/bash
-# PegaProx Node Agent - Auto-installed for Dual-Network Split-Brain Protection
+# Portal Proxmox UI Node Agent - Auto-installed for Dual-Network Split-Brain Protection
 # This agent communicates via STORAGE network, not server network!
 
 STORAGE_PATH="__STORAGE_PATH__"
@@ -11153,7 +11153,7 @@ POISON_ACK_FILE="${PEGAPROX_DIR}/poison_ack_${NODE_NAME}"
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" >> /var/log/pegaprox-agent.log; }
 
-# MK 2026-06-03: same quorum-aware gate as the self-fence agent. PegaProx's
+# MK 2026-06-03: same quorum-aware gate as the self-fence agent. Portal Proxmox UI's
 # server-side recovery worker can drop a poison pill in response to a
 # transient API unreachability (e.g. a peer node rebooting). If we're still
 # part of the corosync majority, that pill is a false positive and stopping
@@ -11203,7 +11203,7 @@ check_poison() {
     fi
 }
 
-log "PegaProx Node Agent starting (storage: $STORAGE_PATH)"
+log "Portal Proxmox UI Node Agent starting (storage: $STORAGE_PATH)"
 while true; do
     write_heartbeat
     check_poison
@@ -11212,7 +11212,7 @@ done
 '''
 
     _NODE_AGENT_SERVICE = '''[Unit]
-Description=PegaProx Node Agent (Dual-Network Split-Brain Protection)
+Description=Portal Proxmox UI Node Agent (Dual-Network Split-Brain Protection)
 After=network.target pve-cluster.service
 Wants=pve-cluster.service
 
@@ -11228,7 +11228,7 @@ WantedBy=multi-user.target
 
     @classmethod
     def _fence_agent_move_cmd(cls, root=''):
-        """Shell: move the self-fence agent an older PegaProx left under the node
+        """Shell: move the self-fence agent an older Portal Proxmox UI left under the node
         agent's name to its own, as it is. The script is copied byte for byte and
         compared before the old one goes; the unit is the old one with the new path
         in it; enabled and running stay what they were. Prints LEGACY_AGENT_MOVED and
@@ -11269,7 +11269,7 @@ echo "LEGACY_AGENT_MOVED"
         own names and is not touched.
 
         Where the script under the node agent's name is the self-fence agent of an
-        older PegaProx, that one moves to its own name first, unchanged
+        older Portal Proxmox UI, that one moves to its own name first, unchanged
         (_fence_agent_move_cmd): the node agent used to be written over it. With a
         self-fence agent under its own name already there nothing is written and the
         answer is LEGACY_FENCE_AGENT; a move that failed answers LEGACY_MOVE_FAILED
@@ -11362,13 +11362,13 @@ echo "AGENT_INSTALLED_OK"
             # for: this install runs on its own when the monitor starts.
             output = send()
             if 'LEGACY_AGENT_MOVED' in output:
-                self.logger.warning(f"[HA] {node}: the self-fence agent of an older PegaProx ran as "
+                self.logger.warning(f"[HA] {node}: the self-fence agent of an older Portal Proxmox UI ran as "
                                     f"{self.NODE_AGENT_UNIT}. It runs as {self.FENCE_AGENT_UNIT} now, the "
                                     "script unchanged")
             if 'AGENT_INSTALLED_OK' not in output and ('LEGACY_MOVE_FAILED' in output
                                                        or 'LEGACY_FENCE_AGENT' in output):
                 self.logger.error(f"[HA] ✗ {node}: the script under the node agent's name is the self-fence "
-                                  f"agent of an older PegaProx and could not be moved to {self.FENCE_AGENT_UNIT}. "
+                                  f"agent of an older Portal Proxmox UI and could not be moved to {self.FENCE_AGENT_UNIT}. "
                                   "It keeps running as it is and the node agent is not installed - install "
                                   "the self-fence agent again from the HA settings")
                 return False
@@ -11708,7 +11708,7 @@ echo "AGENT_INSTALLED_OK"
         password - the order of _ssh_node_output_ex.
 
         MK Oct 2026 (#601) - the sensors, the cluster health and the NIC counters called
-        _ssh_run_command_output alone, which offers only the keys of the PegaProx process.
+        _ssh_run_command_output alone, which offers only the keys of the Portal Proxmox UI process.
         The key from the cluster settings never went along, so where the process has none
         (the Docker image) each of these reads failed, next to an sshd log full of logins
         with that key from everything else.
@@ -12047,7 +12047,7 @@ echo "AGENT_INSTALLED_OK"
     def _ha_acquire_recovery_lock(self, failed_node: str) -> bool:
         """Try to acquire a distributed lock for recovery
         
-        Only one PegaProx instance should perform recovery at a time.
+        Only one Portal Proxmox UI instance should perform recovery at a time.
         This prevents multiple recovery attempts from different sources.
 
         One manager of this process holds a node directory at a time. With that settled,
@@ -12056,7 +12056,7 @@ echo "AGENT_INSTALLED_OK"
         `<epoch>-<instance id>`, made with O_EXCL. Then the directory decides: a higher
         epoch means this instance is the stale one, until that file has gone without a
         refresh for RECOVERY_LOCK_SWEEP; the same epoch from another instance is a second
-        PegaProx on this cluster (until its file is RECOVERY_LOCK_STALE old); lower
+        Portal Proxmox UI on this cluster (until its file is RECOVERY_LOCK_STALE old); lower
         epochs are a former holder's and do not count. The holder refreshes its file
         every RECOVERY_LOCK_REFRESH until it lets go.
         """
@@ -12080,7 +12080,7 @@ echo "AGENT_INSTALLED_OK"
                     return False
                 other = getattr(getattr(owner, 'config', None), 'name', '?')
                 self._ha_lock_conflict(failed_node, f"{lock_dir} is held by the recovery of cluster "
-                                       f"{other} in this PegaProx - one recovery per node directory; "
+                                       f"{other} in this Portal Proxmox UI - one recovery per node directory; "
                                        "is a cluster added twice, or do two clusters with this "
                                        "node name share the heartbeat path?")
                 return False
@@ -12144,7 +12144,7 @@ echo "AGENT_INSTALLED_OK"
                     return False
                 if their_epoch == my_epoch and age < self.RECOVERY_LOCK_STALE:
                     self._ha_lock_conflict(failed_node, f"{other_path} is held by instance {them} "
-                                           f"under the same epoch ({my_epoch}) - two PegaProx "
+                                           f"under the same epoch ({my_epoch}) - two Portal Proxmox UI "
                                            "instances manage this cluster; neither recovers "
                                            "until one lets go")
                     os.remove(path)
@@ -13584,7 +13584,7 @@ echo "AGENT_INSTALLED_OK"
         sec (audit): several routes take <node> straight from the URL or the request body and
         hand the result to _ssh_connect, which presents this cluster's STORED credentials. The
         old idiom was `_get_node_ip(node) or node` — so an unresolvable name fell through to the
-        caller's own string and PegaProx dialled it, leaking the cluster root password/key to a
+        caller's own string and Portal Proxmox UI dialled it, leaking the cluster root password/key to a
         host of the caller's choosing. Reachable at node.view and storage.upload, both builtin
         ROLE_USER permissions.
 
@@ -14209,7 +14209,7 @@ echo "AGENT_INSTALLED_OK"
         if not paramiko:
             self.logger.error("paramiko not installed, cannot use SSH features")
             if failure is not None:
-                failure.update(kind='local', detail='paramiko is not installed on this PegaProx')
+                failure.update(kind='local', detail='paramiko is not installed on this Portal Proxmox UI')
             return None
         
         # Get connection parameters
@@ -14227,7 +14227,7 @@ echo "AGENT_INSTALLED_OK"
             if not acquired:
                 self.logger.error(f"SSH to {host} queued too long ({int(queue_wait)}s) - increase PEGAPROX_SSH_MAX_CONCURRENT")
                 if failure is not None:
-                    failure.update(kind='busy', detail=f'every SSH connection slot of this PegaProx '
+                    failure.update(kind='busy', detail=f'every SSH connection slot of this Portal Proxmox UI '
                                                        f'was taken for {int(queue_wait)}s')
                 return None
             
@@ -15312,7 +15312,7 @@ echo "AGENT_INSTALLED_OK"
     TOKEN_RENEW_IDLE = 3600         # a token whose end is not known is looked at again after this
 
     def renew_management_token(self):
-        """Renews the management token PegaProx made for this cluster once its end is near.
+        """Renews the management token Portal Proxmox UI made for this cluster once its end is near.
         'renewed', 'refused' (said once, at WARNING and as an alert), 'lost' (a secret renewed
         in place whose answer never came, said at once), or None: nothing to do, or no answer
         this time."""
@@ -15450,7 +15450,7 @@ echo "AGENT_INSTALLED_OK"
                     return None, None
                 self._forget_token_end(tid)
                 was = datetime.fromtimestamp(known - ahead).strftime('%Y-%m-%d %H:%M')
-                stale = (f"the end PegaProx kept of it, {was}, has passed and Proxmox still "
+                stale = (f"the end Portal Proxmox UI kept of it, {was}, has passed and Proxmox still "
                          f"takes it, so it was moved on the cluster")
                 known = None
             if r.status_code != 200 and known is not None:
@@ -15511,7 +15511,7 @@ echo "AGENT_INSTALLED_OK"
         return ends, None
 
     def _held_token_end(self, tid):
-        """The end of our token `tid` that PegaProx knows from its making, its renewal or its
+        """The end of our token `tid` that Portal Proxmox UI knows from its making, its renewal or its
         last read, also after a restart (pegaprox_kv). None where it is not known."""
         held = getattr(self, '_token_end_held', None)
         if held and held[0] == tid:
@@ -15532,7 +15532,7 @@ echo "AGENT_INSTALLED_OK"
 
     def _forget_token_end(self, tid):
         """The end kept of `tid` is none PVE goes by: from now on as unknown as for a token
-        made before PegaProx kept it, also after a restart."""
+        made before Portal Proxmox UI kept it, also after a restart."""
         self._token_end_held = (tid, None)
         self._keep_token(tid, expire=None)
 
@@ -15561,14 +15561,14 @@ echo "AGENT_INSTALLED_OK"
         if kept.get('token') == tid and kept.get('unread_said'):
             self.logger.debug(f"[TOKEN] the end of {tid} is still unread: {why}")
             return
-        self.logger.info(f"[TOKEN] cluster '{self.config.name}': PegaProx cannot read when its "
+        self.logger.info(f"[TOKEN] cluster '{self.config.name}': Portal Proxmox UI cannot read when its "
                          f"API token {tid} ends ({why}). A token made before the cluster had an "
                          f"API token policy does not end; one that does is renewed ahead of its "
-                         f"end once PegaProx can read it.")
+                         f"end once Portal Proxmox UI can read it.")
         self._keep_token(tid, unread_said=True)
 
     def _unanswered_tokens(self):
-        """The names of new tokens PegaProx asked PVE for and got no answer about: PVE may
+        """The names of new tokens Portal Proxmox UI asked PVE for and got no answer about: PVE may
         have made them. Read from pegaprox_kv once, a restart in between keeps them."""
         names = getattr(self, '_token_unanswered', None)
         if names is None:
@@ -15619,7 +15619,7 @@ echo "AGENT_INSTALLED_OK"
         form = management_token_form(policy, ahead)
         if form is None:
             return False, ('the API token policy of the cluster requires privilege separation, '
-                           'which leaves a new token of PegaProx without any right')
+                           'which leaves a new token of Portal Proxmox UI without any right')
         sess, why = self._account_login('a new API token', paced=True)
         if sess is None:
             return False, why
@@ -15726,7 +15726,7 @@ echo "AGENT_INSTALLED_OK"
             # its name stays noted: a restart before it is stored deletes it on PVE
             self._token_store_pending = (new, secret, old)
             self.logger.error(f"[TOKEN] cluster '{self.config.name}': the new API token {new} is in use "
-                              f"but could not be stored; PegaProx tries again every few minutes and "
+                              f"but could not be stored; Portal Proxmox UI tries again every few minutes and "
                               f"deletes the old token {old} once it is stored. Until then a restart "
                               f"signs in with the old token while it lasts")
         else:
@@ -15854,17 +15854,17 @@ echo "AGENT_INSTALLED_OK"
         owner = self._token_owner()
         # MK Nov 2026 - only an end PegaProx knows is said: one it cannot read is no refusal
         # (_token_end_unread), and a policy relaxed since may not end a new token at all
-        head = (f"The API token {tid} PegaProx made for cluster '{self.config.name}' ends "
+        head = (f"The API token {tid} Portal Proxmox UI made for cluster '{self.config.name}' ends "
                 f"{datetime.fromtimestamp(until):%Y-%m-%d %H:%M}")
         if passing:
             # a lock or a restart of pveproxy: nothing the admin has to change
-            message = (f"{head}, and PegaProx could not renew it yet: {why}. PegaProx "
+            message = (f"{head}, and Portal Proxmox UI could not renew it yet: {why}. Portal Proxmox UI "
                        f"tries again every {3 * self.TOKEN_RENEW_EVERY // 60} minutes.")
         else:
             grant = (f"let {owner} manage its own API tokens (User.Modify on its group, "
                      f"Permissions.Modify on / and Realm.AllocateUser on its realm, as the "
                      f"Administrator role has), " if privileges else '')
-            message = (f"{head}, and PegaProx cannot renew it: {why}. Before it ends, store the "
+            message = (f"{head}, and Portal Proxmox UI cannot renew it: {why}. Before it ends, store the "
                        f"password of {owner} in the cluster settings (an account without "
                        f"two-factor login), {grant}or reconfigure the cluster with an API token "
                        f"as its login.")
@@ -15879,9 +15879,9 @@ echo "AGENT_INSTALLED_OK"
         said at once, the cluster is cut off unless the password login replaces the token."""
         self._token_renew_held = (tid, time.monotonic() + self.TOKEN_RENEW_RETRY)
         owner = self._token_owner()
-        message = (f"Proxmox renewed the secret of the API token {tid} PegaProx made for cluster "
+        message = (f"Proxmox renewed the secret of the API token {tid} Portal Proxmox UI made for cluster "
                    f"'{self.config.name}', and its answer with the new secret never came ({why}). "
-                   f"Proxmox takes the secret PegaProx has no more, so the cluster loses its "
+                   f"Proxmox takes the secret Portal Proxmox UI has no more, so the cluster loses its "
                    f"connection unless a password login of {owner} works: store the password of "
                    f"{owner} in the cluster settings (an account without two-factor login), or "
                    f"reconfigure the cluster with an API token as its login.")
@@ -15892,10 +15892,10 @@ echo "AGENT_INSTALLED_OK"
     def _token_unstored(self, tid):
         """A secret PVE renewed in place is in use, and the row still holds the dead one."""
         message = (f"The API token {tid} of cluster '{self.config.name}' has a new secret, which "
-                   f"PegaProx uses but could not store, and Proxmox takes the one before no more. "
-                   f"PegaProx tries to store it again every few minutes; a restart of PegaProx "
+                   f"Portal Proxmox UI uses but could not store, and Proxmox takes the one before no more. "
+                   f"Portal Proxmox UI tries to store it again every few minutes; a restart of Portal Proxmox UI "
                    f"before that loses the connection to the cluster. Look at the database of "
-                   f"PegaProx (free disk space, permissions).")
+                   f"Portal Proxmox UI (free disk space, permissions).")
         self.logger.error(f"[TOKEN] {message}")
         self._token_alert('critical', message, None)
 
@@ -15949,7 +15949,7 @@ echo "AGENT_INSTALLED_OK"
             return None, (f"Proxmox does not let an API token make or delete another one, and "
                           f"this cluster signs in with the API token {self.config.user} only. "
                           f"A cross-cluster migration needs a temporary token there: add the "
-                          f"cluster with the password of {owner} instead (PegaProx still makes "
+                          f"cluster with the password of {owner} instead (Portal Proxmox UI still makes "
                           f"a token of its own for everything else).")
         pwd = getattr(self.config, 'pass_', None) or getattr(self.config, 'password', None)
         if not pwd:
@@ -15976,7 +15976,7 @@ echo "AGENT_INSTALLED_OK"
         if paced and failed and failed['mark'] == stored:
             left = self._token_login_waits(failed)
             if left > 0:
-                when = (f"{failed['why']}; PegaProx tries the password login of {owner} again "
+                when = (f"{failed['why']}; Portal Proxmox UI tries the password login of {owner} again "
                         f"{datetime.fromtimestamp(time.time() + left):%Y-%m-%d %H:%M} at the earliest")
                 if failed['refused']:
                     return None, when
@@ -16017,7 +16017,7 @@ echo "AGENT_INSTALLED_OK"
         paced logins (_account_login), the last two of them. One without an answer is said
         once at INFO till a login works again."""
         why = refused or (str(e) if isinstance(e, LoginNotTaken)
-                          else f"no answer within the time PegaProx waits ({type(e).__name__})")
+                          else f"no answer within the time Portal Proxmox UI waits ({type(e).__name__})")
         before = getattr(self, '_token_login_failed', None)
         if not before or before['mark'] != stored:
             before = {'at': [], 'said': False}
@@ -16030,7 +16030,7 @@ echo "AGENT_INSTALLED_OK"
         self.logger.info(f"[TOKEN] cluster '{self.config.name}': a password login of "
                          f"{self._token_owner()} for {what} got neither a yes nor a no ({why}). "
                          f"Proxmox may count it as failed, on a lockout of the realm and on a "
-                         f"fail2ban of pveproxy alike, so what PegaProx starts by itself (the "
+                         f"fail2ban of pveproxy alike, so what Portal Proxmox UI starts by itself (the "
                          f"renewal of its API token, the cross-cluster balancer, scheduled "
                          f"replication) tries it again in {self.TOKEN_LOGIN_HOLD // 60} minutes at "
                          f"the earliest, and once more only "
@@ -16072,7 +16072,7 @@ echo "AGENT_INSTALLED_OK"
                 # we delete it ourselves; should that never happen, PVE refuses it after
                 # expire (seconds since the epoch, 0 never)
                 'expire': int(expire or 0),
-                'comment': 'PegaProx temporary migration token'
+                'comment': 'Portal Proxmox UI temporary migration token'
             }
             return self._token_request('POST', token_name, data, paced=paced)
 
@@ -20441,7 +20441,7 @@ echo "AGENT_INSTALLED_OK"
     ]
 
     def get_cpu_types(self) -> List[str]:
-        """Returns the list of CPU model names PegaProx offers in the VM create
+        """Returns the list of CPU model names Portal Proxmox UI offers in the VM create
         form. Strategy:
           1) Live fetch from /nodes/{n}/capabilities/qemu/cpu on the first
              reachable online node. This endpoint has existed since PVE 7.x
@@ -20450,7 +20450,7 @@ echo "AGENT_INSTALLED_OK"
              with {name, vendor, custom} — we keep names verbatim, including
              custom-* models the admin defined.
           2) Fall back to the static list (qemu-server's own) on any error or when no
-             node is reachable. Same shape that PegaProx has been returning
+             node is reachable. Same shape that Portal Proxmox UI has been returning
              since forever, so callers don't see breakage.
 
         MK May 2026 — was hardcoded to the static list; replaced with the live
@@ -22326,7 +22326,7 @@ echo "AGENT_INSTALLED_OK"
     
     def daemon_loop(self):
         """Main daemon loop"""
-        self.logger.info(f"PegaProx daemon started for cluster: {self.config.name}")
+        self.logger.info(f"Portal Proxmox UI daemon started for cluster: {self.config.name}")
         
         # Initial connection with auto-discovery
         if not self.connect_to_proxmox():
@@ -22356,7 +22356,7 @@ echo "AGENT_INSTALLED_OK"
                         self.session = None
                         self.connect_to_proxmox()
                 
-                self.logger.debug("PegaProx is disabled, skipping check")
+                self.logger.debug("Portal Proxmox UI is disabled, skipping check")
 
             # #954 - balancing on or off, rules a rolling update left off go back on
             if self.is_connected:
@@ -22372,7 +22372,7 @@ echo "AGENT_INSTALLED_OK"
             _ok = isinstance(_wait, (int, float)) and not isinstance(_wait, bool) and 1 <= _wait <= 86400
             self.stop_event.wait(_wait if _ok else 300)
         
-        self.logger.info(f"PegaProx daemon stopped for cluster: {self.config.name}")
+        self.logger.info(f"Portal Proxmox UI daemon stopped for cluster: {self.config.name}")
     
     def _check_connection(self) -> bool:
         """Check if connection to Proxmox is still alive"""
@@ -22801,7 +22801,7 @@ sed -i -e '/^Ciphers /d' -e '/^KexAlgorithms /d' -e '/^MACs /d' \
   -e '/^Banner /d' /etc/ssh/sshd_config
 cat >> /etc/ssh/sshd_config << 'SSHEOF'
 
-# CIS SSH Cryptographic Hardening (5.1.4-5.1.22) - applied by PegaProx
+# CIS SSH Cryptographic Hardening (5.1.4-5.1.22) - applied by Portal Proxmox UI
 Ciphers aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes192-ctr,aes128-ctr
 KexAlgorithms curve25519-sha256,curve25519-sha256@libssh.org,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512
 MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com,hmac-sha2-512,hmac-sha2-256
@@ -22833,14 +22833,14 @@ echo DONE""",
 sed -i -E -e '/^[[:space:]]*PermitRootLogin[[:space:]]/Id' -e '/^[[:space:]]*MaxAuthTries[[:space:]]/Id' -e '/^[[:space:]]*X11Forwarding[[:space:]]/Id' -e '/^[[:space:]]*ClientAliveInterval[[:space:]]/Id' -e '/^[[:space:]]*ClientAliveCountMax[[:space:]]/Id' -e '/^[[:space:]]*LoginGraceTime[[:space:]]/Id' -e '/^[[:space:]]*AllowTcpForwarding[[:space:]]/Id' -e '/^[[:space:]]*PermitEmptyPasswords[[:space:]]/Id' /etc/ssh/sshd_config
 cat >> /etc/ssh/sshd_config << 'SSHDHEOF'
 
-# CIS SSH access hardening (#433) - applied by PegaProx
+# CIS SSH access hardening (#433) - applied by Portal Proxmox UI
 PermitRootLogin prohibit-password
 MaxAuthTries 4
 X11Forwarding no
 ClientAliveInterval 300
 ClientAliveCountMax 3
 LoginGraceTime 60
-# AllowTcpForwarding is left at the sshd default on purpose — PegaProx's VNC console
+# AllowTcpForwarding is left at the sshd default on purpose — Portal Proxmox UI's VNC console
 # tunnels to the node through an SSH direct-tcpip channel (utils/vnc_tunnel.py), which
 # 'AllowTcpForwarding no' would block. The sed above still strips any stale directive so
 # a node hardened by an older build heals back to the default (forwarding on) on re-apply.
@@ -23104,7 +23104,7 @@ echo DONE""",
             'apply': """sed -i 's/^PASS_MAX_DAYS.*/PASS_MAX_DAYS   365/' /etc/login.defs
 sed -i 's/^PASS_MIN_DAYS.*/PASS_MIN_DAYS   1/' /etc/login.defs
 sed -i 's/^PASS_WARN_AGE.*/PASS_WARN_AGE   30/' /etc/login.defs
-# Hardcoded exemptions: root + pegaprox (PegaProx service account)
+# Hardcoded exemptions: root + pegaprox (Portal Proxmox UI service account)
 for u in root pegaprox $(echo "{service_user}" | tr ',' ' '); do
   [ -z "$u" ] && continue
   if id "$u" >/dev/null 2>&1; then
@@ -23240,7 +23240,7 @@ cat >> /etc/security/limits.conf << 'SLEOF'
 
 # STIG UBTU-24-200000: Limit concurrent sessions
 * hard maxlogins 10
-# Always exempted - system + PegaProx service account
+# Always exempted - system + Portal Proxmox UI service account
 root hard maxlogins -1
 pegaprox hard maxlogins -1
 SLEOF
@@ -23307,7 +23307,7 @@ echo DONE""",
             'check': """[ -f /etc/audit/rules.d/50-stig-extended.rules ] && echo OK || echo FAIL""",
             'apply': """apt-get install -y auditd >/dev/null 2>&1
 cat > /etc/audit/rules.d/50-stig-extended.rules << 'AUEOF'
-## STIG Extended Audit Rules - deployed by PegaProx
+## STIG Extended Audit Rules - deployed by Portal Proxmox UI
 # buffer + failure mode
 -b 8192
 -f 1
@@ -23452,7 +23452,7 @@ echo DONE""",
             'check': """bad=0; for kv in net.ipv4.conf.all.rp_filter=1 net.ipv4.conf.all.accept_redirects=0 net.ipv4.conf.all.send_redirects=0 net.ipv4.conf.all.accept_source_route=0 net.ipv4.tcp_syncookies=1 kernel.randomize_va_space=2 kernel.dmesg_restrict=1 kernel.kptr_restrict=2 fs.protected_hardlinks=1 fs.protected_symlinks=1 fs.suid_dumpable=0; do k=${kv%%=*}; want=${kv#*=}; have=$(sysctl -n "$k" 2>/dev/null); [ "$have" = "$want" ] || bad=1; done; [ "$bad" = 0 ] && echo OK || echo FAIL""",
             'verbose_check': """if [ -f /etc/sysctl.d/99-pegaprox-hardening.conf ]; then echo 'file exists:' ; grep -E '^[a-z]' /etc/sysctl.d/99-pegaprox-hardening.conf 2>/dev/null | head -10 ; echo '...' ; else echo 'file missing' ; fi ; echo '---live kernel values---' ; for k in net.ipv4.conf.all.rp_filter net.ipv4.tcp_syncookies kernel.randomize_va_space kernel.kptr_restrict ; do v=$(sysctl -n $k 2>/dev/null) ; echo "$k = $v" ; done""",
             'apply': """cat > /etc/sysctl.d/99-pegaprox-hardening.conf << 'SYSEOF'
-# PegaProx Security Hardening - sysctl parameters
+# Portal Proxmox UI Security Hardening - sysctl parameters
 
 # IP Spoofing protection
 net.ipv4.conf.all.rp_filter = 1
@@ -23742,7 +23742,7 @@ echo DONE""",
     # configure these manually after reading the evidence (BSI Grundschutz expects
     # documented operator decision per environment).
     # an apply of these answers noop with this reason instead of a success
-    _VSNFD_AUDIT_ONLY = ('audit only: PegaProx does not change this setting, it is made by hand '
+    _VSNFD_AUDIT_ONLY = ('audit only: Portal Proxmox UI does not change this setting, it is made by hand '
                          '(the check says what the node has now)')
     _VSNFD_EXTRA_CHECKS = {
         'vsnfd_disk_encryption': {
@@ -24332,7 +24332,7 @@ echo DONE""",
             self.logger.debug(f"[MAINT] maintenance restore failed: {e}")
 
     def _follow_persisted_maintenance(self):
-        """#625 - on a PegaProx standby node_maintenance arrives with every sync, and the
+        """#625 - on a Portal Proxmox UI standby node_maintenance arrives with every sync, and the
         restore above only runs at start. ha._refresh_managers calls this after a sync so
         the live view shows what the active holds: nodes it put into maintenance since,
         not the ones it has taken out again. Only restored entries are touched; the ones
@@ -24353,7 +24353,7 @@ echo DONE""",
                     continue
                 if node_name not in rows:
                     self.nodes_in_maintenance.pop(node_name, None)
-                    self.logger.info(f"[MAINT] {node_name} left maintenance on the active PegaProx instance")
+                    self.logger.info(f"[MAINT] {node_name} left maintenance on the active Portal Proxmox UI instance")
                     changed += 1
                 elif bool(getattr(task, 'native_ha', False)) != rows[node_name]:
                     task.native_ha = rows[node_name]
@@ -24368,12 +24368,12 @@ echo DONE""",
                 t._restored = True
                 self.nodes_in_maintenance[node_name] = t
                 self.logger.info(f"[MAINT] {node_name} entered {'native HA' if native_ha else 'soft'} "
-                                 "maintenance on the active PegaProx instance")
+                                 "maintenance on the active Portal Proxmox UI instance")
                 changed += 1
         return changed
 
     def start(self):
-        """Start the PegaProx daemon"""
+        """Start the Portal Proxmox UI daemon"""
         if self.running:
             return
 
@@ -24386,7 +24386,7 @@ echo DONE""",
         self.thread.daemon = True
         self.thread.start()
         self.running = True
-        self.logger.info(f"Started PegaProx manager for {self.config.name}")
+        self.logger.info(f"Started Portal Proxmox UI manager for {self.config.name}")
         
         # Start HA monitor if enabled
         if self.config.ha_enabled:
@@ -24397,7 +24397,7 @@ echo DONE""",
         self._ip_refresh_thread.start()
 
     def stop(self):
-        """Stop the PegaProx daemon"""
+        """Stop the Portal Proxmox UI daemon"""
         if not self.running:
             return
 
@@ -24415,4 +24415,4 @@ echo DONE""",
         if self.thread:
             self.thread.join(timeout=5)
         self.running = False
-        self.logger.info(f"Stopped PegaProx manager for {self.config.name}")
+        self.logger.info(f"Stopped Portal Proxmox UI manager for {self.config.name}")

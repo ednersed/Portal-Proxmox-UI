@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-PegaProx ZFS Pool Status - Layer 2
+Portal Proxmox UI ZFS Pool Status - Layer 2
 One ZFS pool as Proxmox answers GET /nodes/{node}/disks/zfs/{name}: pve-storage runs
 `zpool status -P <name>` and hands back the header fields (state, status, action, scan,
 errors) and the config section as a tree of vdevs, each with its state and its read,

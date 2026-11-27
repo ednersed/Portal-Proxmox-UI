@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """The state of a rolling update, kept where a restart and another instance find it.
 
-MK Oct 2026 - a run lived in mgr._rolling_update and nowhere else. A restart of PegaProx, or
+MK Oct 2026 - a run lived in mgr._rolling_update and nowhere else. A restart of Portal Proxmox UI, or
 another instance taking over (#625), lost it while a node could sit in maintenance with its
 guests moved away and the negative affinity rules of Proxmox HA switched off. Every change
 of a run now goes through change(): the working copy on the manager and its row in
@@ -345,13 +345,13 @@ def recover(mgr):
         change(mgr, status='paused', current_step='paused_interrupted', paused_reason=INTERRUPTED,
                paused_details={
                    'node': node, 'phase': step,
-                   'message': (f"PegaProx stopped while {where} (a restart, or another instance took "
+                   'message': (f"Portal Proxmox UI stopped while {where} (a restart, or another instance took "
                                f"over). Nothing goes on by itself: Continue looks at {node or 'the cluster'} "
                                f"again and goes on from there, Cancel ends the run and takes the node out "
                                f"of maintenance."),
                },
                resume_at={'index': len(nodes) if phase == CLEANUP else idx, 'phase': phase},
-               log=f"⏸ INTERRUPTED - PegaProx stopped while {where}. The run waits: Continue or Cancel.")
+               log=f"⏸ INTERRUPTED - Portal Proxmox UI stopped while {where}. The run waits: Continue or Cancel.")
     cluster_id = state.get('cluster_id')
     name = getattr(getattr(mgr, 'config', None), 'name', None) or cluster_id
     logging.warning(f"[RollingUpdate] run {state.get('run_id')} of {cluster_id} was interrupted while {where} "
@@ -365,7 +365,7 @@ def recover(mgr):
     try:
         from pegaprox.utils.webhooks import notify_lifecycle
         notify_lifecycle('rolling_update.interrupted', f"Rolling update interrupted on {name}",
-                         f"PegaProx stopped while {where}. The run is paused until someone continues "
+                         f"Portal Proxmox UI stopped while {where}. The run is paused until someone continues "
                          f"or cancels it.", cluster_id=cluster_id, severity='warning',
                          channel_ids=state.get('notify_channels') or [])
     except Exception:

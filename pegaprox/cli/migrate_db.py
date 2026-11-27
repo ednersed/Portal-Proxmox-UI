@@ -10,11 +10,11 @@ Usage (called via `pegaprox_multi_cluster.py --migrate-db`):
        c. Verify row counts match exactly per table
        d. Atomic rename: pegaprox.db.encrypted.new → pegaprox.db
        e. Keep the .plain.bak for the retention window (one hour by default,
-          PEGAPROX_PLAIN_BACKUP_RETENTION_S); the first start of PegaProx after
+          PEGAPROX_PLAIN_BACKUP_RETENTION_S); the first start of Portal Proxmox UI after
           it shreds the copy
 
 Safety properties:
-  - PegaProx must be stopped. The tool refuses (exit code 7) while a PegaProx
+  - Portal Proxmox UI must be stopped. The tool refuses (exit code 7) while a Portal Proxmox UI
     holds the lock of the config directory, or while any other process has
     the database open.
   - The plain copy holds every stored credential in the clear, so it is not
@@ -67,7 +67,7 @@ def main(argv: List[str]) -> int:
     import argparse
     # the name it is called by; the usage line showed one that does not exist
     p = argparse.ArgumentParser(prog='pegaprox_multi_cluster.py --migrate-db',
-                                description='Migrate the PegaProx DB to SQLCipher encryption.')
+                                description='Migrate the Portal Proxmox UI DB to SQLCipher encryption.')
     p.add_argument('--db', help='Path to pegaprox.db (default: from constants)')
     p.add_argument('--dry-run', action='store_true', help='Detect + print plan, do not modify')
     p.add_argument('--yes', action='store_true', help='Skip the confirmation prompt')
@@ -80,7 +80,7 @@ def main(argv: List[str]) -> int:
     from pegaprox.constants import CONFIG_DIR
     db_path = args.db or os.path.join(CONFIG_DIR, 'pegaprox.db')
 
-    print(f"── PegaProx DB migration ──")
+    print(f"── Portal Proxmox UI DB migration ──")
     print(f"target: {db_path}")
 
     # Detect backend availability
@@ -113,9 +113,9 @@ def main(argv: List[str]) -> int:
             _let_go(held)
 
 
-STOP_FIRST = "Stop PegaProx first (sudo systemctl stop pegaprox), then run this again."
+STOP_FIRST = "Stop Portal Proxmox UI first (sudo systemctl stop pegaprox), then run this again."
 # MK Nov 2026 - there is no systemctl on Windows
-STOP_FIRST_WINDOWS = "Stop PegaProx first (its service, or the PegaProx process), then run this again."
+STOP_FIRST_WINDOWS = "Stop Portal Proxmox UI first (its service, or the Portal Proxmox UI process), then run this again."
 _WINDOWS = os.name == 'nt'
 # the lock file a running PegaProx holds in its config directory, ha.LOCK_FILE
 _RUNNING_LOCK = '.pegaprox.lock'
@@ -128,7 +128,7 @@ def _stop_first() -> str:
 
 
 def _hold_config_dir(folder: str):
-    """Take the lock a running PegaProx holds on `folder` for the rest of this run, so none
+    """Take the lock a running Portal Proxmox UI holds on `folder` for the rest of this run, so none
     starts on it meanwhile either. Returns the descriptor, or None where there is no such
     lock to take (no lock file yet, a filesystem without locks, neither fcntl nor msvcrt).
     Raises RuntimeError naming the process that holds it."""
@@ -150,7 +150,7 @@ def _hold_config_dir(folder: str):
             holder = ''
         os.close(fd)
         who = f" (process {holder})" if holder.isdigit() else ''
-        raise RuntimeError(f"PegaProx{who} is running on {folder}")
+        raise RuntimeError(f"Portal Proxmox UI{who} is running on {folder}")
     except OSError:
         os.close(fd)
         return None
@@ -186,7 +186,7 @@ def _hold_config_dir_msvcrt(folder: str):
             holder = ''
         os.close(fd)
         who = f" (process {holder})" if holder.isdigit() else ''
-        raise RuntimeError(f"PegaProx{who} is running on {folder}")
+        raise RuntimeError(f"Portal Proxmox UI{who} is running on {folder}")
     except OSError:
         os.close(fd)
         return None
@@ -268,7 +268,7 @@ def _migrate(args, db_path: str, dbcrypto) -> int:
     print(f"  2. Encrypt to new file     → {new_path}")
     print(f"  3. Verify table row counts match")
     print(f"  4. Atomic rename           → {db_path}")
-    print(f"  5. Keep the plain copy; PegaProx shreds it at its first start after the "
+    print(f"  5. Keep the plain copy; Portal Proxmox UI shreds it at its first start after the "
           f"retention window")
 
     if args.dry_run:
@@ -289,7 +289,7 @@ def _migrate(args, db_path: str, dbcrypto) -> int:
     try:
         stack.enter_context(dbcrypto._migration_lock(f"{db_path}.migration.lock", db_path, wait=False))
     except BlockingIOError:
-        print(f"\n[BLOCKED] a PegaProx start is encrypting {db_path} right now. Nothing was changed.")
+        print(f"\n[BLOCKED] a Portal Proxmox UI start is encrypting {db_path} right now. Nothing was changed.")
         return 7
     with stack:
         try:
@@ -350,7 +350,7 @@ def _convert(db_path: str, backup_path: str, new_path: str, mk, mark, dbcrypto) 
     print(f"  Backend:         {dbcrypto.BACKEND}")
     print(f"  Cipher:          AES-256-CBC + HMAC-SHA512 (SQLCipher 4)")
     print(f"\nNext steps:")
-    print(f"  • Start PegaProx again, it opens the encrypted DB with the master key.")
+    print(f"  • Start Portal Proxmox UI again, it opens the encrypted DB with the master key.")
     print(f"  • {dbcrypto.plain_copy_note(backup_path)}")
     return 0
 

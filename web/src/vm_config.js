@@ -2871,7 +2871,7 @@
                                                                     
                                                                     {/* Format hint */}
                                                                     <p className="text-[10px] text-gray-500">
-                                                                        {t('smbiosFormatHint') || 'Any text is allowed. Like the Proxmox VE GUI, PegaProx stores the values base64-encoded (base64=1).'}
+                                                                        {t('smbiosFormatHint') || 'Any text is allowed. Like the Proxmox VE GUI, Portal Proxmox UI stores the values base64-encoded (base64=1).'}
                                                                     </p>
                                                                     
                                                                     <div className="grid grid-cols-2 gap-3">
@@ -2998,7 +2998,7 @@
                                                                                 className="px-2 py-1 bg-proxmox-orange/20 border border-proxmox-orange/50 rounded text-xs text-proxmox-orange hover:bg-proxmox-orange/30"
                                                                                 title={t('applySmbiosFromClusterConfig') || 'Apply SMBIOS settings from cluster configuration'}
                                                                             >
-                                                                                🦄 PegaProx
+                                                                                🦄 Portal Proxmox UI
                                                                             </button>
                                                                             <button
                                                                                 onClick={() => applySmbiosPreset({ manufacturer: 'Microsoft', product: 'VirtualMachine', version: 'HyperV', serial: '0000000000000000', family: 'VirtualMachine' })}
@@ -5302,7 +5302,7 @@
                                                     {/* PegaProx Actions */}
                                                     {historySubTab === 'pegaprox' && (
                                                         <div className="space-y-2">
-                                                            <h4 className="text-sm font-medium text-gray-400 mb-2">PegaProx Actions for {isQemu ? 'VM' : 'CT'} {vm.vmid}</h4>
+                                                            <h4 className="text-sm font-medium text-gray-400 mb-2">Portal Proxmox UI Actions for {isQemu ? 'VM' : 'CT'} {vm.vmid}</h4>
                                                             {vmPegaproxActions && vmPegaproxActions.length > 0 ? (
                                                                 <div className="overflow-x-auto max-h-96 overflow-y-auto">
                                                                     <table className="w-full text-sm">
@@ -5337,7 +5337,7 @@
                                                             ) : (crFail.history || {}).audit != null && isCorpRedesigned ? null : (
                                                                 <div className="text-center py-8 text-gray-500">
                                                                     <Icons.List className="w-8 h-8 mx-auto mb-2 opacity-50" />
-                                                                    <p>No PegaProx actions found for this {isQemu ? 'VM' : 'Container'}</p>
+                                                                    <p>No Portal Proxmox UI actions found for this {isQemu ? 'VM' : 'Container'}</p>
                                                                 </div>
                                                             )}
                                                         </div>

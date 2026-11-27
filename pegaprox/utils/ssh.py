@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-PegaProx SSH Utilities - Layer 2
+Portal Proxmox UI SSH Utilities - Layer 2
 SSH connection management, rate limiting, and execution.
 """
 

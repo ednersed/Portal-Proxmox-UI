@@ -6,11 +6,11 @@
 // LW Nov 2026 - v4: every language but English left the page for /i18n/<lang>.json?v=<hash>.
 // The cache of a page that still carried them all goes, and a page never meets the language
 // files of another build: they are cached by their full URL, the newest one of each language.
-const CACHE_NAME = 'pegaprox-shell-v4';
+const CACHE_NAME = 'portal-shell-v1';
 const SHELL_ASSETS = [
   '/',
   '/manifest.webmanifest',
-  '/images/pegaprox.png',
+  '/images/portal-logo.png',
   '/favicon.ico',
 ];
 
@@ -78,10 +78,10 @@ self.addEventListener('push', (e) => {
       .then(({ items }) => {
         if (!items || !items.length) {
           // wake-up arrived but nothing in inbox (could be a test or already-cleared)
-          return self.registration.showNotification('PegaProx', {
+          return self.registration.showNotification('Portal Proxmox UI', {
             body: 'You have a new alert',
-            icon: '/images/pegaprox.png',
-            badge: '/images/pegaprox.png',
+            icon: '/images/portal-logo.png',
+            badge: '/images/portal-logo.png',
             tag: 'pegaprox-generic',
           });
         }
@@ -90,20 +90,20 @@ self.addEventListener('push', (e) => {
         const sev = (item.severity || 'info').toLowerCase();
         const opts = {
           body: item.body || '',
-          icon: '/images/pegaprox.png',
-          badge: '/images/pegaprox.png',
+          icon: '/images/portal-logo.png',
+          badge: '/images/portal-logo.png',
           tag: item.tag || `pegaprox-${item.id}`,
           renotify: true,
           requireInteraction: sev === 'critical',
           data: { url: item.url || '/', id: item.id },
         };
-        return self.registration.showNotification(item.title || 'PegaProx', opts);
+        return self.registration.showNotification(item.title || 'Portal Proxmox UI', opts);
       })
       .catch(err => {
         // network down or session expired — best-effort generic notification
-        return self.registration.showNotification('PegaProx', {
+        return self.registration.showNotification('Portal Proxmox UI', {
           body: 'New activity (open the app to view)',
-          icon: '/images/pegaprox.png',
+          icon: '/images/portal-logo.png',
           tag: 'pegaprox-fallback',
         });
       })

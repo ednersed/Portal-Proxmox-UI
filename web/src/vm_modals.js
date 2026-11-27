@@ -5386,7 +5386,7 @@
                                         <span className="font-mono">{log.to_node}</span>
                                     </div>
                                     <div className="mt-2 text-xs text-gray-500">
-                                        {new Date(log.timestamp).toLocaleString('de-DE')}
+                                        {new Date(log.timestamp).toLocaleString('ru-RU')}
                                     </div>
                                 </div>
                             </div>
@@ -5855,7 +5855,7 @@
                                                         className="px-2.5 py-1 border border-blue-500/40 hover:bg-blue-500/10 disabled:opacity-50 rounded-lg text-xs text-blue-300">
                                                         {t('mcevpnPrereqUseIps') || 'Use node IPs as peers'}
                                                     </button>
-                                                    <p className="text-xs text-gray-500 mt-1">{t('mcevpnPrereqMgmtHint') || 'These are the management IPs PegaProx reaches the nodes on. If your EVPN underlay runs on a separate network, enter those addresses instead.'}</p>
+                                                    <p className="text-xs text-gray-500 mt-1">{t('mcevpnPrereqMgmtHint') || 'These are the management IPs Portal Proxmox UI reaches the nodes on. If your EVPN underlay runs on a separate network, enter those addresses instead.'}</p>
                                                 </div>
                                             )}
                                             {!prereqData && !prereqLoading && (
