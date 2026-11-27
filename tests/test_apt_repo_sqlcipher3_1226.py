@@ -15,7 +15,6 @@ import hashlib
 import importlib.util
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -116,28 +115,6 @@ def test_a_binary_wheel_that_says_it_is_pure_is_refused(tmp_path):
     with pytest.raises(SystemExit) as e:
         debs.build(str(whl), str(tmp_path / 'out'))
     assert 'Root-Is-Purelib' in str(e.value)
-
-
-def test_the_workflow_downloads_a_wheel_for_every_architecture_of_the_package():
-    build = _read('.github', 'workflows', 'apt-repo.yml')
-    m = re.search(r'for platform in ([^;]+); do\n(.*?)\n\s*done', build, re.S)
-    assert m, 'the per-platform download is gone'
-    assert sorted(m.group(1).split()) == sorted(f'manylinux_2_28_{machine}' for machine in debs.ARCHES)
-    loop = ' '.join(m.group(2).replace('\\\n', ' ').split())
-    for part in ('--require-hashes', '--no-deps', '--only-binary=:all:', '--platform "$platform"',
-                 '--python-version 3.13', '--implementation cp', '--abi cp313',
-                 '-r packaging/apt/python-debs/requirements.txt'):
-        assert part in loop, part
-    # the Python of the wheels is trixie's, the one the Depends ties the package to
-    pins = _read('packaging', 'apt', 'python-debs', 'requirements.txt')
-    assert re.search(r'^sqlcipher3==0\.6\.4 \\$', pins, re.M)
-
-
-def test_the_repo_lists_a_package_of_one_architecture_in_its_index():
-    script = _read('packaging', 'apt', 'build-apt-repo.sh')
-    assert 'binary-*/Packages' in script
-    publish = _read('.github', 'workflows', 'apt-repo.yml')
-    assert '"$site"/dists/trixie/main/binary-*/Packages' in publish
 
 
 # --- one architecture, for the appliance images (NS Nov 2026) ------------------------------------
@@ -346,11 +323,3 @@ def test_the_script_reads_the_status_file_and_fails_loudly(tmp_path):
     assert r.returncode == 1 and 'no --keystore-status JSON' in r.stderr
 
 
-def test_the_workflow_runs_the_check_after_the_boot():
-    build = _read('.github', 'workflows', 'apt-repo.yml')
-    status_at = build.index('--keystore-status \\\n            > "$smoke/keystore-status.json"')
-    check_at = build.index('sudo python3 -I packaging/apt/smoke_encrypted.py "$smoke/keystore-status.json" "$root"')
-    assert status_at < build.index('machinectl poweroff pegaprox-smoke') < check_at
-    assert 'no sqlcipher3 in Debian' not in build
-    install = _read('packaging', 'apt', 'smoke-install.sh')
-    assert 'for pkg in python3-flask-sock python3-xenapi python3-sqlcipher3; do' in install

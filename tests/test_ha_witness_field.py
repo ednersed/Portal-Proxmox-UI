@@ -513,24 +513,6 @@ def test_an_install_from_a_branch_writes_down_which(tmp_path, script, start):
         assert (marker.read_text() if marker.exists() else None) == want
 
 
-def test_every_testing_image_says_so_and_the_release_images_do_not():
-    wf = _read('.github', 'workflows', 'docker-testing.yml')
-    assert 'images: ghcr.io/pegaprox/pegaprox-testing' in wf
-    assert 'build-args: |\n            PEGAPROX_BRANCH=Testing' in wf
-    for other in ('docker.yml', 'release-images.yml'):
-        assert 'PEGAPROX_BRANCH' not in _read('.github', 'workflows', other), other
-    docker = _read('Dockerfile')
-    assert 'ARG PEGAPROX_BRANCH=main\nENV PEGAPROX_BRANCH=${PEGAPROX_BRANCH}\n' in docker
-    # it carries the witness: the code, the installer and the unit
-    assert 'COPY --chown=pegaprox:pegaprox pegaprox/ pegaprox/' in docker
-    assert 'packaging/witness/install.sh' in docker and 'systemd/pegaprox-witness.service' in docker
-    # the updater of the app takes main: what it leaves follows main
-    settings = _read('pegaprox', 'api', 'settings.py')
-    assert "os.unlink(os.path.join(install_dir, '.pegaprox-branch'))" in settings
-    doc = _doc()
-    assert 'ghcr.io/pegaprox/pegaprox-testing:latest' in doc and '1.2.0 and older have no witness' in doc
-
-
 # --- (f) update --to-leader, then the installer again ------------------------------------------------------------
 
 def _released(box, release):

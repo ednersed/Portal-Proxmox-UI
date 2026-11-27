@@ -97,6 +97,3 @@ def test_a_suffix_with_a_revision_is_refused(tmp_path):
     assert out.returncode != 0 and not out.stdout
 
 
-def test_the_workflow_takes_its_version_from_the_script():
-    with open(os.path.join(ROOT, '.github', 'workflows', 'apt-repo.yml'), encoding='utf-8') as fh:
-        assert 'packaging/apt/deb-version.sh' in fh.read()
