@@ -626,7 +626,11 @@ def check_update_available_alert():
 
     Fires at most once per *new* version (dedup via server_settings.alert_last_notified_version).
     No-op when `alert_update_available` is False or there are no recipients.
+
+    Portal Proxmox UI: always a no-op. Upstream releases are not this fork's releases,
+    and the instance makes no calls to upstream servers.
     """
+    return
     global _last_update_check_at
     now = time.time()
     # don't hammer the mirror right on startup (server restarts shouldn't refire the poll)

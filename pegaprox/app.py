@@ -873,9 +873,7 @@ def create_app():
     # before any plugin is loaded: one that hooks into requests turns it off
     app.wsgi_app = _LeaseFastPath(app, app.wsgi_app, _default_max)
 
-    # Load enabled plugins
-    from pegaprox.api.plugins import load_enabled_plugins
-    load_enabled_plugins(app)
+    # Portal Proxmox UI: no plugins (pegaprox/api/removed.py)
 
     return app
 
@@ -1685,7 +1683,6 @@ def main(debug_mode=False):
     from pegaprox.background.password_expiry import start_password_expiry_thread
     from pegaprox.background.cross_cluster_lb import start_cross_cluster_lb_thread
     from pegaprox.background.cross_cluster_replication import start_cross_cluster_replication_thread
-    from pegaprox.background.syslog_server import start_syslog_server
     from pegaprox.api.schedules import start_scheduler as start_actions_scheduler
     from pegaprox.api.helpers import load_server_settings, acme_dns_config_from_settings
     from pegaprox.utils.rbac import get_pool_membership_cache
@@ -1975,24 +1972,9 @@ def main(debug_mode=False):
     start_reconnect_loop()
     print("Started PBS reconnect thread")
 
-    try:
-        start_syslog_server()
-        print("Started integrated syslog server")
-    except Exception as e:
-        logging.warning(f"Syslog server failed to start: {e}")
+    # Portal Proxmox UI: no syslog receiver (it took unauthenticated UDP/TCP on 1514)
 
-    # #625: not on a standby - the plans are the active's, and so is any run in flight.
-    # The reset of DR plans a crash left running or testing (#238) is start_heartbeat's
-    # recover_orphan_runs, which asks ha.is_active() right before it writes. A copy of
-    # it here wrote on the role read once above.
-    if not standby:
-        from pegaprox.background.site_recovery import start_heartbeat
-        start_heartbeat()
-        print("Started site recovery heartbeat monitor")
-
-        # Start plugin background tasks
-        from pegaprox.api.plugins import start_plugin_backgrounds
-        start_plugin_backgrounds()
+    # Portal Proxmox UI: no site recovery heartbeat and no plugin tasks (pegaprox/api/removed.py)
 
     # #625: pulls from the active on a standby, watches the peer on an active,
     # idles while unpaired

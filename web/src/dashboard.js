@@ -14696,19 +14696,7 @@
                 }
             }, [activeTab]);
 
-            // NS May 2026 (#381) — eager-load enabled plugins so the dynamic
-            // plugin frontend tabs can render on first paint, not only after
-            // the user clicks the Plugins management tab. Gated on plugins.view
-            // so non-admins still don't see the listing.
-            useEffect(() => {
-                if (!user?.permissions?.includes?.('plugins.view')) return;
-                (async () => {
-                    try {
-                        const res = await authFetch(`${API_URL}/plugins`);
-                        if (res && res.ok) setEnabledPlugins((await res.json()).filter(p => p.enabled && p.loaded));
-                    } catch (e) {}
-                })();
-            }, [user]);
+            // Portal Proxmox UI: no plugins, nothing to eager-load
 
             // LW: Feb 2026 - Proxmox Backup Server state
             const [pbsServers, setPbsServers] = useState([]);
@@ -19224,6 +19212,7 @@
             // VMware Server Functions
             // ============================================================
             const fetchVMwareServers = async () => {
+                return;  // Portal Proxmox UI: no VMware management
                 try {
                     const resp = await authFetch(`${API_URL}/vmware`);
                     if (resp && resp.ok) {
@@ -20051,32 +20040,7 @@
                 }
             };
             
-            // LW: Check for updates on login (admins only)
-            useEffect(() => {
-                if (!isAdmin) return;
-                
-                const checkForUpdate = async () => {
-                    try {
-                        const resp = await fetch(`${API_URL}/pegaprox/check-update`, {
-                            credentials: 'include',
-                            headers: getAuthHeaders()
-                        });
-                        if (resp.ok) {
-                            const data = await resp.json();
-                            if (data.update_available) {
-                                setPendingUpdate(data);
-                                setShowUpdateNotification(true);
-                            }
-                        }
-                    } catch (e) {
-                        console.log('Update check failed:', e);
-                    }
-                };
-                
-                // Delay check slightly to let UI settle
-                const timer = setTimeout(checkForUpdate, 2000);
-                return () => clearTimeout(timer);
-            }, [isAdmin]);
+            // Portal Proxmox UI: no upstream update check, updates come as a new image
 
             useEffect(() => {
                 // NS: seed from sidebar cache to avoid flash on cluster switch

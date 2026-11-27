@@ -15,7 +15,6 @@ def register_blueprints(app):
     from pegaprox.api.pbs import bp as pbs_bp
     from pegaprox.api.storage import bp as storage_bp
     from pegaprox.api.datacenter import bp as datacenter_bp
-    from pegaprox.api.vmware import bp as vmware_bp
     from pegaprox.api.schedules import bp as schedules_bp
     from pegaprox.api.reports import bp as reports_bp
     from pegaprox.api.settings import bp as settings_bp
@@ -26,34 +25,19 @@ def register_blueprints(app):
     from pegaprox.api.history import bp as history_bp
     from pegaprox.api.groups import bp as groups_bp
     from pegaprox.api.ceph import bp as ceph_bp
-    from pegaprox.api.xhm import bp as xhm_bp
-    from pegaprox.api.site_recovery import bp as site_recovery_bp
-    from pegaprox.api.plugins import bp as plugins_bp
     from pegaprox.api.webauthn import bp as webauthn_bp
     from pegaprox.api.metrics_exporter import bp as metrics_exporter_bp
-    from pegaprox.api.insights import bp as insights_bp
     from pegaprox.api.templates_lib import bp as templates_lib_bp
     from pegaprox.api.blueprints import bp as blueprints_bp
-    from pegaprox.api.oci_catalog import bp as oci_catalog_bp
-    from pegaprox.api.push import bp as push_bp, register_alert_handler
-    from pegaprox.api.costs import bp as costs_bp
-    from pegaprox.api.drift import bp as drift_bp, start_scanner as start_drift_scanner
     from pegaprox.api.audit_search import bp as audit_search_bp
     from pegaprox.api.siem import bp as siem_bp, start_worker as start_siem_worker
     from pegaprox.api.snapshots import bp as snapshots_bp, start_scheduler as start_snap_scheduler
     from pegaprox.api.topology import bp as topology_bp
-    from pegaprox.api.power import bp as power_bp
-    from pegaprox.api.dr_drill import bp as dr_drill_bp
     from pegaprox.api.multi_sdn import bp as multi_sdn_bp, start_scanner as start_multi_sdn_scanner
-    from pegaprox.api.auto_install import bp as auto_install_bp
     from pegaprox.api.ha import bp as ha_bp
-    from pegaprox.api.federation import bp as federation_bp
-    from pegaprox.api.federation_relay import bp as federation_relay_bp
     from pegaprox.api.banners import bp as banners_bp
-    from pegaprox.api.whatif import bp as whatif_bp
     from pegaprox.api.timeline import bp as timeline_bp
     from pegaprox.api.changes import bp as changes_bp
-    from pegaprox.api.qnetd import bp as qnetd_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(users_bp)
@@ -63,7 +47,6 @@ def register_blueprints(app):
     app.register_blueprint(pbs_bp)
     app.register_blueprint(storage_bp)
     app.register_blueprint(datacenter_bp)
-    app.register_blueprint(vmware_bp)
     app.register_blueprint(schedules_bp)
     app.register_blueprint(reports_bp)
     app.register_blueprint(settings_bp)
@@ -74,53 +57,29 @@ def register_blueprints(app):
     app.register_blueprint(history_bp)
     app.register_blueprint(groups_bp)
     app.register_blueprint(ceph_bp)
-    app.register_blueprint(xhm_bp)
-    app.register_blueprint(site_recovery_bp)
-    app.register_blueprint(plugins_bp)
     app.register_blueprint(webauthn_bp)
     app.register_blueprint(metrics_exporter_bp)
-    app.register_blueprint(insights_bp)
     app.register_blueprint(templates_lib_bp)
     app.register_blueprint(blueprints_bp)
-    app.register_blueprint(oci_catalog_bp)
-    app.register_blueprint(push_bp)
-    app.register_blueprint(costs_bp)
-    app.register_blueprint(drift_bp)
     app.register_blueprint(audit_search_bp)
     app.register_blueprint(siem_bp)
     app.register_blueprint(snapshots_bp)
     app.register_blueprint(topology_bp)
-    app.register_blueprint(power_bp)
-    app.register_blueprint(dr_drill_bp)
     app.register_blueprint(multi_sdn_bp)
-    app.register_blueprint(auto_install_bp)
     app.register_blueprint(ha_bp)
-    app.register_blueprint(federation_bp)
-    app.register_blueprint(federation_relay_bp)
     app.register_blueprint(banners_bp)
-    app.register_blueprint(whatif_bp)
     app.register_blueprint(timeline_bp)
     app.register_blueprint(changes_bp)
-    app.register_blueprint(qnetd_bp)
 
     # Initialize WebSocket support for realtime blueprint
     from pegaprox.api.realtime import sock
     sock.init_app(app)
 
-    # MK May 2026 — wire push handler into the alerts pipeline
-    try:
-        register_alert_handler()
-    except Exception:
-        pass
+    # Portal Proxmox UI: single routes of kept modules that are cut out (see removed.py).
+    # Dropped modules are simply not registered above.
+    from pegaprox.api import removed
+    removed.apply(app)
 
-    # NS May 2026 — drift scanner thread (6h cadence; harmless if mgrs not yet up)
-    try:
-        start_drift_scanner()
-    except Exception as e:
-        logging.warning(f"drift scanner start failed: {e}")
-
-    # MK Jul 2026 — #612 Phase 2: cross-cluster EVPN drift scanner (6h cadence,
-    # detect-only unless multi_sdn_drift_reconcile is opted in)
     try:
         start_multi_sdn_scanner()
     except Exception as e:
@@ -137,15 +96,3 @@ def register_blueprints(app):
         start_snap_scheduler()
     except Exception as e:
         logging.warning(f"snapshot scheduler start failed: {e}")
-
-    # MK Nov 2026 - the federation's sync and lease workers, only when the federation is
-    # switched on (off by default). A switch later on starts them without a restart
-    try:
-        from pegaprox.core import federation as _fed_core
-        # an inherited identity whose drop failed earlier goes first; until it is gone the
-        # federation stays off here
-        _fed_core.retry_forget()
-        if _fed_core.enabled():
-            _fed_core.start_workers()
-    except Exception as e:
-        logging.warning(f"federation worker start failed: {e}")

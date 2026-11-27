@@ -2946,15 +2946,6 @@
                 }
             }, [isOpen]);
             
-            // NS: Listen for navigate-to-updates event from update notification modal
-            useEffect(() => {
-                const handleNavigateUpdates = () => {
-                    setActiveTab('updates');
-                    checkForUpdates();
-                };
-                window.addEventListener('pegaprox-navigate-updates', handleNavigateUpdates);
-                return () => window.removeEventListener('pegaprox-navigate-updates', handleNavigateUpdates);
-            }, []);
 
             // the standby banner opens us on the HA tab
             useEffect(() => {
@@ -4817,30 +4808,6 @@
                                 <span>{t('pgHaTab')}</span>
                             </button>
                             )}
-                            {isAdmin && fedManage && (
-                            <button
-                                onClick={() => setActiveTab('federation')}
-                                className={`flex items-center gap-2 ${isCorporate ? 'px-3 py-1.5 text-[13px]' : 'px-4 py-2.5 text-sm'} font-medium transition-colors whitespace-nowrap ${
-                                    activeTab === 'federation'
-                                        ? (isCorporate ? 'text-white border-b-2 border-[#49afd9] font-medium' : 'text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
-                                        : 'text-gray-400 hover:text-white hover:bg-proxmox-dark/30'
-                                }`}
-                            >
-                                <Icons.Globe className="w-4 h-4" />
-                                <span>{t('fedTab')}</span>
-                            </button>
-                            )}
-                            <button
-                                onClick={() => setActiveTab('syslog')}
-                                className={`flex items-center gap-2 ${isCorporate ? 'px-3 py-1.5 text-[13px]' : 'px-4 py-2.5 text-sm'} font-medium transition-colors whitespace-nowrap ${
-                                    activeTab === 'syslog'
-                                        ? (isCorporate ? 'text-white border-b-2 border-[#49afd9] font-medium' : 'text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
-                                        : 'text-gray-400 hover:text-white hover:bg-proxmox-dark/30'
-                                }`}
-                            >
-                                <Icons.FileText className="w-4 h-4" />
-                                <span>{t('syslogServer') || 'Syslog Server'}</span>
-                            </button>
                             <button
                                 onClick={() => setActiveTab('audit')}
                                 className={`flex items-center gap-2 ${isCorporate ? 'px-3 py-1.5 text-[13px]' : 'px-4 py-2.5 text-sm'} font-medium transition-colors whitespace-nowrap ${
@@ -4865,20 +4832,6 @@
                                 <span>SIEM</span>
                             </button>
                             <button
-                                onClick={() => { setActiveTab('updates'); checkForUpdates(); }}
-                                className={`flex items-center gap-2 ${isCorporate ? 'px-3 py-1.5 text-[13px]' : 'px-4 py-2.5 text-sm'} font-medium transition-colors whitespace-nowrap ${
-                                    activeTab === 'updates'
-                                        ? (isCorporate ? 'text-white border-b-2 border-[#49afd9] font-medium' : 'text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
-                                        : 'text-gray-400 hover:text-white hover:bg-proxmox-dark/30'
-                                }`}
-                            >
-                                <Icons.Download className="w-4 h-4" />
-                                <span>Updates</span>
-                                {updateInfo?.update_available && (
-                                    <span className="px-1.5 py-0.5 text-xs bg-green-500 text-white rounded-full">NEW</span>
-                                )}
-                            </button>
-                            <button
                                 onClick={() => setActiveTab('about')}
                                 className={`flex items-center gap-2 ${isCorporate ? 'px-3 py-1.5 text-[13px]' : 'px-4 py-2.5 text-sm'} font-medium transition-colors whitespace-nowrap ${
                                     activeTab === 'about'
@@ -4888,17 +4841,6 @@
                             >
                                 <Icons.Info className="w-4 h-4" />
                                 <span>{t('about') || 'About'}</span>
-                            </button>
-                            <button
-                                onClick={() => setActiveTab('support')}
-                                className={`flex items-center gap-2 ${isCorporate ? 'px-3 py-1.5 text-[13px]' : 'px-4 py-2.5 text-sm'} font-medium transition-colors whitespace-nowrap ${
-                                    activeTab === 'support'
-                                        ? (isCorporate ? 'text-white border-b-2 border-[#49afd9] font-medium' : 'text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
-                                        : 'text-gray-400 hover:text-white hover:bg-proxmox-dark/30'
-                                }`}
-                            >
-                                <Icons.LifeBuoy className="w-4 h-4" />
-                                <span>{t('support') || 'Support'}</span>
                             </button>
                         </div>
                         
