@@ -17,8 +17,8 @@ from unittest.mock import MagicMock
 import pytest
 
 import pegaprox.utils.rbac as rbac
-from test_lxc_features_passthrough import (FakePVE, _manager, CID, CT, VM, MAPPINGS,
-                                           MINTED, ROOT_PW, TOKEN_ONLY)
+from pve_root_fake import (FakePVE, _manager, CID, CT, VM, MAPPINGS,
+                           MINTED, ROOT_PW, TOKEN_ONLY)
 
 ROOT_SESSIONS = {'minted': MINTED, 'root_pw': ROOT_PW}
 
