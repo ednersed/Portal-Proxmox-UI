@@ -65,3 +65,12 @@ bash web/Dev/build.sh        # пишет web/index.html и web/i18n/ru.json, и
 ```
 
 CI проверяет, что `web/index.html` и `web/i18n/` совпадают с результатом сборки из `web/src`.
+
+Проверки уязвимостей:
+
+- `pip-audit` проверяет Python-пакеты свежей установки на каждом PR и push (job `pip-audit` в `test.yml`).
+- Trivy сканирует собранный образ до публикации (`docker.yml`). HIGH и CRITICAL уязвимость, для которой есть исправление, валит сборку, и образ не публикуется.
+- Раз в неделю `security.yml` повторяет обе проверки для `main` и опубликованных образов `edge` и `latest`.
+- Dependabot раз в неделю открывает PR с обновлениями pip-зависимостей, actions и базового образа (`.github/dependabot.yml`).
+
+Trivy ставится бинарником из релиза с проверкой sha256, без стороннего action. Чтобы обновить, поменяйте `TRIVY_VERSION` и `TRIVY_SHA256` в `docker.yml` и `security.yml` (строка `Linux-64bit.tar.gz` из `trivy_<версия>_checksums.txt` нового релиза).

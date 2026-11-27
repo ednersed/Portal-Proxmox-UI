@@ -31,6 +31,22 @@ jobs:
         timeout-minutes: 120
         run: .venv/bin/python -m pytest tests/ -q -n auto --timeout 600
 
+  pip-audit:
+    # Known vulnerabilities in the Python packages the app installs (PyPI advisory DB / OSV).
+    # requirements.txt holds floors, so this audits what a fresh install gets today.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Install dependencies and pip-audit
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install -r requirements.txt pip-audit==2.10.1
+      - name: Audit the installed packages
+        run: .venv/bin/pip-audit --local --progress-spinner off --desc on
+
   frontend-build:
     # web/index.html and web/i18n/*.json are committed build output of
     # web/src/*.js. This job fails if someone edits the sources and forgets
