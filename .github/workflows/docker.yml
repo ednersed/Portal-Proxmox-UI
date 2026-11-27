@@ -58,18 +58,65 @@ jobs:
             type=raw,value=edge,enable={{is_default_branch}}
             type=sha,prefix=sha-,format=short
 
-      - name: Build and push
-        id: build
+      - name: Build
+        # into the runner's Docker first, so the scan below sees the image before anything is pushed
         uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5.4.0
         with:
           context: .
           platforms: linux/amd64
-          push: ${{ github.event_name != 'pull_request' }}
+          load: true
+          push: false
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           # Release builds skip the cache so `apt-get upgrade` in the
           # Dockerfile really pulls current Debian security fixes.
           no-cache: ${{ startsWith(github.ref, 'refs/tags/v') }}
+
+      - name: Install Trivy
+        # The binary from an immutable release, checked against a hash written here: no third-party
+        # action, so a moved tag cannot change what runs (trivy-action tags were hijacked in
+        # March 2026, CVE-2026-33634). To update: take the Linux-64bit line of the new
+        # release's trivy_<version>_checksums.txt.
+        env:
+          TRIVY_VERSION: 0.76.1
+          TRIVY_SHA256: c7cbe3137fb8a48a17574bede3dd6beb16742d1e9772929940fc90082c39d9c0
+        run: |
+          curl -sSfL -o /tmp/trivy.tgz \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  /tmp/trivy.tgz" | sha256sum -c -
+          tar -xzf /tmp/trivy.tgz -C /tmp trivy
+          /tmp/trivy --version
+
+      - name: Scan the image
+        # Fails on a HIGH or CRITICAL vulnerability that has a fix: OS packages of the base
+        # image and the Python packages installed into it. Unfixed ones are listed, not fatal.
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          IMAGE=$(printf '%s\n' "$TAGS" | head -n1)
+          /tmp/trivy image --scanners vuln --no-progress "$IMAGE"
+          /tmp/trivy image --scanners vuln --no-progress --skip-db-update --quiet \
+            --severity HIGH,CRITICAL --ignore-unfixed --format json -o /tmp/trivy-gate.json "$IMAGE"
+          # one line per finding that fails the build: package, installed -> fixed, id, where
+          jq -r '.Results[]? | .Vulnerabilities[]? |
+            "\(.PkgName) \(.InstalledVersion) -> \(.FixedVersion)  \(.VulnerabilityID) \(.Severity)  \(.PkgPath // "-")"' \
+            /tmp/trivy-gate.json | sort -u | tee /tmp/trivy-gate.txt
+          if [ -s /tmp/trivy-gate.txt ]; then
+            echo "::error::fixable HIGH/CRITICAL vulnerabilities in the image, see the list above"
+            exit 1
+          fi
+
+      - name: Push
+        if: github.event_name != 'pull_request'
+        id: build
+        # the same build again: every layer comes from the cache of the step above
+        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
 
       - name: Digest
         if: github.event_name != 'pull_request'

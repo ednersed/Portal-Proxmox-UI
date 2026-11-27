@@ -1,0 +1,17 @@
+# Portal Proxmox UI: weekly update PRs for what CI and the image are built from.
+# Security updates (Dependabot alerts) come on top of these, as soon as an advisory lands.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
