@@ -41,9 +41,14 @@ WORKDIR /app
 # MK Sep 2026 — upgrade pip before the install. The base image pins whatever pip shipped
 # with that python:3.12-slim build, and `apt-get upgrade` above can't touch it (it isn't a
 # dpkg package), so a pip advisory sat in the published image until the base digest moved.
+# Portal Proxmox UI: pip leaves the image once the packages are in. Nothing runs it at
+# runtime (the self-updater that did is cut out of this fork), and it vendors its own copies
+# of requests, urllib3, certifi and setuptools' pkg_resources, which the image scanner
+# (docker.yml) then reports as packages of the image.
 COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir -r requirements.txt
+    && pip install --no-cache-dir -r requirements.txt \
+    && pip uninstall -y pip
 
 # Copy application
 COPY --chown=pegaprox:pegaprox pegaprox_multi_cluster.py .
