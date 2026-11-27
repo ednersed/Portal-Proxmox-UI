@@ -104,9 +104,3 @@ def test_a_legitimate_delete_still_reaches_the_api(mgr):
     assert url.endswith('/qemu/100/snapshot/pre-upgrade')
 
 
-def test_the_portal_and_the_dashboard_share_one_rule():
-    """The portal's private copy was the reason the dashboard twin stayed open."""
-    from plugins.client_portal import _valid_snapshot_name
-
-    assert _valid_snapshot_name('../../800') is False
-    assert _valid_snapshot_name('daily') is True

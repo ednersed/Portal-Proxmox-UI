@@ -1948,3 +1948,78 @@ def _forget_old_reports():
         if len(_reports) <= _REPORT_MAX and total <= _REPORT_ROWS:
             break
         total -= _reports.pop(k)[4]
+
+
+# Portal Proxmox UI: moved here from the auto-install module (deleted with that feature);
+# the HA pairing and the updater gate still use them.
+
+_HOST_RE = re.compile(r'^(?:[A-Za-z0-9](?:[A-Za-z0-9.\-]{0,251}[A-Za-z0-9])?|\[[0-9A-Fa-f:.]{2,45}\])(?::\d{1,5})?$')
+
+
+def sees_every_cluster(user):
+    """Whether `user` is limited to no tenant or cluster list (get_user_clusters is None)."""
+    from pegaprox.utils.rbac import get_user_clusters
+    return get_user_clusters(user, include_pools=False) is None
+
+
+def own_cert_fingerprint():
+    """SHA-256 fingerprint of config/ssl/cert.pem in the colon-separated upper-hex
+    form Proxmox prints, or ''."""
+    from pegaprox.constants import SSL_CERT_FILE
+    try:
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes
+        with open(SSL_CERT_FILE, 'rb') as fh:
+            cert = x509.load_pem_x509_certificate(fh.read())
+        return ':'.join(f'{b:02X}' for b in cert.fingerprint(hashes.SHA256()))
+    except Exception as e:
+        logging.debug(f"[cert] could not fingerprint {SSL_CERT_FILE}: {e}")
+        return ''
+
+
+def self_signed_fingerprint():
+    """Our fingerprint if the certificate is self-signed, else ''. Only a self-signed
+    certificate needs pinning by a peer."""
+    from pegaprox.constants import SSL_DIR
+    try:
+        from pegaprox.core.acme import get_cert_info
+        info = get_cert_info(SSL_DIR) or {}
+    except Exception:
+        info = {}
+    return own_cert_fingerprint() if info.get('is_self_signed') else ''
+
+
+def public_base():
+    """(scheme, host, direct) for the address this instance is reached on, as the
+    request names it. Forwarded headers count only from a trusted proxy; a configured
+    domain wins. host is '' when nothing usable came in. direct is False when a proxy
+    sits in front, in which case the certificate on the wire is not ours."""
+    from flask import request
+    from pegaprox.utils.audit import _is_trusted_proxy
+    settings = load_server_settings() or {}
+    behind = effective_reverse_proxy(settings)
+    trusted = bool(request.remote_addr and _is_trusted_proxy(request.remote_addr))
+
+    scheme = request.scheme
+    host = request.host or ''
+    forwarded = False
+    if trusted:
+        fwd_host = (request.headers.get('X-Forwarded-Host') or '').split(',')[0].strip()
+        fwd_proto = (request.headers.get('X-Forwarded-Proto') or '').split(',')[0].strip().lower()
+        if fwd_host:
+            host, forwarded = fwd_host, True
+        if fwd_proto in ('http', 'https'):
+            scheme, forwarded = fwd_proto, True
+
+    domain = (settings.get('domain') or '').strip()
+    if domain:
+        if behind or forwarded:
+            host = domain
+        else:
+            port = host.rsplit(':', 1)[1] if ':' in host and not host.endswith(']') else ''
+            host = f'{domain}:{port}' if port else domain
+
+    if not _HOST_RE.match(host):
+        logging.warning(f"[public-base] refusing to build a URL from host {host!r}")
+        return '', '', False
+    return scheme, host, not (behind or forwarded)

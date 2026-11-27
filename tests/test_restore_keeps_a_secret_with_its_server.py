@@ -28,6 +28,19 @@ SEALED = BOUND + ('acme_dns_cloudflare_token',)
 VAPID = 'webpush_vapid_keypair'
 
 
+
+def _store_legacy_vapid():
+    """The push keypair a PegaProx install left in its settings (push is not in this fork):
+    the private half sealed with the field key, as upstream stored it."""
+    import json
+    from pegaprox.core.db import get_db
+    db = get_db()
+    db.conn.execute('INSERT OR REPLACE INTO server_settings (key, value) VALUES (?, ?)',
+                    ('webpush_vapid_keypair', json.dumps({
+                        'private_pem': db._encrypt('-----BEGIN PRIVATE KEY-----\nlegacy\n-----END PRIVATE KEY-----\n'),
+                        'public_b64': 'BLegacyPublicKeyOfAnUpgradedInstall'})))
+    db.conn.commit()
+
 @pytest.fixture
 def live(api, seed):
     """An instance with every secret of the server settings set, as the save routes seal them."""
@@ -49,8 +62,7 @@ def live(api, seed):
              acme_dns_rfc2136_secret=db._encrypt('tsig-secret'),
              acme_dns_cloudflare_token=db._encrypt('cf-token'))
     save_server_settings(s)
-    from pegaprox.api import push
-    push._load_vapid()
+    _store_legacy_vapid()
     return admin
 
 

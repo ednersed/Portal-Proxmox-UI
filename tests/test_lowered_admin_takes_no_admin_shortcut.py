@@ -8,8 +8,8 @@ through: caller_is_scoped, user_can_access_vm, user_has_any_pool_access, get_use
 user_can_access_vmware_vm, the PBS gates, every roles=[ROLE_ADMIN] route (the scheduled
 tasks, which run start/stop/backup against any cluster's guests, among them) and the
 "global admin" checks of the user, tenant and role routes, which read
-request.session['role']. The notifications and status page plugins kept their own copy of
-the stored-role check, and creating or deleting a tenant asked no tenant question at all.
+request.session['role'], and creating or deleting a tenant asked no tenant question at
+all.
 
 The ordinary admin, an override that restates admin, and an API token scoped below its
 admin owner keep what they had - the token gets a little more: it used to count as
@@ -332,22 +332,3 @@ def test_an_admin_still_creates_and_deletes_tenants(api, db, seed, tenants):
     assert r.status_code == 200, r.get_data(as_text=True)
     assert c.delete('/api/tenants/initech').status_code == 200
     assert 'initech' not in rbac.load_tenants()
-
-
-# --- the plugins' own admin checks ---------------------------------------------------------
-
-def _plugin(monkeypatch, name):
-    """Load a bundled plugin and register its config route, without what its register()
-    also does (alert handlers, the public status route)."""
-    import importlib.util
-    import pathlib
-    import pegaprox.api.plugins as plugins_api
-    src = pathlib.Path(__file__).resolve().parent.parent / 'plugins' / name / '__init__.py'
-    spec = importlib.util.spec_from_file_location(f'_pp_test_plugin_{name}', src)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    monkeypatch.setitem(plugins_api._loaded_plugins, name, mod)
-    monkeypatch.setitem(plugins_api._plugin_routes, name, {'config': mod._get_config})
-    return f'/api/plugins/{name}/api/config'
-
-

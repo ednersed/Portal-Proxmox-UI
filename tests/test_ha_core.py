@@ -12,7 +12,6 @@ import gzip
 import json
 import os
 import re
-import shutil
 import stat
 import time
 import types
@@ -51,7 +50,6 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(ha, 'AES_KEY_FILE', str(tmp_path / 'aes256.key'))
     monkeypatch.setattr(ha, 'KNOWN_HOSTS_FILE', str(tmp_path / 'known_hosts'))
     monkeypatch.setattr(ha, 'BRANDING_DIR', str(tmp_path / 'branding'))
-    monkeypatch.setattr(ha, 'PLUGINS_DIR', str(tmp_path / 'plugins'))
     # every test starts like a fresh process
     monkeypatch.setattr(ha, '_etag_checked', False)
     restarts = []
@@ -1439,84 +1437,6 @@ def test_a_node_password_travels_like_the_cluster_password(env, db, seed, monkey
     assert db.node_credential_secrets('c1') == {'pve2': 'pve2-own-root', 'pve3': 'pve3-legacy'}
 
 
-# --- plugin configuration --------------------------------------------------------
-
-def _plugin(name, text=None, mode=None):
-    folder = os.path.join(ha.PLUGINS_DIR, name)
-    os.makedirs(folder, exist_ok=True)
-    if text is not None:
-        path = os.path.join(folder, 'config.json')
-        with open(path, 'w', encoding='utf-8') as fh:
-            fh.write(text)
-        if mode is not None:
-            os.chmod(path, mode)
-    return folder
-
-
-def test_plugin_configuration_travels_into_the_plugins_this_instance_has(env, db, seed):
-    """(#625 review) status_page, client_portal and notifications keep their settings
-    in plugins/<id>/config.json. A promoted standby served its own status key,
-    portal policy and alert targets."""
-    _be_active()
-    _plugin('status_page', '{"auth_key": "active-key"}')
-    _plugin('client_portal', '{"allowed_actions": ["vm.view"]}')
-    _plugin('notifications', '{"ntfy_topic": "active-ops"}')
-    _plugin('Bad.Id', '{"x": 1}')
-    _plugin('broken', '{not json')
-    _plugin('huge', json.dumps({'x': 'y' * (300 * 1024)}))
-    _plugin('noconfig')
-    os.symlink(os.path.join(ha.PLUGINS_DIR, 'status_page', 'config.json'),
-               os.path.join(_plugin('linked'), 'config.json'))
-    etag = ha.snapshot_etag()
-    snap = _wire(ha.build_snapshot())
-
-    assert snap['etag'] == etag
-    assert set(snap['files']['plugin_config']) == {'status_page', 'client_portal', 'notifications'}
-
-    # the standby: an older status page config with a mode of its own, no client
-    # portal config yet, and no notifications plugin at all
-    _plugin('status_page', '{"auth_key": ""}', mode=0o640)
-    os.unlink(os.path.join(ha.PLUGINS_DIR, 'client_portal', 'config.json'))
-    shutil.rmtree(os.path.join(ha.PLUGINS_DIR, 'notifications'))
-    _be_standby()
-    ha.apply_snapshot(snap)
-
-    sp = os.path.join(ha.PLUGINS_DIR, 'status_page', 'config.json')
-    assert json.loads(_file_bytes(sp)) == {'auth_key': 'active-key'}
-    assert stat.S_IMODE(os.stat(sp).st_mode) == 0o640
-    cp = os.path.join(ha.PLUGINS_DIR, 'client_portal', 'config.json')
-    assert json.loads(_file_bytes(cp)) == {'allowed_actions': ['vm.view']}
-    assert stat.S_IMODE(os.stat(cp).st_mode) == 0o600
-    assert not os.path.exists(os.path.join(ha.PLUGINS_DIR, 'notifications'))
-    assert not [f for f in os.listdir(os.path.join(ha.PLUGINS_DIR, 'status_page')) if f.endswith('-tmp')]
-
-    # and a change of a plugin config is a change of the snapshot
-    _plugin('client_portal', '{"allowed_actions": []}')
-    assert ha.snapshot_etag() != etag
-
-
-def test_a_snapshot_writes_nothing_but_a_plugins_own_config(env, db, seed):
-    _be_active()
-    snap = _wire(ha.build_snapshot())
-    outside = os.path.join(env.tmp, 'outside.json')
-    with open(outside, 'w', encoding='utf-8') as fh:
-        fh.write('{"keep": true}')
-    os.symlink(outside, os.path.join(_plugin('linked'), 'config.json'))
-    _plugin('portal', '{"a": 1}')
-    snap['files']['plugin_config'] = {
-        '../outside': '{"x": 1}', 'linked': '{"x": 1}', 'portal': '{not json',
-        'Portal': '{"x": 1}', 'missing': '{"x": 1}', 'numbers': 5,
-    }
-    _be_standby()
-
-    ha.apply_snapshot(snap)
-
-    assert json.loads(_file_bytes(outside)) == {'keep': True}
-    assert os.path.islink(os.path.join(ha.PLUGINS_DIR, 'linked', 'config.json'))
-    assert json.loads(_file_bytes(os.path.join(ha.PLUGINS_DIR, 'portal', 'config.json'))) == {'a': 1}
-    assert sorted(os.listdir(ha.PLUGINS_DIR)) == ['linked', 'portal']
-
-
 # --- sessions after an apply -----------------------------------------------------
 
 def test_an_apply_ends_the_sessions_of_users_whose_sign_in_changed(env, db, seed, monkeypatch):
@@ -1665,7 +1585,7 @@ _DYNAMIC = re.compile(
 
 def _created_tables():
     found, dynamic = {}, []
-    for top in ('pegaprox', 'plugins'):
+    for top in ('pegaprox',):
         for dirpath, dirnames, filenames in os.walk(os.path.join(ROOT, top)):
             dirnames[:] = [d for d in dirnames if d != '__pycache__']
             for fn in filenames:

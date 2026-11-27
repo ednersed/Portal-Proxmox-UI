@@ -22,7 +22,7 @@ it. So this file reads the source and fails when one does not:
 A new exit, a new background start or a step that lost its confirm fails here with what
 to do. The inventory with the reasoning is in the S4 report (s4_inventory.md).
 
-What the scan sees: pegaprox/, plugins/ and whatever else the root of the checkout lets
+What the scan sees: pegaprox/ and whatever else the root of the checkout lets
 the code import (a module or a package next to pegaprox/), the calls of a function
 including those in its lambdas, an import under another name, a name assigned an exit (`send = requests.post`), getattr() with the
 name spelled out, and requests, urllib, urllib3, http.client, websocket, paramiko,
@@ -177,13 +177,13 @@ def _kind(call, aliases=None):
 
 
 def _files():
-    """pegaprox/ and plugins/, and whatever else the root of the checkout lets the code
+    """pegaprox/, and whatever else the root of the checkout lets the code
     import: a module next to pegaprox/ is a way out as much as one inside it, so is a
     package of its own. Not the tests, and not a virtualenv or a package build in the
     checkout (no __init__.py at their top). Not a dot file either: the SSH websocket server
     (pegaprox/api/.ssh_ws_server.py) is written out by a running instance and git ignores it,
     so a checkout an instance runs from would count calls the repository does not have."""
-    out, tops = [], ['pegaprox', 'plugins']
+    out, tops = [], ['pegaprox']
     for name in sorted(os.listdir(ROOT)):
         path = os.path.join(ROOT, name)
         if name.startswith('.') or name == 'tests':
@@ -436,7 +436,6 @@ EXITS = {
     # systemctl for the update, the rollback and the restart button
     ('pegaprox/api/settings.py', '_restart_through_systemd', 'subprocess'): (3, 'local'),
     ('pegaprox/api/settings.py', 'generate_support_bundle', 'subprocess'): (1, 'local'),
-    ('plugins/client_portal/__init__.py', '_vm_snapshots', 'subprocess'): (1, 'local'),
     ('pegaprox/core/manager.py', 'PegaProxManager._get_pegaprox_server_ip', 'socket'): (1, 'local'),
     ('pegaprox/app.py', '_create_listener', 'socket'): (1, 'local'),
     ('pegaprox/app.py', '_start_http_redirect', 'socket'): (1, 'local'),
@@ -453,7 +452,6 @@ EXITS = {
     ('pegaprox/background/site_recovery.py', '_fire_webhook', 'http-direct'): (1, 'external'),
     ('pegaprox/utils/webhooks.py', '_post_ntfy', 'http-direct'): (1, 'external'),
     ('pegaprox/utils/webhooks.py', 'send_to_channel', 'http-direct'): (1, 'external'),
-    ('plugins/notifications/__init__.py', '_send_ntfy', 'http-direct'): (1, 'external'),
     ('pegaprox/utils/oidc.py', 'get_oidc_endpoints', 'http-direct'): (1, 'external'),
     ('pegaprox/utils/oidc.py', 'oidc_exchange_code', 'http-direct'): (1, 'external'),
     ('pegaprox/utils/oidc.py', 'oidc_get_user_info', 'http-direct'): (2, 'external'),
@@ -463,7 +461,6 @@ EXITS = {
     ('pegaprox/core/acme.py', '_acme_request', 'http-session'): (1, 'external'),
     ('pegaprox/core/acme.py', '_cloudflare_api', 'http-direct'): (1, 'external'),
     ('pegaprox/api/siem.py', '_http_post', 'http-urllib'): (1, 'external'),
-    ('pegaprox/api/push.py', '_send_one', 'http-urllib'): (1, 'external'),
     ('pegaprox/app.py', 'download_static_files', 'http-urllib'): (2, 'external'),  # Portal Proxmox UI: no CDN pull
     ('pegaprox/utils/email.py', 'send_email', 'smtp'): (2, 'external'),
     ('pegaprox/api/siem.py', '_send_syslog', 'socket'): (2, 'external'),
@@ -535,9 +532,10 @@ def test_the_inventory_counts_what_the_report_says():
     # them guarded at the exit and 87 execs on a client from a guarded factory. No route
     # relies on the write gate alone any more
     # Portal Proxmox UI: less the sponsor image of the About tab and one CDN pull of
-    # download_static_files, both gone from this fork
-    assert sum(n for n, _v in EXITS.values()) == 259 and len(EXITS) == 157
-    assert len({(f, q) for f, q, _k in EXITS}) == 142
+    # download_static_files, both gone from this fork, and the web push sender and the
+    # two calls of the bundled plugins (client portal snapshots, ntfy), removed with them
+    assert sum(n for n, _v in EXITS.values()) == 256 and len(EXITS) == 154
+    assert len({(f, q) for f, q, _k in EXITS}) == 139
     assert by['guard'] == 45 and by['client'] == 87
 
 

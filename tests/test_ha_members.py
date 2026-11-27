@@ -185,10 +185,6 @@ def group(api, tmp_path, monkeypatch):
     monkeypatch.setattr(ha, '_install_field_key', g.installed.append)
     monkeypatch.setattr(ha, '_peer_call', g.call)
     monkeypatch.setattr(ha, '_fan_out', _one_after_the_other)
-    # The instances here share one process, so a standby that loads or unloads plugins
-    # after a sync would do it for all of them; the test of that turns it back on.
-    g.follow_plugin_state = ha._follow_plugin_state
-    monkeypatch.setattr(ha, '_follow_plugin_state', lambda: None)
     _fresh_windows(ha_api)
     # the replay cache lives as long as the process; each test starts it over
     ha.forget_seen_nonces()
@@ -831,7 +827,7 @@ def test_the_checkouts_certificate_is_no_pin_in_a_test(group, seed, tmp_path, mo
     from cryptography.x509.oid import NameOID
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import ec
-    import pegaprox.api.auto_install as ai
+    import pegaprox.constants as ai
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, 'checkout')])
     now = datetime.datetime.now(datetime.timezone.utc)

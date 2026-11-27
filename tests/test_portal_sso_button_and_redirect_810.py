@@ -13,18 +13,16 @@
     was written; the server holds portal_only itself now, see
     test_portal_only_is_enforced_on_the_server.py.
 
-The runtime parts drive web/index.html and portal.html in headless Chromium against
-the real app (test_forced_2fa_ui._RealBackend). Each carries its counter-check.
+Portal Proxmox UI ships no Client Portal (plugins removed): what stays here is the
+server side and the main page's own branch for such an account.
 
 MK Oct 2026
 """
 import os
-import re
 
 import pytest
 
-from test_ha_ui import BASE, ROOT, browser  # noqa: F401  (browser is a fixture)
-from test_forced_2fa_ui import _RealBackend
+from test_ha_ui import ROOT
 
 PASSWORD = 'C0rrect!horse9'
 BUTTON = 'Sign in with Contoso'
@@ -42,18 +40,12 @@ CHECK_200_KEYS = {'authenticated', 'session_id', 'user', 'password_expiry', 'req
 CHECK_200_USER_KEYS = {'username', 'role', 'display_name', 'email', 'avatar_url', 'auth_source',
                        'tenant_id', 'permissions', 'theme', 'language', 'ui_layout',
                        'taskbar_auto_expand', 'sidebar_show_vmid', 'totp_enabled',
-                       'layout_chosen', 'portal_only', 'autoinstall_access'}
+                       'layout_chosen', 'portal_only'}
 
 
 def _src(*parts):
     with open(os.path.join(ROOT, *parts), encoding='utf-8') as fh:
         return fh.read()
-
-
-def _function(src, name):
-    m = re.search(r'async function ' + name + r'\(\)\{.*?\n\}\n', src, re.S)
-    assert m, name
-    return m.group(0)
 
 
 @pytest.fixture
@@ -133,14 +125,6 @@ def test_a_portal_account_is_refused_by_the_main_api(api, db, route):
 
 # ── the source ───────────────────────────────────────────────────────────────
 
-def test_the_portal_takes_the_button_from_the_public_config():
-    body = _function(_src('plugins', 'client_portal', 'portal.html'), 'checkAuthProviders')
-
-    assert '/api/auth/oidc/config' in body
-    assert 'd.enabled' in body and 'd.button_text' in body
-    assert 'auth/check' not in body and 'oidc_enabled' not in body
-
-
 def test_the_main_page_sends_a_portal_account_on_instead_of_signing_it_out():
     src = _src('web', 'src', 'contexts.js')
     restore = src[src.index('d.user?.portal_only'):][:400]
@@ -149,142 +133,3 @@ def test_the_main_page_sends_a_portal_account_on_instead_of_signing_it_out():
     assert "window.location.replace('/portal')" in restore
     assert 'logout()' not in restore.split('return;')[0]
     assert "window.location.replace('/portal')" in login
-
-
-# ── at runtime ───────────────────────────────────────────────────────────────
-
-class _Page:
-    def __init__(self, browser, api, sid=None):  # noqa: F811
-        self.backend = _RealBackend(api.app)
-        self.backend.sid = sid
-        self.ctx = browser.new_context(viewport={'width': 1280, 'height': 900})
-        self.page = self.ctx.new_page()
-        self.errors = []
-        self.page.on('pageerror', lambda e: self.errors.append(str(e)))
-        self.page.route('**/*', self.backend.handle)
-
-    def logouts(self):
-        return [c for c in self.backend.calls if c[:2] == ('POST', '/api/auth/logout')]
-
-    def portal_signed_in(self, timeout=15000):
-        self.page.wait_for_url(BASE + '/portal', timeout=timeout)
-        self.page.locator('#bo').wait_for(timeout=timeout)
-        assert self.page.locator('#lf').count() == 0
-
-    def close(self):
-        self.ctx.close()
-
-
-@pytest.fixture
-def pages(browser):  # noqa: F811
-    opened = []
-
-    def _open(api, sid=None):
-        p = _Page(browser, api, sid)
-        opened.append(p)
-        return p
-    yield _open
-    for p in opened:
-        p.close()
-
-
-def _still_valid(api, sid):
-    from pegaprox.utils.auth import validate_session
-    with api.app.test_request_context('/'):
-        return bool(validate_session(sid))
-
-
-def test_runtime_the_sso_button_shows_beside_a_main_window_session(oidc_on, db, pages):
-    """The repro of #810: signed in to the main window, the portal had no SSO button.
-    Counter-check: a browser without a session sees it too, so the button is not there
-    for some other reason."""
-    sid = oidc_on.as_user(_account(db, 'boss', role='admin')).session_id
-    for session in (sid, None):
-        p = pages(oidc_on, session)
-        p.page.goto(BASE + '/portal', wait_until='load')
-        p.page.get_by_role('button', name=BUTTON).wait_for(timeout=15000)
-        assert not p.errors, p.errors
-        assert not p.logouts()
-    assert _still_valid(oidc_on, sid)
-
-
-def test_runtime_no_sso_button_when_oidc_is_off(api, db, pages):
-    p = pages(api)
-    p.page.goto(BASE + '/portal', wait_until='load')
-    p.page.locator('#lf').wait_for(timeout=15000)
-    p.page.wait_for_timeout(500)
-    assert p.page.get_by_text('Sign in with').count() == 0
-
-
-def test_runtime_a_portal_account_opening_the_main_page_lands_in_the_portal(api, db, pages):
-    sid = api.as_user(_account(db, 'cust', portal_only=True)).session_id
-    p = pages(api, sid)
-
-    p.page.goto(BASE + '/', wait_until='load')
-
-    p.portal_signed_in()
-    assert p.page.evaluate("sessionStorage.getItem('portal-sid')") == sid
-    assert not p.logouts(), p.backend.calls
-    assert _still_valid(api, sid)
-    assert any(c[1].endswith('/my-vms') for c in p.backend.calls)
-    assert not p.errors, p.errors
-
-
-def test_runtime_a_portal_account_signing_in_on_the_main_page_lands_in_the_portal(api, db, pages):
-    _account(db, 'cust', portal_only=True)
-    p = pages(api)
-    p.page.goto(BASE + '/', wait_until='load')
-    p.page.locator('input[autocomplete="username"]').fill('cust')
-    p.page.locator('input[autocomplete="current-password"]').fill(PASSWORD)
-    # the login page signs out whatever the 401 of its first check left: before the sign-in
-    before = len(p.logouts())
-    p.page.locator('button[type="submit"]').click()
-
-    p.portal_signed_in()
-    assert p.backend.sid and _still_valid(api, p.backend.sid)
-    assert len(p.logouts()) == before, p.backend.calls
-    assert not p.errors, p.errors
-
-
-def test_runtime_the_portal_takes_over_the_session_an_sso_sign_in_left(api, db, pages):
-    """Back from the identity provider with redirect_after=/portal the browser has the
-    session cookie and no portal-sid: the portal used to show its login form again."""
-    sid = api.as_user(_account(db, 'cust', portal_only=True)).session_id
-    p = pages(api, sid)
-
-    p.page.goto(BASE + '/portal', wait_until='load')
-
-    p.portal_signed_in()
-    assert p.page.evaluate("sessionStorage.getItem('portal-sid')") == sid
-
-
-@pytest.mark.parametrize('role,portal_only', [('admin', False), ('user', False)])
-def test_runtime_another_accounts_session_is_left_alone_by_the_portal(api, db, pages, role, portal_only):
-    """An account that is not a portal account stays on the portal's login form, and its
-    session (the main window's) is not signed out."""
-    sid = api.as_user(_account(db, 'other', role=role, portal_only=portal_only)).session_id
-    p = pages(api, sid)
-
-    p.page.goto(BASE + '/portal', wait_until='load')
-    p.page.locator('#lf').wait_for(timeout=15000)
-    p.page.wait_for_timeout(800)
-
-    assert p.page.locator('#bo').count() == 0
-    assert p.page.evaluate("sessionStorage.getItem('portal-sid')") is None
-    assert not p.logouts(), p.backend.calls
-    assert _still_valid(api, sid)
-    assert not p.errors, p.errors
-
-
-def test_runtime_the_main_page_still_opens_for_other_accounts(api, db, pages):
-    """Counter-check for the redirect: an account without portal_only stays on /."""
-    sid = api.as_user(_account(db, 'other')).session_id
-    p = pages(api, sid)
-
-    p.page.goto(BASE + '/', wait_until='load')
-    p.page.wait_for_function(
-        '() => document.querySelector("header") || document.querySelector(".cloud-shell")',
-        timeout=30000)
-
-    assert p.page.url == BASE + '/'
-    assert not p.logouts()

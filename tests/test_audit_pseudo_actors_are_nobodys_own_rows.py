@@ -86,7 +86,7 @@ def test_every_literal_actor_of_the_code_is_in_the_set():
     import re
     root = pathlib.Path(__file__).resolve().parents[1]
     found = set()
-    for path in list((root / 'pegaprox').rglob('*.py')) + list((root / 'plugins').rglob('*.py')):
+    for path in (root / 'pegaprox').rglob('*.py'):
         text = path.read_text(encoding='utf-8', errors='replace')
         found |= set(re.findall(r"log_audit\(\s*(?:user=)?'([a-z]+)'", text))
         found |= set(re.findall(r"log_audit\(\s*(?:getattr\(request, 'session', \{\}\)|request\.session)"

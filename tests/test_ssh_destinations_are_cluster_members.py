@@ -44,7 +44,7 @@ MEMBER_RESOLVERS = {
 }
 OWN_HOST_ATTRS = {'host', 'raw_host', 'config'}
 
-ROOTS = ('pegaprox', 'plugins')
+ROOTS = ('pegaprox',)
 # the resolvers themselves live here and necessarily handle raw names
 EXCLUDED_PREFIX = os.path.join('pegaprox', 'core') + os.sep
 

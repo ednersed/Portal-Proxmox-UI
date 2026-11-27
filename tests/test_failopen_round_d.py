@@ -151,16 +151,6 @@ def test_the_caller_treats_failed_isolation_as_a_reason_not_to_start():
 
 # --- status page ----------------------------------------------------------------------
 
-def test_the_incident_handlers_do_not_hand_back_the_exception():
-    import inspect
-    import plugins.status_page as SP
-
-    src = inspect.getsource(SP)
-    stripped = '\n'.join(l for l in src.split('\n') if not l.strip().startswith('#'))
-    assert "{'error': str(e)}, 500" not in stripped, \
-        'a database exception still goes back over HTTP verbatim'
-
-
 # --- HA disable: the bookkeeping must not contradict the audit line -------------------
 
 def test_a_node_whose_teardown_failed_stays_marked_as_having_the_agent():

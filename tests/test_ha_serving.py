@@ -28,7 +28,7 @@ import pytest
 from test_ha_api import _admin, _audit, _local_user, ADMIN_PW  # noqa: F401
 from test_ha_members import (group, _built, _pair, _post, _promote, _pub, _send, _sync,  # noqa: F401
                              _watch, IDS, URLS)
-from test_ha_forward import fwd, probe, _forward_calls, _hook_lists, _concrete, FORWARD  # noqa: F401
+from test_ha_forward import fwd, _forward_calls, _hook_lists, _concrete, FORWARD  # noqa: F401
 from test_ha_v2_surface import (CID, VM, SHELL, STANDBY_ANSWER, _registry, _fake_manager,
                                 _console_calls, _SyncWS, _AsyncWS, _sock_handler,
                                 _standalone_vnc_handler, _auth_query, _ssh_server, _Resp)
@@ -610,81 +610,6 @@ LOCAL_ANSWER = {
 }
 
 
-PLUGIN_CONSOLE = '/api/plugins/probe/api/vm/console'
-
-
-def _plugin_state(plugin_id, enabled):
-    """The plugin_state row as a sync leaves it, None for none."""
-    from pegaprox.core.db import get_db
-    db = get_db()
-    db.execute('DELETE FROM plugin_state WHERE plugin_id = ?', (plugin_id,))
-    if enabled is not None:
-        db.execute('INSERT INTO plugin_state (plugin_id, enabled) VALUES (?, ?)', (plugin_id, int(enabled)))
-
-
-@pytest.fixture
-def plugin_console(fwd, probe, monkeypatch):
-    """The probe plugin with a console route that notes where it opened."""
-    import pegaprox.api.plugins as plugins
-    opened = []
-
-    def console():
-        from pegaprox.core import ha
-        opened.append(ha.role())
-        return {'ticket': 'x'}
-    monkeypatch.setitem(plugins._plugin_routes, 'probe', dict(plugins._plugin_routes['probe'],
-                                                               **{'vm/console': console}))
-    return opened
-
-
-_CONSOLE_MARKERS = ('create_ws_token', 'get_vnc_ticket', 'get_spice_ticket', 'vncproxy',
-                    'termproxy', 'spiceproxy', 'vnc-poll', '/api/ws/token')
-
-
-def _plugin_routes_that_open_a_console():
-    """{(plugin dir, route path)} of the bundled plugins whose handler, or a function of
-    the plugin it calls, hands out a console ticket or a ws token."""
-    import ast
-    import pathlib
-    root = pathlib.Path(__file__).resolve().parent.parent / 'plugins'
-    found = set()
-    for init in sorted(root.glob('*/__init__.py')):
-        src = init.read_text(encoding='utf-8')
-        tree = ast.parse(src)
-        funcs = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
-
-        def reaches_a_console(name, seen):
-            if name in seen or name not in funcs:
-                return False
-            seen.add(name)
-            body = ast.get_source_segment(src, funcs[name])
-            if any(m in body for m in _CONSOLE_MARKERS):
-                return True
-            called = {c.func.id for c in ast.walk(funcs[name])
-                      if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)}
-            return any(reaches_a_console(c, seen) for c in called)
-
-        for call in ast.walk(tree):
-            if not (isinstance(call, ast.Call) and getattr(call.func, 'id', '') == 'register_plugin_route'):
-                continue
-            path, handler = call.args[1], call.args[2]
-            assert isinstance(path, ast.Constant) and isinstance(handler, ast.Name), ast.dump(call)
-            if reaches_a_console(handler.id, set()):
-                found.add((init.parent.name, path.value))
-    return found
-
-
-def test_every_plugin_route_that_hands_out_a_console_is_a_console_path():
-    """Read on the leader like the rest of a plugin, its ticket and token would be the
-    leader's and the browser here could not use them; refused like a write on a standby
-    that does not serve users. ha.PLUGIN_CONSOLE_PATHS is what keeps them local."""
-    from pegaprox.core import ha
-    found = _plugin_routes_that_open_a_console()
-    # counterproof: the scan sees the one the portal has
-    assert ('client_portal', 'vm/console') in found
-    assert {path for _plugin, path in found} <= ha.PLUGIN_CONSOLE_PATHS, found
-
-
 # --- consoles: the WebSockets ------------------------------------------------------------------
 
 @pytest.mark.parametrize('auth', ['token', 'session'])
@@ -1117,78 +1042,3 @@ def test_a_view_only_the_leader_fills_comes_from_the_leader(fwd, seed, recorded,
     assert _forward_calls(g) == []
 
 
-# --- a plugin's own page on a standby -----------------------------------------------------
-
-@pytest.mark.parametrize('page,plugin', [('/portal', 'client_portal'), ('/status', 'status_page'),
-                                         ('/api/public/status-page', 'status_page')])
-def test_a_plugin_page_on_a_standby_goes_by_the_synced_state(fwd, seed, monkeypatch, page, plugin):
-    """The module stays loaded on a standby until a restart after the leader switched the
-    plugin off: its page goes by the plugin state the sync brought, not by being loaded."""
-    import types as _types
-    import pegaprox.api.plugins as plugins
-    g = fwd
-    _built(g, seed, 'b')
-    monkeypatch.setitem(plugins._loaded_plugins, plugin, _types.SimpleNamespace())
-    _plugin_state(plugin, False)
-    with g.at('b'):
-        r = g.api.anon().get(page)
-    assert r.status_code == 404, (page, r.status_code)
-    # counterproof: switched on in the synced state, the page is there
-    _plugin_state(plugin, True)
-    with g.at('b'):
-        r = g.api.anon().get(page)
-    assert r.status_code != 404 or b'not installed' in r.data, (page, r.status_code, r.data[:120])
-    # and the leader still goes by what it has loaded, as before
-    _plugin_state(plugin, False)
-    with g.at('a'):
-        r = g.api.anon().get(page)
-    assert r.status_code != 404 or b'not installed' in r.data, (page, r.status_code, r.data[:120])
-
-
-def test_the_portal_says_why_a_console_does_not_open():
-    """portal.html shows the server's reason for a refused console (a standby's 409)
-    instead of doing nothing."""
-    import os
-    html = open(os.path.join(os.path.dirname(__file__), '..', 'plugins', 'client_portal', 'portal.html')).read()
-    start = html.index('async function openConsole(vm)')
-    body = html[start:html.index('\n}\n', start)]
-    assert "else if(r){" in body and "toast(msg,'error')" in body and 'd.error' in body
-
-
-def test_a_standby_runs_a_plugin_exactly_when_the_leader_does(fwd, seed, monkeypatch):
-    """A standby starts before its first sync, so the plugin state that sync brings was
-    never acted on: after each applied sync it loads what the leader switched on and
-    unloads what it switched off, and writes nothing back."""
-    import pegaprox.api.plugins as plugins
-    g = fwd
-    _built(g, seed, 'b')
-    calls = []
-
-    def load(app, pid):
-        calls.append(('load', pid))
-        plugins._loaded_plugins[pid] = object()
-        return True, ''
-
-    def unload(pid):
-        calls.append(('unload', pid))
-        plugins._loaded_plugins.pop(pid, None)
-    monkeypatch.setattr(plugins, '_app', object())
-    monkeypatch.setattr(plugins, '_loaded_plugins', {'gone_one': object()})
-    monkeypatch.setattr(plugins, 'load_plugin', load)
-    monkeypatch.setattr(plugins, 'unload_plugin', unload)
-    monkeypatch.setattr(g.ha, '_follow_plugin_state', g.follow_plugin_state)
-    _plugin_state('hello_world', True)
-    _plugin_state('gone_one', False)
-    with g.at('b') as ha:
-        assert ha.pull_once() == 'applied'
-    assert calls == [('unload', 'gone_one'), ('load', 'hello_world')]
-    # the state rows are the leader's: nothing written back
-    from pegaprox.core.db import get_db
-    rows = {r['plugin_id']: r['enabled'] for r in get_db().query('SELECT plugin_id, enabled FROM plugin_state')}
-    assert rows.get('hello_world') == 1 and rows.get('gone_one') == 0
-    # counterproof: the leader follows nobody
-    calls.clear()
-    plugins._loaded_plugins['gone_one'] = object()
-    with g.at('a') as ha:
-        ha._follow_plugin_state()
-    assert calls == []

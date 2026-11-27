@@ -20,7 +20,6 @@ import json
 import types
 
 import pytest
-from flask import Response
 from werkzeug.test import EnvironBuilder
 from werkzeug.wrappers import Request
 
@@ -65,49 +64,6 @@ def fwd(group, monkeypatch):
     monkeypatch.setattr(ha, '_in_background', in_place)
     monkeypatch.setattr(ha, '_soon', {'wanted': False, 'running': False})
     return g
-
-
-@pytest.fixture
-def probe(monkeypatch):
-    """A loaded plugin whose routes note what reaches them: the request as the route
-    sees it, and a file and a plain text answer."""
-    import pegaprox.api.plugins as plugins
-    seen = []
-
-    def record():
-        from flask import g, request
-        from pegaprox.core import ha
-        seen.append({
-            'role': ha.role(), 'method': request.method, 'path': request.path,
-            'args': request.args.to_dict(), 'body': request.get_data(),
-            'content_type': request.content_type, 'remote_addr': request.remote_addr,
-            'origin': request.headers.get('Origin'), 'xhr': request.headers.get('X-Requested-With'),
-            'host': request.host, 'user': request.session.get('user'),
-            'sid': request.headers.get('X-Session-ID'),
-            'mark': request.environ.get(ha.FORWARD_ENVIRON),
-            'files': {k: (f.filename, f.read()) for k, f in request.files.items()},
-            'form': request.form.to_dict(),
-            'outer_g': getattr(g, 'outer_marker', None),
-        })
-        return {'written': True}
-
-    def download():
-        resp = Response(PAYLOAD, mimetype='application/octet-stream')
-        resp.headers['Content-Disposition'] = 'attachment; filename="probe.bin"'
-        resp.headers['Set-Cookie'] = 'session_id=from-the-active; Path=/'
-        resp.headers['X-Probe'] = 'not passed on'
-        return resp
-
-    def words():
-        return Response('plain words, no JSON', status=202, mimetype='text/plain')
-
-    monkeypatch.setitem(plugins._loaded_plugins, 'probe', types.SimpleNamespace())
-    monkeypatch.setitem(plugins._plugin_routes, 'probe',
-                        {'record': record, 'download': download, 'words': words})
-    return seen
-
-
-PAYLOAD = bytes(range(256)) * 1024 + b'\r\n--\x00the end'
 
 
 class _Stream(io.RawIOBase):
@@ -199,7 +155,7 @@ def test_a_write_on_the_standby_runs_on_the_active_as_its_user(fwd, seed):
     assert _forward_sessions() == []
 
 
-def test_a_multipart_upload_over_the_request_cap_reaches_the_route(fwd, seed, probe):
+def test_a_multipart_upload_over_the_request_cap_reaches_the_route(fwd, seed):
     """12 MB: past the 10 MB the app takes with a Content-Length on any route but an
     upload, and its envelope (16 MB of base64) past it as well. The standby takes it on
     the upload route; the envelope goes in chunks and meets the forward route's cap."""
@@ -961,11 +917,13 @@ def test_every_route_kept_from_forwarding_exists(api):
     gone = dropped_rules()
     missing = [e for e in kept if e not in served and e[1] not in gone]
     assert missing == []
-    assert len(lists['_STANDBY_NOT_FORWARDED']) >= 19 and len(lists['_STANDBY_CONSOLES']) == 5
+    # Portal Proxmox UI: less the five plugin writes, the auto-install run and the insights
+    # snapshot of upstream's list (their modules are gone)
+    assert len(lists['_STANDBY_NOT_FORWARDED']) >= 15 and len(lists['_STANDBY_CONSOLES']) == 5
 
 
 def test_a_standby_forwards_none_of_them(fwd, seed):
-    """Consoles, this instance's own settings, its code and plugins, security keys and
+    """Consoles, this instance's own settings, its code, security keys and
     rows of its own tables: refused as before, and nothing reaches the active. The
     consoles on a standby that does not serve users, which is every standby here."""
     g = fwd

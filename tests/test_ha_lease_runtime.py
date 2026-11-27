@@ -452,108 +452,33 @@ def test_the_ha_monitor_loop_waits_for_the_lease_and_ends_with_the_lead(taking_o
     assert naps == [1, 1, 1] and checks == [3, 3]
 
 
-def test_the_plan_reset_and_the_plugin_backgrounds_wait_for_the_lease(taking_over, monkeypatch):
-    import pegaprox.api.plugins as plugins
+def test_the_plan_reset_waits_for_the_lease(taking_over, monkeypatch):
     import pegaprox.background.site_recovery as sr
     reset, spawned = [], []
     monkeypatch.setattr(sr, 'recover_orphan_runs', lambda: reset.append(1))
     monkeypatch.setattr(gevent, 'spawn', lambda fn, *a: spawned.append(fn))
-    mod = types.SimpleNamespace(start_background_tasks=lambda: reset.append('plugin'))
-    monkeypatch.setattr(plugins, '_loaded_plugins', {'p1': mod})
 
     sr.start_heartbeat()
-    plugins.start_plugin_backgrounds()
 
     assert reset == [] and spawned == [sr.heartbeat_loop]
-    assert [name for _fn, name in taking_over['waiting']] == ['sr-orphan-cleanup', 'plugin-backgrounds']
+    assert [name for _fn, name in taking_over['waiting']] == ['sr-orphan-cleanup']
     taking_over['active'] = True
     for fn, _name in taking_over['waiting']:
         fn()
-    assert reset == [1, 'plugin']
+    assert reset == [1]
 
 
 def test_in_a_manual_group_the_boot_starters_are_what_they_were(monkeypatch):
     """acting_process() and is_active() say the same there: nothing is ever deferred."""
-    import pegaprox.api.plugins as plugins
     import pegaprox.background.site_recovery as sr
     deferred, reset = [], []
     monkeypatch.setattr(_ha, 'when_active', lambda fn, name: deferred.append(name))
     monkeypatch.setattr(sr, 'recover_orphan_runs', lambda: reset.append(1))
     monkeypatch.setattr(gevent, 'spawn', lambda fn, *a: None)
-    mod = types.SimpleNamespace(start_background_tasks=lambda: reset.append('plugin'))
-    monkeypatch.setattr(plugins, '_loaded_plugins', {'p1': mod})
 
     sr.start_heartbeat()
-    plugins.start_plugin_backgrounds()
 
-    assert deferred == [] and reset == [1, 'plugin']
-
-
-@pytest.fixture
-def plugin(monkeypatch):
-    import pegaprox.api.plugins as plugins
-    started = []
-    mod = types.SimpleNamespace(start_background_tasks=lambda: started.append('started'))
-    monkeypatch.setattr(plugins, '_loaded_plugins', {'probe': mod})
-    return started
-
-
-def test_a_leader_on_disk_that_is_not_the_acting_process_starts_no_plugin_background(
-        auto, seed, plugin, monkeypatch):
-    """A plugin's background task asks nobody. Where this instance may not act and its
-    process did not come up to act either, nothing of it starts: a leader on disk whose
-    node could not be built, and a state file that says automatic under a release that
-    does not run it."""
-    from pegaprox.api.plugins import start_plugin_backgrounds
-    ha = auto.ha
-    auto.form(seed)
-    ha._rts.pop(IDS['a'], None)
-    real = ha._signer
-
-    def signer():
-        if auto.g.name() == 'a':
-            raise ha.HaError('The key pair in the HA state file cannot be read (ValueError)')
-        return real()
-    monkeypatch.setattr(ha, '_signer', signer)
-    with auto.at('a') as h:
-        assert h.check_peer_at_boot() == 'no lease state to run'
-        # what main() asks before it calls it
-        assert h.role() == 'active' and not h.is_standby()
-        assert not h.is_active() and not h.acting_process()
-        start_plugin_backgrounds()
-    assert plugin == []
-
-    monkeypatch.setattr(ha, '_signer', real)
-    monkeypatch.setattr(hv, 'AUTO_MODE_SHIPPED', False)
-    ha._rts.clear()
-    with auto.at('a') as h:
-        h.check_peer_at_boot()
-        assert not h.is_standby() and not h.is_active() and not h.acting_process()
-        start_plugin_backgrounds()
-    assert plugin == []
-
-
-def test_the_plugin_backgrounds_start_once_the_new_leader_may_act(auto, seed, plugin, monkeypatch):
-    from pegaprox.api.plugins import start_plugin_backgrounds
-    ha = auto.ha
-    auto.form(seed)
-    auto.past_the_hold()
-    auto.crash('a')
-    auto.members = 'bc'
-    auto.run(T.P + T.L / 4 + T.R + 2, until=lambda: auto.holders() != [])
-    winner = auto.holders()[0]
-    waiting = []
-    monkeypatch.setattr(ha, '_lease_spawn', lambda fn, name: waiting.append((fn, name)))
-    with auto.at(winner) as h:
-        assert h.acting_process() and not h.is_active()
-        start_plugin_backgrounds()
-        assert plugin == [] and [name for _fn, name in waiting] == ['plugin-backgrounds']
-        with pytest.MonkeyPatch.context() as mp:
-            # the waiter looks once a second: the group's clocks turn with it
-            mp.setattr(ha.time, 'sleep', lambda seconds: auto.run(seconds, dt=1.0))
-            waiting[0][0]()
-        assert h.is_active()
-    assert plugin == ['started']
+    assert deferred == [] and reset == [1]
 
 
 def _calls_attr(func, name):
@@ -565,7 +490,6 @@ def _calls_attr(func, name):
     ('pegaprox/core/manager.py', 'PegaProxManager.start_ha_monitor'),
     ('pegaprox/core/manager.py', 'PegaProxManager._ha_monitor_loop'),
     ('pegaprox/background/site_recovery.py', 'start_heartbeat'),
-    ('pegaprox/api/plugins.py', 'start_plugin_backgrounds'),
 ])
 def test_the_one_shot_boot_gates_ask_for_the_acting_process(rel, qualname):
     from test_ha_loop_gates import _find, _parse

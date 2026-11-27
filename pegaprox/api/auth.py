@@ -1374,10 +1374,7 @@ def auth_login():
     user_theme = user.get('theme', '') or default_theme
     logging.info(f"[LOGIN] User {username} theme from DB: '{user.get('theme', '')}', using: '{user_theme}'")
     
-    # MK Sep 2026 - imported here, not at the top: one blueprint should not load another
     from pegaprox.utils.auth import active_sessions
-    from pegaprox.api.auto_install import autoinstall_access
-    autoinstall = autoinstall_access(username, active_sessions.get(session_id) or {})
 
     response = jsonify({
         'success': True,
@@ -1400,7 +1397,6 @@ def auth_login():
             # MK Oct 2026 - what the server holds the account to: an admin a group mapping
             # promoted keeps the main UI (rbac.portal_only_holds)
             'portal_only': portal_only_holds(user),
-            'autoinstall_access': autoinstall,  # 'manage' | 'view' | '', same rule as the routes
         },
         'session_id': session_id,
         'portal_only': portal_only_holds(user),
@@ -1653,7 +1649,6 @@ def auth_check():
     # on a standby that cannot enrol them (see auth_login)
     requires_2fa_setup = mfa_enrolment_state(user, settings, session['user']) == MFA_DUE
     
-    from pegaprox.api.auto_install import autoinstall_access
     return jsonify({
         'authenticated': True,
         'session_id': session_id,
@@ -1674,7 +1669,6 @@ def auth_check():
             'totp_enabled': user.get('totp_enabled', False),
             'layout_chosen': True,
             'portal_only': portal_only_holds(user),
-            'autoinstall_access': autoinstall_access(session['user'], session),
         },
         'password_expiry': password_expiry,
         'requires_2fa_setup': requires_2fa_setup,

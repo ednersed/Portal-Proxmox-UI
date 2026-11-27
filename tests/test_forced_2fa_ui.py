@@ -37,9 +37,6 @@ class _RealBackend:
         if bare in ('/', '/index.html'):
             return route.fulfill(status=200, body=_read('web', 'index.html'),
                                  headers={'Content-Type': 'text/html; charset=utf-8'})
-        if bare == '/portal':
-            return route.fulfill(status=200, body=_read('plugins', 'client_portal', 'portal.html'),
-                                 headers={'Content-Type': 'text/html; charset=utf-8'})
         if bare.startswith('/static/'):
             fp = os.path.join(ROOT, bare.lstrip('/'))
             if not os.path.isfile(fp):
@@ -150,40 +147,3 @@ def test_runtime_the_setup_screen_gets_through_and_the_session_works(browser, fo
         ctx.close()
 
 
-def test_runtime_the_client_portal_opens_the_enrolment_first(browser, forced, db):  # noqa: F811
-    """The portal never read requires_2fa_setup and loaded the guest list straight away,
-    which the server now refuses; it opens its own 2FA dialog instead and loads the
-    list once the code is verified."""
-    rec = db.get_user('ops')
-    rec['portal_only'] = True
-    db.save_user('ops', rec)
-    backend = _RealBackend(forced.app)
-    ctx = browser.new_context(viewport={'width': 1280, 'height': 900})
-    page = ctx.new_page()
-    errors = []
-    page.on('pageerror', lambda e: errors.append(str(e)))
-    page.route('**/*', backend.handle)
-    try:
-        page.goto(BASE + '/portal', wait_until='load')
-        page.locator('#lu').fill('ops')
-        page.locator('#lp').fill(PASSWORD)
-        page.locator('#lf button[type="submit"]').click()
-        page.get_by_text('Setup Two-Factor Auth').wait_for(timeout=15000)
-        held = [c for c in backend.calls if c[3] == 'MFA_ENROLMENT_REQUIRED']
-        assert not held, f'the portal asked for what the server holds back: {held}'
-
-        code = pyotp.TOTP(page.locator('#tfa-form').locator('xpath=..').locator('code')
-                          .inner_text().strip()).now()
-        mark = len(backend.calls)
-        page.locator('#tfa-code').fill(code)
-        page.locator('#tfa-form button[type="submit"]').click()
-        page.get_by_text('2FA enabled successfully').wait_for(timeout=10000)
-        page.wait_for_timeout(800)
-        after = backend.calls[mark:]
-
-        assert ('POST', '/api/auth/2fa/verify', 200, None) in after, after
-        assert [c for c in after if c[1].endswith('/my-vms')], 'the list was not loaded after enrolment'
-        assert not [c for c in after if c[3] == 'MFA_ENROLMENT_REQUIRED'], after
-        assert not errors, errors
-    finally:
-        ctx.close()

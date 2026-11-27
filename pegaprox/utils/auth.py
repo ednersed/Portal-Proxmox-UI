@@ -913,8 +913,6 @@ PORTAL_ONLY_ENDPOINTS = frozenset({
     # route mints; _console_authz keeps it to the account's own guests
     'vms.vnc_websocket_route', '__flask_sock.vnc_websocket_proxy',
 })
-# and the plugin API of this one plugin (plugins.plugin_proxy), not of any other
-PORTAL_ONLY_PLUGIN = 'client_portal'
 PORTAL_ONLY_ERROR = {'error': 'This account can only use the Client Portal', 'code': 'PORTAL_ONLY'}
 # routes the hook leaves alone: they read no credential and answer everyone the same, and
 # a probe hammers /api/health, which must not turn to a DB lookup or a 503 on a header.
@@ -924,11 +922,7 @@ PORTAL_ONLY_UNREAD = frozenset({'auth.health_check', 'settings.get_interface_loc
 
 def portal_only_may_serve() -> bool:
     """Is this request one a portal_only account may make?"""
-    endpoint = request.endpoint
-    if endpoint in PORTAL_ONLY_ENDPOINTS:
-        return True
-    return (endpoint == 'plugins.plugin_proxy'
-            and (request.view_args or {}).get('plugin_id') == PORTAL_ONLY_PLUGIN)
+    return request.endpoint in PORTAL_ONLY_ENDPOINTS
 
 
 def portal_only_refusal(user: dict):

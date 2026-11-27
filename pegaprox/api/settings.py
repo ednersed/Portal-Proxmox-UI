@@ -12,7 +12,7 @@ from pegaprox.utils.sanitization import sanitize_log_message as _sl  # CWE-117 t
 import threading
 import re
 from datetime import datetime
-from flask import Blueprint, jsonify, request, Response, make_response, send_from_directory, send_file
+from flask import Blueprint, jsonify, request, Response, make_response, send_from_directory
 
 from pegaprox.constants import *
 from pegaprox.globals import *
@@ -349,22 +349,16 @@ def _managed_update_command(method):
 def _update_target(install_dir, rel_path):
     """Where the updater writes rel_path of the new tree, None to leave it as it is.
 
-    MK Oct 2026 (#1134) - plugins/ goes to the directory the plugins are loaded from
-    (PLUGINS_DIR), which is not always the one next to the code. And a plugin's
-    config.json there holds what the admin set: the update overwrote it on every run, a
-    missing one still comes from the release.
+    Portal Proxmox UI has no plugins: nothing is written under plugins/.
     """
     parts = rel_path.replace('\\', '/').split('/')
     # the file list comes from the update source (the tree listing, update_files): a part
     # that climbs out, or an absolute path, writes nowhere
     if not parts[0] or '..' in parts:
         return None
-    if len(parts) < 2 or parts[0] != 'plugins':
-        return os.path.join(install_dir, rel_path)
-    dst = os.path.join(os.path.abspath(PLUGINS_DIR), *parts[1:])
-    if len(parts) == 3 and parts[2] == 'config.json' and os.path.lexists(dst):
+    if parts[0] == 'plugins':
         return None
-    return dst
+    return os.path.join(install_dir, rel_path)
 
 
 # MK: what the updater saves of the install before it writes, and what a rollback puts back
@@ -421,18 +415,23 @@ def _restart_through_systemd():
     return False
 
 
+# Portal Proxmox UI: the browser-push keypair a PegaProx install may have stored in its
+# settings (push is not in this fork). Still kept out of settings reads, exports and
+# imports, so an upgraded install does not hand its private half around.
+_VAPID_KEY_NAME = 'webpush_vapid_keypair'
+
+
 def _refuse_confined_updater():
     """403 unless the caller sees every cluster, else None.
 
     NS Oct 2026 - the updater replaces and restarts the whole installation, every tenant's
     included. update.manage is grantable like any other permission, so a role confined to a
-    tenant could hold it; the rule is the automated-installations one, reused so the two
-    cannot drift apart."""
-    from pegaprox.api.auto_install import _sees_every_cluster
+    tenant could hold it."""
+    from pegaprox.api.helpers import sees_every_cluster
     from pegaprox.utils.auth import build_authz_user
     try:
         session = getattr(request, 'session', None) or {}
-        unconfined = _sees_every_cluster(build_authz_user(session.get('user', ''), session))
+        unconfined = sees_every_cluster(build_authz_user(session.get('user', ''), session))
     except Exception as e:
         logging.warning(f"[update] could not resolve the caller's cluster scope: {e}")
         unconfined = False
@@ -440,26 +439,6 @@ def _refuse_confined_updater():
         return jsonify({'error': 'The updater is only available to accounts that are not '
                                  'limited to a tenant or to specific clusters'}), 403
     return None
-
-
-def _refuse_restart_while_migrating(data, what):
-    """409 while ESXi migrations run and the caller did not say while_migrating: the restart
-    after `what` would end them, the source VM possibly stopped and the target half copied.
-    MK Nov 2026"""
-    if (data or {}).get('while_migrating') is True:
-        return None
-    try:
-        from pegaprox.api.vmware import migrations_a_restart_would_end
-        busy = migrations_a_restart_would_end()
-    except Exception as e:
-        logging.warning(f"[Settings] could not list running ESXi migrations: {e}")
-        return None
-    if not busy:
-        return None
-    return jsonify({'error': f"{len(busy)} ESXi migration(s) are running: {', '.join(busy[:5])}. "
-                             f"The restart after the {what} would end them. Wait until they are done, "
-                             f"or send while_migrating to {what} anyway.",
-                    'migrations_running': busy}), 409
 
 
 class _MirrorBetweenReleases(RuntimeError):
@@ -611,16 +590,12 @@ def perform_pegaprox_update():
     - config/, ssl/, certs/   (settings, encrypted data)
     - *.db, *.enc             (databases, encrypted files)
     - *.pem, *.key, *.crt    (certificates, private keys)
-    - plugins/<id>/config.json once it exists (a plugin's settings, #1134)
     """
     _uerr = _refuse_confined_updater()
     if _uerr:
         return _uerr
     try:
         data = request.json or {}
-        _busy = _refuse_restart_while_migrating(data, 'update')
-        if _busy:
-            return _busy
         force = data.get('force', False)
         allow_managed = bool(data.get('allow_managed', False))  # power-user escape hatch
 
@@ -1276,9 +1251,6 @@ def rollback_pegaprox_update():
         data = request.json or {}
         backup_name = data.get('backup')
         # without a backup named this only lists them
-        _busy = _refuse_restart_while_migrating(data, 'rollback') if backup_name else None
-        if _busy:
-            return _busy
         # MK Mar 2026 - sanitize to prevent path traversal (../../../etc/passwd)
         if backup_name:
             backup_name = sanitize_identifier(backup_name, max_length=128)
@@ -1565,7 +1537,6 @@ def get_server_settings():
     settings.pop(BANNERS_KEY, None)
     # nor the push keypair: the browsers take the public half from /api/push/vapid-key,
     # and the private half is sealed like the secrets masked above
-    from pegaprox.api.push import _VAPID_KEY_NAME
     settings.pop(_VAPID_KEY_NAME, None)
     # MK Oct 2026 (#1189) - the lock as it is in effect. The form sends these back with every
     # save of the tab, and a stored value outside the lists would turn each one into a 400
@@ -2466,9 +2437,6 @@ def delete_login_background():
 @require_auth(perms=['admin.settings'])
 def restart_server():
     """Restart the Portal Proxmox UI server (admin only)"""
-    _busy = _refuse_restart_while_migrating(request.get_json(silent=True), 'restart')
-    if _busy:
-        return _busy
     try:
         # Audit log
         user = getattr(request, 'session', {}).get('user', 'system')
@@ -2946,7 +2914,6 @@ def _restored_secrets(incoming, current, mode):
             out.append(ch)
         incoming['alert_webhooks'] = out
 
-    from pegaprox.api.push import _VAPID_KEY_NAME
     kp = incoming.get(_VAPID_KEY_NAME)
     if _VAPID_KEY_NAME in incoming and not (isinstance(kp, dict) and kp.get('private_pem')):
         # the browsers subscribed to this instance keep getting their pushes
@@ -3112,7 +3079,6 @@ def backup_config():
             for _k in _RESTORE_SECRETS:
                 if _k in _ss:
                     _ss[_k] = ''
-            from pegaprox.api.push import _VAPID_KEY_NAME
             if isinstance(_ss.get(_VAPID_KEY_NAME), dict):
                 _ss[_VAPID_KEY_NAME] = dict(_ss[_VAPID_KEY_NAME], private_pem='')
             _hooks = _ss.get('alert_webhooks')
@@ -4617,58 +4583,6 @@ def serve_language_file(lang):
     def cache_control(digest):
         return I18N_IMMUTABLE if v == digest[:I18N_HASH_LEN] else 'no-cache'
     return serve_file(os.path.join(WEB_DIR, I18N_DIR), f'{lang}.json', 'application/json', cache_control)
-
-
-def _plugin_page_here(plugin_id):
-    """Whether a plugin's own page is served here. MK Oct 2026 (#625) - on a standby the
-    module stays loaded until a restart after the leader switched the plugin off, so it
-    goes by the synced plugin state there as well (api/plugins.py plugin_runs_here)."""
-    from pegaprox.api.plugins import _loaded_plugins, plugin_runs_here
-    from pegaprox.core import ha
-    if ha.is_standby():
-        return plugin_runs_here(plugin_id)
-    return plugin_id in _loaded_plugins
-
-
-@bp.route('/status')
-def status_page():
-    """Serve public status page — only if plugin is enabled"""
-    if not _plugin_page_here('status_page'):
-        return '<h1>Status Page not available</h1><p>The Status Page plugin is not enabled.</p>', 404
-    # from where the plugin is loaded, not next to the code (#1134)
-    from pegaprox.api.plugins import plugin_file
-    path = plugin_file('status_page', 'status.html')
-    if path:
-        return send_file(path)
-    return '<h1>Status Page not installed</h1>', 404
-
-@bp.route('/api/public/status-page', methods=['GET'])
-def public_status_api():
-    """NS: Apr 2026 — Public status endpoint, auth via URL key (no session)."""
-    if not _plugin_page_here('status_page'):
-        return jsonify({'error': 'Status Page plugin not enabled'}), 404
-    try:
-        from plugins.status_page import _public_status
-        result = _public_status()
-        if isinstance(result, tuple):
-            return jsonify(result[0]), result[1]
-        return jsonify(result)
-    except ImportError:
-        return jsonify({'error': 'Status Page plugin not loaded'}), 404
-    except Exception as e:
-        return jsonify({'error': safe_error(e)}), 500
-
-@bp.route('/portal')
-@bp.route('/portal/<path:subpath>')
-def client_portal_page(subpath=None):
-    """Serve client portal — only if plugin is enabled"""
-    if not _plugin_page_here('client_portal'):
-        return '<h1>Client Portal not available</h1><p>The Client Portal plugin is not enabled.</p>', 404
-    from pegaprox.api.plugins import plugin_file
-    portal_path = plugin_file('client_portal', 'portal.html')
-    if portal_path:
-        return send_file(portal_path)
-    return '<h1>Client Portal not installed</h1>', 404
 
 
 @bp.route('/oidc/callback')
