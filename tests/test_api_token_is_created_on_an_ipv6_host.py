@@ -22,7 +22,7 @@ from pegaprox.core.manager import PegaProxManager
 from pegaprox.models.tasks import PegaProxConfig
 
 TOKEN_PATH = '/api2/json/access/users/root@pam/token/pegaprox_123456'
-BODY = {'privsep': '0', 'expire': '0', 'comment': 'PegaProx management token'}
+BODY = {'privsep': '0', 'expire': '0', 'comment': 'Portal Proxmox UI management token'}
 
 
 class _Answer:

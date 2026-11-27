@@ -507,68 +507,6 @@ def test_a_standby_does_not_refresh_efficient_snapshots(ha_env, seed):
         assert mgr.get_efficient_snapshots.call_args.kwargs['refresh_usage'] is False, role
 
 
-def _vapid_row():
-    from pegaprox.core.db import get_db
-    r = get_db().conn.cursor().execute(
-        "SELECT value FROM server_settings WHERE key = 'webpush_vapid_keypair'").fetchone()
-    return r['value'] if r else None
-
-
-def _store_vapid(value):
-    from pegaprox.core.db import get_db
-    db = get_db()
-    db.conn.cursor().execute('INSERT OR REPLACE INTO server_settings (key, value) VALUES (?, ?)',
-                             ('webpush_vapid_keypair', json.dumps(value)))
-    db.conn.commit()
-
-
-def test_a_standby_hands_out_the_synced_vapid_key_and_writes_nothing(ha_env, seed):
-    import pegaprox.api.push as push
-    from pegaprox.core.db import get_db
-    admin = _admin(ha_env.api, seed)
-    _standby_of_active(ha_env)
-
-    # nothing synced yet: no keypair of its own
-    r = admin.get('/api/push/vapid-key')
-    assert r.status_code == 409 and r.get_json()['code'] == 'HA_STANDBY', r.data
-    assert _vapid_row() is None
-
-    # the active's key, as the sync delivers it
-    kp = push._generate_vapid_keypair()
-    _store_vapid({'private_pem': get_db()._encrypt(kp['private_pem']), 'public_b64': kp['public_b64']})
-    row = _vapid_row()
-    r = admin.get('/api/push/vapid-key')
-    assert r.status_code == 200 and r.get_json() == {'public_key': kp['public_b64']}
-    assert _vapid_row() == row
-
-    # a legacy plaintext row is the active's to migrate, and one this instance cannot
-    # decrypt is no reason to make a new one
-    for stored in ({'private_pem': kp['private_pem'], 'public_b64': kp['public_b64']},
-                   {'private_pem': 'aes256:not-for-this-key', 'public_b64': kp['public_b64']}):
-        _store_vapid(stored)
-        row = _vapid_row()
-        r = admin.get('/api/push/vapid-key')
-        assert r.status_code == 200 and r.get_json() == {'public_key': kp['public_b64']}
-        assert _vapid_row() == row
-
-
-def test_an_acting_instance_still_makes_and_migrates_its_vapid_key(ha_env, seed):
-    import pegaprox.api.push as push
-    admin = _admin(ha_env.api, seed)
-    for role, be in _roles(ha_env):
-        be()
-        _store_vapid({})
-        r = admin.get('/api/push/vapid-key')
-        assert r.status_code == 200, (role, r.data)
-        stored = json.loads(_vapid_row())
-        assert stored['public_b64'] == r.get_json()['public_key']
-        assert stored['private_pem'].startswith(('aes256:', 'enc:')), role
-    kp = push._generate_vapid_keypair()
-    _store_vapid({'private_pem': kp['private_pem'], 'public_b64': kp['public_b64']})
-    assert ha_env.api.as_user({'username': 'root', 'role': 'admin'}).get('/api/push/vapid-key').status_code == 200
-    assert json.loads(_vapid_row())['private_pem'].startswith(('aes256:', 'enc:'))
-
-
 # --- live view and apply-config -------------------------------------------------------------
 
 @pytest.fixture

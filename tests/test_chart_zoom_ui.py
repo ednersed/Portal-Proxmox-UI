@@ -56,9 +56,10 @@ def test_every_new_key_is_used():
     assert used == set(KEYS), sorted(used ^ set(KEYS))
 
 
-def test_the_german_block_keeps_its_flag():
+def test_the_russian_block_keeps_its_strings():
+    # Portal Proxmox UI: en and ru only, the Russian strings sit in the ru block
     tr = _read('web', 'src', 'translations.js')
-    assert tr.index('            de: {') < tr.index("chartDragToZoom: 'Zum Vergr") < tr.index('            en: {')
+    assert tr.index('            en: {') < tr.index('            ru: {') < tr.index("chartDragToZoom: '\u0412\u044b\u0434\u0435\u043b")
 
 
 def test_one_chart_component_draws_every_chart_and_each_view_shares_a_zoom():

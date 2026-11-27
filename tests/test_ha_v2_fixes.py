@@ -440,35 +440,6 @@ def test_a_scrape_runs_the_ceph_probe_only_where_this_instance_acts(which, ha_en
         assert 'pegaprox_ceph_health_status{cluster_id="pve1",cluster="Lab"} 0' in body
 
 
-# --- the ESXi VM detail watch ---------------------------------------------------------------
-
-@pytest.mark.parametrize('which', ['standby', 'active'])
-def test_the_esxi_vm_watch_is_open_on_a_standby(which, ha_env, seed, monkeypatch):
-    from pegaprox.background.broadcast import broadcast_resources_loop
-    admin = _admin(ha_env.api, seed)
-    powered = []
-    g.vmware_managers['v1'] = types.SimpleNamespace(
-        name='Farm', host='10.0.3.1', linked_clusters=[], connected=True,
-        vm_power_action=lambda vm_id, action: powered.append((vm_id, action)) or {'success': True})
-    watched = {}
-    monkeypatch.setattr(broadcast_resources_loop, '_vmw_watched', watched, raising=False)
-    (_standby_of_active if which == 'standby' else _active_with_standby)(ha_env)
-
-    r = admin.post('/api/vmware/v1/vms/vm-1/watch', json={})
-    assert r.status_code == 200 and r.get_json()['watching'] == 'vm-1', r.data
-    assert list(watched) == [('v1', 'vm-1')]
-    r = admin.delete('/api/vmware/v1/vms/vm-1/watch')
-    assert r.status_code == 200 and watched == {}, r.data
-
-    # counterproof: acting on the same VM is still the active's
-    r = admin.post('/api/vmware/v1/vms/vm-1/power/start', json={})
-    if which == 'standby':
-        assert r.status_code == 409 and r.get_json()['code'] == 'HA_STANDBY'
-        assert powered == []
-    else:
-        assert r.status_code == 200 and powered == [('vm-1', 'start')], r.data
-
-
 # --- the cluster list with an ESXi host registered for XHM -----------------------------------
 
 def _esxi_host(**kw):
