@@ -3686,6 +3686,10 @@
         .cloud-icon-btn:disabled { opacity:0.35; cursor:default; }
         .cloud-icon-btn svg { width:17px; height:17px; }
         .cloud-icon-btn-danger:hover { color:#f4868a; }
+        /* LW Nov 2026 - the docked task bar and the button that brings it back */
+        .cloud-taskbar { flex:0 0 auto; }
+        .cloud-taskbar-btn { position:relative; }
+        .cloud-taskbar-count { position:absolute; top:-3px; right:-3px; min-width:16px; height:16px; padding:0 4px; border-radius:8px; background:var(--cloud-accent); color:#fff; font-size:10px; line-height:16px; font-weight:600; }
 
         /* KPI tiles */
         .cloud-kpi-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(186px, 1fr)); gap:var(--space-md); }
