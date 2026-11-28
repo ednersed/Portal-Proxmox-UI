@@ -420,6 +420,8 @@
                     { id: 'sdn', label: t('sdn'), icon: 'Globe' },
                     { id: 'firewall', label: t('firewall'), icon: 'Lock' },
                     { id: 'topology', label: t('topologyView'), icon: 'Share2' },
+                    // LW Nov 2026 - the hosts and guests of the cluster as a diagram (#142), as in Modern
+                    { id: 'resourcemap', label: t('cloudNavResourceMap'), icon: 'Layers' },
                     // #612 - the EVPN vNets that span clusters, once there are two
                     ...(clusterCount >= 2 ? [{ id: 'evpn', label: t('mcevpnTitle'), icon: 'Globe' }] : []),
                 ] },
@@ -449,6 +451,8 @@
                     // LW Nov 2026 - the datacenter of Modern, whole: options, storage, SDN, backup jobs,
                     // replication, HA, CPU compatibility, firewall, subscriptions, Ceph, metric servers
                     { id: 'datacenter', label: t('datacenter'), icon: 'Building' },
+                    // LW Nov 2026 - where the clusters are, as the world map of Modern
+                    { id: 'worldmap', label: t('worldMap'), icon: 'Globe' },
                     { id: 'nodes', label: t('hosts'), icon: 'Cpu' },
                     // LW Oct 2026 - directory, PCI and USB mappings of the selected cluster
                     { id: 'mappings', label: t('rmTitle'), icon: 'Link' },
@@ -2339,6 +2343,8 @@
                 allguests: T('allGuestsTitle') || 'All Guests',
                 replicationoverview: T('cloudNavReplOverview') || 'Replication overview',
                 evpn: T('mcevpnTitle') || 'Multi-Cluster EVPN',
+                worldmap: T('worldMap') || 'World Map',
+                resourcemap: T('cloudNavResourceMap') || 'Resource map',
                 tags: T('tagsLabels') || 'Tags',
                 affinity: T('affinityRules') || 'Affinity Rules',
                 hardening: T('hardenNode') || 'Harden PVE Node',
@@ -2522,9 +2528,13 @@
                         break;
                     case 'allguests':
                     case 'replicationoverview':
-                    case 'evpn': {
+                    case 'evpn':
+                    case 'worldmap':
+                    case 'resourcemap': {
                         const render = actions?.pages && { allguests: () => actions.pages.allGuests(bpNav.openGuest),
-                            replicationoverview: actions.pages.replication, evpn: actions.pages.evpn }[section];
+                            replicationoverview: actions.pages.replication, evpn: actions.pages.evpn,
+                            worldmap: () => actions.pages.worldMap((c) => { setSelectedCluster(c); selectSection('overview'); }),
+                            resourcemap: actions.pages.resourceMap }[section];
                         body = render ? <div className="cloud-mounted cloud-body" data-cloud-page={section}>{render()}</div> : null;
                         break;
                     }

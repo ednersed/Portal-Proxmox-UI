@@ -24687,6 +24687,21 @@
                                 onBulkMigrate={handleBulkMigrate} onOpenGuest={(cluster, guest) => openGuest(cluster.id, guest)} />
                         ),
                         replication: () => <ReplicationOverviewTab clusters={clusters} authFetch={authFetch} addToast={addToast} t={t} />,
+                        // the cluster locations on a map, each set there (#worldmap), and the hosts and guests
+                        // of the selected cluster as a diagram with its export (#142)
+                        worldMap: (open) => (
+                            <WorldMapView clusters={allClusters} fetchClusters={fetchClusters}
+                                onSelectCluster={(c) => { const full = allClusters.find(x => x.id === c.id); if (full) open(full); }} />
+                        ),
+                        resourceMap: () => selectedCluster ? (
+                            <TopologyView
+                                clusterName={selectedCluster.name || selectedCluster.id}
+                                clusterId={selectedCluster.id}
+                                nodes={Object.entries(clusterMetrics).filter(([k]) => k !== 'error' && k !== 'offline').map(([name, m]) => ({ name, ...m }))}
+                                resources={clusterResources}
+                                pbsServers={pbsServers}
+                            />
+                        ) : null,
                         evpn: () => (
                             <MultiClusterEvpnView clusters={clusters} authFetch={authFetch} API_URL={API_URL} addToast={addToast}
                                 canAdminSettings={can('admin.settings')} canManage={can('sdn.manage') && can('admin.settings')} />
