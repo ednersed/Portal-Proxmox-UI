@@ -1,6 +1,6 @@
 """Report times have to say which zone they are in.
 
-The metrics collector, the CVE scan and the syslog receiver store
+The metrics collector and the CVE scan store
 datetime.now().isoformat(): server-local and without an offset. The report endpoints
 handed that string on, and a browser reads an ISO string without an offset as its
 own local time, so with the server in one zone and the browser in another every chart
@@ -121,27 +121,3 @@ def test_a_cve_scan_says_when_in_which_zone(api, seed, server_tz):
 
     one = admin.post(f'/api/clusters/{CLUSTER}/nodes/pve1/cve-scan').get_json()
     _assert_same_moment(one['timestamp'], stored)
-
-
-# -- the syslog list (same file, same stored format) --------------------------------------
-
-@pytest.fixture
-def syslog_db(server_tz, tmp_path, monkeypatch):
-    import pegaprox.api.reports as reports
-    import pegaprox.background.syslog_server as sl
-    path = str(tmp_path / 'syslog.db')
-    monkeypatch.setattr(sl, 'DB_FILE', path)
-    monkeypatch.setattr(reports, 'DB_FILE', path)
-    conn = sl._open_db()
-    conn.execute('CREATE TABLE IF NOT EXISTS logs (id INTEGER PRIMARY KEY AUTOINCREMENT, '
-                 'timestamp TEXT, source_ip TEXT, hostname TEXT, facility INTEGER, severity INTEGER, '
-                 'severity_text TEXT, message TEXT, protocol TEXT)')
-    stored = (datetime.now() - timedelta(minutes=5)).isoformat()
-    conn.execute('INSERT INTO logs (timestamp, source_ip, hostname, facility, severity, severity_text, '
-                 'message, protocol) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-                 (stored, '10.0.0.5', 'pve1', 3, 6, 'info', 'hello', 'UDP'))
-    conn.commit()
-    conn.close()
-    return stored
-
-

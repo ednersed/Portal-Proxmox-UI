@@ -7,7 +7,6 @@ fails on the code it was written against.
 MK Oct 2026
 """
 import json
-from datetime import datetime
 
 import pytest
 
@@ -33,16 +32,6 @@ def _whole(client, query):
 
 
 # --- visibility -----------------------------------------------------------------------------------
-
-def _syslog_line(when, ip, host, message, severity=2, text='crit'):
-    from pegaprox.background import syslog_server
-    conn = syslog_server._open_db()
-    conn.execute('INSERT INTO logs (timestamp, source_ip, hostname, facility, severity, severity_text, '
-                 'message, protocol) VALUES (?, ?, ?, 0, ?, ?, ?, ?)',
-                 (when, ip, host, severity, text, message, 'UDP'))
-    conn.commit()
-    conn.close()
-
 
 def test_a_caller_without_vm_view_gets_no_guest_migrations(env):
     """The migration routes ask vm.view per guest (/vms/<vmid>/migration-history and
@@ -144,19 +133,6 @@ def test_the_rolling_updates_are_cut_newest_first(env):
     assert whole == ['rolling_update:r2:ended', 'rolling_update:r2:started',
                      'rolling_update:r1:ended', 'rolling_update:r1:started']
     assert _follow(c, '&kinds=rolling_update&limit=3') == whole
-
-
-# --- what the route reads -------------------------------------------------------------------------
-
-def test_the_route_reads_no_node_list_when_the_syslog_memo_is_cold(env):
-    """The syslog source drops host names two clusters claim (reports._syslog_ambiguous_hostnames),
-    and working those out calls get_node_status() of every cluster once a minute. The test
-    that says the route reads no node list (test_timeline.py) passes only when an earlier
-    test in the same process filled that memo; on its own it fails."""
-    from pegaprox.api import reports
-    reports._AMBIGUOUS_HOSTS['at'] = 0.0
-    _get(_admin_client(env))
-    assert not env.mgr.get_node_status.called
 
 
 # --- the query ------------------------------------------------------------------------------------

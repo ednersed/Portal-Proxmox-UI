@@ -8,7 +8,7 @@
    locked (tests/test_ha_leftovers_ui.py); here the route.
 3. A read that changes shared configuration on the leader (a plugin's GET, or any read a
    member hands over) tells the members like a write, by the change count.
-4. Server, syslog, LDAP, SMTP, OIDC, security and compliance settings saved on a member:
+4. Server, LDAP, SMTP, OIDC, security and compliance settings saved on a member:
    pinned as they are today, nothing changed.
 
 Runs on the in-process group of tests/test_ha_members.py with the forwarding of
@@ -349,16 +349,14 @@ def test_a_write_still_tells_the_members_once(fwd, seed, told):
 
 SERVER_FORM = {'domain': 'member.example', 'port': '5999', 'ssl_enabled': 'false',
                'reverse_proxy_enabled': 'true', 'trusted_proxies': '10.9.0.0/16',
-               'proxy_bind_address': '10.9.9.9', 'syslog_enabled': 'false',
+               'proxy_bind_address': '10.9.9.9',
                'default_theme': 'nord', 'audit_retention_days': '120', 'air_gap_mode': 'true'}
 FORMS = {
     # name: (body, multipart, the keys of this instance in it, the shared ones)
     'server': (SERVER_FORM, True,
                {'domain', 'port', 'ssl_enabled', 'reverse_proxy_enabled', 'trusted_proxies',
-                'proxy_bind_address', 'syslog_enabled'},
+                'proxy_bind_address'},
                {'default_theme', 'audit_retention_days', 'air_gap_mode'}),
-    'syslog': ({'syslog_enabled': True, 'syslog_filter_by_selected_cluster': True}, False,
-               {'syslog_enabled'}, {'syslog_filter_by_selected_cluster'}),
     'ldap': ({'ldap_enabled': True, 'ldap_server': 'ldap.member.example', 'ldap_port': 636,
               'ldap_base_dn': 'dc=member,dc=example', 'ldap_bind_dn': 'cn=pp,dc=member,dc=example'},
              False, set(), {'ldap_enabled', 'ldap_server', 'ldap_port', 'ldap_base_dn', 'ldap_bind_dn'}),

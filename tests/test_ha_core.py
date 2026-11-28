@@ -1604,7 +1604,7 @@ def _created_tables():
 def test_every_table_is_either_synced_or_instance_local():
     found, dynamic = _created_tables()
     # the scan has to see what it is meant to see, or the rest passes on nothing
-    assert len(found) >= 50 and {'users', 'logs_fts', 'pegaprox_kv'} <= set(found)
+    assert len(found) >= 50 and {'users', 'audit_log', 'pegaprox_kv'} <= set(found)
     assert not dynamic, f'CREATE TABLE with a computed name in {dynamic} - place it by hand'
 
     sync, local = set(ha.SYNC_TABLES), set(ha.LOCAL_TABLES)

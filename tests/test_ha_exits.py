@@ -411,8 +411,6 @@ EXITS = {
     ('pegaprox/app.py', '_test_ipv6_available', 'socket'): (1, 'local'),
     # the listening socket of the console websocket servers (`sock_cls = socket.socket`)
     ('pegaprox/utils/concurrent.py', 'gevent_listen_socket', 'socket'): (3, 'local'),
-    ('pegaprox/background/syslog_server.py', '_tcp_listener', 'socket'): (1, 'local'),
-    ('pegaprox/background/syslog_server.py', '_udp_listener', 'socket'): (1, 'local'),
     # outside the clusters
     ('pegaprox/api/settings.py', 'check_pegaprox_update', 'http-direct'): (1, 'external'),
     ('pegaprox/api/settings.py', 'perform_pegaprox_update', 'http-direct'): (5, 'external'),
@@ -496,9 +494,10 @@ def test_the_inventory_counts_what_the_report_says():
     # two calls of the bundled plugins (client portal snapshots, ntfy), and the failover
     # webhook of site recovery, removed with them, and every exit of the VMware/ESXi
     # client, the V2P migrator and the cross-hypervisor moves (XHM), and every exit of the
-    # XCP-ng manager, and the member calls and console tunnel of the federation
-    assert sum(n for n, _v in EXITS.values()) == 198 and len(EXITS) == 124
-    assert len({(f, q) for f, q, _k in EXITS}) == 114
+    # XCP-ng manager, and the member calls and console tunnel of the federation, and the
+    # two listeners of the syslog receiver
+    assert sum(n for n, _v in EXITS.values()) == 196 and len(EXITS) == 122
+    assert len({(f, q) for f, q, _k in EXITS}) == 112
     assert by['guard'] == 32 and by['client'] == 61
 
 
@@ -756,9 +755,6 @@ AUTOMATIONS = {
     # the weekly restore tests: the loop confirms each test, the run is a job of its own
     ('pegaprox/background/restore_tests.py', 'start_restore_test_thread'): (1, 'confirm'),
     ('pegaprox/background/restore_tests.py', 'tick'): (1, 'job'),
-    ('pegaprox/background/syslog_server.py', '_tcp_listener'): (1, 'local'),
-    ('pegaprox/background/syslog_server.py', '_syslog_loop'): (3, 'local'),
-    ('pegaprox/background/syslog_server.py', 'start_syslog_server'): (1, 'local'),
     ('pegaprox/core/backup_verify.py', 'start_verification'): (1, 'job'),
     # a bulk migration of a user, one guest after another (#952)
     ('pegaprox/core/bulk_migrate.py', 'launch'): (1, 'job'),

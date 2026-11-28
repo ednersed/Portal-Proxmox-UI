@@ -33,7 +33,7 @@
             return d > 0 ? `${d}d ${h}h` : h > 0 ? `${h}h ${m}m` : `${m}m`;
         }
 
-        function AllGuestsView({ clusters, remoteGuests, authFetch, addToast, onOpenGuest, onBulkMigrate }) {
+        function AllGuestsView({ clusters, authFetch, addToast, onOpenGuest, onBulkMigrate }) {
             const { t, language } = useTranslation();
             const { haReadOnly } = useAuth();
             const acts = !haReadOnly;
@@ -44,15 +44,6 @@
                 return { q: '', cluster: '', status: '', type: '', tag: '', by: 'name', dir: 'asc',
                     size: ALL_GUESTS_SIZES.includes(size) ? size : 100, page: 0 };
             });
-            // LW Nov 2026 - linked mode: the guests of the other sites' clusters, as the overview reads
-            // them through their sites; the search and the status filter of the page apply
-            const remoteRows = useMemo(() => {
-                const q = (view.q || '').trim().toLowerCase();
-                return (remoteGuests || []).flatMap(({ cluster, guests }) => guests.map(g => ({ g, cluster })))
-                    .filter(({ g }) => (!q || String(g.name || '').toLowerCase().includes(q) || String(g.vmid) === q)
-                        && (!view.status || (view.status === 'other' ? !['running', 'stopped'].includes(g.status) : g.status === view.status)))
-                    .sort((x, y) => String(x.g.name || '').localeCompare(String(y.g.name || '')));
-            }, [remoteGuests, view.q, view.status]);
             const [data, setData] = useState(null);
             const [loading, setLoading] = useState(false);
             // the text filter takes the expressions of the global search; one the server cannot read
@@ -399,50 +390,6 @@
                         )}
                         <div className="p-3 border-t border-proxmox-border">{pager}</div>
                     </div>
-                    {(() => {
-                        const rows = remoteRows;
-                        if (!rows.length) return null;
-                        return (
-                            <div data-all-guests-remote className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
-                                <div className="px-4 py-3 border-b border-proxmox-border text-sm font-medium text-gray-300">
-                                    {t('linkedGuestsOtherSites')} <span className="text-gray-500 font-normal">({num(rows.length)})</span>
-                                </div>
-                                <div className="overflow-x-auto">
-                                    <table className="w-full text-sm">
-                                        <thead>
-                                            <tr className="text-left text-xs text-gray-500 border-b border-proxmox-border">
-                                                <th className="px-3 py-2 font-medium">{t('name')}</th>
-                                                <th className="px-3 py-2 font-medium">VMID</th>
-                                                <th className="px-3 py-2 font-medium">{t('status')}</th>
-                                                <th className="px-3 py-2 font-medium">{t('node')}</th>
-                                                <th className="px-3 py-2 font-medium">{t('cluster')}</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {rows.slice(0, 500).map(({ g, cluster }) => (
-                                                <tr key={`${cluster.id}:${g.vmid}`} onClick={() => onOpenGuest && onOpenGuest(cluster, g)}
-                                                    className="border-b border-proxmox-border/50 hover:bg-proxmox-hover cursor-pointer">
-                                                    <td className="px-3 py-2 text-white truncate max-w-xs">{g.name || g.vmid}</td>
-                                                    <td className="px-3 py-2 text-gray-400 font-mono text-xs">{g.vmid}</td>
-                                                    <td className="px-3 py-2 text-xs">
-                                                        <span className={g.status === 'running' ? 'text-green-400' : 'text-gray-400'}>{g.status || '-'}</span>
-                                                    </td>
-                                                    <td className="px-3 py-2 text-xs text-gray-400">{g.node || '-'}</td>
-                                                    <td className="px-3 py-2 text-xs text-gray-400">
-                                                        {cluster.display_name || cluster.name}{' '}
-                                                        <span className="text-[10px] px-1 py-0.5 rounded bg-blue-500/10 text-blue-400">{cluster.fed.site}</span>
-                                                    </td>
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                    {rows.length > 500 && (
-                                        <p className="text-xs text-gray-500 px-3 py-2 border-t border-proxmox-border/50" data-remote-guests-more>{fillText(t('srPickMore'), { n: num(rows.length - 500) })}</p>
-                                    )}
-                                </div>
-                            </div>
-                        );
-                    })()}
                     {modals}
                 </div>
             );

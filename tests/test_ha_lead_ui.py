@@ -444,8 +444,8 @@ def test_the_layout_mounts_the_banner_and_every_role_polls_it():
     assert shell.count('<HaLeaderBanner onOpenHa={() => {') == 1
     ctx = _read('web', 'src', 'contexts.js')
     # the leader as well as a member: a page opened on it while the group was manual hears the switch
-    effect = _block(ctx, "if (!isAuthenticated || (ha.role !== 'standby' && ha.role !== 'active')) return;", '}, [')
-    assert 'setInterval(refreshHa, ha.automatic === true ? 10000 : 30000)' in effect
+    effect = _block(ctx, "const paired = ha.role === 'standby' || ha.role === 'active';", '}, [')
+    assert 'setInterval(refreshHa, !paired ? 300000 : ha.automatic === true ? 10000 : 30000)' in effect
     # and a change the group refuses for want of a leader reads the banner again at once
     lease = _block(ctx, "window.addEventListener('pegaprox-ha-lease', onLease);", '}, [')
     assert "window.removeEventListener('pegaprox-ha-lease', onLease);" in lease

@@ -117,18 +117,6 @@ def load_server_settings():
         # MK Apr 2026 — when true, /api/metrics needs no auth. Useful for setups
         # where a reverse proxy/mutual-TLS already gates scrapes. Default off.
         'metrics_public': False,
-        # When enabled, the Syslog viewer only shows hostnames belonging to
-        # the currently selected cluster instead of all collected syslog rows.
-        'syslog_filter_by_selected_cluster': False,
-        # NS 2026-06-05 (audit N1): gate the syslog RECEIVER (UDP+TCP :1514).
-        # Default True preserves the always-on behaviour; set False to close the
-        # port on installs that don't ingest syslog. (DoS-safe either way now —
-        # ingestion is bounded-queue + batched off-hub.)
-        'syslog_enabled': True,
-        # NS 2026-06-05 (S1): retention for the syslog receiver DB (syslog.db). The
-        # receiver only INSERTs, so without a sweep it grows unbounded on the same
-        # volume as the main DB. Pruned ~hourly by the drain loop.
-        'syslog_retention_days': 30,
         # Webhook alert channels (Slack, Discord, Teams, ntfy, generic)
         # Each: {id, name, type, url, enabled, ...type-specific fields}
         'alert_webhooks': [],
@@ -195,9 +183,8 @@ def load_server_settings():
         # NS May 2026 (PVE 9.2 parity) — extra audiences (comma-separated)
         # accepted on the JWT verify alongside the client_id.
         'oidc_audiences': '',
-        # MK Oct 2026 (#1189, #1167) - layout and language pinned for everyone, '' = users choose.
+        # MK Oct 2026 (#1189, #1167) - the language pinned for everyone, '' = users choose.
         # Admins are exempt unless ui_lock_admins is on (see ui_lock below)
-        'ui_layout_lock': '',
         'ui_language_lock': '',
         'ui_lock_admins': False,
     }
@@ -298,11 +285,9 @@ def save_server_settings(settings):
         return False
 
 
-# The layouts and languages an admin can pin for everyone (#1189, #1167). The languages are
-# the ones the UI ships, SUPPORTED_LANGS in web/src/contexts.js.
-# MK Nov 2026 - corporate-redesigned can be pinned as well. A corporate lock still means the
-# classic Corporate, which is frozen, so without it nobody could be given the redesign
-UI_LAYOUT_LOCKS = ('cloud',)  # Portal Proxmox UI: one layout
+# The languages an admin can pin for everyone (#1189, #1167): the ones the UI ships,
+# SUPPORTED_LANGS in web/src/contexts.js. Portal Proxmox UI has one layout, so there is no
+# layout to pin; a ui_layout_lock an older install stored or an older page sends is ignored
 UI_LANGUAGE_LOCKS = ('en', 'ru')
 UI_LOCKED = 'UI_LOCKED'
 
@@ -330,13 +315,11 @@ def apply_ui_lock(source, settings):
     # MK Oct 2026 - a value outside the lists is refused, not stored as ''. A typo would
     # lift the lock the admin meant to set, and nobody would see it
     changes = {}
-    for key, allowed in (('ui_layout_lock', UI_LAYOUT_LOCKS), ('ui_language_lock', UI_LANGUAGE_LOCKS)):
-        if key not in source:
-            continue
-        value = source.get(key)
-        if not isinstance(value, str) or value.strip() not in ('',) + allowed:
-            return '', f"{key} is empty or one of {', '.join(allowed)}"
-        changes[key] = value.strip()
+    if 'ui_language_lock' in source:
+        value = source.get('ui_language_lock')
+        if not isinstance(value, str) or value.strip() not in ('',) + UI_LANGUAGE_LOCKS:
+            return '', f"ui_language_lock is empty or one of {', '.join(UI_LANGUAGE_LOCKS)}"
+        changes['ui_language_lock'] = value.strip()
     if 'ui_lock_admins' in source:
         flag = _checkbox(source.get('ui_lock_admins'))
         if flag is None:
@@ -347,10 +330,9 @@ def apply_ui_lock(source, settings):
     # lock is not reported as a lock that was lifted
     was = ui_lock(settings)
     said = []
-    for key, label in (('ui_layout_lock', 'layout'), ('ui_language_lock', 'language')):
-        before = was[label]
-        if key in changes and changes[key] != before:
-            said.append(f"{label} {before or 'users choose'} -> {changes[key] or 'users choose'}")
+    if 'ui_language_lock' in changes and changes['ui_language_lock'] != was['language']:
+        said.append(f"language {was['language'] or 'users choose'} -> "
+                    f"{changes['ui_language_lock'] or 'users choose'}")
     if 'ui_lock_admins' in changes and changes['ui_lock_admins'] != was['admins']:
         said.append('administrators ' + ('included' if changes['ui_lock_admins'] else 'exempt'))
     settings.update(changes)
@@ -358,17 +340,15 @@ def apply_ui_lock(source, settings):
 
 
 def ui_lock(settings=None):
-    """The lock as GET /api/interface/lock hands it out: {'layout', 'language', 'admins'}.
+    """The lock as GET /api/interface/lock hands it out: {'language', 'admins'}.
 
     A stored value outside the lists counts as no lock, as a restored or hand-edited
     config can bring one."""
     if settings is None:
         settings = load_server_settings()
-    layout = settings.get('ui_layout_lock')
     language = settings.get('ui_language_lock')
-    layout = layout if isinstance(layout, str) and layout in UI_LAYOUT_LOCKS else ''
     language = language if isinstance(language, str) and language in UI_LANGUAGE_LOCKS else ''
-    return {'layout': layout, 'language': language, 'admins': settings.get('ui_lock_admins') is True}
+    return {'language': language, 'admins': settings.get('ui_lock_admins') is True}
 
 
 def ui_lock_holds(role, lock):
@@ -378,7 +358,7 @@ def ui_lock_holds(role, lock):
     there) and what the browser goes by, so the UI and the server agree on who is held.
     So an admin a tenant mapping lowers is exempt as well, and so is an admin's API token
     bound to a lower role: the preferences are the account's, not the token's."""
-    if not (lock['layout'] or lock['language']):
+    if not lock['language']:
         return False
     return lock['admins'] or role != ROLE_ADMIN
 

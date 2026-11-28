@@ -5328,10 +5328,9 @@
         const TL_KINDS = {
             audit: ['tlKindAudit', Icons.FileText], alert: ['tlKindAlert', Icons.Bell],
             migration: ['tlKindMigration', Icons.ArrowRight], balancer: ['tlKindBalancer', Icons.Activity],
-            drift: ['tlKindDrift', Icons.Shield], task: ['tlKindTask', Icons.Play], backup: ['tlKindBackup', Icons.Database],
+            task: ['tlKindTask', Icons.Play], backup: ['tlKindBackup', Icons.Database],
             backup_verify: ['tlKindBackupVerify', Icons.CheckCircle], node: ['tlKindNode', Icons.Server],
-            site_recovery: ['tlKindSiteRecovery', Icons.Globe], rolling_update: ['tlKindRollingUpdate', Icons.RefreshCw],
-            syslog: ['tlKindSyslog', Icons.Terminal], incident: ['tlKindIncident', Icons.AlertTriangle],
+            rolling_update: ['tlKindRollingUpdate', Icons.RefreshCw],
         };
         const TL_SEVERITY = {
             critical: ['tlSevCritical', 'bg-red-500', 'text-red-400'],
@@ -5344,7 +5343,7 @@
             maintenance_end: 'tlNodeMaintenanceEnd', no_quorum: 'tlNodeNoQuorum', quorate: 'tlNodeQuorate',
         };
         // where a kind has a view of its own in the cluster
-        const TL_VIEWS = { drift: 'compliance', site_recovery: 'site-recovery', balancer: 'settings', rolling_update: 'settings' };
+        const TL_VIEWS = { balancer: 'settings', rolling_update: 'settings' };
 
         function tlFill(t, key, vals) {
             return Object.keys(vals).reduce((s, k) => s.split(`{${k}}`).join(String(vals[k] ?? '')), t(key));
@@ -5371,7 +5370,6 @@
                         : (p.status === 'failed' || p.status === 'error') ? 'tlVerifyFailed' : 'tlVerifyRunning', { guest });
                 case 'rolling.started': return tlFill(t, 'tlRollingStarted', { nodes: p.nodes });
                 case 'rolling.ended': return tlFill(t, 'tlRollingEnded', { status: p.status || '' });
-                case 'site_recovery': return tlFill(t, 'tlSiteRecovery', { plan: p.plan || '', type: p.event_type || '', status: p.status || '' });
                 default: return e.title || e.kind;
             }
         }
@@ -8535,27 +8533,8 @@
                 (isAdmin || (Array.isArray(user?.permissions) && user.permissions.includes(permission)));
             // #625: the node HA parts of the HA settings write through routes that want
             // ha.config; with ha.view alone they show what is set and change nothing
-            // LW Nov 2026 - linked mode: what the site that leads the selected cluster lets the account
-            // do there (its row's fed), for the checks of the cluster view; can() for one of ours
-            const siteCan = (permission, cluster = selectedCluster) => {
-                const fed = cluster?.fed;
-                if (!fed) return can(permission);
-                return (!haReadOnly || haReadPermission(permission)) && (!!fed.admin || (fed.perms || []).includes(permission));
-            };
             const haWrite = can('ha.config');
             const [clusters, setClusters] = useState([]);
-            // LW Nov 2026 - linked mode: the clusters of the other sites of the federation, each site
-            // asked through this one (/api/federation/linked). Kept apart from `clusters`, which the
-            // pickers that write this site's data list; a lookup by id that opens a view asks both
-            const [remoteSites, setRemoteSites] = useState([]);
-            const remoteClusters = useMemo(() => remoteSites.flatMap(s => s.state === 'ok'
-                ? (s.clusters || []).map(c => ({ ...c, display_name: c.name, fed: { iid: s.iid, site: s.site, url: s.url, perms: s.perms || [], admin: !!s.admin } }))
-                : []), [remoteSites]);
-            const allClusters = useMemo(() => remoteClusters.length ? clusters.concat(remoteClusters) : clusters,
-                [clusters, remoteClusters]);
-            // the overview's round over every cluster runs in a timer: it reads the remote rows from here
-            const remoteClustersRef = useRef([]);
-            remoteClustersRef.current = remoteClusters;
             const [clusterGroups, setClusterGroups] = useState([]); // NS Jan 2026 - for grouping
             const [showGroupManager, setShowGroupManager] = useState(false); // Group management modal
             const [showAssignGroup, setShowAssignGroup] = useState(null); // Cluster to assign to group
@@ -8574,10 +8553,6 @@
             const [allClusterGuests, setAllClusterGuests] = useState({}); // NS: Mar 2026 - per-cluster guests for topology
             const allClusterGuestsRef = useRef({});
             allClusterGuestsRef.current = allClusterGuests;
-            // the other sites' guests for the guest list, made again only when the overview read them
-            const remoteGuests = useMemo(() => remoteClusters.map(c => ({ cluster: c,
-                guests: (allClusterGuests[c.id] || []).filter(r => r.type === 'qemu' || r.type === 'lxc') })),
-                [remoteClusters, allClusterGuests]);
             const [knownNodes, setKnownNodes] = useState({}); // NS: Track all nodes ever seen to show offline ones
             const [clusterResources, setClusterResources] = useState([]);
             const [clusterDatastores, setClusterDatastores] = useState({ shared: [], local: {} }); // LW: Mar 2026 - sidebar datastore list
@@ -9160,14 +9135,14 @@
                 const want = wantedClusterRef.current;
                 if (!want || !clusters.length) return;
                 wantedClusterRef.current = null;
-                const found = allClusters.find(c => c.id === want);
+                const found = clusters.find(c => c.id === want);
                 if (found) setSelectedCluster(found);
                 try {
                     const u = new URL(window.location.href);
                     u.searchParams.delete('cluster');
                     window.history.replaceState(window.history.state, '', u.toString());
                 } catch (e) {}
-            }, [clusters, allClusters]);
+            }, [clusters]);
             
             useEffect(() => { sidebarClusterDataRef.current = sidebarClusterData; }, [sidebarClusterData]);
 
@@ -11295,51 +11270,6 @@
                 return () => { gone = true; clearInterval(timer); };
             }, [selectedCluster?.id, haStandby, haReadOnly]);
 
-            // LW Nov 2026 - the other sites' clusters, every 30 s; an account of another site gets its
-            // home named instead. Only while the federation runs (#1372): off, the route answers 404
-            // and every look left a failed request in the browser's console. The flag comes with
-            // login and /auth/check, and while it is off that is what is read again every five
-            // minutes. A 404 here means it was switched off since: the flag is read at once
-            const { federationOn } = useAuth();
-            useEffect(() => {
-                if (!sessionId) return;
-                if (!federationOn) {
-                    setRemoteSites(prev => prev.length ? [] : prev);
-                    const h = setInterval(() => refreshHa?.(), 300000);
-                    return () => clearInterval(h);
-                }
-                let gone = false, timer = null;
-                const poll = async () => {
-                    let wait = 30000;
-                    try {
-                        const r = await authFetch(`${API_URL}/federation/linked`, { quiet: true });
-                        if (r && r.ok) {
-                            const d = await r.json();
-                            if (!gone) setRemoteSites(Array.isArray(d.sites) ? d.sites : []);
-                        } else {
-                            if (!gone) setRemoteSites([]);
-                            if (r && r.status === 404) {
-                                wait = 300000;
-                                if (!gone) refreshHa?.();
-                            }
-                        }
-                    } catch (e) { /* the next look tries again */ }
-                    if (!gone) timer = setTimeout(poll, wait);
-                };
-                poll();
-                return () => { gone = true; if (timer) clearTimeout(timer); };
-            }, [sessionId, federationOn]);
-            // a selected cluster of another site follows its row (its permissions there may have
-            // changed), and new remote clusters get their overview read at once, not 30 s later
-            const remoteIdsKey = remoteClusters.map(c => c.id).join(',');
-            useEffect(() => {
-                const sel = selectedClusterRef.current;
-                if (sel?.fed) {
-                    const row = remoteClusters.find(c => c.id === sel.id);
-                    if (row && JSON.stringify(row) !== JSON.stringify(sel)) setSelectedCluster(row);
-                }
-            }, [remoteClusters]);
-            useEffect(() => { if (remoteIdsKey) fetchClusters(); }, [remoteIdsKey]);
 
             const fetchClusters = async () => {
                 try {
@@ -11356,9 +11286,7 @@
                         
                         // fetch status for all clusters (overview)
                         // LW Oct 2026 - an ESXi connection has no datacenter status to poll
-                        // LW Nov 2026 - and the other sites' clusters, each read through its site
-                        const connectedClusters = data.filter(c => c.connected && c.cluster_type !== 'esxi')
-                            .concat(remoteClustersRef.current.filter(c => c.connected && c.cluster_type !== 'esxi'));
+                        const connectedClusters = data.filter(c => c.connected && c.cluster_type !== 'esxi');
                         const allGuests = [];
                         
                         // NS #594 — this used to be a serial await-loop: one slow cluster
@@ -11419,21 +11347,7 @@
                                 console.log(`Failed to fetch data for cluster ${cluster.id}:`, e);
                             }
                         };
-                        // LW Nov 2026 - the other sites' clusters four at a time: each of their reads
-                        // goes through that site, whose slots this instance shares with every user
-                        const remoteTurns = { busy: 0, queue: [] };
-                        const remoteTurn = (fn) => new Promise(done => {
-                            const next = () => {
-                                if (remoteTurns.busy >= 4 || !remoteTurns.queue.length) return;
-                                remoteTurns.busy++;
-                                const [run, finish] = remoteTurns.queue.shift();
-                                run().finally(() => { remoteTurns.busy--; finish(); next(); });
-                            };
-                            remoteTurns.queue.push([fn, done]);
-                            next();
-                        });
-                        await Promise.allSettled(connectedClusters.map(cluster =>
-                            cluster.fed ? remoteTurn(() => readOne(cluster)) : readOne(cluster)));
+                        await Promise.allSettled(connectedClusters.map(readOne));
                         
                         // sort by combined cpu+ram usage
                         const runningGuests = allGuests.filter(g => g.status === 'running');
@@ -12320,13 +12234,9 @@
             };
 
             const handleCrossClusterMigrate = async (migrationConfig) => {
-                // LW Nov 2026 - a migration to or from another site's cluster goes through the
-                // federation, which has the target's site make its token
-                const crossSite = [migrationConfig.source_cluster, migrationConfig.target_cluster]
-                    .some(id => String(id || '').includes('~'));
                 try {
                     const response = await authFetch(
-                        `${API_URL}/${crossSite ? 'federation/migrate' : 'cross-cluster-migrate'}`,
+                        `${API_URL}/cross-cluster-migrate`,
                         {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
@@ -12411,7 +12321,7 @@
                 if (!cId) return;
                 if (haConsolesElsewhere) { haRefusedRef.current?.(false, 'console'); return; }  // a forwarding standby too, unless it serves users (#625)
                 // NS: Feb 2026 - Use correct cluster's host for cross-cluster console
-                const cluster = allClusters.find(c => c.id === cId) || selectedCluster;
+                const cluster = clusters.find(c => c.id === cId) || selectedCluster;
                 const info = {
                     vmid: resource.vmid,
                     node: resource.node,
@@ -14110,7 +14020,7 @@
                                     <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">{t('pbsLinkedPveClusters') || 'Linked PVE Clusters'}</h2>
                                     <div className="flex gap-2 flex-wrap">
                                         {selectedPBS.linked_clusters.map(cid => {
-                                            const cl = allClusters.find(c => c.id === cid);
+                                            const cl = clusters.find(c => c.id === cid);
                                             return cl ? (
                                                 <button key={cid} onClick={() => { setSelectedCluster(cl); setSelectedPBS(null); }} className="px-3 py-2 rounded-lg bg-proxmox-card border border-proxmox-border text-sm text-gray-300 hover:text-white hover:border-proxmox-orange/30 transition-all flex items-center gap-2">
                                                     <Icons.Server className="w-4 h-4 text-proxmox-orange" />{cl.display_name || cl.name}
@@ -14936,7 +14846,7 @@
                                             title: `PBS Report — ${pbsReportSubTab}`,
                                             subtitle: selectedPBS?.name,
                                             clusterName: pbsReportSubTab === 'gap' && pbsReportGapCluster
-                                                ? (allClusters.find(c => c.id === pbsReportGapCluster)?.name || '')
+                                                ? (clusters.find(c => c.id === pbsReportGapCluster)?.name || '')
                                                 : '',
                                             filename: `pegaprox-pbs-${selectedPBS?.name}-${pbsReportSubTab}-${new Date().toISOString().slice(0,10)}.pdf`,
                                             content: blocks,
@@ -15445,7 +15355,7 @@
                                     || selectedCluster?.id
                                     || (selectedPBS?.linked_clusters || [])[0];
                         if (!cid) return null;
-                        const cluster = allClusters.find(c => c.id === cid);
+                        const cluster = clusters.find(c => c.id === cid);
                         return (
                             <BackupRestoreWizard
                                 clusterId={cid}
@@ -17115,7 +17025,7 @@
                         authFetch={authFetch}
                         onPickHit={(hit) => {
                             close();
-                            const c = allClusters.find(cl => cl.id === hit.cluster_id);
+                            const c = clusters.find(cl => cl.id === hit.cluster_id);
                             if (hit.vmid != null) cloud.openGuest(hit.cluster_id, { vmid: hit.vmid, type: hit.type === 'ct' ? 'lxc' : hit.type === 'vm' ? 'qemu' : hit.type });
                             else if (c) { setSelectedCluster(c); cloud.go(hit.type === 'node' ? 'nodes' : 'overview'); }
                         }}
@@ -17133,7 +17043,7 @@
                             else if (id === 'cr-blueprints') {
                                 // the open cluster, else the first Proxmox VE one (#1220)
                                 const pve = (c) => !!c && (!c.cluster_type || c.cluster_type === 'proxmox');
-                                const c = pve(selectedCluster) ? selectedCluster : allClusters.find(pve);
+                                const c = pve(selectedCluster) ? selectedCluster : clusters.find(pve);
                                 if (c) { setSelectedCluster(c); cloud.go('templates'); }
                             }
                         }}
@@ -17437,7 +17347,7 @@
                 // the host menu of Modern: the guests of a host (each action as the user may), and
                 // for admins moving a host in maintenance to another cluster or removing it
                 hostAdmin: {
-                    guestActions: [['startall', 'vm.start'], ['stopall', 'vm.stop'], ['migrateall', 'vm.migrate']].filter(([, perm]) => siteCan(perm)).map(([a]) => a),
+                    guestActions: [['startall', 'vm.start'], ['stopall', 'vm.stop'], ['migrateall', 'vm.migrate']].filter(([, perm]) => can(perm)).map(([a]) => a),
                     guests: (node, action) => selectedCluster && setNodeGuests({ action, clusterId: selectedCluster.id, node }),
                     move: isAdmin ? (node) => { setNodeToMoveDash(node); setShowMoveNodeDash(true); } : undefined,
                     remove: isAdmin ? (node) => { setNodeToRemoveDash({ name: node }); setShowRemoveNodeDash(true); } : undefined,
@@ -17449,7 +17359,7 @@
                     // the inventory CSV) and of one group of them, as Modern showed them without a selected cluster
                     groups: clusterGroups,
                     allClusters: (nav, groupId) => {
-                        const pick = (c) => { const full = allClusters.find(x => x.id === c.id) || c; setSelectedCluster(full); nav.go('overview'); };
+                        const pick = (c) => { const full = clusters.find(x => x.id === c.id) || c; setSelectedCluster(full); nav.go('overview'); };
                         const openVm = (cluster, vmid, node, guest) => nav.openGuest(cluster.id, guest || { vmid, node, type: 'qemu' });
                         const group = groupId && clusterGroups.find(g => g.id === groupId);
                         return group ? (
@@ -17457,7 +17367,7 @@
                                 topGuests={topGuests} onSelectCluster={pick} onSelectVm={openVm} authFetch={authFetch} API_URL={API_URL}
                                 onOpenSettings={isAdmin && !haReadOnly ? () => setShowGroupSettings(group) : undefined} />
                         ) : (
-                            <AllClustersOverview clusters={allClusters} allMetrics={allClusterMetrics} clusterGroups={clusterGroups}
+                            <AllClustersOverview clusters={clusters} allMetrics={allClusterMetrics} clusterGroups={clusterGroups}
                                 topGuests={topGuests} addToast={addToast} onSelectCluster={pick} onSelectVm={openVm}
                                 onOpenClusterTab={(cluster, tab, section) => { pick(cluster); nav.go(section === 'ceph' ? 'ceph' : section === 'updates' ? 'updates' : tab); }}
                                 onOpenGuests={() => nav.go('allguests')} />
@@ -17472,7 +17382,7 @@
                         </div>
                     ),
                     allGuests: (openGuest) => (
-                        <AllGuestsView clusters={clusters} remoteGuests={remoteGuests} authFetch={authFetch} addToast={addToast}
+                        <AllGuestsView clusters={clusters} authFetch={authFetch} addToast={addToast}
                             onBulkMigrate={handleBulkMigrate} onOpenGuest={(cluster, guest) => openGuest(cluster.id, guest)} />
                     ),
                     replication: () => <ReplicationOverviewTab clusters={clusters} authFetch={authFetch} addToast={addToast} t={t} />,
@@ -17482,8 +17392,8 @@
                     // the cluster locations on a map, each set there (#worldmap), and the hosts and guests
                     // of the selected cluster as a diagram with its export (#142)
                     worldMap: (open) => (
-                        <WorldMapView clusters={allClusters} fetchClusters={fetchClusters}
-                            onSelectCluster={(c) => { const full = allClusters.find(x => x.id === c.id); if (full) open(full); }} />
+                        <WorldMapView clusters={clusters} fetchClusters={fetchClusters}
+                            onSelectCluster={(c) => { const full = clusters.find(x => x.id === c.id); if (full) open(full); }} />
                     ),
                     resourceMap: () => selectedCluster ? (
                         <TopologyView
@@ -17534,7 +17444,7 @@
             return (
                 <div style={{ height: '100vh', overflow: 'hidden' }}>
                     <CloudShell
-                        clusters={allClusters}
+                        clusters={clusters}
                         selectedCluster={selectedCluster}
                         setSelectedCluster={setSelectedCluster}
                         clusterResources={clusterResources}
@@ -17579,7 +17489,7 @@
                         they surface over the cloud shell. The classic copies live in the main
                         return; the skins are mutually exclusive so only one set ever mounts. */}
                     {configVm && (configVm._clusterId || selectedCluster) && (
-                        <ConfigModal vm={configVm} clusterId={configVm._clusterId || selectedCluster.id} allClusters={allClusters} dashboardAuthFetch={authFetch} onClose={handleCloseConfig} addToast={addToast} />
+                        <ConfigModal vm={configVm} clusterId={configVm._clusterId || selectedCluster.id} allClusters={clusters} dashboardAuthFetch={authFetch} onClose={handleCloseConfig} addToast={addToast} />
                     )}
                     {cloudBulk && (
                         <GuestBulkActionModal action={cloudBulk.action} guests={cloudBulk.guests} authFetch={authFetch}
@@ -17602,8 +17512,8 @@
                     {dashDeleteVm && (
                         <DeleteVmModal vm={dashDeleteVm} clusterId={dashDeleteVm._clusterId || selectedCluster?.id} onDelete={handleDeleteVm} onClose={() => setDashDeleteVm(null)} />
                     )}
-                    {dashCrossClusterVm && allClusters.length > 1 && (
-                        <CrossClusterMigrateModal vm={dashCrossClusterVm} sourceCluster={selectedCluster} clusters={allClusters} onMigrate={handleCrossClusterMigrate} onClose={() => setDashCrossClusterVm(null)} />
+                    {dashCrossClusterVm && clusters.length > 1 && (
+                        <CrossClusterMigrateModal vm={dashCrossClusterVm} sourceCluster={selectedCluster} clusters={clusters} onMigrate={handleCrossClusterMigrate} onClose={() => setDashCrossClusterVm(null)} />
                     )}
                     {dashSnapshotVm && (
                         <CreateSnapshotModal isQemu={dashSnapshotVm.type === 'qemu'} loading={dashSnapshotLoading} onSubmit={handleDashSnapshotSubmit} onClose={() => setDashSnapshotVm(null)} />
@@ -17859,13 +17769,10 @@
 
                 (async () => {
                     try {
-                        // LW Nov 2026 - another site's cluster (linked mode) is in the list of the linked sites
-                        const remote = String(clusterId).includes('~');
-                        const resp = await fetch(remote ? `${API_URL}/federation/linked` : `${API_URL}/clusters`, {
+                        const resp = await fetch(`${API_URL}/clusters`, {
                             credentials: 'include', headers: getAuthHeaders() });
                         if (!resp.ok) throw new Error(`clusters ${resp.status}`);
-                        const got = await resp.json();
-                        const list = remote ? ((got && got.sites) || []).flatMap(s => s.clusters || []) : got;
+                        const list = await resp.json();
                         const cluster = (Array.isArray(list) ? list : []).find(c => c.id === clusterId);
                         if (!cluster) throw new Error('noAccess');
                         if (cancelled) return;

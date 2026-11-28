@@ -105,21 +105,6 @@
         })();
 
 
-        // Every read of the task center goes through here: at most CR_TC.parallel in flight, the
-        // rest waits; a job whose signal ended before its turn is dropped
-        const crTcQueue = (() => {
-            let busy = 0;
-            const waiting = [];
-            const pump = () => {
-                while (busy < CR_TC.parallel && waiting.length) {
-                    const { job, signal, done } = waiting.shift();
-                    if (signal.aborted) { done(); continue; }
-                    busy++;
-                    Promise.resolve().then(job).catch(() => {}).then(() => { busy--; done(); pump(); });
-                }
-            };
-            return { run: (job, signal) => new Promise(done => { waiting.push({ job, signal, done }); pump(); }) };
-        })();
 
 
         // Tab and Shift+Tab inside a modal box: the next or previous control in it, round at the ends

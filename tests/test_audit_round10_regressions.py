@@ -692,12 +692,6 @@ def test_ws_send_does_not_block_on_a_stuck_client():
         "a wedged client can still delay the frame for everyone after it"
 
 
-def test_syslog_tcp_buffer_is_bounded():
-    """The accumulator had no bound and this listener takes unauthenticated connections."""
-    src = open('pegaprox/background/syslog_server.py').read()
-    assert '_MAX_LINE' in src and 'no line ' in src
-
-
 def test_api_rate_limit_map_is_pruned():
     """Keyed by an unauthenticated remote IP, so it must not grow without bound.
 

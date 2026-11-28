@@ -27,17 +27,14 @@
             return null;
         }
 
-        // LW Oct 2026 (#1189, #1167) - the layout and language an admin pinned for everyone in
+        // LW Oct 2026 (#1189, #1167) - the language an admin pinned for everyone in
         // Settings > Server. A public read, so the login page knows the language as well.
         // Whatever goes wrong here counts as no lock, the server holds the line anyway.
-        const NO_UI_LOCK = { layout: '', language: '', admins: false };
-        // LW Nov 2026 - the redesign can be pinned as well (UI_LAYOUT_LOCKS of api/helpers.py)
-        const UI_LOCK_LAYOUTS = ['cloud'];
+        const NO_UI_LOCK = { language: '', admins: false };
 
         function cleanUiLock(d) {
             if (!d || typeof d !== 'object') return null;
             return {
-                layout: UI_LOCK_LAYOUTS.includes(d.layout) ? d.layout : '',
                 language: SUPPORTED_LANGS.includes(d.language) ? d.language : '',
                 admins: d.admins === true,
             };
@@ -180,7 +177,7 @@
                 if (!l) return uiLockNow.current;
                 try { localStorage.setItem('pegaprox-ui-lock', JSON.stringify(l)); } catch (_) {}
                 const prev = uiLockNow.current;
-                if (prev.layout !== l.layout || prev.language !== l.language || prev.admins !== l.admins) {
+                if (prev.language !== l.language || prev.admins !== l.admins) {
                     uiLockNow.current = l;
                     setUiLock(l);
                 }
@@ -334,30 +331,8 @@
         
         const AuthContext = createContext();
 
-        // the layout a lock pins for this account, '' when it keeps its own
-        // Portal Proxmox UI ships one layout: every account is pinned to cloud, whatever an
-        // older install stored for the user or as a server-wide lock
-        function lockedLayoutFor(lock, u) {
-            return 'cloud';
-        }
-
-        // the palettes that belong to a layout rather than to the theme grid
-        const LAYOUT_PALETTES = ['corporateDark', 'corporateLight', 'cloud'];
-
-        // The theme to paint once a lock decides the layout instead of
-        // the user. u carries ui_layout as the server sends it (their own choice).
-        // Cloud wears its palette, and Modern drops the palette of the user's own Cloud
-        // layout for the server default.
-        function lockedTheme(theme, u, lockedLayout, defaultTheme) {
-            if (lockedLayout === 'cloud') return 'cloud';
-            if (lockedLayout === 'modern' && (u?.ui_layout || 'modern') !== 'modern' && LAYOUT_PALETTES.includes(theme)) {
-                return (PEGAPROX_THEMES[defaultTheme] && !LAYOUT_PALETTES.includes(defaultTheme)) ? defaultTheme : 'proxmoxDark';
-            }
-            return theme;
-        }
-
         function AuthProvider({ children }) {
-            const { t, applyLanguage, uiLock, loadUiLock, takeRefusedLock, setLockRole } = useTranslation();
+            const { t, applyLanguage, loadUiLock, takeRefusedLock, setLockRole } = useTranslation();
             const [user, setUser] = useState(null);
             // NS: Security fix - session cookie is HttpOnly (can't be stolen by XSS)
             // But we also keep sessionId in memory for WebSocket auth (not in localStorage!)
@@ -382,35 +357,11 @@
             // changes to the active. serving: true on a member that serves users as an
             // active instance, leader_reachable: false once the leader stops answering.
             const [ha, setHa] = useState({ role: 'standalone' });
-            // LW Nov 2026 (#1372) - whether the federation runs on this instance, from login and
-            // /auth/check. The dashboard asks for the other sites' clusters only while it does
-            const [federationOn, setFederationOn] = useState(false);
-            // LW Oct 2026 (#1189) - the layout an admin pinned for this account, '' when it
-            // picks its own. The server default theme is kept for lockedTheme().
-            const layoutLock = lockedLayoutFor(uiLock, user);
-            const defaultThemeRef = useRef('');
             
             // Check session on mount
             useEffect(() => {
                 checkSession();
             }, []);
-
-            // the lock changed while signed in (an admin saved it for admins too, or a refused
-            // save read it again). The first run is the session start, which painted already.
-            // Corporate and Cloud repaint in useLayout; Modern takes the user's own theme
-            // back, or the default when that belongs to their own other layout.
-            const paintedLock = useRef(null);
-            useEffect(() => {
-                if (!user) { paintedLock.current = null; return; }
-                if (paintedLock.current === null || paintedLock.current === layoutLock) {
-                    paintedLock.current = layoutLock;
-                    return;
-                }
-                paintedLock.current = layoutLock;
-                if ((layoutLock || user.ui_layout || 'modern') !== 'modern') return;
-                const own = user.theme || defaultThemeRef.current || 'proxmoxDark';
-                applyTheme(lockedTheme(own, user, layoutLock, defaultThemeRef.current));
-            }, [user, layoutLock]);
 
             // keeps the old object when nothing changed, so a poll does not re-render
             // every useAuth() consumer for nothing
@@ -419,8 +370,7 @@
                 setHa(prev => JSON.stringify(prev) === JSON.stringify(v) ? prev : v);
             };
 
-            // re-read only the ha part of /auth/check (last sync time, role after a sync), and
-            // whether the federation runs, which an admin may have switched since
+            // re-read only the ha part of /auth/check (last sync time, role after a sync)
             const refreshHa = useCallback(async () => {
                 try {
                     const r = await fetch(`${API_URL}/auth/check?t=${Date.now()}`, { credentials: 'include' });
@@ -428,7 +378,6 @@
                     const d = await r.json();
                     if (d.authenticated) {
                         applyHa(d.ha);
-                        setFederationOn(d.federation_enabled === true);
                     }
                 } catch (_) {}
             }, []);
@@ -437,10 +386,12 @@
             // sync time from the moment of login forever.
             // LW Oct 2026 (#625) - the leader too: a page opened there while the group was manual
             // has to hear once it fails over automatically, and then within seconds when the
-            // leader is gone or a new one takes over
+            // leader is gone or a new one takes over. A standalone instance looks every five
+            // minutes, so a page left open hears when it joins a group
             useEffect(() => {
-                if (!isAuthenticated || (ha.role !== 'standby' && ha.role !== 'active')) return;
-                const h = setInterval(refreshHa, ha.automatic === true ? 10000 : 30000);
+                if (!isAuthenticated) return;
+                const paired = ha.role === 'standby' || ha.role === 'active';
+                const h = setInterval(refreshHa, !paired ? 300000 : ha.automatic === true ? 10000 : 30000);
                 return () => clearInterval(h);
             }, [isAuthenticated, ha.role, ha.automatic, refreshHa]);
 
@@ -487,7 +438,7 @@
                     }
                 } catch (_) {}
                 // the lock is read alongside the session and loading waits
-                // for both, so a pinned user never sees their own layout for a moment first
+                // for both, so a pinned user never sees their own language for a moment first
                 const lockLoad = loadUiLock();
                 try {
                     // Add cache-busting to prevent stale data
@@ -517,12 +468,9 @@
                                 window.location.replace('/portal');
                                 return;
                             }
-                            const lock = await lockLoad;
+                            await lockLoad;
                             // before setUser: an exempt admin's dashboard opens in their own language
                             setLockRole(d.user?.role || '');
-                            defaultThemeRef.current = d.default_theme || '';
-                            // before the session id, so the dashboard's first look already knows
-                            setFederationOn(d.federation_enabled === true);
                             setUser(d.user);
                             setIsAuthenticated(true);
                             // NS: Get session_id from response for WebSocket auth
@@ -544,13 +492,8 @@
                             if (d.user?.language && SUPPORTED_LANGS.includes(d.user.language)) {
                                 applyLanguage(d.user.language);
                             }
-                            // NS: Apply user's theme or default
-                            let userTheme = d.user?.theme || d.default_theme || 'proxmoxDark';
-                            userTheme = lockedTheme(userTheme, d.user, lockedLayoutFor(lock, d.user), d.default_theme);
-                            console.log('[Theme] checkSession - Server theme:', d.user?.theme, 'Default:', d.default_theme, 'Using:', userTheme);
-                            if (userTheme && PEGAPROX_THEMES[userTheme]) {
-                                applyTheme(userTheme);
-                            }
+                            // Portal Proxmox UI: Cloud wears its own palette, whatever theme is stored
+                            applyTheme('cloud');
                             // NS: Store reverse proxy status
                             if (d.reverse_proxy_enabled !== undefined) {
                                 setReverseProxyEnabled(d.reverse_proxy_enabled);
@@ -632,10 +575,8 @@
                             window.location.replace('/portal');
                             return { success: false, portal_only: true };
                         }
-                        const lock = await lockLoad;
+                        await lockLoad;
                         setLockRole(data.user?.role || '');
-                        defaultThemeRef.current = data.default_theme || '';
-                        setFederationOn(data.federation_enabled === true);
                         setUser(data.user);
                         setIsAuthenticated(true);
                         // NS: Keep session_id in memory for WebSocket auth
@@ -650,13 +591,8 @@
                         if (data.user?.language && SUPPORTED_LANGS.includes(data.user.language)) {
                             applyLanguage(data.user.language);
                         }
-                        // NS: Apply user's theme (with fallback to default)
-                        let userTheme = data.user?.theme || data.default_theme || 'proxmoxDark';
-                        userTheme = lockedTheme(userTheme, data.user, lockedLayoutFor(lock, data.user), data.default_theme);
-                        console.log('[Theme] Login - Server theme:', data.user?.theme, 'Default:', data.default_theme, 'Using:', userTheme);
-                        if (userTheme && PEGAPROX_THEMES[userTheme]) {
-                            applyTheme(userTheme);
-                        }
+                        // Portal Proxmox UI: Cloud wears its own palette, whatever theme is stored
+                        applyTheme('cloud');
                         // NS: Store reverse proxy status
                         if (data.reverse_proxy_enabled !== undefined) {
                             setReverseProxyEnabled(data.reverse_proxy_enabled);
@@ -712,16 +648,7 @@
                             // LW: state updated, no log needed
                             return updated;
                         });
-                        
-                        // Apply theme immediately AND save to localStorage
-                        // under a pinned layout the stored theme can belong to the
-                        // user's own one; only a theme picked just now is painted as it is
-                        if (data.theme && PEGAPROX_THEMES[data.theme]) {
-                            const theme = (layoutLock && !('theme' in prefs))
-                                ? lockedTheme(data.theme, data, layoutLock, defaultThemeRef.current)
-                                : data.theme;
-                            applyTheme(theme);
-                        }
+
                         return { success: true, data };
                     }
                     
@@ -792,7 +719,7 @@
             const haServing = haStandby && ha.serving === true;
 
             return(
-                <AuthContext.Provider value={{ user, sessionId, isAuthenticated, loading, error, login, logout, getAuthHeaders, isAdmin: user?.role === 'admin', passwordExpiry, requires2FASetup, setRequires2FASetup, updatePreferences, updateCurrentUser, ldapEnabled, oidcEnabled, oidcButtonText, loginBackground, reverseProxyEnabled, needsSetup, setNeedsSetup, ha, refreshHa, haReadOnly, haStandby, haConsolesElsewhere, haServing, layoutLock, federationOn }}>
+                <AuthContext.Provider value={{ user, sessionId, isAuthenticated, loading, error, login, logout, getAuthHeaders, isAdmin: user?.role === 'admin', passwordExpiry, requires2FASetup, setRequires2FASetup, updatePreferences, updateCurrentUser, ldapEnabled, oidcEnabled, oidcButtonText, loginBackground, reverseProxyEnabled, needsSetup, setNeedsSetup, ha, refreshHa, haReadOnly, haStandby, haConsolesElsewhere, haServing }}>
                     {children}
                 </AuthContext.Provider>
             );
@@ -874,8 +801,6 @@
         // LW: Feb 2026 - layout hook. Portal Proxmox UI renders Cloud; the Modern parts
         // it still carries are mounted inside the Cloud shell
         function useLayout() {
-            const { layoutLock } = useAuth();
-            // a pinned layout (#1189) wins over the user's own, which stays stored
             const layout = 'cloud';  // Portal Proxmox UI: the only layout
             const isCloud = layout === 'cloud';
 
@@ -887,5 +812,5 @@
                 applyTheme('cloud');
             }, [layout]);
 
-            return { layout, isCloud, layoutLocked: !!layoutLock };
+            return { layout, isCloud };
         }

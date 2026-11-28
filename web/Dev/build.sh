@@ -70,13 +70,7 @@ SRC_FILES=(
     cr_views.js
     cr_tasks.js
     cr_drift.js
-    cr_storage.js
-    cr_isosync.js
-    cr_reports.js
-    cr_alerts.js
-    cr_perf.js
     cr_vmcfg.js
-    cr_node.js
     cr_nodecfg.js
     cr_blueprints.js
     blueprints.js

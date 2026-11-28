@@ -4,7 +4,7 @@ The node cards of Modern had a guests menu (start, stop or migrate all the guest
 each as the user may) and, for a host in maintenance, moving it to another cluster or removing
 it from its cluster. The Hosts page of Cloud had none of these. The dashboard draws the dialogs
 through renderHostDialogs, which both layouts call, and hands Cloud the openers
-(cloudActions.hostAdmin): the guest actions as siteCan allows them, move and remove for admins.
+(cloudActions.hostAdmin): the guest actions as can() allows them, move and remove for admins.
 A standby gets none of them (#625). LW
 """
 from test_ha_ui import _read
@@ -33,7 +33,7 @@ def test_the_openers_go_with_their_gates_and_not_to_a_standby():
     block = dash[start:dash.index('\n            );\n', dash.index('\n            return (\n', start))]
     host = block[block.index('hostAdmin: {'):]
     host = host[:host.index('\n                },')]
-    assert ".filter(([, perm]) => siteCan(perm)).map(([a]) => a)," in host
+    assert ".filter(([, perm]) => can(perm)).map(([a]) => a)," in host
     assert 'move: isAdmin ? (node) => { setNodeToMoveDash(node); setShowMoveNodeDash(true); } : undefined,' in host
     assert 'remove: isAdmin ? (node) => { setNodeToRemoveDash({ name: node }); setShowRemoveNodeDash(true); } : undefined,' in host
     readonly = block[block.index('if (haReadOnly) {'):]

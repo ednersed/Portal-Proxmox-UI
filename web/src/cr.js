@@ -26,12 +26,6 @@
         }
         function crClamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
 
-        // LW Nov 2026 - what a module store of the redesign holds was read by one account. A logout
-        // does not reload the page and the next account may see less, so each store says how it
-        // empties itself and its hook asks crSessionFor(user) before the store is read. gen tells
-        // an answer that comes back for the account before; it is dropped
-        const crSession = { who: null, gen: 0, resets: [] };
-        function crSessionStore(reset) { crSession.resets.push(reset); }
 
         // focus back where a dialog was opened; when that control got disabled meanwhile (a check
         // that runs now) its nearest [data-cr-focus-home] takes it, not the page

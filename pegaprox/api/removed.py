@@ -51,8 +51,6 @@ REMOVED_RULES = frozenset({
     # containers (LXC)
     '/api/clusters/<cluster_id>/vms/<node>/lxc/<int:vmid>/features',
     '/api/clusters/<cluster_id>/nodes/<node>/lxc',
-    # syslog receiver (never started, see pegaprox/app.py)
-    '/api/syslog/events',
 })
 
 REMOVED_MESSAGE = 'Not available in Portal Proxmox UI'
@@ -76,6 +74,8 @@ def _lxc_guard():
 # the forwarded reads) may still name these routes, and the tests use this list to tell
 # those apart from a typo.
 DROPPED_ROUTES = frozenset({
+    # the syslog receiver and its viewer (reports.py), gone from the fork
+    '/api/syslog/events',
     '/api/auto-install/answer',
     '/api/auto-install/compose',
     '/api/auto-install/password-hash',
