@@ -3468,6 +3468,8 @@
 
         /* ── Cloud console: shell / nav / topbar / table / detail-panel (CloudShell, cloud.js) ── */
         .cloud-shell { display:flex; flex-direction:row; height:100vh; min-height:0; background:var(--cloud-surface-0, #060f1e); color:var(--color-text, #e6f1f8); }
+        /* the dialogs of the dashboard sit beside the shell, not in it: they take the text colour of the page */
+        body[data-layout="cloud"] { color:var(--color-text, #e6f1f8); }
         .cloud-nav { background:var(--cloud-surface-1, #0a1628); }
         .cloud-content-scroll { background:var(--cloud-surface-0, #060f1e); }
         .cloud-content { flex:1 1 auto; display:flex; flex-direction:column; min-width:0; min-height:0; }
@@ -3827,11 +3829,6 @@
         .cloud-node-foot { display:flex; gap:var(--space-md); flex-wrap:wrap; font-size:0.78rem; color:var(--cloud-text-muted); padding-top:var(--space-sm); border-top:1px solid var(--cloud-border-subtle); }
         .cloud-node-foot span { display:inline-flex; align-items:center; gap:5px; }
         .cloud-node-foot svg { width:13px; height:13px; }
-
-        /* classic launcher */
-        .cloud-launcher { display:flex; flex-direction:column; align-items:center; gap:var(--space-md); text-align:center; padding:var(--space-2xl); }
-        .cloud-launcher-icon { color:var(--cloud-text-muted); } .cloud-launcher-icon svg { width:44px; height:44px; }
-        .cloud-launcher-text { font-size:0.9rem; color:var(--cloud-text-secondary); max-width:440px; }
 
         /* collapsible nav */
         .cloud-nav { transition:width .15s ease; }

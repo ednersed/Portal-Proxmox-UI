@@ -39,7 +39,7 @@ def test_the_box_sits_in_the_ssh_section_for_a_stored_key_only_and_goes_out_with
     assert 'data-ssh-key-remove' in box and "t('sshKeyRemove')" in box
     assert "disabled={!!(config.ssh_key || '').trim()}" in box
     src = _read('web', 'src', 'create_modals.js')
-    factory = src[src.index('const emptyProxmoxConfig = () => ({'):src.index('const emptyXcpConfig')]
+    factory = src[src.index('const emptyProxmoxConfig = () => ({'):src.index('const emptyPbsConfig')]
     assert 'ssh_key_remove: false' in factory
     assert "ssh_key: '', ssh_key_remove: false, ssh_disabled: rc.ssh_disabled || false" in _modal()
 

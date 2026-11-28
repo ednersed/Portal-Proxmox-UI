@@ -1882,20 +1882,11 @@
             balance_cpu_weight: 1.0, balance_mem_weight: 1.0, balance_io_weight: 0.0,
             cpu_baseline: null,
         });
-        const emptyXcpConfig = () => ({
-            name: '', host: '', user: 'root', pass: '',
-            ssl_verification: false, migration_threshold: 20, check_interval: 300,
-            auto_migrate: false, dry_run: false, cluster_type: 'xcpng',
-        });
         const emptyPbsConfig = () => ({
             name: '', host: '', port: 8007, user: 'root@pam', password: '',
             api_token_id: '', api_token_secret: '', fingerprint: '',
             ssl_verify: false, linked_clusters: [], notes: '',
             ssh_user: '', ssh_port: 22, ssh_key: '',
-        });
-        const emptyVmwareConfig = () => ({
-            name: '', host: '', port: 443, username: 'root', password: '',
-            ssl_verify: false, notes: '',
         });
 
         // LW Oct 2026 (#1136) - the root password of single nodes, for clusters whose nodes do
@@ -2347,7 +2338,7 @@
             );
         }
 
-        function AddClusterModal({ isOpen, onClose, onSubmit, onAddPBS, onAddVMware, loading, error, initialType = 'proxmox', reconfigureConfig = null }) {
+        function AddClusterModal({ isOpen, onClose, onSubmit, onAddPBS, loading, error, initialType = 'proxmox', reconfigureConfig = null }) {
             const { t } = useTranslation();
             const [connectionType, setConnectionType] = useState(initialType);
             
@@ -2356,19 +2347,15 @@
                 if (isOpen) setConnectionType(initialType);
                 // #256: pre-fill config for re-configure
                 if (isOpen && reconfigureConfig) {
-                    setConnectionType(reconfigureConfig.cluster_type || 'proxmox');
+                    setConnectionType('proxmox');
                     const rc = reconfigureConfig;
-                    if (rc.cluster_type === 'xcpng') {
-                        setXcpConfig(prev => ({ ...prev, name: rc.name || '', host: rc.host || '', user: rc.user || '', pass: '', ssl_verification: rc.ssl_verification || false, migration_threshold: rc.migration_threshold || 20, check_interval: rc.check_interval || 300, auto_migrate: rc.auto_migrate || false, dry_run: rc.dry_run || false }));
-                    } else {
-                        // #762 — carry EVERY persisted cluster setting into the reconfigure form, not
-                        // just this subset. The omitted toggles (HA, ProxLB tags, predictive balancing +
-                        // its weights/baseline) started at their defaults, so hitting Re-configure quietly
-                        // switched them back off. The list GET already returns all of these.
-                        setConfig(prev => ({ ...prev, name: rc.name || '', host: rc.host || '', api_port: rc.api_port || 8006, node_ui_suffix: rc.node_ui_suffix || '', user: rc.user || '', pass: '', ssl_verification: rc.ssl_verification || false, migration_threshold: rc.migration_threshold || 20, migration_tolerance: rc.migration_tolerance || 10, check_interval: rc.check_interval || 300, auto_migrate: rc.auto_migrate || false, balance_containers: rc.balance_containers || false, balance_local_disks: rc.balance_local_disks || false, dry_run: rc.dry_run || false, ssh_user: rc.ssh_user || '', ssh_key: '', ssh_key_remove: false, ssh_disabled: rc.ssh_disabled || false, ha_enabled: rc.ha_enabled || false, proxlb_tags_enabled: rc.proxlb_tags_enabled || false, proxlb_pins_auto_migrate: rc.proxlb_pins_auto_migrate === true, proxlb_pins_strict: rc.proxlb_pins_strict === true, predictive_balancing: rc.predictive_balancing || false, predictive_threshold: rc.predictive_threshold || 75, balance_cpu_weight: rc.balance_cpu_weight || 1.0, balance_mem_weight: rc.balance_mem_weight || 1.0, balance_io_weight: rc.balance_io_weight || 0.0, cpu_baseline: rc.cpu_baseline || null }));
-                        // a login other than root is easy to miss behind a closed section
-                        if (rc.ssh_user) setShowSshSettings(true);
-                    }
+                    // #762 — carry EVERY persisted cluster setting into the reconfigure form, not
+                    // just this subset. The omitted toggles (HA, ProxLB tags, predictive balancing +
+                    // its weights/baseline) started at their defaults, so hitting Re-configure quietly
+                    // switched them back off. The list GET already returns all of these.
+                    setConfig(prev => ({ ...prev, name: rc.name || '', host: rc.host || '', api_port: rc.api_port || 8006, node_ui_suffix: rc.node_ui_suffix || '', user: rc.user || '', pass: '', ssl_verification: rc.ssl_verification || false, migration_threshold: rc.migration_threshold || 20, migration_tolerance: rc.migration_tolerance || 10, check_interval: rc.check_interval || 300, auto_migrate: rc.auto_migrate || false, balance_containers: rc.balance_containers || false, balance_local_disks: rc.balance_local_disks || false, dry_run: rc.dry_run || false, ssh_user: rc.ssh_user || '', ssh_key: '', ssh_key_remove: false, ssh_disabled: rc.ssh_disabled || false, ha_enabled: rc.ha_enabled || false, proxlb_tags_enabled: rc.proxlb_tags_enabled || false, proxlb_pins_auto_migrate: rc.proxlb_pins_auto_migrate === true, proxlb_pins_strict: rc.proxlb_pins_strict === true, predictive_balancing: rc.predictive_balancing || false, predictive_threshold: rc.predictive_threshold || 75, balance_cpu_weight: rc.balance_cpu_weight || 1.0, balance_mem_weight: rc.balance_mem_weight || 1.0, balance_io_weight: rc.balance_io_weight || 0.0, cpu_baseline: rc.cpu_baseline || null }));
+                    // a login other than root is easy to miss behind a closed section
+                    if (rc.ssh_user) setShowSshSettings(true);
                 }
             }, [isOpen, initialType, reconfigureConfig]);
             
@@ -2378,24 +2365,16 @@
             const [showRoleRecipe, setShowRoleRecipe] = useState(false);
             const [showCapabilities, setShowCapabilities] = useState(false);
 
-            // XCP-ng config
-            const [xcpConfig, setXcpConfig] = useState(emptyXcpConfig);
-
             // PBS config
             const [pbsConfig, setPbsConfig] = useState(emptyPbsConfig);
             const [showPbsSshSettings, setShowPbsSshSettings] = useState(false);
-
-            // VMware config
-            const [vmwConfig, setVmwConfig] = useState(emptyVmwareConfig);
 
             // Clear every form on close so a later Add does not inherit the previous
             // cluster's name, host or password, and no credential lingers in state.
             useEffect(() => {
                 if (isOpen) return;
                 setConfig(emptyProxmoxConfig());
-                setXcpConfig(emptyXcpConfig());
                 setPbsConfig(emptyPbsConfig());
-                setVmwConfig(emptyVmwareConfig());
                 setShowSshSettings(false);
                 setShowPbsSshSettings(false);
                 setShowRoleRecipe(false);
@@ -2407,9 +2386,7 @@
             const handleSubmit = (e) => {
                 e.preventDefault();
                 if (connectionType === 'proxmox') onSubmit(config);
-                else if (connectionType === 'xcpng') onSubmit({...xcpConfig, cluster_type: 'xcpng'});
                 else if (connectionType === 'pbs') onAddPBS(pbsConfig);
-                else if (connectionType === 'vmware') onAddVMware(vmwConfig);
             };
 
             return (
@@ -2423,9 +2400,7 @@
                             <div className="flex gap-2 mt-3">
                                 {[
                                     { id: 'proxmox', label: 'Proxmox VE', icon: Icons.Server, active: 'bg-orange-500/20 text-orange-400 border-orange-500/40', inactive: 'bg-proxmox-dark text-gray-500 border-transparent hover:text-gray-300 hover:border-proxmox-border' },
-                                    { id: 'xcpng', label: 'XCP-ng (TP)', icon: Icons.Cpu, active: 'bg-cyan-500/20 text-cyan-400 border-cyan-500/40', inactive: 'bg-proxmox-dark text-gray-500 border-transparent hover:text-gray-300 hover:border-proxmox-border' },
                                     { id: 'pbs', label: 'PBS', icon: Icons.Shield, active: 'bg-blue-500/20 text-blue-400 border-blue-500/40', inactive: 'bg-proxmox-dark text-gray-500 border-transparent hover:text-gray-300 hover:border-proxmox-border' },
-                                    { id: 'vmware', label: 'ESXi', icon: Icons.Cloud, active: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40', inactive: 'bg-proxmox-dark text-gray-500 border-transparent hover:text-gray-300 hover:border-proxmox-border' },
                                 ].map(tab => (
                                     <button
                                         key={tab.id}
@@ -2597,58 +2572,6 @@
                             </div>
                             </>)}
 
-                            {/* ===== XCP-ng FORM ===== */}
-                            {connectionType === 'xcpng' && (<>
-                            <div className="grid grid-cols-2 gap-4">
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-300 mb-2">{t('clusterName')}</label>
-                                    <input type="text" value={xcpConfig.name} onChange={e => setXcpConfig({...xcpConfig, name: e.target.value})} required
-                                        className="w-full px-4 py-2.5 bg-proxmox-dark border border-proxmox-border rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-cyan-400 transition-colors"
-                                        placeholder="XCP-ng Pool 1" />
-                                </div>
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-300 mb-2">{t('host')}</label>
-                                    <input type="text" value={xcpConfig.host} onChange={e => setXcpConfig({...xcpConfig, host: e.target.value})} required
-                                        className="w-full px-4 py-2.5 bg-proxmox-dark border border-proxmox-border rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-cyan-400 transition-colors"
-                                        placeholder="xcpng-master.example.com" />
-                                </div>
-                            </div>
-                            <div className="grid grid-cols-2 gap-4">
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-300 mb-2">{t('username')}</label>
-                                    <input type="text" value={xcpConfig.user} onChange={e => setXcpConfig({...xcpConfig, user: e.target.value})} required
-                                        className="w-full px-4 py-2.5 bg-proxmox-dark border border-proxmox-border rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-cyan-400 transition-colors"
-                                        placeholder="root" />
-                                </div>
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-300 mb-2">{t('password')}</label>
-                                    <input type="password" value={xcpConfig.pass} onChange={e => setXcpConfig({...xcpConfig, pass: e.target.value})} required
-                                        className="w-full px-4 py-2.5 bg-proxmox-dark border border-proxmox-border rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-cyan-400 transition-colors"
-                                        placeholder="Password" />
-                                </div>
-                            </div>
-
-                            <div className="p-3 bg-cyan-500/10 border border-cyan-500/20 rounded-lg">
-                                <p className="text-xs text-cyan-300/70">
-                                    {t('xcpngConnectHint') || 'Connect to the pool master host. XAPI port 443 is used by default.'}
-                                </p>
-                                <p className="text-xs text-amber-400/80 mt-1.5 font-medium">Tech Preview - {t('xcpngTechPreviewNote') || 'Some features may be limited or subject to change.'}</p>
-                            </div>
-
-                            <div className="space-y-4 pt-4 border-t border-proxmox-border">
-                                <Slider label={t('migrationThreshold')} description={t('migrationThresholdDesc')} value={xcpConfig.migration_threshold}
-                                    onChange={v => setXcpConfig({...xcpConfig, migration_threshold: v})} min={5} max={100} />
-                                <Slider label={t('checkInterval')} description={t('checkIntervalDesc')} value={xcpConfig.check_interval}
-                                    onChange={v => setXcpConfig({...xcpConfig, check_interval: v})} min={60} max={3600} step={60} unit="s" />
-                            </div>
-
-                            <div className="flex flex-wrap gap-4 pt-4 border-t border-proxmox-border">
-                                <Toggle checked={xcpConfig.ssl_verification} onChange={v => setXcpConfig({...xcpConfig, ssl_verification: v})} label={t('sslVerification')} />
-                                <Toggle checked={xcpConfig.auto_migrate} onChange={v => setXcpConfig({...xcpConfig, auto_migrate: v})} label={t('autoMigrate')} />
-                                <Toggle checked={xcpConfig.dry_run} onChange={v => setXcpConfig({...xcpConfig, dry_run: v})} label={t('dryRunShort')} />
-                            </div>
-                            </>)}
-
                             {/* ===== PBS FORM ===== */}
                             {connectionType === 'pbs' && (<>
                             <div className="grid grid-cols-2 gap-4">
@@ -2735,52 +2658,6 @@
                             </div>
                             </>)}
 
-                            {/* ===== VMWARE FORM ===== */}
-                            {connectionType === 'vmware' && (<>
-                            <div className="grid grid-cols-2 gap-4">
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-300 mb-2">{t('name')}</label>
-                                    <input type="text" value={vmwConfig.name} onChange={e => setVmwConfig({...vmwConfig, name: e.target.value})} required
-                                        className="w-full px-4 py-2.5 bg-proxmox-dark border border-proxmox-border rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-emerald-400 transition-colors"
-                                        placeholder={t('esxiServerNameExamplePlaceholder')} />
-                                </div>
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-300 mb-2">{t('host')}</label>
-                                    <input type="text" value={vmwConfig.host} onChange={e => setVmwConfig({...vmwConfig, host: e.target.value})} required
-                                        className="w-full px-4 py-2.5 bg-proxmox-dark border border-proxmox-border rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-emerald-400 transition-colors"
-                                        placeholder="esxi.example.com" />
-                                </div>
-                            </div>
-                            <div className="grid grid-cols-3 gap-4">
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-300 mb-2">{t('username')}</label>
-                                    <input type="text" value={vmwConfig.username} onChange={e => setVmwConfig({...vmwConfig, username: e.target.value})} required
-                                        className="w-full px-4 py-2.5 bg-proxmox-dark border border-proxmox-border rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-emerald-400 transition-colors"
-                                        placeholder="root" />
-                                </div>
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-300 mb-2">{t('password')}</label>
-                                    <input type="password" value={vmwConfig.password} onChange={e => setVmwConfig({...vmwConfig, password: e.target.value})} required
-                                        className="w-full px-4 py-2.5 bg-proxmox-dark border border-proxmox-border rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-emerald-400 transition-colors"
-                                        placeholder={t('password')} />
-                                </div>
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-300 mb-2">{t('port')}</label>
-                                    <input type="number" value={vmwConfig.port} onChange={e => setVmwConfig({...vmwConfig, port: parseInt(e.target.value) || 443})}
-                                        className="w-full px-4 py-2.5 bg-proxmox-dark border border-proxmox-border rounded-lg text-white focus:outline-none focus:border-emerald-400 transition-colors" />
-                                </div>
-                            </div>
-                            <div className="flex items-center gap-4">
-                                <Toggle checked={vmwConfig.ssl_verify} onChange={v => setVmwConfig({...vmwConfig, ssl_verify: v})} label={t('sslVerification')} />
-                            </div>
-                            <div>
-                                <label className="block text-sm font-medium text-gray-300 mb-2">{t('notes') || 'Notes'} ({t('optional') || 'Optional'})</label>
-                                <input type="text" value={vmwConfig.notes} onChange={e => setVmwConfig({...vmwConfig, notes: e.target.value})}
-                                    className="w-full px-4 py-2.5 bg-proxmox-dark border border-proxmox-border rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-emerald-400 transition-colors"
-                                    placeholder={t('esxiServerNotesPlaceholder')} />
-                            </div>
-                            </>)}
-
                             <div className="flex gap-3 pt-4 border-t border-proxmox-border">
                                 <button type="button" onClick={onClose}
                                     className="flex-1 px-4 py-2.5 bg-proxmox-dark border border-proxmox-border rounded-lg text-gray-300 font-medium hover:bg-proxmox-hover transition-colors">
@@ -2789,14 +2666,10 @@
                                 <button type="submit" disabled={loading}
                                     className={`flex-1 px-4 py-2.5 rounded-lg text-white font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                                         connectionType === 'pbs' ? 'bg-blue-500 hover:bg-blue-600'
-                                        : connectionType === 'vmware' ? 'bg-emerald-500 hover:bg-emerald-600'
-                                        : connectionType === 'xcpng' ? 'bg-cyan-500 hover:bg-cyan-600'
                                         : 'bg-proxmox-orange hover:bg-orange-600'
                                     }`}>
                                     {loading ? t('connecting') : reconfigureConfig ? (t('reconfigure') || 'Re-configure')
                                         : connectionType === 'pbs' ? (t('addPbsServer') || 'Add Backup Server')
-                                        : connectionType === 'vmware' ? t('addEsxiServer')
-                                        : connectionType === 'xcpng' ? (t('addXcpngPool') || 'Add XCP-ng Pool')
                                         : t('addCluster')}
                                 </button>
                             </div>

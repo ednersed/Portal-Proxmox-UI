@@ -78,7 +78,7 @@ def test_the_field_sits_in_the_ssh_section_and_goes_out_with_the_form():
     assert ("placeholder={reconfigureConfig?.has_ssh_key ? t('sshKeyStoredKeep') : "
             "'-----BEGIN OPENSSH PRIVATE KEY-----'}") in section
     src = _read('web', 'src', 'create_modals.js')
-    factory = src[src.index('const emptyProxmoxConfig = () => ({'):src.index('const emptyXcpConfig')]
+    factory = src[src.index('const emptyProxmoxConfig = () => ({'):src.index('const emptyPbsConfig')]
     assert "ssh_user: ''" in factory
     assert "ssh_user: rc.ssh_user || ''" in modal
     assert 'if (rc.ssh_user) setShowSshSettings(true);' in modal
