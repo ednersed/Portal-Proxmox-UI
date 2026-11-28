@@ -1304,8 +1304,9 @@ def test_the_dashboard_refuses_a_console_before_opening_it(dash, handler, first_
     assert 'haReadOnly' not in body
 
 
-# pbs opens the PBS view, which reads; its add is left out on a standby by the dashboard itself
-READ_HANDLERS = {'openConfig', 'openMetrics', 'configNode', 'openSettings', 'openProfile', 'refresh', 'pbs'}
+# pbs opens the PBS view, which reads; its add is left out on a standby by the dashboard itself.
+# automation draws the pages of Modern, which hold back what acts on a standby themselves
+READ_HANDLERS = {'openConfig', 'openMetrics', 'configNode', 'openSettings', 'openProfile', 'refresh', 'pbs', 'automation'}
 CONSOLE_HANDLERS = {'openConsole', 'openSpice', 'openLxcShell'}
 
 
@@ -2097,6 +2098,8 @@ def test_the_admin_buttons_of_the_report_tabs_follow_the_flag(dash, component, f
 def test_automation_reports_and_settings_leave_acting_to_the_active(dash):
     """info: the acting controls haReadOnly reaches cheaply."""
     auto = dash[dash.index("{automationSubTab === 'schedules' && ("):dash.index("{automationSubTab === 'snapshots' && (")]
+    # the alerts and affinity sub-tabs are drawn by the helper Cloud calls as well
+    auto += dash[dash.index('const renderAutomation = (sub) => ('):dash.index('const renderAutomationDialogs = () => (')]
     for opener in ("onClick={() => { setEditingSchedule(null); setShowScheduleModal(true); }}",
                    "setEditingAlert(null);  // #618", "onClick={() => setShowAffinityModal(true)}",
                    "onClick={() => { setEditingScript(null); setShowScriptModal(true); }}",

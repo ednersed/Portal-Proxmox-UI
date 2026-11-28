@@ -14716,6 +14716,9 @@
             
             // NS: Automation Tab state - Jan 2026
             const [automationSubTab, setAutomationSubTab] = useState('schedules');
+            // LW Nov 2026 - the automation page Cloud shows (tags, alerts, affinity, hardening), null
+            // on any other: the loads below run for it as for the automation tab of Modern
+            const [cloudAutomation, setCloudAutomation] = useState(null);
             const [clusterAlerts, setClusterAlerts] = useState([]);
             const [showAlertModal, setShowAlertModal] = useState(false);
             // NS Apr 2026 #213 — channels loaded lazily when modal opens
@@ -16375,8 +16378,8 @@
                 return d;
             };
             useEffect(() => {
-                if (activeTab === 'automation' && automationSubTab === 'hardening') loadHardenProfiles();
-            }, [activeTab, automationSubTab]);
+                if ((activeTab === 'automation' && automationSubTab === 'hardening') || cloudAutomation === 'hardening') loadHardenProfiles();
+            }, [activeTab, automationSubTab, cloudAutomation]);
             // LW Nov 2026 - only Corporate Redesigned has the updates tab
             useEffect(() => {
                 if ((activeTab === 'updates')) setActiveTab('settings');
@@ -16441,7 +16444,7 @@
             
             // Load automation data when tab changes to automation OR cluster changes
             useEffect(() => {
-                if (activeTab === 'automation' && selectedCluster?.id) {
+                if ((activeTab === 'automation' || cloudAutomation) && selectedCluster?.id) {
                     loadClusterTags(selectedCluster.id);
                     loadClusterAlerts(selectedCluster.id);
                     loadActiveAlerts(selectedCluster.id);  // NS #501
@@ -16449,7 +16452,7 @@
                     loadClusterAffinityRules(selectedCluster.id);
                     loadCustomScripts(selectedCluster.id);
                 }
-            }, [activeTab, selectedCluster?.id]);
+            }, [activeTab, cloudAutomation, selectedCluster?.id]);
             
             // Load custom scripts
             const loadCustomScripts = async (clusterId) => {
@@ -22977,6 +22980,1227 @@
                 </>
             );
 
+            // LW Nov 2026 - the tags, alert rules, affinity rules and node hardening of the selected
+            // cluster, one page each (sub), with the dialogs of the rules. Cloud and Modern draw the same.
+            const renderAutomation = (sub) => (
+                <>
+                {/* Tags Sub-Tab */}
+                {sub === 'tags' && (
+                    <div className="space-y-4">
+                        <p className="text-sm text-gray-400">{t('tagsDesc') || 'Organize VMs with tags. Click the tag icon on any VM to add tags.'}</p>
+
+                        {clusterTags.length === 0 ? (
+                            <div className="bg-proxmox-dark rounded-xl p-8 text-center">
+                                <Icons.Tag className="mx-auto mb-3 w-10 h-10 text-gray-600" />
+                                <p className="text-gray-500">{t('noTagsInCluster') || 'No tags in this cluster yet'}</p>
+                                <p className="text-xs text-gray-600 mt-2">{t('addTagHint') || 'Use the tag button on VMs in the Resources tab'}</p>
+                            </div>
+                        ) : (
+                            <div className="space-y-4">
+                                <div className="flex flex-wrap gap-2">
+                                    {clusterTags.map((tag, idx) => (
+                                        <span
+                                            key={idx}
+                                            className="flex items-center gap-2 px-3 py-1.5 rounded-full border"
+                                            style={{ backgroundColor: (tag.color || '#6b7280') + '20', borderColor: tag.color || '#6b7280', color: tag.color || '#9ca3af' }}
+                                        >
+                                            {tag.name}
+                                            <span className="text-xs opacity-60">({tag.count || 0})</span>
+                                        </span>
+                                    ))}
+                                </div>
+                                <div className="text-xs text-gray-500">
+                                    {clusterTags.length} {t('tagsTotal') || 'tags'} • {t('clickVmTag') || 'Click tag icon on VMs to manage'}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                {/* Alerts Sub-Tab */}
+                {sub === 'alerts' && (
+                    <div className="space-y-4">
+                        <div className="flex justify-between items-center">
+                            <p className="text-sm text-gray-400">{t('alertsDesc') || 'Get notified when resources exceed thresholds'}</p>
+                            {!haReadOnly && (
+                            <button
+                                onClick={async () => {
+                                    setEditingAlert(null);  // #618 — fresh create
+                                    setAlertMetricSel('cpu');
+                                    setShowAlertModal(true);
+                                    setPickedChannels(['email']);
+                                    setEscSteps([]);  // NS #501
+                                    try {
+                                        const r = await fetch('/api/alert-channels', { credentials: 'include' });
+                                        if (r.ok) {
+                                            const j = await r.json();
+                                            setAlertChannels(Array.isArray(j) ? j : []);
+                                        }
+                                    } catch (e) { /* keep dropdown usable even if load fails */ }
+                                }}
+                                className="flex items-center gap-2 px-4 py-2 bg-proxmox-orange hover:bg-orange-600 rounded-lg text-sm"
+                            >
+                                <Icons.Plus /> {t('newAlert') || 'New Alert'}
+                            </button>
+                            )}
+                        </div>
+
+                        {/* NS #501 — currently firing incidents (severity + ack) */}
+                        {activeAlertsAway && (
+                            <div data-ha-leader-away="alerts" className="flex items-center gap-2 p-3 rounded-lg border border-proxmox-border bg-proxmox-dark text-sm text-gray-400">
+                                <Icons.AlertTriangle className="w-4 h-4 text-gray-500 shrink-0" />
+                                <span>{t('pgHaLeaderAwayView')}</span>
+                            </div>
+                        )}
+                        {activeAlerts.length > 0 && (
+                            <div className="space-y-2">
+                                <div className="text-sm font-semibold text-gray-300 flex items-center gap-2">
+                                    <Icons.AlertTriangle className="w-4 h-4 text-amber-400" />
+                                    {t('activeAlerts') || 'Active Alerts'} <span className="text-xs text-gray-500">({activeAlerts.length})</span>
+                                </div>
+                                {activeAlerts.map(a => (
+                                    <div key={a.id} data-active-alert={a.id} className={`p-3 rounded-lg border ${a.acked_at || a.muted_until ? 'bg-proxmox-darker border-proxmox-darker opacity-70' : 'bg-amber-500/10 border-amber-500/30'}`}>
+                                    <div className="flex items-center justify-between">
+                                        <div className="flex items-center gap-3 min-w-0">
+                                            <span className={`px-1.5 py-0.5 text-[10px] rounded uppercase font-mono shrink-0 ${
+                                                a.severity === 'critical' ? 'bg-red-500/20 text-red-400' :
+                                                a.severity === 'warning' ? 'bg-yellow-500/20 text-yellow-400' :
+                                                'bg-blue-500/20 text-blue-400'
+                                            }`}>{a.severity}</span>
+                                            <div className="min-w-0">
+                                                <div className="text-sm truncate">{a.message || `${a.metric} ${a.operator} ${a.threshold}`}</div>
+                                                <div className="text-xs text-gray-500">
+                                                    {fmtDate ? fmtDate(a.triggered_at) : a.triggered_at}
+                                                    {a.escalation_step > 0 && <span className="text-amber-400 ml-2">↑ {t('escStep') || 'esc'} {a.escalation_step}</span>}
+                                                    {a.acked_at && <span className="text-green-400 ml-2">✓ {t('acked') || 'acked'}{a.acked_by ? ` (${a.acked_by})` : ''}</span>}
+                                                    {a.muted_until && <span data-alert-muted className="text-gray-400 ml-2 inline-flex items-center gap-1"><Icons.BellOff className="w-3 h-3" />{t('alertMuted').replace('{time}', fmtMuteUntil(a.muted_until))}</span>}
+                                                </div>
+                                            </div>
+                                        </div>
+                                        {!haReadOnly && (
+                                        <div className="flex items-center gap-1 shrink-0">
+                                            {!a.muted_until && (
+                                                <button
+                                                    onClick={() => { setMuteWholeObject(false); setMuteMenu(muteMenu && muteMenu.kind === 'incident' && muteMenu.id === a.id ? null : { kind: 'incident', id: a.id }); }}
+                                                    title={t('alertMute')}
+                                                    className="p-1.5 hover:bg-proxmox-hover rounded text-gray-500 hover:text-proxmox-orange"
+                                                >
+                                                    <Icons.BellOff className="w-4 h-4" />
+                                                </button>
+                                            )}
+                                            {!a.acked_at && !haReadOnly && (
+                                                <button onClick={() => ackAlert(a.id)} className="px-3 py-1.5 text-xs bg-proxmox-dark hover:bg-proxmox-hover border border-proxmox-border rounded-lg shrink-0">
+                                                    {t('acknowledge') || 'Acknowledge'}
+                                                </button>
+                                            )}
+                                        </div>
+                                        )}
+                                    </div>
+                                    {muteMenu && muteMenu.kind === 'incident' && muteMenu.id === a.id && !haReadOnly && renderMuteChoices(
+                                        () => (muteWholeObject ? { active_alert_id: a.id, whole_object: true } : { active_alert_id: a.id }),
+                                        (a.target_type === 'vm' || a.target_type === 'node') && a.target_name ? a.target_name : null)}
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
+                        {clusterAlerts.length === 0 ? (
+                            <div className="bg-proxmox-dark rounded-xl p-8 text-center">
+                                <Icons.Bell className="mx-auto mb-3 w-10 h-10 text-gray-600" />
+                                <p className="text-gray-500">{t('noAlertsCluster') || 'No alerts for this cluster'}</p>
+                            </div>
+                        ) : (
+                            <div className="space-y-2">
+                                {clusterAlerts.map(alert => (
+                                    <div key={alert.id} data-alert-rule={alert.id} className={`p-3 rounded-lg border ${alert.enabled ? 'bg-proxmox-dark border-proxmox-border' : 'bg-proxmox-darker border-proxmox-darker opacity-60'}`}>
+                                    <div className="flex items-center justify-between">
+                                        <div className="flex items-center gap-3">
+                                            <button
+                                                onClick={() => toggleAlertEnabled(alert.id, !alert.enabled)}
+                                                disabled={haReadOnly}
+                                                className={`w-9 h-5 rounded-full relative transition-colors ${alert.enabled ? 'bg-green-500' : 'bg-gray-600'}`}
+                                            >
+                                                <span className={`absolute top-0.5 w-4 h-4 bg-white rounded-full transition-transform ${alert.enabled ? 'left-4' : 'left-0.5'}`} />
+                                            </button>
+                                            <div>
+                                                <div className="font-medium flex items-center gap-2">
+                                                    {alert.name}
+                                                    <span className={`px-1.5 py-0.5 text-xs rounded ${
+                                                        alert.target_type === 'vm' ? 'bg-blue-500/20 text-blue-400' :
+                                                        alert.target_type === 'node' ? 'bg-purple-500/20 text-purple-400' :
+                                                        'bg-gray-500/20 text-gray-400'
+                                                    }`}>
+                                                        {alert.target_type === 'vm' ? `VM ${alert.target_id || ''}` :
+                                                         alert.target_type === 'node' ? `Node ${alert.target_id || ''}` :
+                                                         t('cluster') || 'Cluster'}
+                                                    </span>
+                                                </div>
+                                                <div className="text-xs text-gray-500 flex items-center gap-2 flex-wrap">
+                                                    <span>{alertRuleSummary(alert)}</span>
+                                                    {ruleMute(alert.id) && (
+                                                        <span data-rule-muted className="inline-flex items-center gap-1 text-gray-400">
+                                                            <Icons.BellOff className="w-3 h-3" />{t('alertMuted').replace('{time}', fmtMuteUntil(ruleMute(alert.id).until))}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        </div>
+                                        {!haReadOnly && (
+                                        <div className="flex items-center gap-1">
+                                            <button onClick={() => openEditAlert(alert)} title={t('editAlert') || 'Edit Alert'} className="p-1.5 hover:bg-proxmox-hover rounded text-gray-500 hover:text-proxmox-orange">
+                                                <Icons.Edit className="w-4 h-4" />
+                                            </button>
+                                            {ruleMute(alert.id) ? (
+                                                <button onClick={() => unmuteAlert(ruleMute(alert.id).id)} title={t('alertUnmute')} className="p-1.5 hover:bg-proxmox-hover rounded text-proxmox-orange">
+                                                    <Icons.BellOff className="w-4 h-4" />
+                                                </button>
+                                            ) : (
+                                                <button onClick={() => { setMuteWholeObject(false); setMuteMenu(muteMenu && muteMenu.kind === 'rule' && muteMenu.id === alert.id ? null : { kind: 'rule', id: alert.id }); }} title={t('alertMute')} className="p-1.5 hover:bg-proxmox-hover rounded text-gray-500 hover:text-proxmox-orange">
+                                                    <Icons.BellOff className="w-4 h-4" />
+                                                </button>
+                                            )}
+                                            <button onClick={() => deleteClusterAlert(alert.id)} title={t('delete') || 'Delete'} className="p-1.5 hover:bg-red-500/20 rounded text-gray-500 hover:text-red-400">
+                                                <Icons.Trash className="w-4 h-4" />
+                                            </button>
+                                        </div>
+                                        )}
+                                    </div>
+                                    {muteMenu && muteMenu.kind === 'rule' && muteMenu.id === alert.id && !haReadOnly && renderMuteChoices(() => ({ rule_id: alert.id }), null)}
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
+                        {/* LW Oct 2026 - what is muted right now; lifting one is an action, so not on a standby */}
+                        {alertMutes.length > 0 && (
+                            <div data-alert-mutes className="space-y-2">
+                                <div className="text-sm font-semibold text-gray-300 flex items-center gap-2">
+                                    <Icons.BellOff className="w-4 h-4 text-gray-400" />
+                                    {t('alertMutes')} <span className="text-xs text-gray-500">({alertMutes.length})</span>
+                                </div>
+                                {alertMutes.map(m => {
+                                    const rule = m.rule_id ? clusterAlerts.find(a => a.id === m.rule_id) : null;
+                                    const what = [m.rule_id ? (rule ? rule.name : m.rule_id) : t('alertMuteEveryRule'),
+                                                  m.object_key ? (m.object_label || m.object_key) : null].filter(Boolean).join(' / ');
+                                    return (
+                                        <div key={m.id} data-alert-mute={m.id} className="flex items-center justify-between p-3 rounded-lg border bg-proxmox-darker border-proxmox-border">
+                                            <div className="min-w-0">
+                                                <div className="text-sm truncate">{what}</div>
+                                                <div className="text-xs text-gray-500">
+                                                    {t('alertMuted').replace('{time}', fmtMuteUntil(m.until))}{m.created_by ? ` - ${m.created_by}` : ''}
+                                                </div>
+                                            </div>
+                                            {!haReadOnly && (
+                                                <button onClick={() => unmuteAlert(m.id)} className="px-3 py-1.5 text-xs bg-proxmox-dark hover:bg-proxmox-hover border border-proxmox-border rounded-lg shrink-0">
+                                                    {t('alertUnmute')}
+                                                </button>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                {/* Affinity Sub-Tab */}
+                {sub === 'affinity' && (
+                    /* LW Nov 2026 - Corporate Redesigned: the same rules, dialog and DELETE as a table */
+                    (<div className="space-y-4">
+                        <div className="flex justify-between items-center">
+                            <p className="text-sm text-gray-400">{t('affinityDesc') || 'Keep VMs together or separate across nodes'}</p>
+                            {!haReadOnly && (
+                            <button
+                                onClick={() => setShowAffinityModal(true)}
+                                className="flex items-center gap-2 px-4 py-2 bg-proxmox-orange hover:bg-orange-600 rounded-lg text-sm"
+                            >
+                                <Icons.Plus /> {t('newRule') || 'New Rule'}
+                            </button>
+                            )}
+                        </div>
+
+                        {clusterAffinityRules.length === 0 ? (
+                            <div className="bg-proxmox-dark rounded-xl p-8 text-center">
+                                <Icons.Link className="mx-auto mb-3 w-10 h-10 text-gray-600" />
+                                <p className="text-gray-500">{t('noAffinityCluster') || 'No affinity rules for this cluster'}</p>
+                            </div>
+                        ) : (
+                            <div className="space-y-2">
+                                {clusterAffinityRules.map(rule => (
+                                    <div key={rule.id} className="flex items-center justify-between p-3 bg-proxmox-dark rounded-lg border border-proxmox-border">
+                                        <div className="flex items-center gap-3">
+                                            <span className={`px-2 py-1 rounded text-xs ${rule.type === 'together' ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'}`}>
+                                                {rule.type === 'together' ? t('together') || 'Together' : t('separate') || 'Separate'}
+                                            </span>
+                                            {rule.enforce && <span className="px-1.5 py-0.5 text-xs bg-yellow-500/20 text-yellow-400 rounded">{t('enforced') || 'Enforced'}</span>}
+                                            <span className="text-sm text-white font-medium">{rule.name || rule.id}</span>
+                                            <span className="text-sm text-gray-400">VMs: {(rule.vm_ids || rule.vms || []).join(', ')}</span>
+                                        </div>
+                                        {!haReadOnly && (
+                                        <button onClick={() => deleteClusterAffinityRule(rule.id)} className="p-1.5 hover:bg-red-500/20 rounded text-gray-500 hover:text-red-400">
+                                            <Icons.Trash className="w-4 h-4" />
+                                        </button>
+                                        )}
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>)
+                )}
+
+                {/* Harden PVE Node Sub-Tab - MK Mar 2026 */}
+                {sub === 'hardening' && (
+                    <div className="space-y-4">
+                        <div className="flex justify-between items-start">
+                            <div>
+                                <p className="text-sm text-gray-400">{t('hardenDesc') || 'Apply CIS Benchmark hardening controls to individual PVE nodes via SSH.'}</p>
+                                <p className="text-xs text-gray-600 mt-1">{t('hardenCisRef') || 'Based on CIS Benchmark, Lynis Security Auditing & DoD STIG Guidelines'}</p>
+                            </div>
+                        </div>
+
+                        {/* Node selector */}
+                        <div className="flex items-center gap-3 flex-wrap">
+                            <select
+                                value={hardenNode}
+                                onChange={e => { setHardenNode(e.target.value); setHardenStatus(null); setHardenResults(null); setHardenSelected({}); pickHardenProfile(''); }}
+                                className="bg-proxmox-dark border border-proxmox-border rounded-lg px-3 py-2 text-sm flex-1 max-w-xs"
+                            >
+                                <option value="">{t('selectNode') || 'Select a node...'}</option>
+                                {Object.keys(clusterMetrics).sort().map(n => (
+                                    <option key={n} value={n}>{n}</option>
+                                ))}
+                            </select>
+                            <button
+                                onClick={() => checkHardening(hardenNode, hardenVerbose, hardenProfile)}
+                                disabled={!hardenNode || hardenLoading}
+                                className={`px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 ${
+                                    !hardenNode || hardenLoading ? 'bg-gray-700 text-gray-500 cursor-not-allowed' : 'bg-proxmox-orange hover:bg-orange-600 text-white'
+                                }`}
+                            >
+                                {hardenLoading ? <><Icons.RotateCw className="w-4 h-4 animate-spin" /> {t('checking') || 'Checking...'}</> : <><Icons.Shield className="w-4 h-4" /> {t('checkStatus') || 'Check Status'}</>}
+                            </button>
+                            {/* NS Apr 2026 — compliance profile filter (BSI/ISO/NIS2/VS-NfD/CMMC/...).
+                                Same profile list as the Compliance Dashboard so audits match. */}
+                            <select
+                                value={hardenProfile}
+                                onChange={e => { pickHardenProfile(e.target.value); setHardenStatus(null); setHardenSelected({}); }}
+                                className="bg-proxmox-dark border border-proxmox-border rounded-lg px-3 py-2 text-sm"
+                                title={t('hardenProfileHint') || 'Filter controls by compliance framework. All controls = full CIS+Lynis+STIG+Portal Proxmox UI set.'}>
+                                <option value="">{t('hardenProfileAll') || 'All controls'}</option>
+                                <optgroup label={t('regionEU') || 'EU / DACH'}>
+                                    <option value="bsi">BSI IT-Grundschutz</option>
+                                    <option value="iso">ISO 27001 (Annex A)</option>
+                                    <option value="nis2">NIS2 / KRITIS</option>
+                                    <option value="vs-nfd">VS-NfD (BSI)</option>
+                                </optgroup>
+                                <optgroup label={t('regionFR') || 'EU / France'}>
+                                    <option value="dr">Diffusion Restreinte (ANSSI II 901)</option>
+                                    <option value="rgs">RGS (ANSSI-BP-028)</option>
+                                </optgroup>
+                                <optgroup label={t('regionUS') || 'US Defense / Federal'}>
+                                    <option value="cmmc1">CMMC L1 (FAR 52.204-21)</option>
+                                    <option value="cmmc2">CMMC L2 / NIST 800-171</option>
+                                    <option value="nist53">NIST 800-53 (Mod)</option>
+                                    <option value="stig">DISA STIG</option>
+                                </optgroup>
+                                {(hardenProfiles?.custom || []).length > 0 && (
+                                    <optgroup label={t('hpCustomProfiles')}>
+                                        {hardenProfiles.custom.map(p => <option key={p.id} value={`custom:${p.id}`}>{p.name}</option>)}
+                                    </optgroup>
+                                )}
+                            </select>
+                            {canManageHardenProfiles && (
+                                <button type="button" onClick={() => setHardenProfilesDlg({})} data-hp-manage
+                                    className="px-3 py-2 rounded-lg text-sm border border-proxmox-border text-gray-300 hover:text-white hover:bg-proxmox-hover flex items-center gap-2">
+                                    <Icons.Settings /> {t('hpManage')}
+                                </button>
+                            )}
+                            {/* NS Apr 2026 (#322): verbose audit toggle */}
+                            <label className="flex items-center gap-2 text-sm text-gray-300 cursor-pointer" title={t('verboseHint') || 'Include raw check output per control — useful for audit reports'}>
+                                <input type="checkbox" checked={hardenVerbose} onChange={e => setHardenVerbose(e.target.checked)}
+                                    className="w-4 h-4 rounded border-gray-600 bg-proxmox-dark accent-proxmox-orange" />
+                                {t('verboseAuditOutput') || 'Verbose audit output'}
+                            </label>
+                        </div>
+
+                        {hardenLoading && (
+                            <div className="flex items-center justify-center py-12">
+                                <div className="text-center">
+                                    <Icons.RotateCw className="animate-spin w-8 h-8 text-gray-500 mx-auto mb-2" />
+                                    <p className="text-gray-400 text-sm">{t('checkingHardening') || 'Checking CIS controls via SSH...'}</p>
+                                </div>
+                            </div>
+                        )}
+
+                        {hardenStatus && !hardenLoading && (() => {
+                            // LW Oct 2026 - the title maps live in hardeningControlInfo, the profile editor reads them too
+                            const { cisControls, lynisControls, stigControls, pegaControls, vsnfdControls } = hardeningControlInfo(t);
+                            const controls = hardenStatus.controls || {};
+                            // NS Apr 2026: verbose result is {status, evidence, command}, non-verbose is bool
+                            const _isApplied = v => typeof v === 'object' ? v?.status === true : v === true;
+                            // null: the check's output did not come back, so it counts nowhere
+                            const _notChecked = v => ((v && typeof v === 'object') ? v.status : v) == null;
+                            const appliedCount = Object.values(controls).filter(_isApplied).length;
+                            const notCheckedCount = Object.values(controls).filter(_notChecked).length;
+                            const totalCount = Object.keys(controls).length - notCheckedCount;
+                            const selectedCount = Object.values(hardenSelected).filter(Boolean).length;
+
+                            // reusable render fn for a single control row
+                            const renderControl = (id, info, source) => {
+                                const ctrlData = controls[id];
+                                // verbose: ctrlData is {status, evidence, command}, non-verbose: bool
+                                const isVerboseData = ctrlData && typeof ctrlData === 'object';
+                                const applied = isVerboseData ? ctrlData.status === true : ctrlData === true;
+                                const notChecked = (id in controls) && _notChecked(ctrlData);
+                                const evidence = isVerboseData ? (ctrlData.evidence || '') : '';
+                                const checkCmd = isVerboseData ? (ctrlData.command || '') : '';
+                                // a noop answer is "nothing to apply", not a failed apply
+                                const failed = hardenResults?.[id]?.success === false && !hardenResults[id].noop;
+                                // NS Apr 2026 — three live states during apply:
+                                //   inFlight = this control is currently being applied (spinner)
+                                //   queued   = selected but not yet processed (dim badge)
+                                //   freshly applied / failed already reflected via hardenResults
+                                const inFlight = hardenApplying && hardenApplyProgress?.current === id;
+                                const justApplied = hardenResults?.[id]?.success === true;
+                                const queued = hardenApplying && !!hardenSelected[id] && !hardenResults?.[id] && !inFlight;
+                                const expanded = !!hardenExpanded[id];
+                                return (
+                                <div key={id} className={`bg-proxmox-card border rounded-xl overflow-hidden ${
+                                    inFlight ? 'border-blue-500/60 ring-1 ring-blue-500/30' :
+                                    justApplied ? 'border-emerald-500/50' :
+                                    failed ? 'border-red-500/50' :
+                                    applied ? 'border-green-500/30' : 'border-proxmox-border'
+                                }`}>
+                                    <div className="flex items-center gap-3 p-3">
+                                        <div className="flex-shrink-0">
+                                            {inFlight ? (
+                                                <div className="w-5 h-5 rounded bg-blue-500/20 flex items-center justify-center" title={t('applyingControl') || 'Applying…'}>
+                                                    <Icons.RotateCw className="w-3.5 h-3.5 text-blue-400 animate-spin" />
+                                                </div>
+                                            ) : justApplied ? (
+                                                <div className="w-5 h-5 rounded bg-emerald-500/30 flex items-center justify-center" title={t('justApplied') || 'Just applied'}>
+                                                    <Icons.Check className="w-3.5 h-3.5 text-emerald-300" />
+                                                </div>
+                                            ) : queued ? (
+                                                <div className="w-5 h-5 rounded bg-gray-700/40 flex items-center justify-center" title={t('queued') || 'Queued'}>
+                                                    <span className="text-[10px] text-gray-400">…</span>
+                                                </div>
+                                            ) : (
+                                                // NS Aug 2026 — applied controls stay selectable so they can be rolled
+                                                // back (was a static check → couldn't tick them). The green "Applied"
+                                                // badge on the title still marks their state.
+                                                <input
+                                                    type="checkbox"
+                                                    checked={!!hardenSelected[id]}
+                                                    onChange={e => setHardenSelected(prev => ({...prev, [id]: e.target.checked}))}
+                                                    title={applied ? (t('appliedTickToRollback') || 'Applied — tick to roll back') : undefined}
+                                                    className={`w-4 h-4 rounded border-gray-600 bg-proxmox-dark accent-proxmox-orange ${applied ? 'ring-1 ring-green-500/50' : ''}`}
+                                                />
+                                            )}
+                                        </div>
+                                        <div className="flex-1 min-w-0">
+                                            <div className="flex items-center gap-2 flex-wrap">
+                                                <span className={`text-xs font-mono px-1.5 py-0.5 rounded ${source === 'cis' ? 'text-blue-400 bg-blue-500/10' : source === 'lynis' ? 'text-purple-400 bg-purple-500/10' : source === 'pega' ? 'text-orange-400 bg-orange-500/10' : 'text-amber-400 bg-amber-500/10'}`}>{source === 'cis' ? 'CIS' : source === 'lynis' ? 'Lynis' : source === 'pega' ? 'Portal Proxmox UI' : 'STIG'} {info.ref}</span>
+                                                <span className="text-sm font-medium text-white">{info.title}</span>
+                                                {applied && <span className="text-xs bg-green-500/20 text-green-400 px-2 py-0.5 rounded">{t('applied') || 'Applied'}</span>}
+                                                {notChecked && <span className="text-xs bg-gray-500/20 text-gray-300 px-2 py-0.5 rounded" title={(isVerboseData && ctrlData.not_checked) || t('hardenNotCheckedHint') || 'The check did not return a result, so it is neither passed nor failed and the score leaves it out'}>{t('hardenNotCheckedBadge') || 'Not checked'}</span>}
+                                                {applied && info.reboot && <span className="text-xs bg-orange-500/20 text-orange-400 px-2 py-0.5 rounded font-semibold">{t('rebootRequired') || 'Reboot required'}</span>}
+                                                {failed && <span className="text-xs bg-red-500/20 text-red-400 px-2 py-0.5 rounded" title={hardenResults[id].error || undefined}>{t('failed') || 'Failed'}</span>}
+                                            </div>
+                                            <p className="text-xs text-gray-400 mt-1">{info.desc}</p>
+                                            <p className="text-xs text-gray-600 mt-0.5">{t('pveImpact') || 'PVE Impact'}: {info.impact}</p>
+                                            {/* MK #16745: umask 027 leaks into login-shell tooling (community LXC scripts -> /etc 750 -> no DNS); flag it + point at the rollback. */}
+                                            {id === 'default_umask' && (
+                                                <p className="text-[11px] text-yellow-400/80 mt-1 leading-tight">⚠ {t('cmUmaskToolingNote')}</p>
+                                            )}
+                                            {/* MK #16745: this cluster is reached by password with no key -> sshd_hardening (prohibit-password) would cut off PegaProx's OWN root SSH, and the rollback needs SSH too. Warn before apply. */}
+                                            {id === 'sshd_hardening' && selectedCluster && selectedCluster.has_ssh_key === false && !applied && (
+                                                <p className="text-[11px] text-red-400/90 mt-1 leading-tight">⚠ {t('cmSshdRootLockoutNote')}</p>
+                                            )}
+                                            {/* LW: configurable DNS for backup_dns control */}
+                                            {id === 'backup_dns' && !applied && (
+                                                <div className="flex items-center gap-2 mt-2">
+                                                    <span className="text-xs text-gray-500">DNS 1:</span>
+                                                    <input type="text" value={hardenParams.backup_dns?.dns1 || '1.1.1.1'}
+                                                        onChange={e => setHardenParams(p => ({...p, backup_dns: {...p.backup_dns, dns1: e.target.value}}))}
+                                                        className="w-28 px-2 py-0.5 text-xs bg-proxmox-dark border border-proxmox-border rounded text-white" placeholder="1.1.1.1" />
+                                                    <span className="text-xs text-gray-500">DNS 2:</span>
+                                                    <input type="text" value={hardenParams.backup_dns?.dns2 || '9.9.9.9'}
+                                                        onChange={e => setHardenParams(p => ({...p, backup_dns: {...p.backup_dns, dns2: e.target.value}}))}
+                                                        className="w-28 px-2 py-0.5 text-xs bg-proxmox-dark border border-proxmox-border rounded text-white" placeholder="9.9.9.9" />
+                                                </div>
+                                            )}
+                                            {/* NS Apr 2026 — `root` and `pegaprox` are hardcoded as always-exempted
+                                                server-side. The optional input lets the operator add MORE service
+                                                accounts (e.g. monitoring agents) — empty by default = just root + pegaprox. */}
+                                            {(id === 'pam_faillock' || id === 'pw_aging' || id === 'session_limit' || id === 'inactive_accounts') && !applied && (
+                                                <div className="flex items-center gap-2 mt-2 flex-wrap">
+                                                    <span className="text-xs text-gray-500">{t('exemptUsers') || 'Exempt users'}:</span>
+                                                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30" title={t('alwaysExempt') || 'always exempted'}>root</span>
+                                                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30" title={t('alwaysExempt') || 'always exempted'}>pegaprox</span>
+                                                    <span className="text-xs text-gray-500">{t('plusOptional') || '+ optional'}:</span>
+                                                    <input type="text"
+                                                        value={hardenParams[id]?.service_user ?? ''}
+                                                        onChange={e => setHardenParams(p => ({...p, [id]: { ...(p[id] || {}), service_user: e.target.value }}))}
+                                                        className="w-44 px-2 py-0.5 text-xs bg-proxmox-dark border border-proxmox-border rounded text-white"
+                                                        placeholder={t('extraServiceUsers') || 'monitoring,backup'} />
+                                                </div>
+                                            )}
+                                            {/* NS Apr 2026 (#322): verbose audit evidence — collapsible per-control */}
+                                            {isVerboseData && (evidence || checkCmd) && (
+                                                <div className="mt-2">
+                                                    <button
+                                                        onClick={() => setHardenExpanded(prev => ({...prev, [id]: !expanded}))}
+                                                        className="flex items-center gap-1 text-xs text-gray-500 hover:text-gray-300"
+                                                    >
+                                                        <Icons.ChevronRight className={`w-3 h-3 transform transition-transform ${expanded ? 'rotate-90' : ''}`} />
+                                                        {expanded ? (t('hideAuditDetails') || 'Hide audit details') : (t('showAuditDetails') || 'Show audit details')}
+                                                    </button>
+                                                    {expanded && (
+                                                        <div className="mt-1.5 p-2 bg-black/40 border border-proxmox-border rounded font-mono text-xs space-y-2">
+                                                            {checkCmd && (
+                                                                <div>
+                                                                    <div className="text-gray-500 mb-1">{t('checkCommand') || 'Check command'}:</div>
+                                                                    <div className="text-blue-300 whitespace-pre-wrap break-all">{checkCmd}</div>
+                                                                </div>
+                                                            )}
+                                                            {evidence && (
+                                                                <div>
+                                                                    <div className="text-gray-500 mb-1">{t('actualState') || 'Actual state'}:</div>
+                                                                    <div className={`whitespace-pre-wrap break-all ${applied ? 'text-green-300' : 'text-yellow-300'}`}>{evidence}</div>
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+                                </div>
+                                );
+                            };
+
+                            // MK Apr 2026: export buttons mirror CVE scanner pattern
+                            const exportHardenPng = () => {
+                                const el = document.getElementById('harden-report-content');
+                                if (!el) return;
+                                const doCapture = () => {
+                                    window.html2canvas(el, {backgroundColor: '#111a21', scale: 2, useCORS: true}).then(canvas => {
+                                        const a = document.createElement('a');
+                                        a.download = `pegaprox-hardening-${hardenNode || 'node'}-${new Date().toISOString().slice(0,10)}.png`;
+                                        a.href = canvas.toDataURL('image/png');
+                                        a.click();
+                                    });
+                                };
+                                if (window.html2canvas) { doCapture(); return; }
+                                const s = document.createElement('script');
+                                s.src = '/static/js/html2canvas.min.js';
+                                s.onload = doCapture;
+                                // NS May 2026 — refuse CDN fallback when air-gap is on
+                                s.onerror = () => {
+                                    const _ag = (() => { try { return localStorage.getItem('pegaprox-air-gap') === '1'; } catch(_) { return false; } })();
+                                    if (_ag) { console.error('[air-gap] html2canvas missing locally; PNG export disabled'); return; }
+                                    const s2 = document.createElement('script');
+                                    s2.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
+                                    s2.onload = doCapture;
+                                    document.head.appendChild(s2);
+                                };
+                                document.head.appendChild(s);
+                            };
+                            const exportHardenPdf = () => {
+                                const sources = [
+                                    { name: 'CIS Debian Linux 13 Benchmark', ctrls: cisControls, src: 'cis' },
+                                    { name: 'Lynis Security Auditing', ctrls: lynisControls, src: 'lynis' },
+                                    { name: 'STIG — DoD Security Technical Implementation Guide', ctrls: stigControls, src: 'stig' },
+                                    { name: 'Portal Proxmox UI ' + (t('recommendations') || 'Recommendations'), ctrls: pegaControls, src: 'pega' },
+                                    { name: 'VS-NfD / BSI Grundschutz (' + (t('informational') || 'informational') + ')', ctrls: vsnfdControls, src: 'vsnfd' },
+                                ];
+                                const statusLbl = (applied, failed, unread) => failed ? (t('failed') || 'Failed') : applied ? (t('applied') || 'Applied') : unread ? (t('hardenNotCheckedBadge') || 'Not checked') : (t('notApplied') || 'Not applied');
+                                const blocks = [
+                                    { type: 'stats', data: [
+                                        { label: t('controlsActive') || 'Controls active', value: `${appliedCount}/${totalCount}`, color: appliedCount === totalCount ? '#2a9f2a' : '#c89600' },
+                                        { label: t('notApplied') || 'Not applied', value: String(totalCount - appliedCount), color: '#dc3232' },
+                                        ...(notCheckedCount > 0 ? [{ label: t('hardenNotCheckedBadge') || 'Not checked', value: String(notCheckedCount), color: '#808080' }] : []),
+                                        { label: t('selected') || 'Selected', value: String(selectedCount), color: '#3c82c8' },
+                                    ]},
+                                    { type: 'spacer', height: 4 },
+                                ];
+                                // per-source tables
+                                sources.forEach(src => {
+                                    const rows = Object.entries(src.ctrls).map(([id, info]) => {
+                                        const v = controls[id];
+                                        const isObj = v && typeof v === 'object';
+                                        const applied = isObj ? v.status === true : v === true;
+                                        const failed = hardenResults?.[id]?.success === false && !hardenResults[id].noop;
+                                        return [info.ref || '-', info.title || id, statusLbl(applied, failed, (id in controls) && _notChecked(v)), (info.impact || '').slice(0, 90)];
+                                    });
+                                    blocks.push({
+                                        type: 'table',
+                                        title: src.name,
+                                        columns: [t('reference') || 'Ref', t('control') || 'Control', t('status') || 'Status', t('pveImpact') || 'PVE Impact'],
+                                        rows
+                                    });
+                                });
+                                // optional: verbose evidence section if available
+                                const verboseItems = Object.entries(controls).filter(([, v]) => v && typeof v === 'object' && (v.evidence || v.command));
+                                if (verboseItems.length > 0) {
+                                    blocks.push({ type: 'spacer', height: 4 });
+                                    const allTitles = {...cisControls, ...lynisControls, ...stigControls, ...pegaControls, ...vsnfdControls};
+                                    blocks.push({
+                                        type: 'table',
+                                        title: t('auditEvidence') || 'Audit evidence',
+                                        columns: [t('control') || 'Control', t('checkCommand') || 'Check command', t('actualState') || 'Actual state'],
+                                        rows: verboseItems.map(([id, v]) => [
+                                            (allTitles[id]?.title || id).slice(0, 40),
+                                            String(v.command || '').slice(0, 160),
+                                            String(v.evidence || '').slice(0, 220)
+                                        ])
+                                    });
+                                }
+                                generatePegaProxPDF({
+                                    title: t('hardenReportTitle') || 'Node Hardening Report',
+                                    subtitle: hardenNode,
+                                    clusterName: selectedCluster?.name,
+                                    filename: `pegaprox-hardening-${hardenNode || 'node'}-${new Date().toISOString().slice(0,10)}.pdf`,
+                                    content: blocks
+                                });
+                            };
+
+                            return (
+                            <>
+                                {/* summary bar */}
+                                <div className="flex pp-wrap-narrow items-center gap-4 bg-proxmox-card border border-proxmox-border rounded-xl p-4">
+                                    <div className="flex-1">
+                                        <div className="flex items-center gap-2 mb-2">
+                                            <span className="text-sm font-medium">{hardenNode}</span>
+                                            <span className="text-xs text-gray-500">—</span>
+                                            <span className={`text-sm font-semibold ${appliedCount === totalCount ? 'text-green-400' : appliedCount > totalCount / 2 ? 'text-yellow-400' : 'text-red-400'}`}>
+                                                {appliedCount}/{totalCount} {t('controlsActive') || 'controls active'}
+                                            </span>
+                                            {notCheckedCount > 0 && (
+                                                <span className="text-xs text-gray-400" title={t('hardenNotCheckedHint') || 'The check did not return a result, so it is neither passed nor failed and the score leaves it out'}>
+                                                    · {notCheckedCount} {t('hardenNotChecked') || 'not checked'}
+                                                </span>
+                                            )}
+                                            {hardenStatus.profile_name && (
+                                                <span className="text-xs px-2 py-0.5 rounded bg-orange-500/10 text-orange-300 border border-orange-500/30 truncate max-w-xs" data-hp-ran>{hardenStatus.profile_name}</span>
+                                            )}
+                                        </div>
+                                        <div className="w-full bg-gray-700 rounded-full h-2">
+                                            <div className={`h-2 rounded-full transition-all ${appliedCount === totalCount ? 'bg-green-500' : appliedCount > totalCount / 2 ? 'bg-yellow-500' : 'bg-red-500'}`} style={{width: `${totalCount > 0 ? (appliedCount / totalCount * 100) : 0}%`}} />
+                                        </div>
+                                        {(hardenStatus.dropped_controls || []).length > 0 && (
+                                            <p className="text-xs text-amber-400 mt-2" data-hp-dropped>{fillText(t('hpDroppedNote'), { ids: hardenStatus.dropped_controls.join(', ') })}</p>
+                                        )}
+                                    </div>
+                                    {/* MK Apr 2026: export buttons */}
+                                    <button onClick={exportHardenPng}
+                                        className="px-2.5 py-1 text-xs rounded border border-proxmox-border text-gray-400 hover:text-white hover:border-gray-500 whitespace-nowrap"
+                                        title={t('exportPng') || 'Export as PNG'}
+                                    >PNG</button>
+                                    <button onClick={exportHardenPdf}
+                                        className="px-2.5 py-1 text-xs rounded border border-proxmox-border text-gray-400 hover:text-white hover:border-gray-500 whitespace-nowrap"
+                                        title={t('exportPdf') || 'Export as PDF'}
+                                    >PDF</button>
+                                    {canManageHardenProfiles && (
+                                        <button onClick={saveHardenSelection} disabled={hardenApplying} data-hp-save-selection
+                                            className="px-2.5 py-1 text-xs rounded border border-proxmox-border text-gray-400 hover:text-white hover:border-gray-500 whitespace-nowrap flex items-center gap-1"
+                                            title={t('hpSaveSelectionHint')}>
+                                            <Icons.Save /> {t('hpSaveSelection')}
+                                        </button>
+                                    )}
+                                    {!haReadOnly && (<>
+                                    <button
+                                        onClick={applyHardening}
+                                        disabled={hardenApplying || selectedCount === 0}
+                                        className={`px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 whitespace-nowrap ${
+                                            hardenApplying || selectedCount === 0 ? 'bg-gray-700 text-gray-500 cursor-not-allowed' : 'bg-green-600 hover:bg-green-500 text-white'
+                                        }`}
+                                    >
+                                        {hardenApplying ? (
+                                            hardenApplyProgress
+                                                ? <><Icons.RotateCw className="w-4 h-4 animate-spin" /> {hardenApplyProgress.done}/{hardenApplyProgress.total}: <span className="font-mono text-[11px]">{hardenApplyProgress.current}</span></>
+                                                : <><Icons.RotateCw className="w-4 h-4 animate-spin" /> {t('applying') || 'Applying...'}</>
+                                        ) : <><Icons.Shield className="w-4 h-4" /> {t('applySelected') || 'Apply Selected'} ({selectedCount})</>}
+                                    </button>
+                                    <button
+                                        onClick={rollbackHardening}
+                                        disabled={hardenApplying || selectedCount === 0}
+                                        title={t('hardenRollbackHint') || 'Restore the selected controls to their pre-apply state (only controls applied via Portal Proxmox UI)'}
+                                        className={`px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 whitespace-nowrap ${
+                                            hardenApplying || selectedCount === 0 ? 'bg-gray-700 text-gray-500 cursor-not-allowed' : 'bg-amber-600 hover:bg-amber-500 text-white'
+                                        }`}
+                                    >
+                                        <Icons.RotateCcw className="w-4 h-4" /> {t('rollbackSelected') || 'Rollback Selected'} ({selectedCount})
+                                    </button>
+                                    </>)}
+                                </div>
+
+                                {/* #16745 (A/C) — gated apply confirmation: click-happy users must read + tick before anything touches the node */}
+                                {hardenConfirm && (
+                                    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4" onClick={() => setHardenConfirm(null)}>
+                                        <div className="bg-proxmox-card border border-proxmox-border rounded-xl max-w-lg w-full p-5" onClick={e => e.stopPropagation()}>
+                                            <h3 className="text-base font-semibold text-white mb-2 flex items-center gap-2"><Icons.Shield className="w-4 h-4 text-green-400" /> {t('hardenApplyTitle') || 'Apply hardening controls'}</h3>
+                                            <p className="text-sm text-gray-400 mb-3">{(t('hardenApplyBody') || 'This applies {n} control(s) to "{node}". System configuration files will be modified; some changes may require a reboot.').replace('{n}', hardenConfirm.toApply.length).replace('{node}', () => hardenNode)}</p>
+                                            {hardenConfirm.needsLockoutAck && (
+                                                <div className="rounded-lg bg-red-500/10 border border-red-500/40 p-3 mb-3">
+                                                    <p className="text-xs text-red-300 mb-2 leading-snug">⚠ {t('cmSshdRootLockoutNote')}</p>
+                                                    <label className="flex items-start gap-2 text-xs text-red-200 cursor-pointer">
+                                                        <input type="checkbox" checked={hardenLockoutAck} onChange={e => setHardenLockoutAck(e.target.checked)} className="mt-0.5 accent-red-500" />
+                                                        <span>{t('hardenLockoutAck') || "I understand this cuts off Portal Proxmox UI's own password access to this cluster, and I have console / manual access to recover."}</span>
+                                                    </label>
+                                                </div>
+                                            )}
+                                            {hardenConfirm.needsAccessAck && (
+                                                <label className="flex items-start gap-2 text-xs text-yellow-200/90 cursor-pointer mb-4">
+                                                    <input type="checkbox" checked={hardenAccessAck} onChange={e => setHardenAccessAck(e.target.checked)} className="mt-0.5 accent-yellow-500" />
+                                                    <span>{t('hardenAccessAck') || 'I understand these controls change SSH / login access and can lock out remote access if misconfigured.'}</span>
+                                                </label>
+                                            )}
+                                            <div className="flex justify-end gap-2">
+                                                <button onClick={() => setHardenConfirm(null)} className="px-4 py-2 rounded-lg bg-proxmox-dark text-gray-400 hover:text-white text-sm">{t('cancel') || 'Cancel'}</button>
+                                                <button
+                                                    disabled={(hardenConfirm.needsAccessAck && !hardenAccessAck) || (hardenConfirm.needsLockoutAck && !hardenLockoutAck)}
+                                                    onClick={() => doApplyHardening(hardenConfirm.toApply, hardenConfirm.needsLockoutAck && hardenLockoutAck)}
+                                                    className="px-4 py-2 rounded-lg text-sm font-medium text-white disabled:bg-gray-600 disabled:cursor-not-allowed bg-green-600 hover:bg-green-500">
+                                                    {t('hardenApplyBtn') || 'Apply'}
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* MK Apr 2026: id wrapper so PNG export can target the whole thing */}
+                                <div id="harden-report-content" className="space-y-4">
+                                {/* CIS Benchmark section */}
+                                <div>
+                                    <h3 className="text-sm font-semibold text-blue-400 mb-2 flex items-center gap-2">
+                                        <Icons.Shield className="w-4 h-4" />
+                                        CIS Debian Linux 13 Benchmark
+                                        <span className="text-xs text-gray-500 font-normal">v1.0.0</span>
+                                    </h3>
+                                    <div className="space-y-2">
+                                        {Object.entries(cisControls).filter(([id]) => id in controls).map(([id, info]) => renderControl(id, info, 'cis'))}
+                                    </div>
+                                </div>
+
+                                {/* Lynis section */}
+                                {Object.entries(lynisControls).some(([id]) => id in controls) && (
+                                <div>
+                                    <h3 className="text-sm font-semibold text-purple-400 mb-2 flex items-center gap-2">
+                                        <Icons.Terminal className="w-4 h-4" />
+                                        Lynis Security Auditing
+                                        <span className="text-xs text-gray-500 font-normal">{t('lynisRecommendations') || 'Recommendations'}</span>
+                                    </h3>
+                                    <div className="space-y-2">
+                                        {Object.entries(lynisControls).filter(([id]) => id in controls).map(([id, info]) => renderControl(id, info, 'lynis'))}
+                                    </div>
+                                </div>
+                                )}
+
+                                {/* STIG (DoD) section */}
+                                {Object.entries(stigControls).some(([id]) => id in controls) && (
+                                <div>
+                                    <h3 className="text-sm font-semibold text-amber-400 mb-2 flex items-center gap-2">
+                                        <Icons.Lock className="w-4 h-4" />
+                                        STIG — DoD Security Technical Implementation Guide
+                                        <span className="text-xs text-gray-500 font-normal">{t('stigRecommendations') || 'Guidelines'}</span>
+                                    </h3>
+                                    <div className="space-y-2">
+                                        {Object.entries(stigControls).filter(([id]) => id in controls).map(([id, info]) => renderControl(id, info, 'stig'))}
+                                    </div>
+                                </div>
+                                )}
+
+                                {/* PegaProx Recommendations section */}
+                                {Object.entries(pegaControls).some(([id]) => id in controls) && (
+                                <div>
+                                    <h3 className="text-sm font-semibold text-orange-400 mb-2 flex items-center gap-2">
+                                        <Icons.Zap className="w-4 h-4" />
+                                        Portal Proxmox UI {t('recommendations') || 'Recommendations'}
+                                    </h3>
+                                    <div className="space-y-2">
+                                        {Object.entries(pegaControls).filter(([id]) => id in controls).map(([id, info]) => renderControl(id, info, 'pega'))}
+                                    </div>
+                                </div>
+                                )}
+
+                                {/* NS Apr 2026 — VS-NfD informational section. Only shown when at least one
+                                    vsnfd_* control was returned (profile=vs-nfd or 'All controls' on a node
+                                    where the helper checked them). */}
+                                {Object.entries(vsnfdControls).some(([id]) => id in controls) && (
+                                    <div>
+                                        <h3 className="text-sm font-semibold text-emerald-400 mb-2 flex items-center gap-2">
+                                            <Icons.Lock className="w-4 h-4" />
+                                            VS-NfD / BSI Grundschutz
+                                            <span className="text-xs text-gray-500 font-normal">({t('informational') || 'informational'})</span>
+                                        </h3>
+                                        <div className="space-y-2">
+                                            {Object.entries(vsnfdControls).filter(([id]) => id in controls).map(([id, info]) => renderControl(id, info, 'vsnfd'))}
+                                        </div>
+                                    </div>
+                                )}
+                                </div>
+
+                                {/* select all / none helper */}
+                                {appliedCount < totalCount && (
+                                    <div className="flex gap-3 text-xs">
+                                        <button onClick={() => {
+                                            const sel = {};
+                                            const noop = hardenNoopIds();
+                                            Object.entries(controls).forEach(([id, v]) => { const applied = (v && typeof v === 'object') ? v.status : v; if (applied === false && !noop.has(id)) sel[id] = true; });
+                                            setHardenSelected(sel);
+                                        }} className="text-blue-400 hover:text-blue-300">{t('selectAll') || 'Select all'}</button>
+                                        <button onClick={() => setHardenSelected({})} className="text-gray-500 hover:text-gray-400">{t('deselectAll') || 'Deselect all'}</button>
+                                    </div>
+                                )}
+                            </>
+                            );
+                        })()}
+
+                        {/* empty state */}
+                        {!hardenStatus && !hardenLoading && (
+                            <div className="text-center py-16">
+                                <Icons.Shield className="w-16 h-16 text-gray-700 mx-auto mb-4" />
+                                <p className="text-gray-400 mb-2">{t('hardenEmpty') || 'Select a node and click "Check Status"'}</p>
+                                <p className="text-gray-600 text-sm">{t('hardenEmptyDesc') || 'Portal Proxmox UI checks which CIS controls are already applied and lets you enable the remaining ones.'}</p>
+                            </div>
+                        )}
+
+                        {hardenProfilesDlg && hardenProfiles && (
+                            <HardeningProfilesDialog data={hardenProfiles} draft={hardenProfilesDlg.draft}
+                                authFetch={authFetch} addToast={addToast} t={t}
+                                onClose={() => setHardenProfilesDlg(null)} onChanged={hardenProfilesChanged} />
+                        )}
+                    </div>
+                )}
+                </>
+            );
+            const renderAutomationDialogs = () => (
+                <>
+                    {/* Alert Modal - NS Jan 2026 - Supports Cluster/Node/VM targeting */}
+                    {showAlertModal && (
+                        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4" onClick={() => { setShowAlertModal(false); setEditingAlert(null); }}>
+                            <div className="bg-proxmox-card border border-proxmox-border rounded-xl w-full max-w-md" onClick={e => e.stopPropagation()}>
+                                <div className="p-4 border-b border-proxmox-border flex justify-between items-center">
+                                    <h3 className="text-lg font-semibold">{editingAlert ? (t('editAlert') || 'Edit Alert') : (t('newAlert') || 'New Alert')}</h3>
+                                    <button onClick={() => { setShowAlertModal(false); setEditingAlert(null); }} className="p-1 hover:bg-proxmox-hover rounded">
+                                        <Icons.X />
+                                    </button>
+                                </div>
+                                <form key={editingAlert ? 'edit-' + editingAlert.id : 'new-alert'} onSubmit={async (e) => {
+                                    e.preventDefault();
+                                    const form = e.target;
+                                    // NS Apr 2026 #213 — channels is the new field; keep `action`
+                                    // populated as a legacy fallback so older versions still read it.
+                                    const channels = pickedChannels.length ? pickedChannels : [];
+                                    const legacyAction = channels.length === 0 ? 'log'
+                                        : (channels.length === 1 && channels[0] === 'email') ? 'email'
+                                        : 'all';
+                                    const isEvent = EVENT_ALERT_METRICS.includes(alertMetricSel);
+                                    const payload = {
+                                        name: form.name.value,
+                                        target_type: form.target_type ? form.target_type.value : 'cluster',
+                                        target_id: (form.target_id && form.target_id.value) || null,
+                                        metric: form.metric.value,
+                                        operator: (alertMetricSel === 'rolling_update' || isEvent) ? 'event' : form.operator.value,
+                                        threshold: (alertMetricSel === 'rolling_update' || !form.threshold) ? 1 : parseInt(form.threshold.value),
+                                        channels,
+                                        severity: form.severity.value,  // NS #501
+                                        escalation: escSteps.filter(s => s.after_minutes > 0),  // NS #501
+                                        action: legacyAction
+                                    };
+                                    // LW Oct 2026 - the event rules' own fields; the server checks the patterns and the ranges
+                                    if (form.notify_resolved) payload.notify_resolved = form.notify_resolved.checked;
+                                    if (alertMetricSel === 'task_failed') {
+                                        payload.task_type = form.task_type.value.trim() || 'vzdump';
+                                        payload.task_status = form.task_status.value.trim();
+                                        payload.task_warnings = form.task_warnings.checked;
+                                    }
+                                    if (alertMetricSel === 'snapshot_age') payload.snapshot_ignore_policy = form.snapshot_ignore_policy.checked;
+                                    if (alertMetricSel === 'backup_coverage' || alertMetricSel === 'restore_test_age') payload.backup_exclude_tags = form.backup_exclude_tags.value;
+                                    if (alertMetricSel === 'restart_loop') payload.restart_window_minutes = parseInt(form.restart_window_minutes.value);
+                                    if (editingAlert) {  // #618 — edit keeps the alert's current enabled state
+                                        await updateClusterAlert(editingAlert.id, payload);
+                                    } else {
+                                        await createClusterAlert({ ...payload, enabled: true });
+                                    }
+                                }} className="p-4 space-y-4">
+                                    <div>
+                                        <label className="block text-sm text-gray-400 mb-1">{t('name') || 'Name'}</label>
+                                        <input name="name" required placeholder="High CPU Alert" defaultValue={editingAlert ? editingAlert.name : ''} className="w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg" />
+                                    </div>
+                                    
+                                    {/* Target Type Selection */}
+                                    {alertMetricSel !== 'ceph_health' && alertMetricSel !== 'qnetd' && (
+                                    <div className="grid grid-cols-2 gap-3">
+                                        <div>
+                                            <label className="block text-sm text-gray-400 mb-1">{t('targetType') || 'Apply to'}</label>
+                                            <select name="target_type" defaultValue={editingAlert ? editingAlert.target_type : 'cluster'} className="w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg">
+                                                <option value="cluster">{t('entireCluster') || 'Entire Cluster'}</option>
+                                                {alertMetricSel !== 'replication_rpo' && <option value="node">{t('specificNode') || 'Specific Node'}</option>}
+                                                {alertMetricSel !== 'ceph_osd_latency' && alertMetricSel !== 'zfs_health' && alertMetricSel !== 'clock_drift' && alertMetricSel !== 'qdevice' && <option value="vm">{t('specificVm') || 'Specific VM'}</option>}
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm text-gray-400 mb-1">{t('targetId') || 'Target'} <span className="text-xs text-gray-600">({t('optional') || 'optional'})</span></label>
+                                            <input name="target_id" placeholder="node1 or VMID" defaultValue={editingAlert ? (editingAlert.target_id || '') : ''} className="w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg" />
+                                        </div>
+                                    </div>
+                                    )}
+
+                                    <div className="grid grid-cols-3 gap-3">
+                                        <div>
+                                            <label className="block text-sm text-gray-400 mb-1">{t('metric') || 'Metric'}</label>
+                                            <select name="metric" value={alertMetricSel} onChange={e => setAlertMetricSel(e.target.value)} className="w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg">
+                                                <option value="cpu">CPU</option>
+                                                <option value="memory">Memory</option>
+                                                <option value="disk">Disk</option>
+                                                <option value="rolling_update">{t('rollingUpdates') || 'Rolling Updates'}</option>
+                                                <option value="temperature">{t('temperatureC') || 'Temperature (°C)'}</option>
+                                                <option value="hardware_health">{t('hardwareHealth') || 'Hardware health'}</option>
+                                                <option value="backup_sla_breached_pct">{t('backupSlaBreachedPct') || 'Backup SLA breached %'}</option>
+                                                <option value="backup_sla_compliance_pct">{t('backupSlaCompliancePct') || 'Backup SLA compliance %'}</option>
+                                                <option value="task_failed">{t('failedTasks')}</option>
+                                                <option value="ceph_health">{t('alertMetricCeph')}</option>
+                                                <option value="ceph_osd_latency">{t('cephOsdLatencyTitle')}</option>
+                                                <option value="replication">{t('replication')}</option>
+                                                <option value="replication_rpo">{t('replicationRpoTitle')}</option>
+                                                <option value="snapshot_age">{t('alertMetricSnapshots')}</option>
+                                                <option value="backup_coverage">{t('backupCoverageTitle')}</option>
+                                                <option value="zfs_health">{t('zfsAlertTitle')}</option>
+                                                <option value="clock_drift">{t('clockDriftTitle')}</option>
+                                                <option value="restart_loop">{t('restartLoopTitle')}</option>
+                                                <option value="qdevice">{t('qdeviceAlertTitle')}</option>
+                                                <option value="restore_test_age">{t('restoreTestAgeTitle')}</option>
+                                                {/* LW Oct 2026 - an administrator's rule, like the QNetd hosts it watches */}
+                                                {(isAdmin || alertMetricSel === 'qnetd') && <option value="qnetd">{t('qnetdAlertTitle')}</option>}
+                                            </select>
+                                        </div>
+                                        {alertMetricSel === 'rolling_update' ? (
+                                            <div className="col-span-2 rounded-lg border border-proxmox-border bg-proxmox-dark px-3 py-2 text-sm text-gray-400">
+                                                {t('rollingUpdateAlarmHelp') || 'Fires when a selected node is rebooted during a rolling update.'}
+                                            </div>
+                                        ) : EVENT_ALERT_METRICS.includes(alertMetricSel) ? (
+                                            <div data-event-help className="col-span-2 rounded-lg border border-proxmox-border bg-proxmox-dark px-3 py-2 text-xs text-gray-400">
+                                                {alertMetricSel === 'task_failed' ? t('alertTaskHelp')
+                                                    : alertMetricSel === 'ceph_health' ? t('alertCephHelp')
+                                                    : alertMetricSel === 'replication' ? t('alertReplHelp')
+                                                    : alertMetricSel === 'backup_coverage' ? t('backupCoverageHelp')
+                                                    : alertMetricSel === 'zfs_health' ? t('zfsAlertHelp')
+                                                    : alertMetricSel === 'clock_drift' ? t('clockDriftHelp')
+                                                    : alertMetricSel === 'restart_loop' ? t('restartLoopHelp')
+                                                    : alertMetricSel === 'qdevice' ? t('qdeviceAlertHelp')
+                                                    : alertMetricSel === 'ceph_osd_latency' ? t('cephOsdLatencyHelp')
+                                                    : alertMetricSel === 'replication_rpo' ? t('replicationRpoHelp')
+                                                    : alertMetricSel === 'restore_test_age' ? t('restoreTestAgeHelp')
+                                                    : alertMetricSel === 'qnetd' ? `${t('qnetdAlertHelp')} ${t('qnetdAlertAdminNote')}`
+                                                    : t('alertSnapHelp')}
+                                            </div>
+                                        ) : <>
+                                        <div>
+                                            <label className="block text-sm text-gray-400 mb-1">{t('condition') || 'Condition'}</label>
+                                            <select name="operator" defaultValue={editingAlert ? editingAlert.operator : '>'} className="w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg">
+                                                <option value=">">&gt; above</option>
+                                                {/* #609: '<' is nonsensical for the categorical hardware_health code — only offer '>' */}
+                                                {alertMetricSel !== 'hardware_health' && <option value="<">&lt; below</option>}
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm text-gray-400 mb-1">{t('threshold') || 'Threshold'} {alertMetricSel === 'temperature' ? '°C' : alertMetricSel === 'hardware_health' ? '' : '%'}</label>
+                                            {alertMetricSel === 'hardware_health' ? (
+                                                <select name="threshold" defaultValue={editingAlert ? String(editingAlert.threshold) : '0'} className="w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg">
+                                                    <option value="0">{t('hwAlertWarnPlus') || 'Warning or worse'}</option>
+                                                    <option value="1">{t('hwAlertCritOnly') || 'Critical only'}</option>
+                                                </select>
+                                            ) : (
+                                                <input name="threshold" type="number" min="0" max={alertMetricSel === 'temperature' ? 150 : 100} defaultValue={editingAlert ? editingAlert.threshold : 80} required className="w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg" />
+                                            )}
+                                        </div>
+                                        </>}
+                                    </div>
+                                    {/* LW Oct 2026 - what an event rule watches, and whether the all-clear is sent too */}
+                                    {(() => {
+                                        const isEvent = EVENT_ALERT_METRICS.includes(alertMetricSel);
+                                        // the saved values only while the rule stays on the metric it was saved with
+                                        const saved = editingAlert && editingAlert.metric === alertMetricSel ? editingAlert : null;
+                                        const field = 'w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg';
+                                        return (<>
+                                            {alertMetricSel === 'task_failed' && (
+                                                <div data-event-fields="task_failed" className="space-y-3">
+                                                    <div className="grid grid-cols-2 gap-3">
+                                                        <div>
+                                                            <label className="block text-sm text-gray-400 mb-1">{t('alertTaskType')}</label>
+                                                            <input name="task_type" maxLength={120} defaultValue={saved ? (saved.task_type || 'vzdump') : 'vzdump'} className={`${field} font-mono text-sm`} />
+                                                        </div>
+                                                        <div>
+                                                            <label className="block text-sm text-gray-400 mb-1">{t('alertTaskStatus')}</label>
+                                                            <input name="task_status" maxLength={120} placeholder="job errors" defaultValue={saved ? (saved.task_status || '') : ''} className={`${field} font-mono text-sm`} />
+                                                        </div>
+                                                    </div>
+                                                    <p className="text-xs text-gray-500">{t('alertPatternHelp')}</p>
+                                                    <label className="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
+                                                        <input type="checkbox" name="task_warnings" defaultChecked={saved ? !!saved.task_warnings : false} />
+                                                        {t('alertTaskWarnings')}
+                                                    </label>
+                                                </div>
+                                            )}
+                                            {alertMetricSel === 'ceph_health' && (
+                                                <div data-event-fields="ceph_health">
+                                                    <label className="block text-sm text-gray-400 mb-1">{t('alertCephLevel')}</label>
+                                                    <select name="threshold" defaultValue={saved ? String(saved.threshold) : '0'} className={field}>
+                                                        <option value="0">{t('alertCephWarnPlus')}</option>
+                                                        <option value="1">{t('alertCephErrOnly')}</option>
+                                                    </select>
+                                                </div>
+                                            )}
+                                            {alertMetricSel === 'replication' && (
+                                                <div data-event-fields="replication">
+                                                    <label className="block text-sm text-gray-400 mb-1">{t('alertReplLag')}</label>
+                                                    <input name="threshold" type="number" min="1" max="10080" required defaultValue={saved ? saved.threshold : 60} className={field} />
+                                                </div>
+                                            )}
+                                            {alertMetricSel === 'snapshot_age' && (
+                                                <div data-event-fields="snapshot_age" className="space-y-3">
+                                                    <div>
+                                                        <label className="block text-sm text-gray-400 mb-1">{t('alertSnapDays')}</label>
+                                                        <input name="threshold" type="number" min="1" max="3650" required defaultValue={saved ? saved.threshold : 14} className={field} />
+                                                    </div>
+                                                    <label className="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
+                                                        <input type="checkbox" name="snapshot_ignore_policy" defaultChecked={saved ? saved.snapshot_ignore_policy !== false : true} />
+                                                        {t('alertSnapIgnorePolicy')}
+                                                    </label>
+                                                </div>
+                                            )}
+                                            {/* LW Oct 2026 - a guest tagged like this is left out on purpose; the server splits the list */}
+                                            {alertMetricSel === 'backup_coverage' && (
+                                                <div data-event-fields="backup_coverage" className="space-y-3">
+                                                    <div className="grid grid-cols-2 gap-3">
+                                                        <div>
+                                                            <label className="block text-sm text-gray-400 mb-1">{t('backupCoverageGrace')}</label>
+                                                            <input name="threshold" type="number" min="0" max="720" required defaultValue={saved ? saved.threshold : 1} className={field} />
+                                                        </div>
+                                                        <div>
+                                                            <label className="block text-sm text-gray-400 mb-1">{t('backupCoverageExcludeTags')}</label>
+                                                            <input name="backup_exclude_tags" maxLength={500} placeholder="no-backup" defaultValue={saved ? (saved.backup_exclude_tags || []).join(', ') : 'no-backup'} className={`${field} font-mono text-sm`} />
+                                                        </div>
+                                                    </div>
+                                                    <p className="text-xs text-gray-500">{t('backupCoverageTagsHint')}</p>
+                                                </div>
+                                            )}
+                                            {alertMetricSel === 'zfs_health' && (
+                                                <div data-event-fields="zfs_health">
+                                                    <label className="block text-sm text-gray-400 mb-1">{t('zfsAlertLevel')}</label>
+                                                    <select name="threshold" defaultValue={saved ? String(saved.threshold) : '0'} className={field}>
+                                                        <option value="0">{t('zfsAlertAny')}</option>
+                                                        <option value="1">{t('zfsAlertStateOnly')}</option>
+                                                    </select>
+                                                </div>
+                                            )}
+                                            {/* LW Oct 2026 - a clock limit in seconds; a restart loop is so many starts within a window */}
+                                            {alertMetricSel === 'clock_drift' && (
+                                                <div data-event-fields="clock_drift">
+                                                    <label className="block text-sm text-gray-400 mb-1">{t('clockDriftLimit')}</label>
+                                                    <input name="threshold" type="number" min="1" max="3600" required defaultValue={saved ? saved.threshold : 2} className={field} />
+                                                </div>
+                                            )}
+                                            {alertMetricSel === 'restart_loop' && (
+                                                <div data-event-fields="restart_loop" className="grid grid-cols-2 gap-3">
+                                                    <div>
+                                                        <label className="block text-sm text-gray-400 mb-1">{t('restartLoopStarts')}</label>
+                                                        <input name="threshold" type="number" min="2" max="100" required defaultValue={saved ? saved.threshold : 3} className={field} />
+                                                    </div>
+                                                    <div>
+                                                        <label className="block text-sm text-gray-400 mb-1">{t('restartLoopWindow')}</label>
+                                                        <input name="restart_window_minutes" type="number" min="1" max="1440" required defaultValue={saved ? (saved.restart_window_minutes || 15) : 15} className={field} />
+                                                    </div>
+                                                </div>
+                                            )}
+                                            {/* LW Oct 2026 - an OSD limit in ms; an RPO in minutes, 0 leaves it to each job's schedule */}
+                                            {alertMetricSel === 'ceph_osd_latency' && (
+                                                <div data-event-fields="ceph_osd_latency">
+                                                    <label className="block text-sm text-gray-400 mb-1">{t('cephOsdLatencyLimit')}</label>
+                                                    <input name="threshold" type="number" min="5" max="10000" required defaultValue={saved ? saved.threshold : 100} className={field} />
+                                                </div>
+                                            )}
+                                            {alertMetricSel === 'replication_rpo' && (
+                                                <div data-event-fields="replication_rpo" className="space-y-1">
+                                                    <label className="block text-sm text-gray-400 mb-1">{t('replicationRpoLimit')}</label>
+                                                    <input name="threshold" type="number" min="0" max="10080" required defaultValue={saved ? saved.threshold : 0} className={field} />
+                                                    <p className="text-xs text-gray-500">{t('replicationRpoAutoHint')}</p>
+                                                </div>
+                                            )}
+                                            {/* LW Oct 2026 - days without a restore test that passed; tagged guests are left out as for the backup coverage */}
+                                            {alertMetricSel === 'restore_test_age' && (
+                                                <div data-event-fields="restore_test_age" className="space-y-3">
+                                                    <div className="grid grid-cols-2 gap-3">
+                                                        <div>
+                                                            <label className="block text-sm text-gray-400 mb-1">{t('restoreTestAgeDays')}</label>
+                                                            <input name="threshold" type="number" min="1" max="365" required defaultValue={saved ? saved.threshold : 30} className={field} />
+                                                        </div>
+                                                        <div>
+                                                            <label className="block text-sm text-gray-400 mb-1">{t('backupCoverageExcludeTags')}</label>
+                                                            <input name="backup_exclude_tags" maxLength={500} placeholder="no-backup" defaultValue={saved ? (saved.backup_exclude_tags || []).join(', ') : 'no-backup'} className={`${field} font-mono text-sm`} />
+                                                        </div>
+                                                    </div>
+                                                    <p className="text-xs text-gray-500">{t('backupCoverageTagsHint')}</p>
+                                                </div>
+                                            )}
+                                            {alertMetricSel !== 'rolling_update' && (
+                                                <label className="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
+                                                    <input key={isEvent ? 'nr-event' : 'nr-metric'} type="checkbox" name="notify_resolved"
+                                                        defaultChecked={editingAlert && EVENT_ALERT_METRICS.includes(editingAlert.metric) === isEvent
+                                                            ? (isEvent ? editingAlert.notify_resolved !== false : !!editingAlert.notify_resolved)
+                                                            : isEvent} />
+                                                    {t('alertNotifyResolved')}
+                                                </label>
+                                            )}
+                                        </>);
+                                    })()}
+                                    <div>
+                                        <label className="block text-sm text-gray-400 mb-1">{t('notifyVia') || 'Notify via'}</label>
+                                        <div className="space-y-1.5 bg-proxmox-dark border border-proxmox-border rounded-lg p-2 max-h-40 overflow-y-auto">
+                                            <label className="flex items-center gap-2 text-sm cursor-pointer hover:bg-proxmox-hover px-2 py-1 rounded">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={pickedChannels.includes('email')}
+                                                    onChange={(e) => {
+                                                        setPickedChannels(prev => e.target.checked
+                                                            ? [...prev.filter(c => c !== 'email'), 'email']
+                                                            : prev.filter(c => c !== 'email'));
+                                                    }}
+                                                />
+                                                <Icons.Mail className="w-4 h-4 text-gray-400" />
+                                                <span>Email</span>
+                                            </label>
+                                            {alertChannels.filter(c => c.enabled !== false).map(c => (
+                                                <label key={c.id} className="flex items-center gap-2 text-sm cursor-pointer hover:bg-proxmox-hover px-2 py-1 rounded">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={pickedChannels.includes(c.id)}
+                                                        onChange={(e) => {
+                                                            setPickedChannels(prev => e.target.checked
+                                                                ? [...prev.filter(x => x !== c.id), c.id]
+                                                                : prev.filter(x => x !== c.id));
+                                                        }}
+                                                    />
+                                                    <span className="text-xs uppercase text-proxmox-orange font-mono w-14 shrink-0">{c.type || 'generic'}</span>
+                                                    <span className="truncate">{c.name || c.id}</span>
+                                                </label>
+                                            ))}
+                                            {alertChannels.length === 0 && (
+                                                <div className="text-xs text-gray-500 px-2 py-1">
+                                                    {t('noWebhooksConfigured') || 'No webhook channels configured. Add some in Settings → Alerts.'}
+                                                </div>
+                                            )}
+                                        </div>
+                                        {pickedChannels.length === 0 && (
+                                            <div className="text-xs text-gray-500 mt-1">{t('logOnlyHint') || 'No channels selected — the alert will only be logged.'}</div>
+                                        )}
+                                    </div>
+                                    {/* NS #501 — severity + escalation steps */}
+                                    <div>
+                                        <label className="block text-sm text-gray-400 mb-1">{t('severity') || 'Severity'}</label>
+                                        <select name="severity" defaultValue={editingAlert ? (editingAlert.severity || 'auto') : 'auto'} className="w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg">
+                                            <option value="auto">{t('severityAuto') || 'Auto (by value)'}</option>
+                                            <option value="critical">Critical</option>
+                                            <option value="warning">Warning</option>
+                                            <option value="info">Info</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm text-gray-400 mb-1">{t('escalationLabel') || 'Escalation'} <span className="text-xs text-gray-600">({t('optional') || 'optional'})</span></label>
+                                        <div className="space-y-2">
+                                            {escSteps.map((step, i) => (
+                                                <div key={i} className="flex items-center gap-2 bg-proxmox-dark border border-proxmox-border rounded-lg p-2">
+                                                    <span className="text-xs text-gray-400 shrink-0">{t('escAfter') || 'After'}</span>
+                                                    <input type="number" min="1" value={step.after_minutes}
+                                                        onChange={e => setEscSteps(prev => prev.map((s, j) => j === i ? { ...s, after_minutes: parseInt(e.target.value) || 0 } : s))}
+                                                        className="w-16 px-2 py-1 bg-proxmox-darker border border-proxmox-border rounded text-sm" />
+                                                    <span className="text-xs text-gray-400 shrink-0">min &rarr;</span>
+                                                    <select multiple value={step.channels}
+                                                        onChange={e => { const vals = Array.from(e.target.selectedOptions, o => o.value); setEscSteps(prev => prev.map((s, j) => j === i ? { ...s, channels: vals } : s)); }}
+                                                        className="flex-1 min-w-0 px-2 py-1 bg-proxmox-darker border border-proxmox-border rounded text-xs h-14">
+                                                        <option value="email">Email</option>
+                                                        {alertChannels.filter(c => c.enabled !== false).map(c => <option key={c.id} value={c.id}>{c.name || c.id}</option>)}
+                                                    </select>
+                                                    <button type="button" onClick={() => setEscSteps(prev => prev.filter((_, j) => j !== i))} className="p-1 hover:bg-red-500/20 rounded text-gray-500 hover:text-red-400 shrink-0"><Icons.Trash className="w-4 h-4" /></button>
+                                                </div>
+                                            ))}
+                                            <button type="button" onClick={() => setEscSteps(prev => [...prev, { after_minutes: 15, channels: [] }])} className="text-xs text-proxmox-orange hover:text-orange-400 flex items-center gap-1">
+                                                <Icons.Plus className="w-3 h-3" /> {t('addEscStep') || 'Add escalation step'}
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div className="flex gap-2 justify-end pt-2">
+                                        <button type="button" onClick={() => { setShowAlertModal(false); setEditingAlert(null); }} className="px-4 py-2 bg-proxmox-dark hover:bg-proxmox-hover rounded-lg">
+                                            {t('cancel') || 'Cancel'}
+                                        </button>
+                                        <button type="submit" className="px-4 py-2 bg-proxmox-orange hover:bg-orange-600 rounded-lg">
+                                            {editingAlert ? (t('save') || 'Save') : (t('create') || 'Create')}
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Affinity Rule Modal - NS Jan 2026 */}
+                    {showAffinityModal && (
+                        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4" onClick={() => setShowAffinityModal(false)}>
+                            <div className="bg-proxmox-card border border-proxmox-border rounded-xl w-full max-w-md" onClick={e => e.stopPropagation()}>
+                                <div className="p-4 border-b border-proxmox-border flex justify-between items-center">
+                                    <h3 className="text-lg font-semibold">{t('newRule') || 'New Affinity Rule'}</h3>
+                                    <button onClick={() => setShowAffinityModal(false)} className="p-1 hover:bg-proxmox-hover rounded">
+                                        <Icons.X />
+                                    </button>
+                                </div>
+                                <form onSubmit={async (e) => {
+                                    e.preventDefault();
+                                    const form = e.target;
+                                    const vmIds = form.vm_ids.value.split(',').map(id => parseInt(id.trim())).filter(Boolean);
+                                    await createClusterAffinityRule({
+                                        name: form.rule_name.value || 'New Rule',
+                                        type: form.type.value,
+                                        vm_ids: vmIds,
+                                        enforce: form.enforce.checked
+                                    });
+                                }} className="p-4 space-y-4">
+                                    <div>
+                                        <label className="block text-sm text-gray-400 mb-1">{t('ruleName') || 'Rule Name'}</label>
+                                        <input name="rule_name" placeholder="e.g. DB Cluster Affinity" className="w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg" />
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm text-gray-400 mb-1">{t('ruleType') || 'Rule Type'}</label>
+                                        <select name="type" className="w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg">
+                                            <option value="together">{t('together') || 'Together'} - VMs/CTs on same node</option>
+                                            <option value="separate">{t('separate') || 'Separate'} - VMs/CTs on different nodes</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm text-gray-400 mb-1">VM/CT IDs ({t('commaSeparated') || 'comma-separated'})</label>
+                                        <input name="vm_ids" required placeholder="100, 101, 102" className="w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg" />
+                                    </div>
+                                    <label className="flex items-center gap-2 cursor-pointer">
+                                        <input name="enforce" type="checkbox" className="rounded" />
+                                        <span className="text-sm">{t('enforced') || 'Enforce'}</span>
+                                        <span className="text-xs text-gray-500">({t('enforceHint') || 'Block migrations that violate rule'})</span>
+                                    </label>
+                                    <div className="flex gap-2 justify-end pt-2">
+                                        <button type="button" onClick={() => setShowAffinityModal(false)} className="px-4 py-2 bg-proxmox-dark hover:bg-proxmox-hover rounded-lg">
+                                            {t('cancel') || 'Cancel'}
+                                        </button>
+                                        <button type="submit" className="px-4 py-2 bg-proxmox-orange hover:bg-orange-600 rounded-lg">
+                                            {t('create') || 'Create'}
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    )}
+                </>
+            );
+
             // NS 2026-06-05 — Cloud skin (Preview): the whole console layout is its own
             // self-contained shell (cloud.js). Mount it instead of the Modern/Corporate
             // chrome.
@@ -23017,6 +24241,9 @@
                         groups: isAdmin ? () => setShowGroupManager(true) : undefined,
                         del: (c) => handleDeleteCluster(c.id),
                     },
+                    // the tags, alerts, affinity and hardening pages; what acts on them is held back
+                    // on a standby inside, as in Modern
+                    automation: { show: setCloudAutomation, render: renderAutomation },
                     // the Backup Servers page: the list the dashboard polls, and the PBS view of Modern
                     pbs: {
                         servers: pbsServers,
@@ -23133,6 +24360,7 @@
                         {showApiReference && <ApiReferenceModal onClose={() => setShowApiReference(false)} />}
                         {renderClusterDialogs()}
                         {renderPbsDialogs()}
+                        {renderAutomationDialogs()}
                         {maintDialog && (
                             <MaintenanceDialog clusterId={maintDialog.clusterId} node={maintDialog.node} options={maintDialog.options}
                                 onOptions={(o) => setMaintDialog(prev => prev ? { ...prev, options: o } : prev)}
@@ -25090,269 +26318,9 @@
                                                     </div>
                                                 )}
                                                 
-                                                {/* Tags Sub-Tab */}
-                                                {automationSubTab === 'tags' && (
-                                                    <div className="space-y-4">
-                                                        <p className="text-sm text-gray-400">{t('tagsDesc') || 'Organize VMs with tags. Click the tag icon on any VM to add tags.'}</p>
-                                                        
-                                                        {clusterTags.length === 0 ? (
-                                                            <div className="bg-proxmox-dark rounded-xl p-8 text-center">
-                                                                <Icons.Tag className="mx-auto mb-3 w-10 h-10 text-gray-600" />
-                                                                <p className="text-gray-500">{t('noTagsInCluster') || 'No tags in this cluster yet'}</p>
-                                                                <p className="text-xs text-gray-600 mt-2">{t('addTagHint') || 'Use the tag button on VMs in the Resources tab'}</p>
-                                                            </div>
-                                                        ) : (
-                                                            <div className="space-y-4">
-                                                                <div className="flex flex-wrap gap-2">
-                                                                    {clusterTags.map((tag, idx) => (
-                                                                        <span
-                                                                            key={idx}
-                                                                            className="flex items-center gap-2 px-3 py-1.5 rounded-full border"
-                                                                            style={{ backgroundColor: (tag.color || '#6b7280') + '20', borderColor: tag.color || '#6b7280', color: tag.color || '#9ca3af' }}
-                                                                        >
-                                                                            {tag.name}
-                                                                            <span className="text-xs opacity-60">({tag.count || 0})</span>
-                                                                        </span>
-                                                                    ))}
-                                                                </div>
-                                                                <div className="text-xs text-gray-500">
-                                                                    {clusterTags.length} {t('tagsTotal') || 'tags'} • {t('clickVmTag') || 'Click tag icon on VMs to manage'}
-                                                                </div>
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                )}
+                                                {renderAutomation(automationSubTab)}
                                                 
-                                                {/* Alerts Sub-Tab */}
-                                                {automationSubTab === 'alerts' && (
-                                                    <div className="space-y-4">
-                                                        <div className="flex justify-between items-center">
-                                                            <p className="text-sm text-gray-400">{t('alertsDesc') || 'Get notified when resources exceed thresholds'}</p>
-                                                            {!haReadOnly && (
-                                                            <button
-                                                                onClick={async () => {
-                                                                    setEditingAlert(null);  // #618 — fresh create
-                                                                    setAlertMetricSel('cpu');
-                                                                    setShowAlertModal(true);
-                                                                    setPickedChannels(['email']);
-                                                                    setEscSteps([]);  // NS #501
-                                                                    try {
-                                                                        const r = await fetch('/api/alert-channels', { credentials: 'include' });
-                                                                        if (r.ok) {
-                                                                            const j = await r.json();
-                                                                            setAlertChannels(Array.isArray(j) ? j : []);
-                                                                        }
-                                                                    } catch (e) { /* keep dropdown usable even if load fails */ }
-                                                                }}
-                                                                className="flex items-center gap-2 px-4 py-2 bg-proxmox-orange hover:bg-orange-600 rounded-lg text-sm"
-                                                            >
-                                                                <Icons.Plus /> {t('newAlert') || 'New Alert'}
-                                                            </button>
-                                                            )}
-                                                        </div>
-                                                        
-                                                        {/* NS #501 — currently firing incidents (severity + ack) */}
-                                                        {activeAlertsAway && (
-                                                            <div data-ha-leader-away="alerts" className="flex items-center gap-2 p-3 rounded-lg border border-proxmox-border bg-proxmox-dark text-sm text-gray-400">
-                                                                <Icons.AlertTriangle className="w-4 h-4 text-gray-500 shrink-0" />
-                                                                <span>{t('pgHaLeaderAwayView')}</span>
-                                                            </div>
-                                                        )}
-                                                        {activeAlerts.length > 0 && (
-                                                            <div className="space-y-2">
-                                                                <div className="text-sm font-semibold text-gray-300 flex items-center gap-2">
-                                                                    <Icons.AlertTriangle className="w-4 h-4 text-amber-400" />
-                                                                    {t('activeAlerts') || 'Active Alerts'} <span className="text-xs text-gray-500">({activeAlerts.length})</span>
-                                                                </div>
-                                                                {activeAlerts.map(a => (
-                                                                    <div key={a.id} data-active-alert={a.id} className={`p-3 rounded-lg border ${a.acked_at || a.muted_until ? 'bg-proxmox-darker border-proxmox-darker opacity-70' : 'bg-amber-500/10 border-amber-500/30'}`}>
-                                                                    <div className="flex items-center justify-between">
-                                                                        <div className="flex items-center gap-3 min-w-0">
-                                                                            <span className={`px-1.5 py-0.5 text-[10px] rounded uppercase font-mono shrink-0 ${
-                                                                                a.severity === 'critical' ? 'bg-red-500/20 text-red-400' :
-                                                                                a.severity === 'warning' ? 'bg-yellow-500/20 text-yellow-400' :
-                                                                                'bg-blue-500/20 text-blue-400'
-                                                                            }`}>{a.severity}</span>
-                                                                            <div className="min-w-0">
-                                                                                <div className="text-sm truncate">{a.message || `${a.metric} ${a.operator} ${a.threshold}`}</div>
-                                                                                <div className="text-xs text-gray-500">
-                                                                                    {fmtDate ? fmtDate(a.triggered_at) : a.triggered_at}
-                                                                                    {a.escalation_step > 0 && <span className="text-amber-400 ml-2">↑ {t('escStep') || 'esc'} {a.escalation_step}</span>}
-                                                                                    {a.acked_at && <span className="text-green-400 ml-2">✓ {t('acked') || 'acked'}{a.acked_by ? ` (${a.acked_by})` : ''}</span>}
-                                                                                    {a.muted_until && <span data-alert-muted className="text-gray-400 ml-2 inline-flex items-center gap-1"><Icons.BellOff className="w-3 h-3" />{t('alertMuted').replace('{time}', fmtMuteUntil(a.muted_until))}</span>}
-                                                                                </div>
-                                                                            </div>
-                                                                        </div>
-                                                                        {!haReadOnly && (
-                                                                        <div className="flex items-center gap-1 shrink-0">
-                                                                            {!a.muted_until && (
-                                                                                <button
-                                                                                    onClick={() => { setMuteWholeObject(false); setMuteMenu(muteMenu && muteMenu.kind === 'incident' && muteMenu.id === a.id ? null : { kind: 'incident', id: a.id }); }}
-                                                                                    title={t('alertMute')}
-                                                                                    className="p-1.5 hover:bg-proxmox-hover rounded text-gray-500 hover:text-proxmox-orange"
-                                                                                >
-                                                                                    <Icons.BellOff className="w-4 h-4" />
-                                                                                </button>
-                                                                            )}
-                                                                            {!a.acked_at && !haReadOnly && (
-                                                                                <button onClick={() => ackAlert(a.id)} className="px-3 py-1.5 text-xs bg-proxmox-dark hover:bg-proxmox-hover border border-proxmox-border rounded-lg shrink-0">
-                                                                                    {t('acknowledge') || 'Acknowledge'}
-                                                                                </button>
-                                                                            )}
-                                                                        </div>
-                                                                        )}
-                                                                    </div>
-                                                                    {muteMenu && muteMenu.kind === 'incident' && muteMenu.id === a.id && !haReadOnly && renderMuteChoices(
-                                                                        () => (muteWholeObject ? { active_alert_id: a.id, whole_object: true } : { active_alert_id: a.id }),
-                                                                        (a.target_type === 'vm' || a.target_type === 'node') && a.target_name ? a.target_name : null)}
-                                                                    </div>
-                                                                ))}
-                                                            </div>
-                                                        )}
 
-                                                        {clusterAlerts.length === 0 ? (
-                                                            <div className="bg-proxmox-dark rounded-xl p-8 text-center">
-                                                                <Icons.Bell className="mx-auto mb-3 w-10 h-10 text-gray-600" />
-                                                                <p className="text-gray-500">{t('noAlertsCluster') || 'No alerts for this cluster'}</p>
-                                                            </div>
-                                                        ) : (
-                                                            <div className="space-y-2">
-                                                                {clusterAlerts.map(alert => (
-                                                                    <div key={alert.id} data-alert-rule={alert.id} className={`p-3 rounded-lg border ${alert.enabled ? 'bg-proxmox-dark border-proxmox-border' : 'bg-proxmox-darker border-proxmox-darker opacity-60'}`}>
-                                                                    <div className="flex items-center justify-between">
-                                                                        <div className="flex items-center gap-3">
-                                                                            <button
-                                                                                onClick={() => toggleAlertEnabled(alert.id, !alert.enabled)}
-                                                                                disabled={haReadOnly}
-                                                                                className={`w-9 h-5 rounded-full relative transition-colors ${alert.enabled ? 'bg-green-500' : 'bg-gray-600'}`}
-                                                                            >
-                                                                                <span className={`absolute top-0.5 w-4 h-4 bg-white rounded-full transition-transform ${alert.enabled ? 'left-4' : 'left-0.5'}`} />
-                                                                            </button>
-                                                                            <div>
-                                                                                <div className="font-medium flex items-center gap-2">
-                                                                                    {alert.name}
-                                                                                    <span className={`px-1.5 py-0.5 text-xs rounded ${
-                                                                                        alert.target_type === 'vm' ? 'bg-blue-500/20 text-blue-400' :
-                                                                                        alert.target_type === 'node' ? 'bg-purple-500/20 text-purple-400' :
-                                                                                        'bg-gray-500/20 text-gray-400'
-                                                                                    }`}>
-                                                                                        {alert.target_type === 'vm' ? `VM ${alert.target_id || ''}` :
-                                                                                         alert.target_type === 'node' ? `Node ${alert.target_id || ''}` :
-                                                                                         t('cluster') || 'Cluster'}
-                                                                                    </span>
-                                                                                </div>
-                                                                                <div className="text-xs text-gray-500 flex items-center gap-2 flex-wrap">
-                                                                                    <span>{alertRuleSummary(alert)}</span>
-                                                                                    {ruleMute(alert.id) && (
-                                                                                        <span data-rule-muted className="inline-flex items-center gap-1 text-gray-400">
-                                                                                            <Icons.BellOff className="w-3 h-3" />{t('alertMuted').replace('{time}', fmtMuteUntil(ruleMute(alert.id).until))}
-                                                                                        </span>
-                                                                                    )}
-                                                                                </div>
-                                                                            </div>
-                                                                        </div>
-                                                                        {!haReadOnly && (
-                                                                        <div className="flex items-center gap-1">
-                                                                            <button onClick={() => openEditAlert(alert)} title={t('editAlert') || 'Edit Alert'} className="p-1.5 hover:bg-proxmox-hover rounded text-gray-500 hover:text-proxmox-orange">
-                                                                                <Icons.Edit className="w-4 h-4" />
-                                                                            </button>
-                                                                            {ruleMute(alert.id) ? (
-                                                                                <button onClick={() => unmuteAlert(ruleMute(alert.id).id)} title={t('alertUnmute')} className="p-1.5 hover:bg-proxmox-hover rounded text-proxmox-orange">
-                                                                                    <Icons.BellOff className="w-4 h-4" />
-                                                                                </button>
-                                                                            ) : (
-                                                                                <button onClick={() => { setMuteWholeObject(false); setMuteMenu(muteMenu && muteMenu.kind === 'rule' && muteMenu.id === alert.id ? null : { kind: 'rule', id: alert.id }); }} title={t('alertMute')} className="p-1.5 hover:bg-proxmox-hover rounded text-gray-500 hover:text-proxmox-orange">
-                                                                                    <Icons.BellOff className="w-4 h-4" />
-                                                                                </button>
-                                                                            )}
-                                                                            <button onClick={() => deleteClusterAlert(alert.id)} title={t('delete') || 'Delete'} className="p-1.5 hover:bg-red-500/20 rounded text-gray-500 hover:text-red-400">
-                                                                                <Icons.Trash className="w-4 h-4" />
-                                                                            </button>
-                                                                        </div>
-                                                                        )}
-                                                                    </div>
-                                                                    {muteMenu && muteMenu.kind === 'rule' && muteMenu.id === alert.id && !haReadOnly && renderMuteChoices(() => ({ rule_id: alert.id }), null)}
-                                                                    </div>
-                                                                ))}
-                                                            </div>
-                                                        )}
-
-                                                        {/* LW Oct 2026 - what is muted right now; lifting one is an action, so not on a standby */}
-                                                        {alertMutes.length > 0 && (
-                                                            <div data-alert-mutes className="space-y-2">
-                                                                <div className="text-sm font-semibold text-gray-300 flex items-center gap-2">
-                                                                    <Icons.BellOff className="w-4 h-4 text-gray-400" />
-                                                                    {t('alertMutes')} <span className="text-xs text-gray-500">({alertMutes.length})</span>
-                                                                </div>
-                                                                {alertMutes.map(m => {
-                                                                    const rule = m.rule_id ? clusterAlerts.find(a => a.id === m.rule_id) : null;
-                                                                    const what = [m.rule_id ? (rule ? rule.name : m.rule_id) : t('alertMuteEveryRule'),
-                                                                                  m.object_key ? (m.object_label || m.object_key) : null].filter(Boolean).join(' / ');
-                                                                    return (
-                                                                        <div key={m.id} data-alert-mute={m.id} className="flex items-center justify-between p-3 rounded-lg border bg-proxmox-darker border-proxmox-border">
-                                                                            <div className="min-w-0">
-                                                                                <div className="text-sm truncate">{what}</div>
-                                                                                <div className="text-xs text-gray-500">
-                                                                                    {t('alertMuted').replace('{time}', fmtMuteUntil(m.until))}{m.created_by ? ` - ${m.created_by}` : ''}
-                                                                                </div>
-                                                                            </div>
-                                                                            {!haReadOnly && (
-                                                                                <button onClick={() => unmuteAlert(m.id)} className="px-3 py-1.5 text-xs bg-proxmox-dark hover:bg-proxmox-hover border border-proxmox-border rounded-lg shrink-0">
-                                                                                    {t('alertUnmute')}
-                                                                                </button>
-                                                                            )}
-                                                                        </div>
-                                                                    );
-                                                                })}
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                )}
-
-                                                {/* Affinity Sub-Tab */}
-                                                {automationSubTab === 'affinity' && (
-                                                    /* LW Nov 2026 - Corporate Redesigned: the same rules, dialog and DELETE as a table */
-                                                    (<div className="space-y-4">
-                                                        <div className="flex justify-between items-center">
-                                                            <p className="text-sm text-gray-400">{t('affinityDesc') || 'Keep VMs together or separate across nodes'}</p>
-                                                            {!haReadOnly && (
-                                                            <button
-                                                                onClick={() => setShowAffinityModal(true)}
-                                                                className="flex items-center gap-2 px-4 py-2 bg-proxmox-orange hover:bg-orange-600 rounded-lg text-sm"
-                                                            >
-                                                                <Icons.Plus /> {t('newRule') || 'New Rule'}
-                                                            </button>
-                                                            )}
-                                                        </div>
-                                                        
-                                                        {clusterAffinityRules.length === 0 ? (
-                                                            <div className="bg-proxmox-dark rounded-xl p-8 text-center">
-                                                                <Icons.Link className="mx-auto mb-3 w-10 h-10 text-gray-600" />
-                                                                <p className="text-gray-500">{t('noAffinityCluster') || 'No affinity rules for this cluster'}</p>
-                                                            </div>
-                                                        ) : (
-                                                            <div className="space-y-2">
-                                                                {clusterAffinityRules.map(rule => (
-                                                                    <div key={rule.id} className="flex items-center justify-between p-3 bg-proxmox-dark rounded-lg border border-proxmox-border">
-                                                                        <div className="flex items-center gap-3">
-                                                                            <span className={`px-2 py-1 rounded text-xs ${rule.type === 'together' ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'}`}>
-                                                                                {rule.type === 'together' ? t('together') || 'Together' : t('separate') || 'Separate'}
-                                                                            </span>
-                                                                            {rule.enforce && <span className="px-1.5 py-0.5 text-xs bg-yellow-500/20 text-yellow-400 rounded">{t('enforced') || 'Enforced'}</span>}
-                                                                            <span className="text-sm text-white font-medium">{rule.name || rule.id}</span>
-                                                                            <span className="text-sm text-gray-400">VMs: {(rule.vm_ids || rule.vms || []).join(', ')}</span>
-                                                                        </div>
-                                                                        {!haReadOnly && (
-                                                                        <button onClick={() => deleteClusterAffinityRule(rule.id)} className="p-1.5 hover:bg-red-500/20 rounded text-gray-500 hover:text-red-400">
-                                                                            <Icons.Trash className="w-4 h-4" />
-                                                                        </button>
-                                                                        )}
-                                                                    </div>
-                                                                ))}
-                                                            </div>
-                                                        )}
-                                                    </div>)
-                                                )}
                                                 
                                                 {/* Custom Scripts Sub-Tab */}
                                                 {automationSubTab === 'scripts' && (
@@ -25546,532 +26514,6 @@
                                                     />
                                                 )}
 
-                                                {/* Harden PVE Node Sub-Tab - MK Mar 2026 */}
-                                                {automationSubTab === 'hardening' && (
-                                                    <div className="space-y-4">
-                                                        <div className="flex justify-between items-start">
-                                                            <div>
-                                                                <p className="text-sm text-gray-400">{t('hardenDesc') || 'Apply CIS Benchmark hardening controls to individual PVE nodes via SSH.'}</p>
-                                                                <p className="text-xs text-gray-600 mt-1">{t('hardenCisRef') || 'Based on CIS Benchmark, Lynis Security Auditing & DoD STIG Guidelines'}</p>
-                                                            </div>
-                                                        </div>
-
-                                                        {/* Node selector */}
-                                                        <div className="flex items-center gap-3 flex-wrap">
-                                                            <select
-                                                                value={hardenNode}
-                                                                onChange={e => { setHardenNode(e.target.value); setHardenStatus(null); setHardenResults(null); setHardenSelected({}); pickHardenProfile(''); }}
-                                                                className="bg-proxmox-dark border border-proxmox-border rounded-lg px-3 py-2 text-sm flex-1 max-w-xs"
-                                                            >
-                                                                <option value="">{t('selectNode') || 'Select a node...'}</option>
-                                                                {Object.keys(clusterMetrics).sort().map(n => (
-                                                                    <option key={n} value={n}>{n}</option>
-                                                                ))}
-                                                            </select>
-                                                            <button
-                                                                onClick={() => checkHardening(hardenNode, hardenVerbose, hardenProfile)}
-                                                                disabled={!hardenNode || hardenLoading}
-                                                                className={`px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 ${
-                                                                    !hardenNode || hardenLoading ? 'bg-gray-700 text-gray-500 cursor-not-allowed' : 'bg-proxmox-orange hover:bg-orange-600 text-white'
-                                                                }`}
-                                                            >
-                                                                {hardenLoading ? <><Icons.RotateCw className="w-4 h-4 animate-spin" /> {t('checking') || 'Checking...'}</> : <><Icons.Shield className="w-4 h-4" /> {t('checkStatus') || 'Check Status'}</>}
-                                                            </button>
-                                                            {/* NS Apr 2026 — compliance profile filter (BSI/ISO/NIS2/VS-NfD/CMMC/...).
-                                                                Same profile list as the Compliance Dashboard so audits match. */}
-                                                            <select
-                                                                value={hardenProfile}
-                                                                onChange={e => { pickHardenProfile(e.target.value); setHardenStatus(null); setHardenSelected({}); }}
-                                                                className="bg-proxmox-dark border border-proxmox-border rounded-lg px-3 py-2 text-sm"
-                                                                title={t('hardenProfileHint') || 'Filter controls by compliance framework. All controls = full CIS+Lynis+STIG+Portal Proxmox UI set.'}>
-                                                                <option value="">{t('hardenProfileAll') || 'All controls'}</option>
-                                                                <optgroup label={t('regionEU') || 'EU / DACH'}>
-                                                                    <option value="bsi">BSI IT-Grundschutz</option>
-                                                                    <option value="iso">ISO 27001 (Annex A)</option>
-                                                                    <option value="nis2">NIS2 / KRITIS</option>
-                                                                    <option value="vs-nfd">VS-NfD (BSI)</option>
-                                                                </optgroup>
-                                                                <optgroup label={t('regionFR') || 'EU / France'}>
-                                                                    <option value="dr">Diffusion Restreinte (ANSSI II 901)</option>
-                                                                    <option value="rgs">RGS (ANSSI-BP-028)</option>
-                                                                </optgroup>
-                                                                <optgroup label={t('regionUS') || 'US Defense / Federal'}>
-                                                                    <option value="cmmc1">CMMC L1 (FAR 52.204-21)</option>
-                                                                    <option value="cmmc2">CMMC L2 / NIST 800-171</option>
-                                                                    <option value="nist53">NIST 800-53 (Mod)</option>
-                                                                    <option value="stig">DISA STIG</option>
-                                                                </optgroup>
-                                                                {(hardenProfiles?.custom || []).length > 0 && (
-                                                                    <optgroup label={t('hpCustomProfiles')}>
-                                                                        {hardenProfiles.custom.map(p => <option key={p.id} value={`custom:${p.id}`}>{p.name}</option>)}
-                                                                    </optgroup>
-                                                                )}
-                                                            </select>
-                                                            {canManageHardenProfiles && (
-                                                                <button type="button" onClick={() => setHardenProfilesDlg({})} data-hp-manage
-                                                                    className="px-3 py-2 rounded-lg text-sm border border-proxmox-border text-gray-300 hover:text-white hover:bg-proxmox-hover flex items-center gap-2">
-                                                                    <Icons.Settings /> {t('hpManage')}
-                                                                </button>
-                                                            )}
-                                                            {/* NS Apr 2026 (#322): verbose audit toggle */}
-                                                            <label className="flex items-center gap-2 text-sm text-gray-300 cursor-pointer" title={t('verboseHint') || 'Include raw check output per control — useful for audit reports'}>
-                                                                <input type="checkbox" checked={hardenVerbose} onChange={e => setHardenVerbose(e.target.checked)}
-                                                                    className="w-4 h-4 rounded border-gray-600 bg-proxmox-dark accent-proxmox-orange" />
-                                                                {t('verboseAuditOutput') || 'Verbose audit output'}
-                                                            </label>
-                                                        </div>
-
-                                                        {hardenLoading && (
-                                                            <div className="flex items-center justify-center py-12">
-                                                                <div className="text-center">
-                                                                    <Icons.RotateCw className="animate-spin w-8 h-8 text-gray-500 mx-auto mb-2" />
-                                                                    <p className="text-gray-400 text-sm">{t('checkingHardening') || 'Checking CIS controls via SSH...'}</p>
-                                                                </div>
-                                                            </div>
-                                                        )}
-
-                                                        {hardenStatus && !hardenLoading && (() => {
-                                                            // LW Oct 2026 - the title maps live in hardeningControlInfo, the profile editor reads them too
-                                                            const { cisControls, lynisControls, stigControls, pegaControls, vsnfdControls } = hardeningControlInfo(t);
-                                                            const controls = hardenStatus.controls || {};
-                                                            // NS Apr 2026: verbose result is {status, evidence, command}, non-verbose is bool
-                                                            const _isApplied = v => typeof v === 'object' ? v?.status === true : v === true;
-                                                            // null: the check's output did not come back, so it counts nowhere
-                                                            const _notChecked = v => ((v && typeof v === 'object') ? v.status : v) == null;
-                                                            const appliedCount = Object.values(controls).filter(_isApplied).length;
-                                                            const notCheckedCount = Object.values(controls).filter(_notChecked).length;
-                                                            const totalCount = Object.keys(controls).length - notCheckedCount;
-                                                            const selectedCount = Object.values(hardenSelected).filter(Boolean).length;
-
-                                                            // reusable render fn for a single control row
-                                                            const renderControl = (id, info, source) => {
-                                                                const ctrlData = controls[id];
-                                                                // verbose: ctrlData is {status, evidence, command}, non-verbose: bool
-                                                                const isVerboseData = ctrlData && typeof ctrlData === 'object';
-                                                                const applied = isVerboseData ? ctrlData.status === true : ctrlData === true;
-                                                                const notChecked = (id in controls) && _notChecked(ctrlData);
-                                                                const evidence = isVerboseData ? (ctrlData.evidence || '') : '';
-                                                                const checkCmd = isVerboseData ? (ctrlData.command || '') : '';
-                                                                // a noop answer is "nothing to apply", not a failed apply
-                                                                const failed = hardenResults?.[id]?.success === false && !hardenResults[id].noop;
-                                                                // NS Apr 2026 — three live states during apply:
-                                                                //   inFlight = this control is currently being applied (spinner)
-                                                                //   queued   = selected but not yet processed (dim badge)
-                                                                //   freshly applied / failed already reflected via hardenResults
-                                                                const inFlight = hardenApplying && hardenApplyProgress?.current === id;
-                                                                const justApplied = hardenResults?.[id]?.success === true;
-                                                                const queued = hardenApplying && !!hardenSelected[id] && !hardenResults?.[id] && !inFlight;
-                                                                const expanded = !!hardenExpanded[id];
-                                                                return (
-                                                                <div key={id} className={`bg-proxmox-card border rounded-xl overflow-hidden ${
-                                                                    inFlight ? 'border-blue-500/60 ring-1 ring-blue-500/30' :
-                                                                    justApplied ? 'border-emerald-500/50' :
-                                                                    failed ? 'border-red-500/50' :
-                                                                    applied ? 'border-green-500/30' : 'border-proxmox-border'
-                                                                }`}>
-                                                                    <div className="flex items-center gap-3 p-3">
-                                                                        <div className="flex-shrink-0">
-                                                                            {inFlight ? (
-                                                                                <div className="w-5 h-5 rounded bg-blue-500/20 flex items-center justify-center" title={t('applyingControl') || 'Applying…'}>
-                                                                                    <Icons.RotateCw className="w-3.5 h-3.5 text-blue-400 animate-spin" />
-                                                                                </div>
-                                                                            ) : justApplied ? (
-                                                                                <div className="w-5 h-5 rounded bg-emerald-500/30 flex items-center justify-center" title={t('justApplied') || 'Just applied'}>
-                                                                                    <Icons.Check className="w-3.5 h-3.5 text-emerald-300" />
-                                                                                </div>
-                                                                            ) : queued ? (
-                                                                                <div className="w-5 h-5 rounded bg-gray-700/40 flex items-center justify-center" title={t('queued') || 'Queued'}>
-                                                                                    <span className="text-[10px] text-gray-400">…</span>
-                                                                                </div>
-                                                                            ) : (
-                                                                                // NS Aug 2026 — applied controls stay selectable so they can be rolled
-                                                                                // back (was a static check → couldn't tick them). The green "Applied"
-                                                                                // badge on the title still marks their state.
-                                                                                <input
-                                                                                    type="checkbox"
-                                                                                    checked={!!hardenSelected[id]}
-                                                                                    onChange={e => setHardenSelected(prev => ({...prev, [id]: e.target.checked}))}
-                                                                                    title={applied ? (t('appliedTickToRollback') || 'Applied — tick to roll back') : undefined}
-                                                                                    className={`w-4 h-4 rounded border-gray-600 bg-proxmox-dark accent-proxmox-orange ${applied ? 'ring-1 ring-green-500/50' : ''}`}
-                                                                                />
-                                                                            )}
-                                                                        </div>
-                                                                        <div className="flex-1 min-w-0">
-                                                                            <div className="flex items-center gap-2 flex-wrap">
-                                                                                <span className={`text-xs font-mono px-1.5 py-0.5 rounded ${source === 'cis' ? 'text-blue-400 bg-blue-500/10' : source === 'lynis' ? 'text-purple-400 bg-purple-500/10' : source === 'pega' ? 'text-orange-400 bg-orange-500/10' : 'text-amber-400 bg-amber-500/10'}`}>{source === 'cis' ? 'CIS' : source === 'lynis' ? 'Lynis' : source === 'pega' ? 'Portal Proxmox UI' : 'STIG'} {info.ref}</span>
-                                                                                <span className="text-sm font-medium text-white">{info.title}</span>
-                                                                                {applied && <span className="text-xs bg-green-500/20 text-green-400 px-2 py-0.5 rounded">{t('applied') || 'Applied'}</span>}
-                                                                                {notChecked && <span className="text-xs bg-gray-500/20 text-gray-300 px-2 py-0.5 rounded" title={(isVerboseData && ctrlData.not_checked) || t('hardenNotCheckedHint') || 'The check did not return a result, so it is neither passed nor failed and the score leaves it out'}>{t('hardenNotCheckedBadge') || 'Not checked'}</span>}
-                                                                                {applied && info.reboot && <span className="text-xs bg-orange-500/20 text-orange-400 px-2 py-0.5 rounded font-semibold">{t('rebootRequired') || 'Reboot required'}</span>}
-                                                                                {failed && <span className="text-xs bg-red-500/20 text-red-400 px-2 py-0.5 rounded" title={hardenResults[id].error || undefined}>{t('failed') || 'Failed'}</span>}
-                                                                            </div>
-                                                                            <p className="text-xs text-gray-400 mt-1">{info.desc}</p>
-                                                                            <p className="text-xs text-gray-600 mt-0.5">{t('pveImpact') || 'PVE Impact'}: {info.impact}</p>
-                                                                            {/* MK #16745: umask 027 leaks into login-shell tooling (community LXC scripts -> /etc 750 -> no DNS); flag it + point at the rollback. */}
-                                                                            {id === 'default_umask' && (
-                                                                                <p className="text-[11px] text-yellow-400/80 mt-1 leading-tight">⚠ {t('cmUmaskToolingNote')}</p>
-                                                                            )}
-                                                                            {/* MK #16745: this cluster is reached by password with no key -> sshd_hardening (prohibit-password) would cut off PegaProx's OWN root SSH, and the rollback needs SSH too. Warn before apply. */}
-                                                                            {id === 'sshd_hardening' && selectedCluster && selectedCluster.has_ssh_key === false && !applied && (
-                                                                                <p className="text-[11px] text-red-400/90 mt-1 leading-tight">⚠ {t('cmSshdRootLockoutNote')}</p>
-                                                                            )}
-                                                                            {/* LW: configurable DNS for backup_dns control */}
-                                                                            {id === 'backup_dns' && !applied && (
-                                                                                <div className="flex items-center gap-2 mt-2">
-                                                                                    <span className="text-xs text-gray-500">DNS 1:</span>
-                                                                                    <input type="text" value={hardenParams.backup_dns?.dns1 || '1.1.1.1'}
-                                                                                        onChange={e => setHardenParams(p => ({...p, backup_dns: {...p.backup_dns, dns1: e.target.value}}))}
-                                                                                        className="w-28 px-2 py-0.5 text-xs bg-proxmox-dark border border-proxmox-border rounded text-white" placeholder="1.1.1.1" />
-                                                                                    <span className="text-xs text-gray-500">DNS 2:</span>
-                                                                                    <input type="text" value={hardenParams.backup_dns?.dns2 || '9.9.9.9'}
-                                                                                        onChange={e => setHardenParams(p => ({...p, backup_dns: {...p.backup_dns, dns2: e.target.value}}))}
-                                                                                        className="w-28 px-2 py-0.5 text-xs bg-proxmox-dark border border-proxmox-border rounded text-white" placeholder="9.9.9.9" />
-                                                                                </div>
-                                                                            )}
-                                                                            {/* NS Apr 2026 — `root` and `pegaprox` are hardcoded as always-exempted
-                                                                                server-side. The optional input lets the operator add MORE service
-                                                                                accounts (e.g. monitoring agents) — empty by default = just root + pegaprox. */}
-                                                                            {(id === 'pam_faillock' || id === 'pw_aging' || id === 'session_limit' || id === 'inactive_accounts') && !applied && (
-                                                                                <div className="flex items-center gap-2 mt-2 flex-wrap">
-                                                                                    <span className="text-xs text-gray-500">{t('exemptUsers') || 'Exempt users'}:</span>
-                                                                                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30" title={t('alwaysExempt') || 'always exempted'}>root</span>
-                                                                                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30" title={t('alwaysExempt') || 'always exempted'}>pegaprox</span>
-                                                                                    <span className="text-xs text-gray-500">{t('plusOptional') || '+ optional'}:</span>
-                                                                                    <input type="text"
-                                                                                        value={hardenParams[id]?.service_user ?? ''}
-                                                                                        onChange={e => setHardenParams(p => ({...p, [id]: { ...(p[id] || {}), service_user: e.target.value }}))}
-                                                                                        className="w-44 px-2 py-0.5 text-xs bg-proxmox-dark border border-proxmox-border rounded text-white"
-                                                                                        placeholder={t('extraServiceUsers') || 'monitoring,backup'} />
-                                                                                </div>
-                                                                            )}
-                                                                            {/* NS Apr 2026 (#322): verbose audit evidence — collapsible per-control */}
-                                                                            {isVerboseData && (evidence || checkCmd) && (
-                                                                                <div className="mt-2">
-                                                                                    <button
-                                                                                        onClick={() => setHardenExpanded(prev => ({...prev, [id]: !expanded}))}
-                                                                                        className="flex items-center gap-1 text-xs text-gray-500 hover:text-gray-300"
-                                                                                    >
-                                                                                        <Icons.ChevronRight className={`w-3 h-3 transform transition-transform ${expanded ? 'rotate-90' : ''}`} />
-                                                                                        {expanded ? (t('hideAuditDetails') || 'Hide audit details') : (t('showAuditDetails') || 'Show audit details')}
-                                                                                    </button>
-                                                                                    {expanded && (
-                                                                                        <div className="mt-1.5 p-2 bg-black/40 border border-proxmox-border rounded font-mono text-xs space-y-2">
-                                                                                            {checkCmd && (
-                                                                                                <div>
-                                                                                                    <div className="text-gray-500 mb-1">{t('checkCommand') || 'Check command'}:</div>
-                                                                                                    <div className="text-blue-300 whitespace-pre-wrap break-all">{checkCmd}</div>
-                                                                                                </div>
-                                                                                            )}
-                                                                                            {evidence && (
-                                                                                                <div>
-                                                                                                    <div className="text-gray-500 mb-1">{t('actualState') || 'Actual state'}:</div>
-                                                                                                    <div className={`whitespace-pre-wrap break-all ${applied ? 'text-green-300' : 'text-yellow-300'}`}>{evidence}</div>
-                                                                                                </div>
-                                                                                            )}
-                                                                                        </div>
-                                                                                    )}
-                                                                                </div>
-                                                                            )}
-                                                                        </div>
-                                                                    </div>
-                                                                </div>
-                                                                );
-                                                            };
-
-                                                            // MK Apr 2026: export buttons mirror CVE scanner pattern
-                                                            const exportHardenPng = () => {
-                                                                const el = document.getElementById('harden-report-content');
-                                                                if (!el) return;
-                                                                const doCapture = () => {
-                                                                    window.html2canvas(el, {backgroundColor: '#111a21', scale: 2, useCORS: true}).then(canvas => {
-                                                                        const a = document.createElement('a');
-                                                                        a.download = `pegaprox-hardening-${hardenNode || 'node'}-${new Date().toISOString().slice(0,10)}.png`;
-                                                                        a.href = canvas.toDataURL('image/png');
-                                                                        a.click();
-                                                                    });
-                                                                };
-                                                                if (window.html2canvas) { doCapture(); return; }
-                                                                const s = document.createElement('script');
-                                                                s.src = '/static/js/html2canvas.min.js';
-                                                                s.onload = doCapture;
-                                                                // NS May 2026 — refuse CDN fallback when air-gap is on
-                                                                s.onerror = () => {
-                                                                    const _ag = (() => { try { return localStorage.getItem('pegaprox-air-gap') === '1'; } catch(_) { return false; } })();
-                                                                    if (_ag) { console.error('[air-gap] html2canvas missing locally; PNG export disabled'); return; }
-                                                                    const s2 = document.createElement('script');
-                                                                    s2.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
-                                                                    s2.onload = doCapture;
-                                                                    document.head.appendChild(s2);
-                                                                };
-                                                                document.head.appendChild(s);
-                                                            };
-                                                            const exportHardenPdf = () => {
-                                                                const sources = [
-                                                                    { name: 'CIS Debian Linux 13 Benchmark', ctrls: cisControls, src: 'cis' },
-                                                                    { name: 'Lynis Security Auditing', ctrls: lynisControls, src: 'lynis' },
-                                                                    { name: 'STIG — DoD Security Technical Implementation Guide', ctrls: stigControls, src: 'stig' },
-                                                                    { name: 'Portal Proxmox UI ' + (t('recommendations') || 'Recommendations'), ctrls: pegaControls, src: 'pega' },
-                                                                    { name: 'VS-NfD / BSI Grundschutz (' + (t('informational') || 'informational') + ')', ctrls: vsnfdControls, src: 'vsnfd' },
-                                                                ];
-                                                                const statusLbl = (applied, failed, unread) => failed ? (t('failed') || 'Failed') : applied ? (t('applied') || 'Applied') : unread ? (t('hardenNotCheckedBadge') || 'Not checked') : (t('notApplied') || 'Not applied');
-                                                                const blocks = [
-                                                                    { type: 'stats', data: [
-                                                                        { label: t('controlsActive') || 'Controls active', value: `${appliedCount}/${totalCount}`, color: appliedCount === totalCount ? '#2a9f2a' : '#c89600' },
-                                                                        { label: t('notApplied') || 'Not applied', value: String(totalCount - appliedCount), color: '#dc3232' },
-                                                                        ...(notCheckedCount > 0 ? [{ label: t('hardenNotCheckedBadge') || 'Not checked', value: String(notCheckedCount), color: '#808080' }] : []),
-                                                                        { label: t('selected') || 'Selected', value: String(selectedCount), color: '#3c82c8' },
-                                                                    ]},
-                                                                    { type: 'spacer', height: 4 },
-                                                                ];
-                                                                // per-source tables
-                                                                sources.forEach(src => {
-                                                                    const rows = Object.entries(src.ctrls).map(([id, info]) => {
-                                                                        const v = controls[id];
-                                                                        const isObj = v && typeof v === 'object';
-                                                                        const applied = isObj ? v.status === true : v === true;
-                                                                        const failed = hardenResults?.[id]?.success === false && !hardenResults[id].noop;
-                                                                        return [info.ref || '-', info.title || id, statusLbl(applied, failed, (id in controls) && _notChecked(v)), (info.impact || '').slice(0, 90)];
-                                                                    });
-                                                                    blocks.push({
-                                                                        type: 'table',
-                                                                        title: src.name,
-                                                                        columns: [t('reference') || 'Ref', t('control') || 'Control', t('status') || 'Status', t('pveImpact') || 'PVE Impact'],
-                                                                        rows
-                                                                    });
-                                                                });
-                                                                // optional: verbose evidence section if available
-                                                                const verboseItems = Object.entries(controls).filter(([, v]) => v && typeof v === 'object' && (v.evidence || v.command));
-                                                                if (verboseItems.length > 0) {
-                                                                    blocks.push({ type: 'spacer', height: 4 });
-                                                                    const allTitles = {...cisControls, ...lynisControls, ...stigControls, ...pegaControls, ...vsnfdControls};
-                                                                    blocks.push({
-                                                                        type: 'table',
-                                                                        title: t('auditEvidence') || 'Audit evidence',
-                                                                        columns: [t('control') || 'Control', t('checkCommand') || 'Check command', t('actualState') || 'Actual state'],
-                                                                        rows: verboseItems.map(([id, v]) => [
-                                                                            (allTitles[id]?.title || id).slice(0, 40),
-                                                                            String(v.command || '').slice(0, 160),
-                                                                            String(v.evidence || '').slice(0, 220)
-                                                                        ])
-                                                                    });
-                                                                }
-                                                                generatePegaProxPDF({
-                                                                    title: t('hardenReportTitle') || 'Node Hardening Report',
-                                                                    subtitle: hardenNode,
-                                                                    clusterName: selectedCluster?.name,
-                                                                    filename: `pegaprox-hardening-${hardenNode || 'node'}-${new Date().toISOString().slice(0,10)}.pdf`,
-                                                                    content: blocks
-                                                                });
-                                                            };
-
-                                                            return (
-                                                            <>
-                                                                {/* summary bar */}
-                                                                <div className="flex pp-wrap-narrow items-center gap-4 bg-proxmox-card border border-proxmox-border rounded-xl p-4">
-                                                                    <div className="flex-1">
-                                                                        <div className="flex items-center gap-2 mb-2">
-                                                                            <span className="text-sm font-medium">{hardenNode}</span>
-                                                                            <span className="text-xs text-gray-500">—</span>
-                                                                            <span className={`text-sm font-semibold ${appliedCount === totalCount ? 'text-green-400' : appliedCount > totalCount / 2 ? 'text-yellow-400' : 'text-red-400'}`}>
-                                                                                {appliedCount}/{totalCount} {t('controlsActive') || 'controls active'}
-                                                                            </span>
-                                                                            {notCheckedCount > 0 && (
-                                                                                <span className="text-xs text-gray-400" title={t('hardenNotCheckedHint') || 'The check did not return a result, so it is neither passed nor failed and the score leaves it out'}>
-                                                                                    · {notCheckedCount} {t('hardenNotChecked') || 'not checked'}
-                                                                                </span>
-                                                                            )}
-                                                                            {hardenStatus.profile_name && (
-                                                                                <span className="text-xs px-2 py-0.5 rounded bg-orange-500/10 text-orange-300 border border-orange-500/30 truncate max-w-xs" data-hp-ran>{hardenStatus.profile_name}</span>
-                                                                            )}
-                                                                        </div>
-                                                                        <div className="w-full bg-gray-700 rounded-full h-2">
-                                                                            <div className={`h-2 rounded-full transition-all ${appliedCount === totalCount ? 'bg-green-500' : appliedCount > totalCount / 2 ? 'bg-yellow-500' : 'bg-red-500'}`} style={{width: `${totalCount > 0 ? (appliedCount / totalCount * 100) : 0}%`}} />
-                                                                        </div>
-                                                                        {(hardenStatus.dropped_controls || []).length > 0 && (
-                                                                            <p className="text-xs text-amber-400 mt-2" data-hp-dropped>{fillText(t('hpDroppedNote'), { ids: hardenStatus.dropped_controls.join(', ') })}</p>
-                                                                        )}
-                                                                    </div>
-                                                                    {/* MK Apr 2026: export buttons */}
-                                                                    <button onClick={exportHardenPng}
-                                                                        className="px-2.5 py-1 text-xs rounded border border-proxmox-border text-gray-400 hover:text-white hover:border-gray-500 whitespace-nowrap"
-                                                                        title={t('exportPng') || 'Export as PNG'}
-                                                                    >PNG</button>
-                                                                    <button onClick={exportHardenPdf}
-                                                                        className="px-2.5 py-1 text-xs rounded border border-proxmox-border text-gray-400 hover:text-white hover:border-gray-500 whitespace-nowrap"
-                                                                        title={t('exportPdf') || 'Export as PDF'}
-                                                                    >PDF</button>
-                                                                    {canManageHardenProfiles && (
-                                                                        <button onClick={saveHardenSelection} disabled={hardenApplying} data-hp-save-selection
-                                                                            className="px-2.5 py-1 text-xs rounded border border-proxmox-border text-gray-400 hover:text-white hover:border-gray-500 whitespace-nowrap flex items-center gap-1"
-                                                                            title={t('hpSaveSelectionHint')}>
-                                                                            <Icons.Save /> {t('hpSaveSelection')}
-                                                                        </button>
-                                                                    )}
-                                                                    {!haReadOnly && (<>
-                                                                    <button
-                                                                        onClick={applyHardening}
-                                                                        disabled={hardenApplying || selectedCount === 0}
-                                                                        className={`px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 whitespace-nowrap ${
-                                                                            hardenApplying || selectedCount === 0 ? 'bg-gray-700 text-gray-500 cursor-not-allowed' : 'bg-green-600 hover:bg-green-500 text-white'
-                                                                        }`}
-                                                                    >
-                                                                        {hardenApplying ? (
-                                                                            hardenApplyProgress
-                                                                                ? <><Icons.RotateCw className="w-4 h-4 animate-spin" /> {hardenApplyProgress.done}/{hardenApplyProgress.total}: <span className="font-mono text-[11px]">{hardenApplyProgress.current}</span></>
-                                                                                : <><Icons.RotateCw className="w-4 h-4 animate-spin" /> {t('applying') || 'Applying...'}</>
-                                                                        ) : <><Icons.Shield className="w-4 h-4" /> {t('applySelected') || 'Apply Selected'} ({selectedCount})</>}
-                                                                    </button>
-                                                                    <button
-                                                                        onClick={rollbackHardening}
-                                                                        disabled={hardenApplying || selectedCount === 0}
-                                                                        title={t('hardenRollbackHint') || 'Restore the selected controls to their pre-apply state (only controls applied via Portal Proxmox UI)'}
-                                                                        className={`px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 whitespace-nowrap ${
-                                                                            hardenApplying || selectedCount === 0 ? 'bg-gray-700 text-gray-500 cursor-not-allowed' : 'bg-amber-600 hover:bg-amber-500 text-white'
-                                                                        }`}
-                                                                    >
-                                                                        <Icons.RotateCcw className="w-4 h-4" /> {t('rollbackSelected') || 'Rollback Selected'} ({selectedCount})
-                                                                    </button>
-                                                                    </>)}
-                                                                </div>
-
-                                                                {/* #16745 (A/C) — gated apply confirmation: click-happy users must read + tick before anything touches the node */}
-                                                                {hardenConfirm && (
-                                                                    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4" onClick={() => setHardenConfirm(null)}>
-                                                                        <div className="bg-proxmox-card border border-proxmox-border rounded-xl max-w-lg w-full p-5" onClick={e => e.stopPropagation()}>
-                                                                            <h3 className="text-base font-semibold text-white mb-2 flex items-center gap-2"><Icons.Shield className="w-4 h-4 text-green-400" /> {t('hardenApplyTitle') || 'Apply hardening controls'}</h3>
-                                                                            <p className="text-sm text-gray-400 mb-3">{(t('hardenApplyBody') || 'This applies {n} control(s) to "{node}". System configuration files will be modified; some changes may require a reboot.').replace('{n}', hardenConfirm.toApply.length).replace('{node}', () => hardenNode)}</p>
-                                                                            {hardenConfirm.needsLockoutAck && (
-                                                                                <div className="rounded-lg bg-red-500/10 border border-red-500/40 p-3 mb-3">
-                                                                                    <p className="text-xs text-red-300 mb-2 leading-snug">⚠ {t('cmSshdRootLockoutNote')}</p>
-                                                                                    <label className="flex items-start gap-2 text-xs text-red-200 cursor-pointer">
-                                                                                        <input type="checkbox" checked={hardenLockoutAck} onChange={e => setHardenLockoutAck(e.target.checked)} className="mt-0.5 accent-red-500" />
-                                                                                        <span>{t('hardenLockoutAck') || "I understand this cuts off Portal Proxmox UI's own password access to this cluster, and I have console / manual access to recover."}</span>
-                                                                                    </label>
-                                                                                </div>
-                                                                            )}
-                                                                            {hardenConfirm.needsAccessAck && (
-                                                                                <label className="flex items-start gap-2 text-xs text-yellow-200/90 cursor-pointer mb-4">
-                                                                                    <input type="checkbox" checked={hardenAccessAck} onChange={e => setHardenAccessAck(e.target.checked)} className="mt-0.5 accent-yellow-500" />
-                                                                                    <span>{t('hardenAccessAck') || 'I understand these controls change SSH / login access and can lock out remote access if misconfigured.'}</span>
-                                                                                </label>
-                                                                            )}
-                                                                            <div className="flex justify-end gap-2">
-                                                                                <button onClick={() => setHardenConfirm(null)} className="px-4 py-2 rounded-lg bg-proxmox-dark text-gray-400 hover:text-white text-sm">{t('cancel') || 'Cancel'}</button>
-                                                                                <button
-                                                                                    disabled={(hardenConfirm.needsAccessAck && !hardenAccessAck) || (hardenConfirm.needsLockoutAck && !hardenLockoutAck)}
-                                                                                    onClick={() => doApplyHardening(hardenConfirm.toApply, hardenConfirm.needsLockoutAck && hardenLockoutAck)}
-                                                                                    className="px-4 py-2 rounded-lg text-sm font-medium text-white disabled:bg-gray-600 disabled:cursor-not-allowed bg-green-600 hover:bg-green-500">
-                                                                                    {t('hardenApplyBtn') || 'Apply'}
-                                                                                </button>
-                                                                            </div>
-                                                                        </div>
-                                                                    </div>
-                                                                )}
-
-                                                                {/* MK Apr 2026: id wrapper so PNG export can target the whole thing */}
-                                                                <div id="harden-report-content" className="space-y-4">
-                                                                {/* CIS Benchmark section */}
-                                                                <div>
-                                                                    <h3 className="text-sm font-semibold text-blue-400 mb-2 flex items-center gap-2">
-                                                                        <Icons.Shield className="w-4 h-4" />
-                                                                        CIS Debian Linux 13 Benchmark
-                                                                        <span className="text-xs text-gray-500 font-normal">v1.0.0</span>
-                                                                    </h3>
-                                                                    <div className="space-y-2">
-                                                                        {Object.entries(cisControls).filter(([id]) => id in controls).map(([id, info]) => renderControl(id, info, 'cis'))}
-                                                                    </div>
-                                                                </div>
-
-                                                                {/* Lynis section */}
-                                                                {Object.entries(lynisControls).some(([id]) => id in controls) && (
-                                                                <div>
-                                                                    <h3 className="text-sm font-semibold text-purple-400 mb-2 flex items-center gap-2">
-                                                                        <Icons.Terminal className="w-4 h-4" />
-                                                                        Lynis Security Auditing
-                                                                        <span className="text-xs text-gray-500 font-normal">{t('lynisRecommendations') || 'Recommendations'}</span>
-                                                                    </h3>
-                                                                    <div className="space-y-2">
-                                                                        {Object.entries(lynisControls).filter(([id]) => id in controls).map(([id, info]) => renderControl(id, info, 'lynis'))}
-                                                                    </div>
-                                                                </div>
-                                                                )}
-
-                                                                {/* STIG (DoD) section */}
-                                                                {Object.entries(stigControls).some(([id]) => id in controls) && (
-                                                                <div>
-                                                                    <h3 className="text-sm font-semibold text-amber-400 mb-2 flex items-center gap-2">
-                                                                        <Icons.Lock className="w-4 h-4" />
-                                                                        STIG — DoD Security Technical Implementation Guide
-                                                                        <span className="text-xs text-gray-500 font-normal">{t('stigRecommendations') || 'Guidelines'}</span>
-                                                                    </h3>
-                                                                    <div className="space-y-2">
-                                                                        {Object.entries(stigControls).filter(([id]) => id in controls).map(([id, info]) => renderControl(id, info, 'stig'))}
-                                                                    </div>
-                                                                </div>
-                                                                )}
-
-                                                                {/* PegaProx Recommendations section */}
-                                                                {Object.entries(pegaControls).some(([id]) => id in controls) && (
-                                                                <div>
-                                                                    <h3 className="text-sm font-semibold text-orange-400 mb-2 flex items-center gap-2">
-                                                                        <Icons.Zap className="w-4 h-4" />
-                                                                        Portal Proxmox UI {t('recommendations') || 'Recommendations'}
-                                                                    </h3>
-                                                                    <div className="space-y-2">
-                                                                        {Object.entries(pegaControls).filter(([id]) => id in controls).map(([id, info]) => renderControl(id, info, 'pega'))}
-                                                                    </div>
-                                                                </div>
-                                                                )}
-
-                                                                {/* NS Apr 2026 — VS-NfD informational section. Only shown when at least one
-                                                                    vsnfd_* control was returned (profile=vs-nfd or 'All controls' on a node
-                                                                    where the helper checked them). */}
-                                                                {Object.entries(vsnfdControls).some(([id]) => id in controls) && (
-                                                                    <div>
-                                                                        <h3 className="text-sm font-semibold text-emerald-400 mb-2 flex items-center gap-2">
-                                                                            <Icons.Lock className="w-4 h-4" />
-                                                                            VS-NfD / BSI Grundschutz
-                                                                            <span className="text-xs text-gray-500 font-normal">({t('informational') || 'informational'})</span>
-                                                                        </h3>
-                                                                        <div className="space-y-2">
-                                                                            {Object.entries(vsnfdControls).filter(([id]) => id in controls).map(([id, info]) => renderControl(id, info, 'vsnfd'))}
-                                                                        </div>
-                                                                    </div>
-                                                                )}
-                                                                </div>
-
-                                                                {/* select all / none helper */}
-                                                                {appliedCount < totalCount && (
-                                                                    <div className="flex gap-3 text-xs">
-                                                                        <button onClick={() => {
-                                                                            const sel = {};
-                                                                            const noop = hardenNoopIds();
-                                                                            Object.entries(controls).forEach(([id, v]) => { const applied = (v && typeof v === 'object') ? v.status : v; if (applied === false && !noop.has(id)) sel[id] = true; });
-                                                                            setHardenSelected(sel);
-                                                                        }} className="text-blue-400 hover:text-blue-300">{t('selectAll') || 'Select all'}</button>
-                                                                        <button onClick={() => setHardenSelected({})} className="text-gray-500 hover:text-gray-400">{t('deselectAll') || 'Deselect all'}</button>
-                                                                    </div>
-                                                                )}
-                                                            </>
-                                                            );
-                                                        })()}
-
-                                                        {/* empty state */}
-                                                        {!hardenStatus && !hardenLoading && (
-                                                            <div className="text-center py-16">
-                                                                <Icons.Shield className="w-16 h-16 text-gray-700 mx-auto mb-4" />
-                                                                <p className="text-gray-400 mb-2">{t('hardenEmpty') || 'Select a node and click "Check Status"'}</p>
-                                                                <p className="text-gray-600 text-sm">{t('hardenEmptyDesc') || 'Portal Proxmox UI checks which CIS controls are already applied and lets you enable the remaining ones.'}</p>
-                                                            </div>
-                                                        )}
-
-                                                        {hardenProfilesDlg && hardenProfiles && (
-                                                            <HardeningProfilesDialog data={hardenProfiles} draft={hardenProfilesDlg.draft}
-                                                                authFetch={authFetch} addToast={addToast} t={t}
-                                                                onClose={() => setHardenProfilesDlg(null)} onChanged={hardenProfilesChanged} />
-                                                        )}
-                                                    </div>
-                                                )}
                                             </div>
                                         )}
 
@@ -30457,426 +30899,8 @@
                         </div>
                     )}
 
-                    {/* Alert Modal - NS Jan 2026 - Supports Cluster/Node/VM targeting */}
-                    {showAlertModal && (
-                        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4" onClick={() => { setShowAlertModal(false); setEditingAlert(null); }}>
-                            <div className="bg-proxmox-card border border-proxmox-border rounded-xl w-full max-w-md" onClick={e => e.stopPropagation()}>
-                                <div className="p-4 border-b border-proxmox-border flex justify-between items-center">
-                                    <h3 className="text-lg font-semibold">{editingAlert ? (t('editAlert') || 'Edit Alert') : (t('newAlert') || 'New Alert')}</h3>
-                                    <button onClick={() => { setShowAlertModal(false); setEditingAlert(null); }} className="p-1 hover:bg-proxmox-hover rounded">
-                                        <Icons.X />
-                                    </button>
-                                </div>
-                                <form key={editingAlert ? 'edit-' + editingAlert.id : 'new-alert'} onSubmit={async (e) => {
-                                    e.preventDefault();
-                                    const form = e.target;
-                                    // NS Apr 2026 #213 — channels is the new field; keep `action`
-                                    // populated as a legacy fallback so older versions still read it.
-                                    const channels = pickedChannels.length ? pickedChannels : [];
-                                    const legacyAction = channels.length === 0 ? 'log'
-                                        : (channels.length === 1 && channels[0] === 'email') ? 'email'
-                                        : 'all';
-                                    const isEvent = EVENT_ALERT_METRICS.includes(alertMetricSel);
-                                    const payload = {
-                                        name: form.name.value,
-                                        target_type: form.target_type ? form.target_type.value : 'cluster',
-                                        target_id: (form.target_id && form.target_id.value) || null,
-                                        metric: form.metric.value,
-                                        operator: (alertMetricSel === 'rolling_update' || isEvent) ? 'event' : form.operator.value,
-                                        threshold: (alertMetricSel === 'rolling_update' || !form.threshold) ? 1 : parseInt(form.threshold.value),
-                                        channels,
-                                        severity: form.severity.value,  // NS #501
-                                        escalation: escSteps.filter(s => s.after_minutes > 0),  // NS #501
-                                        action: legacyAction
-                                    };
-                                    // LW Oct 2026 - the event rules' own fields; the server checks the patterns and the ranges
-                                    if (form.notify_resolved) payload.notify_resolved = form.notify_resolved.checked;
-                                    if (alertMetricSel === 'task_failed') {
-                                        payload.task_type = form.task_type.value.trim() || 'vzdump';
-                                        payload.task_status = form.task_status.value.trim();
-                                        payload.task_warnings = form.task_warnings.checked;
-                                    }
-                                    if (alertMetricSel === 'snapshot_age') payload.snapshot_ignore_policy = form.snapshot_ignore_policy.checked;
-                                    if (alertMetricSel === 'backup_coverage' || alertMetricSel === 'restore_test_age') payload.backup_exclude_tags = form.backup_exclude_tags.value;
-                                    if (alertMetricSel === 'restart_loop') payload.restart_window_minutes = parseInt(form.restart_window_minutes.value);
-                                    if (editingAlert) {  // #618 — edit keeps the alert's current enabled state
-                                        await updateClusterAlert(editingAlert.id, payload);
-                                    } else {
-                                        await createClusterAlert({ ...payload, enabled: true });
-                                    }
-                                }} className="p-4 space-y-4">
-                                    <div>
-                                        <label className="block text-sm text-gray-400 mb-1">{t('name') || 'Name'}</label>
-                                        <input name="name" required placeholder="High CPU Alert" defaultValue={editingAlert ? editingAlert.name : ''} className="w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg" />
-                                    </div>
-                                    
-                                    {/* Target Type Selection */}
-                                    {alertMetricSel !== 'ceph_health' && alertMetricSel !== 'qnetd' && (
-                                    <div className="grid grid-cols-2 gap-3">
-                                        <div>
-                                            <label className="block text-sm text-gray-400 mb-1">{t('targetType') || 'Apply to'}</label>
-                                            <select name="target_type" defaultValue={editingAlert ? editingAlert.target_type : 'cluster'} className="w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg">
-                                                <option value="cluster">{t('entireCluster') || 'Entire Cluster'}</option>
-                                                {alertMetricSel !== 'replication_rpo' && <option value="node">{t('specificNode') || 'Specific Node'}</option>}
-                                                {alertMetricSel !== 'ceph_osd_latency' && alertMetricSel !== 'zfs_health' && alertMetricSel !== 'clock_drift' && alertMetricSel !== 'qdevice' && <option value="vm">{t('specificVm') || 'Specific VM'}</option>}
-                                            </select>
-                                        </div>
-                                        <div>
-                                            <label className="block text-sm text-gray-400 mb-1">{t('targetId') || 'Target'} <span className="text-xs text-gray-600">({t('optional') || 'optional'})</span></label>
-                                            <input name="target_id" placeholder="node1 or VMID" defaultValue={editingAlert ? (editingAlert.target_id || '') : ''} className="w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg" />
-                                        </div>
-                                    </div>
-                                    )}
+                    {renderAutomationDialogs()}
 
-                                    <div className="grid grid-cols-3 gap-3">
-                                        <div>
-                                            <label className="block text-sm text-gray-400 mb-1">{t('metric') || 'Metric'}</label>
-                                            <select name="metric" value={alertMetricSel} onChange={e => setAlertMetricSel(e.target.value)} className="w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg">
-                                                <option value="cpu">CPU</option>
-                                                <option value="memory">Memory</option>
-                                                <option value="disk">Disk</option>
-                                                <option value="rolling_update">{t('rollingUpdates') || 'Rolling Updates'}</option>
-                                                <option value="temperature">{t('temperatureC') || 'Temperature (°C)'}</option>
-                                                <option value="hardware_health">{t('hardwareHealth') || 'Hardware health'}</option>
-                                                <option value="backup_sla_breached_pct">{t('backupSlaBreachedPct') || 'Backup SLA breached %'}</option>
-                                                <option value="backup_sla_compliance_pct">{t('backupSlaCompliancePct') || 'Backup SLA compliance %'}</option>
-                                                <option value="task_failed">{t('failedTasks')}</option>
-                                                <option value="ceph_health">{t('alertMetricCeph')}</option>
-                                                <option value="ceph_osd_latency">{t('cephOsdLatencyTitle')}</option>
-                                                <option value="replication">{t('replication')}</option>
-                                                <option value="replication_rpo">{t('replicationRpoTitle')}</option>
-                                                <option value="snapshot_age">{t('alertMetricSnapshots')}</option>
-                                                <option value="backup_coverage">{t('backupCoverageTitle')}</option>
-                                                <option value="zfs_health">{t('zfsAlertTitle')}</option>
-                                                <option value="clock_drift">{t('clockDriftTitle')}</option>
-                                                <option value="restart_loop">{t('restartLoopTitle')}</option>
-                                                <option value="qdevice">{t('qdeviceAlertTitle')}</option>
-                                                <option value="restore_test_age">{t('restoreTestAgeTitle')}</option>
-                                                {/* LW Oct 2026 - an administrator's rule, like the QNetd hosts it watches */}
-                                                {(isAdmin || alertMetricSel === 'qnetd') && <option value="qnetd">{t('qnetdAlertTitle')}</option>}
-                                            </select>
-                                        </div>
-                                        {alertMetricSel === 'rolling_update' ? (
-                                            <div className="col-span-2 rounded-lg border border-proxmox-border bg-proxmox-dark px-3 py-2 text-sm text-gray-400">
-                                                {t('rollingUpdateAlarmHelp') || 'Fires when a selected node is rebooted during a rolling update.'}
-                                            </div>
-                                        ) : EVENT_ALERT_METRICS.includes(alertMetricSel) ? (
-                                            <div data-event-help className="col-span-2 rounded-lg border border-proxmox-border bg-proxmox-dark px-3 py-2 text-xs text-gray-400">
-                                                {alertMetricSel === 'task_failed' ? t('alertTaskHelp')
-                                                    : alertMetricSel === 'ceph_health' ? t('alertCephHelp')
-                                                    : alertMetricSel === 'replication' ? t('alertReplHelp')
-                                                    : alertMetricSel === 'backup_coverage' ? t('backupCoverageHelp')
-                                                    : alertMetricSel === 'zfs_health' ? t('zfsAlertHelp')
-                                                    : alertMetricSel === 'clock_drift' ? t('clockDriftHelp')
-                                                    : alertMetricSel === 'restart_loop' ? t('restartLoopHelp')
-                                                    : alertMetricSel === 'qdevice' ? t('qdeviceAlertHelp')
-                                                    : alertMetricSel === 'ceph_osd_latency' ? t('cephOsdLatencyHelp')
-                                                    : alertMetricSel === 'replication_rpo' ? t('replicationRpoHelp')
-                                                    : alertMetricSel === 'restore_test_age' ? t('restoreTestAgeHelp')
-                                                    : alertMetricSel === 'qnetd' ? `${t('qnetdAlertHelp')} ${t('qnetdAlertAdminNote')}`
-                                                    : t('alertSnapHelp')}
-                                            </div>
-                                        ) : <>
-                                        <div>
-                                            <label className="block text-sm text-gray-400 mb-1">{t('condition') || 'Condition'}</label>
-                                            <select name="operator" defaultValue={editingAlert ? editingAlert.operator : '>'} className="w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg">
-                                                <option value=">">&gt; above</option>
-                                                {/* #609: '<' is nonsensical for the categorical hardware_health code — only offer '>' */}
-                                                {alertMetricSel !== 'hardware_health' && <option value="<">&lt; below</option>}
-                                            </select>
-                                        </div>
-                                        <div>
-                                            <label className="block text-sm text-gray-400 mb-1">{t('threshold') || 'Threshold'} {alertMetricSel === 'temperature' ? '°C' : alertMetricSel === 'hardware_health' ? '' : '%'}</label>
-                                            {alertMetricSel === 'hardware_health' ? (
-                                                <select name="threshold" defaultValue={editingAlert ? String(editingAlert.threshold) : '0'} className="w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg">
-                                                    <option value="0">{t('hwAlertWarnPlus') || 'Warning or worse'}</option>
-                                                    <option value="1">{t('hwAlertCritOnly') || 'Critical only'}</option>
-                                                </select>
-                                            ) : (
-                                                <input name="threshold" type="number" min="0" max={alertMetricSel === 'temperature' ? 150 : 100} defaultValue={editingAlert ? editingAlert.threshold : 80} required className="w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg" />
-                                            )}
-                                        </div>
-                                        </>}
-                                    </div>
-                                    {/* LW Oct 2026 - what an event rule watches, and whether the all-clear is sent too */}
-                                    {(() => {
-                                        const isEvent = EVENT_ALERT_METRICS.includes(alertMetricSel);
-                                        // the saved values only while the rule stays on the metric it was saved with
-                                        const saved = editingAlert && editingAlert.metric === alertMetricSel ? editingAlert : null;
-                                        const field = 'w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg';
-                                        return (<>
-                                            {alertMetricSel === 'task_failed' && (
-                                                <div data-event-fields="task_failed" className="space-y-3">
-                                                    <div className="grid grid-cols-2 gap-3">
-                                                        <div>
-                                                            <label className="block text-sm text-gray-400 mb-1">{t('alertTaskType')}</label>
-                                                            <input name="task_type" maxLength={120} defaultValue={saved ? (saved.task_type || 'vzdump') : 'vzdump'} className={`${field} font-mono text-sm`} />
-                                                        </div>
-                                                        <div>
-                                                            <label className="block text-sm text-gray-400 mb-1">{t('alertTaskStatus')}</label>
-                                                            <input name="task_status" maxLength={120} placeholder="job errors" defaultValue={saved ? (saved.task_status || '') : ''} className={`${field} font-mono text-sm`} />
-                                                        </div>
-                                                    </div>
-                                                    <p className="text-xs text-gray-500">{t('alertPatternHelp')}</p>
-                                                    <label className="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
-                                                        <input type="checkbox" name="task_warnings" defaultChecked={saved ? !!saved.task_warnings : false} />
-                                                        {t('alertTaskWarnings')}
-                                                    </label>
-                                                </div>
-                                            )}
-                                            {alertMetricSel === 'ceph_health' && (
-                                                <div data-event-fields="ceph_health">
-                                                    <label className="block text-sm text-gray-400 mb-1">{t('alertCephLevel')}</label>
-                                                    <select name="threshold" defaultValue={saved ? String(saved.threshold) : '0'} className={field}>
-                                                        <option value="0">{t('alertCephWarnPlus')}</option>
-                                                        <option value="1">{t('alertCephErrOnly')}</option>
-                                                    </select>
-                                                </div>
-                                            )}
-                                            {alertMetricSel === 'replication' && (
-                                                <div data-event-fields="replication">
-                                                    <label className="block text-sm text-gray-400 mb-1">{t('alertReplLag')}</label>
-                                                    <input name="threshold" type="number" min="1" max="10080" required defaultValue={saved ? saved.threshold : 60} className={field} />
-                                                </div>
-                                            )}
-                                            {alertMetricSel === 'snapshot_age' && (
-                                                <div data-event-fields="snapshot_age" className="space-y-3">
-                                                    <div>
-                                                        <label className="block text-sm text-gray-400 mb-1">{t('alertSnapDays')}</label>
-                                                        <input name="threshold" type="number" min="1" max="3650" required defaultValue={saved ? saved.threshold : 14} className={field} />
-                                                    </div>
-                                                    <label className="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
-                                                        <input type="checkbox" name="snapshot_ignore_policy" defaultChecked={saved ? saved.snapshot_ignore_policy !== false : true} />
-                                                        {t('alertSnapIgnorePolicy')}
-                                                    </label>
-                                                </div>
-                                            )}
-                                            {/* LW Oct 2026 - a guest tagged like this is left out on purpose; the server splits the list */}
-                                            {alertMetricSel === 'backup_coverage' && (
-                                                <div data-event-fields="backup_coverage" className="space-y-3">
-                                                    <div className="grid grid-cols-2 gap-3">
-                                                        <div>
-                                                            <label className="block text-sm text-gray-400 mb-1">{t('backupCoverageGrace')}</label>
-                                                            <input name="threshold" type="number" min="0" max="720" required defaultValue={saved ? saved.threshold : 1} className={field} />
-                                                        </div>
-                                                        <div>
-                                                            <label className="block text-sm text-gray-400 mb-1">{t('backupCoverageExcludeTags')}</label>
-                                                            <input name="backup_exclude_tags" maxLength={500} placeholder="no-backup" defaultValue={saved ? (saved.backup_exclude_tags || []).join(', ') : 'no-backup'} className={`${field} font-mono text-sm`} />
-                                                        </div>
-                                                    </div>
-                                                    <p className="text-xs text-gray-500">{t('backupCoverageTagsHint')}</p>
-                                                </div>
-                                            )}
-                                            {alertMetricSel === 'zfs_health' && (
-                                                <div data-event-fields="zfs_health">
-                                                    <label className="block text-sm text-gray-400 mb-1">{t('zfsAlertLevel')}</label>
-                                                    <select name="threshold" defaultValue={saved ? String(saved.threshold) : '0'} className={field}>
-                                                        <option value="0">{t('zfsAlertAny')}</option>
-                                                        <option value="1">{t('zfsAlertStateOnly')}</option>
-                                                    </select>
-                                                </div>
-                                            )}
-                                            {/* LW Oct 2026 - a clock limit in seconds; a restart loop is so many starts within a window */}
-                                            {alertMetricSel === 'clock_drift' && (
-                                                <div data-event-fields="clock_drift">
-                                                    <label className="block text-sm text-gray-400 mb-1">{t('clockDriftLimit')}</label>
-                                                    <input name="threshold" type="number" min="1" max="3600" required defaultValue={saved ? saved.threshold : 2} className={field} />
-                                                </div>
-                                            )}
-                                            {alertMetricSel === 'restart_loop' && (
-                                                <div data-event-fields="restart_loop" className="grid grid-cols-2 gap-3">
-                                                    <div>
-                                                        <label className="block text-sm text-gray-400 mb-1">{t('restartLoopStarts')}</label>
-                                                        <input name="threshold" type="number" min="2" max="100" required defaultValue={saved ? saved.threshold : 3} className={field} />
-                                                    </div>
-                                                    <div>
-                                                        <label className="block text-sm text-gray-400 mb-1">{t('restartLoopWindow')}</label>
-                                                        <input name="restart_window_minutes" type="number" min="1" max="1440" required defaultValue={saved ? (saved.restart_window_minutes || 15) : 15} className={field} />
-                                                    </div>
-                                                </div>
-                                            )}
-                                            {/* LW Oct 2026 - an OSD limit in ms; an RPO in minutes, 0 leaves it to each job's schedule */}
-                                            {alertMetricSel === 'ceph_osd_latency' && (
-                                                <div data-event-fields="ceph_osd_latency">
-                                                    <label className="block text-sm text-gray-400 mb-1">{t('cephOsdLatencyLimit')}</label>
-                                                    <input name="threshold" type="number" min="5" max="10000" required defaultValue={saved ? saved.threshold : 100} className={field} />
-                                                </div>
-                                            )}
-                                            {alertMetricSel === 'replication_rpo' && (
-                                                <div data-event-fields="replication_rpo" className="space-y-1">
-                                                    <label className="block text-sm text-gray-400 mb-1">{t('replicationRpoLimit')}</label>
-                                                    <input name="threshold" type="number" min="0" max="10080" required defaultValue={saved ? saved.threshold : 0} className={field} />
-                                                    <p className="text-xs text-gray-500">{t('replicationRpoAutoHint')}</p>
-                                                </div>
-                                            )}
-                                            {/* LW Oct 2026 - days without a restore test that passed; tagged guests are left out as for the backup coverage */}
-                                            {alertMetricSel === 'restore_test_age' && (
-                                                <div data-event-fields="restore_test_age" className="space-y-3">
-                                                    <div className="grid grid-cols-2 gap-3">
-                                                        <div>
-                                                            <label className="block text-sm text-gray-400 mb-1">{t('restoreTestAgeDays')}</label>
-                                                            <input name="threshold" type="number" min="1" max="365" required defaultValue={saved ? saved.threshold : 30} className={field} />
-                                                        </div>
-                                                        <div>
-                                                            <label className="block text-sm text-gray-400 mb-1">{t('backupCoverageExcludeTags')}</label>
-                                                            <input name="backup_exclude_tags" maxLength={500} placeholder="no-backup" defaultValue={saved ? (saved.backup_exclude_tags || []).join(', ') : 'no-backup'} className={`${field} font-mono text-sm`} />
-                                                        </div>
-                                                    </div>
-                                                    <p className="text-xs text-gray-500">{t('backupCoverageTagsHint')}</p>
-                                                </div>
-                                            )}
-                                            {alertMetricSel !== 'rolling_update' && (
-                                                <label className="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
-                                                    <input key={isEvent ? 'nr-event' : 'nr-metric'} type="checkbox" name="notify_resolved"
-                                                        defaultChecked={editingAlert && EVENT_ALERT_METRICS.includes(editingAlert.metric) === isEvent
-                                                            ? (isEvent ? editingAlert.notify_resolved !== false : !!editingAlert.notify_resolved)
-                                                            : isEvent} />
-                                                    {t('alertNotifyResolved')}
-                                                </label>
-                                            )}
-                                        </>);
-                                    })()}
-                                    <div>
-                                        <label className="block text-sm text-gray-400 mb-1">{t('notifyVia') || 'Notify via'}</label>
-                                        <div className="space-y-1.5 bg-proxmox-dark border border-proxmox-border rounded-lg p-2 max-h-40 overflow-y-auto">
-                                            <label className="flex items-center gap-2 text-sm cursor-pointer hover:bg-proxmox-hover px-2 py-1 rounded">
-                                                <input
-                                                    type="checkbox"
-                                                    checked={pickedChannels.includes('email')}
-                                                    onChange={(e) => {
-                                                        setPickedChannels(prev => e.target.checked
-                                                            ? [...prev.filter(c => c !== 'email'), 'email']
-                                                            : prev.filter(c => c !== 'email'));
-                                                    }}
-                                                />
-                                                <Icons.Mail className="w-4 h-4 text-gray-400" />
-                                                <span>Email</span>
-                                            </label>
-                                            {alertChannels.filter(c => c.enabled !== false).map(c => (
-                                                <label key={c.id} className="flex items-center gap-2 text-sm cursor-pointer hover:bg-proxmox-hover px-2 py-1 rounded">
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={pickedChannels.includes(c.id)}
-                                                        onChange={(e) => {
-                                                            setPickedChannels(prev => e.target.checked
-                                                                ? [...prev.filter(x => x !== c.id), c.id]
-                                                                : prev.filter(x => x !== c.id));
-                                                        }}
-                                                    />
-                                                    <span className="text-xs uppercase text-proxmox-orange font-mono w-14 shrink-0">{c.type || 'generic'}</span>
-                                                    <span className="truncate">{c.name || c.id}</span>
-                                                </label>
-                                            ))}
-                                            {alertChannels.length === 0 && (
-                                                <div className="text-xs text-gray-500 px-2 py-1">
-                                                    {t('noWebhooksConfigured') || 'No webhook channels configured. Add some in Settings → Alerts.'}
-                                                </div>
-                                            )}
-                                        </div>
-                                        {pickedChannels.length === 0 && (
-                                            <div className="text-xs text-gray-500 mt-1">{t('logOnlyHint') || 'No channels selected — the alert will only be logged.'}</div>
-                                        )}
-                                    </div>
-                                    {/* NS #501 — severity + escalation steps */}
-                                    <div>
-                                        <label className="block text-sm text-gray-400 mb-1">{t('severity') || 'Severity'}</label>
-                                        <select name="severity" defaultValue={editingAlert ? (editingAlert.severity || 'auto') : 'auto'} className="w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg">
-                                            <option value="auto">{t('severityAuto') || 'Auto (by value)'}</option>
-                                            <option value="critical">Critical</option>
-                                            <option value="warning">Warning</option>
-                                            <option value="info">Info</option>
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <label className="block text-sm text-gray-400 mb-1">{t('escalationLabel') || 'Escalation'} <span className="text-xs text-gray-600">({t('optional') || 'optional'})</span></label>
-                                        <div className="space-y-2">
-                                            {escSteps.map((step, i) => (
-                                                <div key={i} className="flex items-center gap-2 bg-proxmox-dark border border-proxmox-border rounded-lg p-2">
-                                                    <span className="text-xs text-gray-400 shrink-0">{t('escAfter') || 'After'}</span>
-                                                    <input type="number" min="1" value={step.after_minutes}
-                                                        onChange={e => setEscSteps(prev => prev.map((s, j) => j === i ? { ...s, after_minutes: parseInt(e.target.value) || 0 } : s))}
-                                                        className="w-16 px-2 py-1 bg-proxmox-darker border border-proxmox-border rounded text-sm" />
-                                                    <span className="text-xs text-gray-400 shrink-0">min &rarr;</span>
-                                                    <select multiple value={step.channels}
-                                                        onChange={e => { const vals = Array.from(e.target.selectedOptions, o => o.value); setEscSteps(prev => prev.map((s, j) => j === i ? { ...s, channels: vals } : s)); }}
-                                                        className="flex-1 min-w-0 px-2 py-1 bg-proxmox-darker border border-proxmox-border rounded text-xs h-14">
-                                                        <option value="email">Email</option>
-                                                        {alertChannels.filter(c => c.enabled !== false).map(c => <option key={c.id} value={c.id}>{c.name || c.id}</option>)}
-                                                    </select>
-                                                    <button type="button" onClick={() => setEscSteps(prev => prev.filter((_, j) => j !== i))} className="p-1 hover:bg-red-500/20 rounded text-gray-500 hover:text-red-400 shrink-0"><Icons.Trash className="w-4 h-4" /></button>
-                                                </div>
-                                            ))}
-                                            <button type="button" onClick={() => setEscSteps(prev => [...prev, { after_minutes: 15, channels: [] }])} className="text-xs text-proxmox-orange hover:text-orange-400 flex items-center gap-1">
-                                                <Icons.Plus className="w-3 h-3" /> {t('addEscStep') || 'Add escalation step'}
-                                            </button>
-                                        </div>
-                                    </div>
-                                    <div className="flex gap-2 justify-end pt-2">
-                                        <button type="button" onClick={() => { setShowAlertModal(false); setEditingAlert(null); }} className="px-4 py-2 bg-proxmox-dark hover:bg-proxmox-hover rounded-lg">
-                                            {t('cancel') || 'Cancel'}
-                                        </button>
-                                        <button type="submit" className="px-4 py-2 bg-proxmox-orange hover:bg-orange-600 rounded-lg">
-                                            {editingAlert ? (t('save') || 'Save') : (t('create') || 'Create')}
-                                        </button>
-                                    </div>
-                                </form>
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Affinity Rule Modal - NS Jan 2026 */}
-                    {showAffinityModal && (
-                        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4" onClick={() => setShowAffinityModal(false)}>
-                            <div className="bg-proxmox-card border border-proxmox-border rounded-xl w-full max-w-md" onClick={e => e.stopPropagation()}>
-                                <div className="p-4 border-b border-proxmox-border flex justify-between items-center">
-                                    <h3 className="text-lg font-semibold">{t('newRule') || 'New Affinity Rule'}</h3>
-                                    <button onClick={() => setShowAffinityModal(false)} className="p-1 hover:bg-proxmox-hover rounded">
-                                        <Icons.X />
-                                    </button>
-                                </div>
-                                <form onSubmit={async (e) => {
-                                    e.preventDefault();
-                                    const form = e.target;
-                                    const vmIds = form.vm_ids.value.split(',').map(id => parseInt(id.trim())).filter(Boolean);
-                                    await createClusterAffinityRule({
-                                        name: form.rule_name.value || 'New Rule',
-                                        type: form.type.value,
-                                        vm_ids: vmIds,
-                                        enforce: form.enforce.checked
-                                    });
-                                }} className="p-4 space-y-4">
-                                    <div>
-                                        <label className="block text-sm text-gray-400 mb-1">{t('ruleName') || 'Rule Name'}</label>
-                                        <input name="rule_name" placeholder="e.g. DB Cluster Affinity" className="w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg" />
-                                    </div>
-                                    <div>
-                                        <label className="block text-sm text-gray-400 mb-1">{t('ruleType') || 'Rule Type'}</label>
-                                        <select name="type" className="w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg">
-                                            <option value="together">{t('together') || 'Together'} - VMs/CTs on same node</option>
-                                            <option value="separate">{t('separate') || 'Separate'} - VMs/CTs on different nodes</option>
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <label className="block text-sm text-gray-400 mb-1">VM/CT IDs ({t('commaSeparated') || 'comma-separated'})</label>
-                                        <input name="vm_ids" required placeholder="100, 101, 102" className="w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg" />
-                                    </div>
-                                    <label className="flex items-center gap-2 cursor-pointer">
-                                        <input name="enforce" type="checkbox" className="rounded" />
-                                        <span className="text-sm">{t('enforced') || 'Enforce'}</span>
-                                        <span className="text-xs text-gray-500">({t('enforceHint') || 'Block migrations that violate rule'})</span>
-                                    </label>
-                                    <div className="flex gap-2 justify-end pt-2">
-                                        <button type="button" onClick={() => setShowAffinityModal(false)} className="px-4 py-2 bg-proxmox-dark hover:bg-proxmox-hover rounded-lg">
-                                            {t('cancel') || 'Cancel'}
-                                        </button>
-                                        <button type="submit" className="px-4 py-2 bg-proxmox-orange hover:bg-orange-600 rounded-lg">
-                                            {t('create') || 'Create'}
-                                        </button>
-                                    </div>
-                                </form>
-                            </div>
-                        </div>
-                    )}
 
                     {/* Script Run Confirmation Modal - Password required */}
                     {showScriptRunModal && (
