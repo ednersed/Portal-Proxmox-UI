@@ -1304,7 +1304,8 @@ def test_the_dashboard_refuses_a_console_before_opening_it(dash, handler, first_
     assert 'haReadOnly' not in body
 
 
-READ_HANDLERS = {'openConfig', 'openMetrics', 'configNode', 'openSettings', 'openProfile', 'refresh'}
+# pbs opens the PBS view, which reads; its add is left out on a standby by the dashboard itself
+READ_HANDLERS = {'openConfig', 'openMetrics', 'configNode', 'openSettings', 'openProfile', 'refresh', 'pbs'}
 CONSOLE_HANDLERS = {'openConsole', 'openSpice', 'openLxcShell'}
 
 

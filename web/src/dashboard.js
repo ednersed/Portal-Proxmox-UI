@@ -21323,6 +21323,1660 @@
                 </>
             );
 
+            // LW Nov 2026 - a Proxmox Backup Server: its dashboard, datastores, tasks, jobs and reports,
+            // and the dialogs that add, edit, verify, restore and make its encryption key. Cloud and
+            // Modern draw the same ones.
+            const renderPbsView = () => (
+                <div className="space-y-6">
+                    {/* LW: Feb 2026 - PBS header */}
+                    <div className={`flex items-center justify-between `} style={{}}>
+                        <div className="flex items-center gap-4">
+                            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-blue-500/20 to-cyan-500/10 border border-blue-500/30 flex items-center justify-center">
+                                    <Icons.Shield className="w-6 h-6 text-blue-400" />
+                                </div>
+                            <div>
+                                <h1 className="text-2xl font-bold" style={{color: '#e9ecef'}}>{selectedPBS.name}</h1>
+                                <div className={`flex items-center gap-3 text-sm`} style={{color: '#adbbc4'}}>
+                                    <span>{selectedPBS.host}:{selectedPBS.port}</span>
+                                    <span className="flex items-center gap-1" style={{color: selectedPBS.connected ? '#60b515' : '#f54f47'}}>
+                                        <span className="w-2 h-2 rounded-full" style={{background: selectedPBS.connected ? '#60b515' : '#f54f47'}}></span>
+                                        {selectedPBS.connected ? (t('pbsConnected') || 'Connected') : (t('disconnected') || 'Disconnected')}
+                                    </span>
+                                    {pbsStatus?.version && <span>v{pbsStatus.version.version}</span>}
+                                    {/* NS May 2026 — PBS health pill */}
+                                    {selectedPBS.connected && (
+                                        <PbsHealthBadge pbsId={selectedPBS.id} authFetch={authFetch} apiUrl={API_URL} />
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            {/* editing the server and its keys is the active's (#625) */}
+                            {isAdmin && !haReadOnly && (
+                                <>
+                                    <button onClick={() => { setEditingPBS(selectedPBS); setPbsForm({ name: selectedPBS.name, host: selectedPBS.host, port: selectedPBS.port, user: selectedPBS.user, password: '********', api_token_id: selectedPBS.api_token_id || '', api_token_secret: selectedPBS.using_api_token ? '********' : '', fingerprint: selectedPBS.fingerprint || '', ssl_verify: selectedPBS.ssl_verify || false, linked_clusters: selectedPBS.linked_clusters || [], notes: selectedPBS.notes || '', ssh_user: selectedPBS.ssh_user || '', ssh_port: selectedPBS.ssh_port || 22, ssh_key: selectedPBS.has_ssh_key ? '********' : '', _showSsh: !!selectedPBS.ssh_user }); setShowAddPBS(true); }} className="px-3 py-2 rounded-lg bg-proxmox-card border border-proxmox-border text-gray-400 hover:text-white hover:border-blue-500/30 transition-all text-sm flex items-center gap-2">
+                                        <Icons.Edit className="w-4 h-4" /> {t('edit') || 'Edit'}
+                                    </button>
+                                    <button onClick={() => handleDeletePBS(selectedPBS.id)} className="px-3 py-2 rounded-lg bg-proxmox-card border border-proxmox-border text-gray-400 hover:text-red-400 hover:border-red-500/30 transition-all text-sm flex items-center gap-2">
+                                        <Icons.Trash className="w-4 h-4" /> {t('delete') || 'Delete'}
+                                    </button>
+                                </>
+                            )}
+                            {/* LW May 2026 — Encryption Key generator */}
+                            {isAdmin && !haReadOnly && (
+                                <button onClick={() => setShowEncryptionKeyModal(true)}
+                                    className="px-3 py-2 rounded-lg bg-proxmox-card border border-proxmox-border text-gray-400 hover:text-yellow-400 hover:border-yellow-500/30 transition-all text-sm flex items-center gap-2"
+                                    title={t('encryptionKey') || 'Encryption Key'}>
+                                    <Icons.Lock className="w-4 h-4" /> {t('encryptionKey') || 'Encryption Key'}
+                                </button>
+                            )}
+                            {/* NS May 2026 — Auto-Verify schedule settings */}
+                            {isAdmin && !haReadOnly && (
+                                <button onClick={() => setShowVerifyScheduleModal(true)}
+                                    className="px-3 py-2 rounded-lg bg-proxmox-card border border-proxmox-border text-gray-400 hover:text-cyan-400 hover:border-cyan-500/30 transition-all text-sm flex items-center gap-2"
+                                    title={t('autoVerify') || 'Auto Verify'}>
+                                    <Icons.Clock className="w-4 h-4" /> {t('autoVerify') || 'Auto Verify'}
+                                </button>
+                            )}
+                            <button onClick={() => { fetchPBSStatus(selectedPBS.id); fetchPBSDatastores(selectedPBS.id); fetchPBSTasks(selectedPBS.id); fetchPBSJobs(selectedPBS.id); }} className="px-3 py-2 rounded-lg bg-proxmox-card border border-proxmox-border text-gray-400 hover:text-white hover:border-proxmox-orange/30 transition-all text-sm flex items-center gap-2">
+                                <Icons.RefreshCw className={`w-4 h-4 ${pbsLoading ? 'animate-spin' : ''}`} /> {t('refresh') || 'Refresh'}
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* LW: Feb 2026 - PBS tabs */}
+                    <div className={'flex items-center gap-1 p-1 bg-proxmox-card border border-proxmox-border rounded-xl w-fit'
+                    }>
+                        {[
+                            { id: 'dashboard', label: t('pbsDashboardTab') || 'Dashboard', icon: Icons.Activity },
+                            { id: 'datastores', label: t('datastores') || 'Datastores', icon: Icons.Database },
+                            { id: 'tasks', label: t('tasks') || 'Tasks', icon: Icons.ClipboardList },
+                            { id: 'jobs', label: t('pbsJobsTab') || 'Jobs', icon: Icons.Clock },
+                            { id: 'reports', label: t('reports') || 'Reports', icon: Icons.FileText },  // MK Apr 2026: #273
+                        ].map(tab => (
+                            <button key={tab.id} onClick={() => setPbsActiveTab(tab.id)}
+                                className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+                                        pbsActiveTab === tab.id ? 'bg-blue-500 text-white' : 'text-gray-400 hover:text-white hover:bg-proxmox-hover'
+                                      }`
+                                }>
+                                <tab.icon /> {tab.label}
+                            </button>
+                        ))}
+                    </div>
+
+                    {/* Dashboard Tab */}
+                    {pbsActiveTab === 'dashboard' && pbsStatus && (
+                        <div className="space-y-6">
+                            {pbsStatus.errors && pbsStatus.errors.length > 0 && (
+                                <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-lg p-3 text-sm text-yellow-300">
+                                    <span className="font-medium">{t('pbsLoadAllDataError') || 'Could not load all data:'}</span> {pbsStatus.errors.join('; ')}
+                                    <div className="text-xs text-yellow-400/70 mt-1">{t('pbsApiTokenPrivilegesHint') || 'Check that the API token has Sys.Audit and Datastore.Audit privileges on the PBS server.'}</div>
+                                </div>
+                            )}
+                            {/* Resource Gauges */}
+                            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                                {(() => {
+                                    const srv = pbsStatus.server || {};
+                                    const cpuPct = ((srv.cpu || 0) * 100).toFixed(1);
+                                    const memUsed = srv.memory?.used || 0;
+                                    const memTotal = srv.memory?.total || 1;
+                                    const memPct = ((memUsed / memTotal) * 100).toFixed(1);
+                                    const rootUsed = srv.root?.used || 0;
+                                    const rootTotal = srv.root?.total || 1;
+                                    const rootPct = ((rootUsed / rootTotal) * 100).toFixed(1);
+                                    const uptime = srv.uptime || 0;
+                                    const days = Math.floor(uptime / 86400);
+                                    const hours = Math.floor((uptime % 86400) / 3600);
+                                    const mins = Math.floor((uptime % 3600) / 60);
+                                    // LW: corporate Clarity gauge cards
+                                    const cardCls = 'bg-proxmox-card border border-proxmox-border rounded-xl p-4';
+                                    const cardStyle = {};
+                                    const barH = 'h-2';
+                                    const barRound = 'rounded-full';
+                                    return (
+                                        <>
+                                            <div className={cardCls} style={cardStyle}>
+                                                <div className="flex items-center justify-between mb-3">
+                                                    <span className="text-sm" style={{color: '#adbbc4'}}>{t('cpu') || 'CPU'}</span>
+                                                    <span className="text-lg font-bold" style={{color: '#e9ecef'}}>{cpuPct}%</span>
+                                                </div>
+                                                <div className={`w-full ${barH} bg-proxmox-dark ${barRound} overflow-hidden`} style={{}}>
+                                                    <div className={`h-full ${barRound} transition-all ${(parseFloat(cpuPct) > 80 ? 'bg-red-500' : parseFloat(cpuPct) > 50 ? 'bg-yellow-500' : 'bg-blue-500')}`} style={{width: `${cpuPct}%`}}></div>
+                                                </div>
+                                                <div className="text-xs mt-2" style={{color: 'var(--corp-text-muted)'}}>{srv.cpuinfo?.cpus || '?'} CPUs - {srv.cpuinfo?.model || ''}</div>
+                                            </div>
+                                            <div className={cardCls} style={cardStyle}>
+                                                <div className="flex items-center justify-between mb-3">
+                                                    <span className="text-sm" style={{color: '#adbbc4'}}>{t('memory') || 'Memory'}</span>
+                                                    <span className="text-lg font-bold" style={{color: '#e9ecef'}}>{memPct}%</span>
+                                                </div>
+                                                <div className={`w-full ${barH} bg-proxmox-dark ${barRound} overflow-hidden`} style={{}}>
+                                                    <div className={`h-full ${barRound} transition-all ${parseFloat(memPct) > 80 ? 'bg-red-500' : parseFloat(memPct) > 50 ? 'bg-yellow-500' : 'bg-green-500'}`} style={{width: `${memPct}%`}}></div>
+                                                </div>
+                                                <div className="text-xs mt-2" style={{color: 'var(--corp-text-muted)'}}>{formatBytes(memUsed)} / {formatBytes(memTotal)}</div>
+                                            </div>
+                                            <div className={cardCls} style={cardStyle}>
+                                                <div className="flex items-center justify-between mb-3">
+                                                    <span className="text-sm" style={{color: '#adbbc4'}}>{t('pbsRootDisk') || 'Root Disk'}</span>
+                                                    <span className="text-lg font-bold" style={{color: '#e9ecef'}}>{rootPct}%</span>
+                                                </div>
+                                                <div className={`w-full ${barH} bg-proxmox-dark ${barRound} overflow-hidden`} style={{}}>
+                                                    <div className={`h-full ${barRound} transition-all ${parseFloat(rootPct) > 85 ? 'bg-red-500' : parseFloat(rootPct) > 60 ? 'bg-yellow-500' : 'bg-cyan-500'}`} style={{width: `${rootPct}%`}}></div>
+                                                </div>
+                                                <div className="text-xs mt-2" style={{color: 'var(--corp-text-muted)'}}>{formatBytes(rootUsed)} / {formatBytes(rootTotal)}</div>
+                                            </div>
+                                            <div className={cardCls} style={cardStyle}>
+                                                <div className="flex items-center justify-between mb-3">
+                                                    <span className="text-sm" style={{color: '#adbbc4'}}>{t('uptime') || 'Uptime'}</span>
+                                                    <Icons.Clock className="w-4 h-4" style={{color: 'var(--corp-text-muted)'}} />
+                                                </div>
+                                                <div className="text-lg font-bold" style={{color: '#e9ecef'}}>{days}d {hours}h {mins}m</div>
+                                                <div className="text-xs mt-2" style={{color: 'var(--corp-text-muted)'}}>{t('pbsLoadLabel') || 'Load'}: {(srv.loadavg || [0,0,0]).map(v => v.toFixed(2)).join(', ')}</div>
+                                            </div>
+                                        </>
+                                    );
+                                })()}
+                            </div>
+
+                            {/* LW: Feb 2026 - datastore cards */}
+                            <div>
+                                <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">{t('datastores') || 'Datastores'} ({pbsDatastores.length})</h2>
+                                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                                    {pbsDatastores.map(ds => {
+                                        const used = ds.used || 0;
+                                        const total = ds.total || ds.avail ? (ds.used || 0) + (ds.avail || 0) : 1;
+                                        const pct = total > 0 ? ((used / total) * 100).toFixed(1) : 0;
+                                        const detail = ds.detail || {};
+                                        const gc = pbsGcView(ds);
+                                        return (
+                                            <div key={ds.name || ds.store}
+                                                className="bg-proxmox-card border border-proxmox-border rounded-xl p-4 hover:border-blue-500/30 transition-all cursor-pointer"
+                                                style={{}}
+                                                onClick={() => { setPbsActiveTab('datastores'); setPbsSelectedStore(ds.name || ds.store); }}
+                                            >
+                                                <>
+                                                        <div className="flex items-center justify-between mb-3">
+                                                            <div className="flex items-center gap-2">
+                                                                <Icons.Database className="w-5 h-5 text-blue-400" />
+                                                                <span className="font-semibold text-white">{ds.name || ds.store}</span>
+                                                            </div>
+                                                            <span className={`text-sm font-bold ${parseFloat(pct) > 85 ? 'text-red-400' : parseFloat(pct) > 60 ? 'text-yellow-400' : 'text-green-400'}`}>{pct}%</span>
+                                                        </div>
+                                                        <div className="w-full h-2 bg-proxmox-dark rounded-full overflow-hidden mb-3">
+                                                            <div className={`h-full rounded-full ${parseFloat(pct) > 85 ? 'bg-red-500' : parseFloat(pct) > 60 ? 'bg-yellow-500' : 'bg-blue-500'}`} style={{width: `${pct}%`}}></div>
+                                                        </div>
+                                                        <div className="grid grid-cols-2 gap-2 text-xs">
+                                                            <div><span className="text-gray-500">{t('used') || 'Used'}:</span> <span className="text-gray-300">{formatBytes(used)}</span></div>
+                                                            <div><span className="text-gray-500">{t('total') || 'Total'}:</span> <span className="text-gray-300">{formatBytes(total)}</span></div>
+                                                            {gc.dedup !== null && (
+                                                                <>
+                                                                    <div><span className="text-gray-500">{t('pbsDedupShort') || 'Dedup'}:</span> <span className="text-cyan-400">{gc.dedup.toFixed(2)}x</span></div>
+                                                                    <div><span className="text-gray-500">{t('pbsChunksShort') || 'Chunks'}:</span> <span className="text-gray-300">{(gc.status['disk-chunks'] || 0).toLocaleString()}</span></div>
+                                                                </>
+                                                            )}
+                                                            {detail['total-snapshots'] !== undefined && (
+                                                                <div className="col-span-2"><span className="text-gray-500">{t('snapshots') || 'Snapshots'}:</span> <span className="text-gray-300">{detail['total-snapshots']}</span></div>
+                                                            )}
+                                                        </div>
+                                                        {isAdmin && (
+                                                            <div className="flex gap-2 mt-3 pt-3 border-t border-proxmox-border/50">
+                                                                <button onClick={e => { e.stopPropagation(); setPbsActionLoading(p => ({...p, [`gc-${ds.name||ds.store}`]: true})); pbsAction('gc', ds.name || ds.store).finally(() => setPbsActionLoading(p => ({...p, [`gc-${ds.name||ds.store}`]: false}))); }} className="flex-1 px-2 py-1 rounded bg-proxmox-dark text-xs text-gray-400 hover:text-white hover:bg-blue-500/20 transition-all" disabled={pbsActionLoading[`gc-${ds.name||ds.store}`]}>
+                                                                    {pbsActionLoading[`gc-${ds.name||ds.store}`] ? (t('starting') || 'Starting...') : 'GC'}
+                                                                </button>
+                                                                <button onClick={e => { e.stopPropagation(); pbsAction('verify', ds.name || ds.store); }} className="flex-1 px-2 py-1 rounded bg-proxmox-dark text-xs text-gray-400 hover:text-white hover:bg-green-500/20 transition-all">{t('pbsVerify') || 'Verify'}</button>
+                                                            </div>
+                                                        )}
+                                                    </>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
+                            {/* LW: disk info */}
+                            {pbsDisks.length > 0 && (
+                                <div>
+                                    <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">{t('disks') || 'Disks'} ({pbsDisks.length})</h2>
+                                    <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
+                                        <table className="w-full text-sm">
+                                            <thead><tr className="border-b border-proxmox-border text-gray-500 text-xs">
+                                                <th className="text-left p-3">{t('device') || 'Device'}</th><th className="text-left p-3">{t('type') || 'Type'}</th><th className="text-left p-3">{t('size') || 'Size'}</th><th className="text-left p-3">{t('model') || 'Model'}</th><th className="text-left p-3">{t('status') || 'Status'}</th>
+                                            </tr></thead>
+                                            <tbody>
+                                                {pbsDisks.map((disk, i) => (
+                                                    <tr key={i} className="border-b border-proxmox-border/50">
+                                                        <td className="p-3 text-white font-medium font-mono text-xs">{disk.devpath || '-'}</td>
+                                                        <td className="p-3 text-gray-400">{disk.disk_type || disk['disk-type'] || '-'}</td>
+                                                        <td className="p-3 text-gray-300">{disk.size ? formatBytes(disk.size) : '-'}</td>
+                                                        <td className="p-3 text-gray-400 truncate max-w-[200px]">{disk.model || disk.vendor || '-'}</td>
+                                                        <td className="p-3">
+                                                            {(() => {
+                                                                // #690 — PBS /disks/list carries SMART health in `status` (PASSED/FAILED/UNKNOWN),
+                                                                // not `health`; HDDs have no `wearout`, so the old read showed a bare N/A. Prefer
+                                                                // status, fall back to health, then wearout for SSDs.
+                                                                // #751 — some PBS builds emit it lowercase ("passed"), so match case-insensitively
+                                                                // or a healthy disk turns red.
+                                                                const smart = disk.status || disk.health || (disk.wearout != null ? `${disk.wearout}%` : '');
+                                                                const su = String(smart).toUpperCase();
+                                                                const ok = su === 'PASSED' || su === 'OK';
+                                                                const unk = !smart || su === 'UNKNOWN';
+                                                                return (
+                                                                    <span className={`px-2 py-0.5 rounded text-xs ${ok ? 'bg-green-500/20 text-green-400' : unk ? 'bg-gray-500/20 text-gray-400' : 'bg-red-500/20 text-red-400'}`}>
+                                                                        {smart || 'N/A'}
+                                                                    </span>
+                                                                );
+                                                            })()}
+                                                        </td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* recent tasks */}
+                            {pbsTasks.length > 0 && (
+                                <div>
+                                    <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">{t('recentTasks') || 'Recent Tasks'}</h2>
+                                    <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
+                                        <table className="w-full text-sm">
+                                            <thead><tr className="border-b border-proxmox-border text-gray-500 text-xs">
+                                                <th className="text-left p-3">{t('type') || 'Type'}</th><th className="text-left p-3">{t('status') || 'Status'}</th><th className="text-left p-3">{t('started') || 'Started'}</th><th className="text-left p-3">{t('duration') || 'Duration'}</th><th className="text-left p-3">{t('pbsWorker') || 'Worker'}</th>
+                                            </tr></thead>
+                                            <tbody>
+                                                {pbsTasks.slice(0, 10).map((task, i) => (
+                                                    <tr key={i} className="border-b border-proxmox-border/50 hover:bg-proxmox-hover/30 cursor-pointer" onClick={() => viewPBSTaskLog(task.upid)}>
+                                                        <td className="p-3 text-white font-medium">{task.worker_type || '-'}</td>
+                                                        <td className="p-3">
+                                                            <span className={`px-2 py-0.5 rounded text-xs font-medium ${
+                                                                task.status === 'OK' || task.status === 'ok' ? 'bg-green-500/20 text-green-400' :
+                                                                task.status && task.status.startsWith && task.status.startsWith('WARNINGS') ? 'bg-yellow-500/20 text-yellow-400' :
+                                                                !task.endtime ? 'bg-blue-500/20 text-blue-400' :
+                                                                'bg-red-500/20 text-red-400'
+                                                            }`}>
+                                                                {!task.endtime ? 'running' : (task.status || '?')}
+                                                            </span>
+                                                        </td>
+                                                        <td className="p-3 text-gray-400">{task.starttime ? fmtDate(task.starttime * 1000) : '-'}</td>
+                                                        <td className="p-3 text-gray-400">{task.starttime ? pbsFormatDuration(task.starttime, task.endtime) : '-'}</td>
+                                                        <td className="p-3 text-gray-500 truncate max-w-[200px]">{task.worker_id || '-'}</td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Linked Clusters */}
+                            {selectedPBS.linked_clusters && selectedPBS.linked_clusters.length > 0 && (
+                                <div>
+                                    <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">{t('pbsLinkedPveClusters') || 'Linked PVE Clusters'}</h2>
+                                    <div className="flex gap-2 flex-wrap">
+                                        {selectedPBS.linked_clusters.map(cid => {
+                                            const cl = allClusters.find(c => c.id === cid);
+                                            return cl ? (
+                                                <button key={cid} onClick={() => { setSelectedCluster(cl); setSelectedPBS(null); }} className="px-3 py-2 rounded-lg bg-proxmox-card border border-proxmox-border text-sm text-gray-300 hover:text-white hover:border-proxmox-orange/30 transition-all flex items-center gap-2">
+                                                    <Icons.Server className="w-4 h-4 text-proxmox-orange" />{cl.display_name || cl.name}
+                                                </button>
+                                            ) : null;
+                                        })}
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Traffic Control / Bandwidth Limits */}
+                            {pbsTrafficControl && pbsTrafficControl.length > 0 && (
+                                <div>
+                                    <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">{t('pbsTrafficControl') || 'Traffic Control'}</h2>
+                                    <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
+                                        <table className="w-full text-sm">
+                                            <thead><tr className="border-b border-proxmox-border text-gray-500 text-xs">
+                                                <th className="text-left p-3">{t('name') || 'Name'}</th><th className="text-left p-3">{t('pbsRateIn') || 'Rate In'}</th><th className="text-left p-3">{t('pbsRateOut') || 'Rate Out'}</th><th className="text-left p-3">{t('pbsBurstIn') || 'Burst In'}</th><th className="text-left p-3">{t('pbsBurstOut') || 'Burst Out'}</th><th className="text-left p-3">{t('network') || 'Network'}</th><th className="text-left p-3">{t('pbsTimeframe') || 'Timeframe'}</th>
+                                            </tr></thead>
+                                            <tbody>
+                                                {pbsTrafficControl.map((tc, i) => (
+                                                    <tr key={i} className="border-b border-proxmox-border/50 hover:bg-proxmox-hover/30">
+                                                        <td className="p-3 text-white font-medium">{tc.name || '-'}</td>
+                                                        <td className="p-3 text-cyan-400">{tc['rate-in'] ? formatBytes(tc['rate-in']) + '/s' : (t('pbsUnlimited') || 'unlimited')}</td>
+                                                        <td className="p-3 text-cyan-400">{tc['rate-out'] ? formatBytes(tc['rate-out']) + '/s' : (t('pbsUnlimited') || 'unlimited')}</td>
+                                                        <td className="p-3 text-gray-400">{tc['burst-in'] ? formatBytes(tc['burst-in']) : '-'}</td>
+                                                        <td className="p-3 text-gray-400">{tc['burst-out'] ? formatBytes(tc['burst-out']) : '-'}</td>
+                                                        <td className="p-3 text-gray-400">{(tc.network || []).join(', ') || (t('pbsNetworkAll') || 'all')}</td>
+                                                        <td className="p-3 text-gray-500">{tc.timeframe || (t('pbsTimeframeAlways') || 'always')}</td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Notification Targets */}
+                            {pbsNotifications && pbsNotifications._pbsId === selectedPBS.id && (
+                                <div>
+                                    <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">{t('notifications') || 'Notifications'}</h2>
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                        <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4">
+                                                <h3 className="text-sm font-medium text-gray-300 mb-3 flex items-center gap-2">
+                                                    <Icons.Bell className="w-4 h-4 text-blue-400" />{t('pbsNotificationTargets') || 'Targets'} ({pbsNotifications.targets?.length || 0})
+                                                </h3>
+                                                {/* LW Sep 2026 (#803) - the card used to vanish entirely when the list was
+                                                    empty, so "none configured" and "we could not read it" both looked like
+                                                    the feature was missing. */}
+                                                {pbsNotifications.errors?.targets ? (
+                                                    <p className="text-xs text-red-400">{t('pbsNotificationsReadFailed') || 'Could not read the notification configuration from PBS.'}</p>
+                                                ) : !pbsNotifications.targets?.length ? (
+                                                    <p className="text-xs text-gray-500">{t('pbsNoNotificationTargets') || 'No notification targets configured on this PBS.'}</p>
+                                                ) : (
+                                                <div className="space-y-2">
+                                                    {pbsNotifications.targets.map((target, i) => (
+                                                        <div key={i} className="flex items-center justify-between p-2 rounded bg-proxmox-dark/50">
+                                                            <div className="flex items-center gap-2">
+                                                                <span className={`px-2 py-0.5 rounded text-xs font-medium ${
+                                                                    target.type === 'sendmail' ? 'bg-green-500/20 text-green-400' :
+                                                                    target.type === 'smtp' ? 'bg-blue-500/20 text-blue-400' :
+                                                                    target.type === 'gotify' ? 'bg-purple-500/20 text-purple-400' :
+                                                                    target.type === 'webhook' ? 'bg-orange-500/20 text-orange-400' :
+                                                                    'bg-gray-500/20 text-gray-400'
+                                                                }`}>{target.type || 'unknown'}</span>
+                                                                <span className="text-white text-sm">{target.name || target.endpoint || '-'}</span>
+                                                            </div>
+                                                            {target.disable && <span className="text-xs text-red-400">{t('disabled') || 'disabled'}</span>}
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                                )}
+                                        </div>
+                                        <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4">
+                                                <h3 className="text-sm font-medium text-gray-300 mb-3 flex items-center gap-2">
+                                                    <Icons.Filter className="w-4 h-4 text-yellow-400" />{t('pbsNotificationMatchers') || 'Matchers'} ({pbsNotifications.matchers?.length || 0})
+                                                </h3>
+                                                {pbsNotifications.errors?.matchers ? (
+                                                    <p className="text-xs text-red-400">{t('pbsNotificationsReadFailed') || 'Could not read the notification configuration from PBS.'}</p>
+                                                ) : !pbsNotifications.matchers?.length ? (
+                                                    <p className="text-xs text-gray-500">{t('pbsNoNotificationMatchers') || 'No notification matchers configured on this PBS.'}</p>
+                                                ) : (
+                                                <div className="space-y-2">
+                                                    {pbsNotifications.matchers.map((m, i) => (
+                                                        <div key={i} className="flex items-center justify-between p-2 rounded bg-proxmox-dark/50">
+                                                            <div>
+                                                                <span className="text-white text-sm">{m.name || '-'}</span>
+                                                                {m.target && <span className="text-xs text-gray-500 ml-2">to: {Array.isArray(m.target) ? m.target.join(', ') : m.target}</span>}
+                                                            </div>
+                                                            {m.disable && <span className="text-xs text-red-400">{t('disabled') || 'disabled'}</span>}
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                                )}
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Syslog (latest entries) */}
+                            <div>
+                                <div className="flex items-center justify-between mb-4">
+                                    <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider">{t('syslog') || 'Syslog'}</h2>
+                                    <button onClick={() => fetchPBSSyslog(selectedPBS.id, 200)} className="text-xs text-gray-500 hover:text-white transition-colors flex items-center gap-1">
+                                        <Icons.RefreshCw className="w-3 h-3" />{t('pbsLoadMore') || 'Load More'}
+                                    </button>
+                                </div>
+                                {(() => {
+                                    // LW Sep 2026 (#802) - a status from a previously selected PBS says nothing
+                                    // about this one, so anything not stamped with the current id is "idle".
+                                    const syslogState = pbsSyslogStatus.id === selectedPBS.id ? pbsSyslogStatus.state : 'idle';
+                                    if (syslogState !== 'idle' && pbsSyslog.length > 0) return (
+                                        <div className="bg-proxmox-dark border border-proxmox-border rounded-xl p-3 max-h-64 overflow-y-auto font-mono text-xs">
+                                            {pbsSyslog.map((entry, i) => (
+                                                <div key={i} className={`py-0.5 ${
+                                                    (entry.t || entry.n || '').toLowerCase().includes('error') ? 'text-red-400' :
+                                                    (entry.t || entry.n || '').toLowerCase().includes('warn') ? 'text-yellow-400' :
+                                                    'text-gray-400'
+                                                }`}>{entry.t || entry.n || JSON.stringify(entry)}</div>
+                                            ))}
+                                        </div>
+                                    );
+                                    if (syslogState === 'loading') return (
+                                        <div className="w-full text-center py-6 text-gray-500 bg-proxmox-card border border-proxmox-border rounded-xl">
+                                            <span className="text-sm">{t('loading') || 'Loading...'}</span>
+                                        </div>
+                                    );
+                                    if (syslogState === 'error') return (
+                                        <div className="bg-proxmox-card border border-red-500/30 rounded-xl p-4 text-center">
+                                            <Icons.AlertTriangle className="w-6 h-6 mx-auto mb-2 text-red-400" />
+                                            <p className="text-sm text-gray-300">{pbsSyslogStatus.message}</p>
+                                            <button onClick={() => fetchPBSSyslog(selectedPBS.id)} className="mt-3 text-xs text-gray-400 hover:text-white underline">
+                                                {t('retry') || 'Retry'}
+                                            </button>
+                                        </div>
+                                    );
+                                    if (syslogState === 'loaded') return (
+                                        <div className="w-full text-center py-6 text-gray-500 bg-proxmox-card border border-proxmox-border rounded-xl">
+                                            <Icons.Terminal className="w-6 h-6 mx-auto mb-2 opacity-30" />
+                                            <span className="text-sm">{t('pbsSyslogEmpty') || 'PBS returned no syslog entries.'}</span>
+                                        </div>
+                                    );
+                                    return (
+                                        <button onClick={() => fetchPBSSyslog(selectedPBS.id)} className="w-full text-center py-6 text-gray-500 bg-proxmox-card border border-proxmox-border rounded-xl hover:border-blue-500/30 transition-all cursor-pointer">
+                                            <Icons.Terminal className="w-6 h-6 mx-auto mb-2 opacity-30" />
+                                            <span className="text-sm">{t('pbsLoadSyslog') || 'Click to load syslog'}</span>
+                                        </button>
+                                    );
+                                })()}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Datastores Tab */}
+                    {pbsActiveTab === 'datastores' && (
+                        <div className="flex gap-6">
+                            {/* Datastore List */}
+                            <div className="w-64 shrink-0 space-y-2">
+                                <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-2">{t('datastores') || 'Datastores'}</h3>
+                                {/* NS May 2026 — Capacity forecast tile */}
+                                <PbsCapacityForecast pbsId={selectedPBS.id} authFetch={authFetch} apiUrl={API_URL} />
+                                {pbsDatastores.map(ds => {
+                                    const name = ds.name || ds.store;
+                                    const used = ds.used || 0;
+                                    const total = ds.used && ds.avail ? ds.used + ds.avail : 1;
+                                    const pct = total > 0 ? ((used / total) * 100).toFixed(0) : 0;
+                                    return (
+                                        <button key={name} onClick={() => { setPbsSelectedStore(name); setPbsSelectedGroup(null); setPbsSelectedNs(''); }}
+                                            className={`w-full text-left px-3 py-2.5 rounded-xl transition-all ${
+                                                pbsSelectedStore === name ? 'bg-blue-500/20 border border-blue-500/30 text-white' : 'bg-proxmox-card border border-proxmox-border text-gray-300 hover:border-blue-500/20'
+                                            }`}>
+                                            <div className="flex items-center justify-between">
+                                                <span className="text-sm font-medium truncate">{name}</span>
+                                                <span className="text-xs text-gray-500">{pct}%</span>
+                                            </div>
+                                            <div className="w-full h-1 bg-proxmox-dark rounded-full mt-1.5 overflow-hidden">
+                                                <div className="h-full bg-blue-500 rounded-full" style={{width: `${pct}%`}}></div>
+                                            </div>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+
+                            {/* Datastore Detail */}
+                            <div className="flex-1 min-w-0 space-y-6">
+                                {pbsSelectedStore ? (
+                                    <>
+                                        {/* Datastore Actions */}
+                                        {isAdmin && (
+                                            <div className="flex items-center gap-2 flex-wrap">
+                                                <button onClick={() => { setPbsActionLoading(p => ({...p, gc: true})); pbsAction('gc', pbsSelectedStore).finally(() => setPbsActionLoading(p => ({...p, gc: false}))); }} disabled={pbsActionLoading.gc} className="px-3 py-2 rounded-lg bg-proxmox-card border border-proxmox-border text-sm text-gray-300 hover:text-white hover:border-blue-500/30 transition-all flex items-center gap-2 disabled:opacity-50">
+                                                    <Icons.Trash className="w-4 h-4" /> {pbsActionLoading.gc ? (t('starting') || 'Starting...') : (t('pbsGarbageCollection') || 'Garbage Collection')}
+                                                </button>
+                                                <button onClick={() => { setPbsActionLoading(p => ({...p, verify: true})); pbsAction('verify', pbsSelectedStore).finally(() => setPbsActionLoading(p => ({...p, verify: false}))); }} disabled={pbsActionLoading.verify} className="px-3 py-2 rounded-lg bg-proxmox-card border border-proxmox-border text-sm text-gray-300 hover:text-white hover:border-green-500/30 transition-all flex items-center gap-2 disabled:opacity-50">
+                                                    <Icons.CheckCircle className="w-4 h-4" /> {pbsActionLoading.verify ? (t('starting') || 'Starting...') : (t('pbsVerify') || 'Verify')}
+                                                </button>
+                                                <button onClick={() => setShowPbsPrune(pbsSelectedStore)} className="px-3 py-2 rounded-lg bg-proxmox-card border border-proxmox-border text-sm text-gray-300 hover:text-white hover:border-yellow-500/30 transition-all flex items-center gap-2">
+                                                    <Icons.Archive className="w-4 h-4" /> {t('pbsPruneAction') || 'Prune'}
+                                                </button>
+                                            </div>
+                                        )}
+
+                                        {/* Namespace Selector + GC Status */}
+                                        {(() => {
+                                            const currentDs = pbsDatastores.find(d => (d.name || d.store) === pbsSelectedStore);
+                                            const gc = pbsGcView(currentDs);
+                                            const gcStatus = gc.status;
+                                            const gcSecs = Number(gc.job.duration) || 0;
+                                            // PBS writes the task state: "OK", "WARNINGS: n", or the error itself
+                                            const gcState = String(gc.job['last-run-state'] || '');
+                                            const gcStateOk = !gcState || /^(TASK )?OK$/i.test(gcState);
+                                            const gcStateWarn = /^(TASK )?WARNINGS/i.test(gcState);
+                                            return (
+                                                <div className="flex flex-wrap gap-4 items-start">
+                                                    {pbsNamespaces.length > 0 && (
+                                                        <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-3 flex items-center gap-2">
+                                                            <span className="text-xs text-gray-500">{t('namespace') || 'Namespace'}:</span>
+                                                            <select className="bg-proxmox-dark border border-proxmox-border rounded px-2 py-1 text-sm text-white"
+                                                                value={pbsSelectedNs}
+                                                                onChange={e => {
+                                                                    const ns = e.target.value;
+                                                                    setPbsSelectedNs(ns);
+                                                                    setPbsGroups([]);
+                                                                    setPbsSnapshots([]);
+                                                                    fetchPBSGroups(selectedPBS.id, pbsSelectedStore, ns);
+                                                                }}
+                                                            >
+                                                                <option value="">{t('pbsNamespaceRoot') || 'Root'}</option>
+                                                                {pbsNamespaces.map((ns, i) => <option key={i} value={ns.ns || ns.name}>{ns.ns || ns.name}</option>)}
+                                                            </select>
+                                                        </div>
+                                                    )}
+                                                    {(gc.job['last-run-endtime'] || gcStatus.upid) && (
+                                                        <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-3 flex-1 min-w-[300px]">
+                                                            <span className="text-xs text-gray-500 block mb-1.5">{t('pbsGarbageCollection') || 'Garbage Collection'}</span>
+                                                            <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+                                                                <span className="text-gray-500">{t('pbsLastGc') || 'Last GC'}:</span><span className="text-gray-300">{gc.job['last-run-endtime'] ? fmtDate(gc.job['last-run-endtime'] * 1000) : '-'}</span>
+                                                                {!gcStateOk && (
+                                                                    <><span className="text-gray-500">{t('status') || 'Status'}:</span><span className={`${gcStateWarn ? 'text-yellow-400' : 'text-red-400'} break-words`}>{gcState}</span></>
+                                                                )}
+                                                                <span className="text-gray-500">{t('duration') || 'Duration'}:</span><span className="text-gray-300">{gcSecs ? `${Math.floor(gcSecs / 60)}m ${gcSecs % 60}s` : '-'}</span>
+                                                                <span className="text-gray-500">{t('pbsDedupFactor') || 'Dedup Factor'}:</span><span className="text-cyan-400 font-medium">{gc.dedup !== null ? `${gc.dedup.toFixed(2)}x` : '-'}</span>
+                                                                {gcStatus['disk-bytes'] !== undefined && (
+                                                                    <><span className="text-gray-500">{t('pbsDiskChunks') || 'Disk Chunks'}:</span><span className="text-gray-300">{(gcStatus['disk-chunks'] || 0).toLocaleString()}</span>
+                                                                    <span className="text-gray-500">{t('pbsDiskBytes') || 'Disk Bytes'}:</span><span className="text-gray-300">{formatBytes(gcStatus['disk-bytes'] || 0)}</span></>
+                                                                )}
+                                                                {gcStatus['pending-chunks'] > 0 && (
+                                                                    <><span className="text-gray-500">{t('pending') || 'Pending'}:</span><span className="text-yellow-400">{gcStatus['pending-chunks']} chunks ({formatBytes(gcStatus['pending-bytes'] || 0)})</span></>
+                                                                )}
+                                                                {gcStatus['removed-chunks'] > 0 && (
+                                                                    <><span className="text-gray-500">Removed:</span><span className="text-green-400">{gcStatus['removed-chunks']} chunks ({formatBytes(gcStatus['removed-bytes'] || 0)})</span></>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })()}
+
+                                        <PbsDatastoreSchedules
+                                            store={pbsSelectedStore}
+                                            datastore={pbsDatastores.find(d => (d.name || d.store) === pbsSelectedStore)}
+                                            jobs={pbsJobs}
+                                            error={pbsJobsError}
+                                        />
+
+                                        {/* Backup Groups */}
+                                        <div>
+                                            <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">{t('pbsBackupGroups') || 'Backup Groups'} ({pbsGroups.length})</h3>
+                                            {pbsGroups.length > 0 ? (
+                                                <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
+                                                    <table className="w-full text-sm">
+                                                        <thead><tr className="border-b border-proxmox-border text-gray-500 text-xs">
+                                                            <th className="text-left p-3">{t('type') || 'Type'}</th><th className="text-left p-3">{t('vmid') || 'ID'} / {t('name') || 'Name'}</th><th className="text-left p-3">{t('snapshots') || 'Backups'}</th><th className="text-left p-3">{t('lastBackup') || 'Last Backup'}</th><th className="text-left p-3">{t('size') || 'Size'}</th><th className="text-right p-3">{t('notes') || 'Notes'}</th>
+                                                        </tr></thead>
+                                                        <tbody>
+                                                            {pbsGroups.sort((a, b) => `${a['backup-type']}/${a['backup-id']}`.localeCompare(`${b['backup-type']}/${b['backup-id']}`)).map((grp, i) => (
+                                                                <tr key={i} className={`border-b border-proxmox-border/50 hover:bg-proxmox-hover/30 cursor-pointer ${pbsSelectedGroup === `${grp['backup-type']}/${grp['backup-id']}` ? 'bg-blue-500/10' : ''}`}
+                                                                    onClick={() => setPbsSelectedGroup(`${grp['backup-type']}/${grp['backup-id']}`)}>
+                                                                    <td className="p-3">
+                                                                        <span className={`px-2 py-0.5 rounded text-xs font-medium ${
+                                                                            grp['backup-type'] === 'vm' ? 'bg-blue-500/20 text-blue-400' :
+                                                                            grp['backup-type'] === 'ct' ? 'bg-green-500/20 text-green-400' :
+                                                                            'bg-purple-500/20 text-purple-400'
+                                                                        }`}>{grp['backup-type']}</span>
+                                                                    </td>
+                                                                    <td className="p-3 text-white font-medium">
+                                                                        <span className="font-mono">{grp['backup-id']}</span>
+                                                                        {(() => {
+                                                                            const nm = grp.vm_name || pbsLookupName(grp['backup-type'], grp['backup-id']);
+                                                                            return nm ? <span className="ml-2 text-gray-400 font-normal" title={nm}>· {nm}</span> : null;
+                                                                        })()}
+                                                                    </td>
+                                                                    <td className="p-3 text-gray-300">{grp['backup-count'] || grp.count || '-'}</td>
+                                                                    <td className="p-3 text-gray-400">{grp['last-backup'] ? fmtDate(grp['last-backup'] * 1000) : '-'}</td>
+                                                                    <td className="p-3 text-gray-400">{grp.size ? formatBytes(grp.size) : '-'}</td>
+                                                                    <td className="p-3 text-right" onClick={(e) => e.stopPropagation()}>
+                                                                        <button onClick={() => {
+                                                                            const nm = pbsLookupName(grp['backup-type'], grp['backup-id']);
+                                                                            const lbl = nm ? `${grp['backup-type']}/${grp['backup-id']} (${nm})` : `${grp['backup-type']}/${grp['backup-id']}`;
+                                                                            setPbsEditingNotes({ type: 'group', params: { 'backup-type': grp['backup-type'], 'backup-id': grp['backup-id'] }, label: lbl });
+                                                                            setPbsNotesText(grp.comment || grp.notes || '');
+                                                                        }} className="px-2 py-1 rounded text-xs text-gray-500 hover:text-cyan-400 hover:bg-cyan-500/10 transition-all" title={t('groupNotes') || 'Group Notes'}>
+                                                                            <Icons.FileText className="w-3.5 h-3.5" />
+                                                                        </button>
+                                                                    </td>
+                                                                </tr>
+                                                            ))}
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+                                            ) : (
+                                                <div className="text-center py-8 text-gray-500 bg-proxmox-card border border-proxmox-border rounded-xl">{t('pbsNoBackupGroupsFound') || 'No backup groups found'}</div>
+                                            )}
+                                        </div>
+
+                                        {/* Snapshots for selected group */}
+                                        <div>
+                                            <div className="flex items-center justify-between mb-3">
+                                                <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider">
+                                                    {t('snapshots') || 'Snapshots'} {pbsSelectedGroup ? (() => {
+                                                        const [bt, bid] = pbsSelectedGroup.split('/');
+                                                        const nm = pbsLookupName(bt, bid);
+                                                        return ` - ${pbsSelectedGroup}${nm ? ` · ${nm}` : ''}`;
+                                                    })() : `(${t('all') || 'All'})`}
+                                                </h3>
+                                                {pbsSelectedGroup && (
+                                                    <button onClick={() => setPbsSelectedGroup(null)} className="text-xs text-gray-500 hover:text-white transition-colors">{t('pbsShowAll') || 'Show All'}</button>
+                                                )}
+                                            </div>
+                                            {(() => {
+                                                const filtered = pbsSelectedGroup 
+                                                    ? pbsSnapshots.filter(s => `${s['backup-type']}/${s['backup-id']}` === pbsSelectedGroup)
+                                                    : pbsSnapshots;
+                                                const sorted = [...filtered].sort((a, b) => (b['backup-time'] || 0) - (a['backup-time'] || 0));
+                                                return sorted.length > 0 ? (
+                                                    <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
+                                                        <table className="w-full text-sm">
+                                                            <thead><tr className="border-b border-proxmox-border text-gray-500 text-xs">
+                                                                <th className="text-left p-3">{t('type') || 'Type'} / {t('vmid') || 'ID'} / {t('name') || 'Name'}</th><th className="text-left p-3">{t('timestamp') || 'Time'}</th><th className="text-left p-3">{t('size') || 'Size'}</th><th className="text-left p-3">{t('verified') || 'Verified'}</th><th className="text-center p-3">{t('protected') || 'Protected'}</th>
+                                                                <th className="text-right p-3">{t('actions') || 'Actions'}</th>
+                                                            </tr></thead>
+                                                            <tbody>
+                                                                {sorted.slice(0, 50).map((snap, i) => (
+                                                                    <tr key={i} className="border-b border-proxmox-border/50 hover:bg-proxmox-hover/30">
+                                                                        <td className="p-3">
+                                                                            <span className="text-white font-mono">{snap['backup-type']}/{snap['backup-id']}</span>
+                                                                            {(() => {
+                                                                                const nm = snap.vm_name || pbsLookupName(snap['backup-type'], snap['backup-id']);
+                                                                                return nm ? <span className="ml-2 text-gray-400" title={nm}>· {nm}</span> : null;
+                                                                            })()}
+                                                                        </td>
+                                                                        <td className="p-3 text-gray-300">{snap['backup-time'] ? fmtDate(snap['backup-time'] * 1000) : '-'}</td>
+                                                                        <td className="p-3 text-gray-400">{snap.size ? formatBytes(snap.size) : '-'}</td>
+                                                                        <td className="p-3">
+                                                                            {snap.verification ? (
+                                                                                <span className={`px-2 py-0.5 rounded text-xs ${snap.verification.state === 'ok' ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'}`}>
+                                                                                    {snap.verification.state}
+                                                                                </span>
+                                                                            ) : <span className="text-gray-600">-</span>}
+                                                                        </td>
+                                                                        <td className="p-3 text-center">
+                                                                            <button onClick={() => isAdmin && pbsToggleProtected(snap)} className={`px-2 py-0.5 rounded text-xs transition-all ${snap.protected ? 'bg-yellow-500/20 text-yellow-400 border border-yellow-500/30' : 'bg-proxmox-dark text-gray-600 border border-proxmox-border'} ${isAdmin ? 'cursor-pointer hover:opacity-80' : 'cursor-default'}`} title={isAdmin ? (t('pbsToggleProtection') || 'Toggle protection') : (snap.protected ? (t('protected') || 'Protected') : (t('unprotected') || 'Unprotected'))}>
+                                                                                {snap.protected ? Icons.Shield ? <Icons.Shield className="w-3.5 h-3.5 inline" /> : (t('yes') || 'Yes') : '-'}
+                                                                            </button>
+                                                                        </td>
+                                                                        <td className="p-3 text-right flex items-center justify-end gap-1">
+                                                                            {snap['backup-type'] === 'host' ? (
+                                                                                <button onClick={() => pbsOpenFileBrowser(snap)} className="px-2 py-1 rounded text-xs text-gray-500 hover:text-blue-400 hover:bg-blue-500/10 transition-all" title={t('pbsBrowseFiles') || 'Browse Files'}>
+                                                                                    {Icons.FolderOpen ? <Icons.FolderOpen className="w-3.5 h-3.5" /> : <Icons.Folder className="w-3.5 h-3.5" />}
+                                                                                </button>
+                                                                            ) : (
+                                                                                <button onClick={() => pbsOpenFileBrowser(snap)} className="px-2 py-1 rounded text-xs text-gray-600 hover:text-blue-400 hover:bg-blue-500/10 transition-all" title={t('pbsBrowseCatalog') || 'Browse Catalog (if available)'}>
+                                                                                    <Icons.Folder className="w-3.5 h-3.5" />
+                                                                                </button>
+                                                                            )}
+                                                                            <button onClick={() => {
+                                                                                const nm = pbsLookupName(snap['backup-type'], snap['backup-id']);
+                                                                                const lbl = nm ? `${snap['backup-type']}/${snap['backup-id']} (${nm})` : `${snap['backup-type']}/${snap['backup-id']}`;
+                                                                                setPbsEditingNotes({ type: 'snapshot', params: { 'backup-type': snap['backup-type'], 'backup-id': snap['backup-id'], 'backup-time': snap['backup-time'] }, label: lbl });
+                                                                                setPbsNotesText(snap.comment || snap.notes || '');
+                                                                            }} className="px-2 py-1 rounded text-xs text-gray-500 hover:text-cyan-400 hover:bg-cyan-500/10 transition-all" title={t('notes') || 'Notes'}>
+                                                                                <Icons.FileText className="w-3.5 h-3.5" />
+                                                                            </button>
+                                                                            {/* NS May 2026 — Restore Wizard trigger */}
+                                                                            {can('vm.backup') && (
+                                                                                <button onClick={() => {
+                                                                                    const isoTime = new Date(snap['backup-time'] * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+                                                                                    setShowRestoreWizard({
+                                                                                        snapshot: {
+                                                                                            volid: `pbs-${selectedPBS.name.toLowerCase().replace(/[^a-z0-9-]/g, '-')}:backup/${snap['backup-type']}/${snap['backup-id']}/${isoTime}`,
+                                                                                            vmid: parseInt(snap['backup-id']),
+                                                                                            type: snap['backup-type'],
+                                                                                            backup_time: snap['backup-time'],
+                                                                                            backup_time_iso: isoTime,
+                                                                                        },
+                                                                                        datastoreName: pbsSelectedStore,
+                                                                                        clusterId: (selectedPBS.linked_clusters || [])[0],
+                                                                                        nodes: [],
+                                                                                    });
+                                                                                }} className="px-2 py-1 rounded text-xs text-gray-500 hover:text-green-400 hover:bg-green-500/10 transition-all" title={t('restoreBackup') || 'Restore'}>
+                                                                                    <Icons.RotateCcw className="w-3.5 h-3.5" />
+                                                                                </button>
+                                                                            )}
+                                                                            {isAdmin && (
+                                                                                <button onClick={() => {
+                                                                                    const nm = pbsLookupName(snap['backup-type'], snap['backup-id']);
+                                                                                    const label = nm ? `${snap['backup-type']}/${snap['backup-id']} (${nm})` : `${snap['backup-type']}/${snap['backup-id']}`;
+                                                                                    if (confirm(`${t('deleteSnapshot') || 'Delete snapshot'} ${label} @ ${fmtDate(snap['backup-time'] * 1000)}?`)) pbsAction('delete-snapshot', pbsSelectedStore, { backup_type: snap['backup-type'], backup_id: snap['backup-id'], backup_time: snap['backup-time'] });
+                                                                                }} className="px-2 py-1 rounded text-xs text-gray-500 hover:text-red-400 hover:bg-red-500/10 transition-all" title={t('delete') || 'Delete'}>
+                                                                                    <Icons.Trash className="w-3.5 h-3.5" />
+                                                                                </button>
+                                                                            )}
+                                                                        </td>
+                                                                    </tr>
+                                                                ))}
+                                                            </tbody>
+                                                        </table>
+                                                        {sorted.length > 50 && <div className="text-center py-2 text-xs text-gray-500">Showing 50 of {sorted.length} snapshots</div>}
+                                                    </div>
+                                                ) : (
+                                                    <div className="text-center py-8 text-gray-500 bg-proxmox-card border border-proxmox-border rounded-xl">{t('noSnapshots') || 'No snapshots found'}</div>
+                                                );
+                                            })()}
+                                        </div>
+                                    </>
+                                ) : (
+                                    <div className="text-center py-16 text-gray-500">
+                                        <Icons.Database className="w-12 h-12 mx-auto mb-4 opacity-30" />
+                                        <p>{t('pbsSelectDatastoreDetails') || 'Select a datastore to view details'}</p>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Tasks Tab */}
+                    {pbsActiveTab === 'tasks' && (
+                        <div className="space-y-4">
+                            <div className="flex items-center justify-between">
+                                <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider">{t('tasks') || 'Tasks'} ({pbsTasks.length})</h3>
+                                <button onClick={() => fetchPBSTasks(selectedPBS.id)} className="text-xs text-gray-500 hover:text-white transition-colors flex items-center gap-1">
+                                    <Icons.RefreshCw className="w-3 h-3" /> {t('refresh') || 'Refresh'}
+                                </button>
+                            </div>
+                            <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
+                                <table className="w-full text-sm">
+                                    <thead><tr className="border-b border-proxmox-border text-gray-500 text-xs">
+                                        <th className="text-left p-3">{t('type') || 'Type'}</th><th className="text-left p-3">{t('pbsWorkerId') || 'Worker ID'}</th><th className="text-left p-3">{t('status') || 'Status'}</th><th className="text-left p-3">{t('started') || 'Started'}</th><th className="text-left p-3">{t('duration') || 'Duration'}</th><th className="text-left p-3">{t('user') || 'User'}</th>
+                                    </tr></thead>
+                                    <tbody>
+                                        {pbsTasks.map((task, i) => (
+                                            <tr key={i} className={`border-b border-proxmox-border/50 hover:bg-proxmox-hover/30 cursor-pointer ${pbsTaskLog?.upid === task.upid ? 'bg-blue-500/10' : ''}`}
+                                                onClick={() => viewPBSTaskLog(task.upid)}>
+                                                <td className="p-3 text-white font-medium">{task.worker_type || '-'}</td>
+                                                <td className="p-3 text-gray-300 truncate max-w-[200px]">{task.worker_id || '-'}</td>
+                                                <td className="p-3">
+                                                    <span className={`px-2 py-0.5 rounded text-xs font-medium ${
+                                                        task.status === 'OK' || task.status === 'ok' ? 'bg-green-500/20 text-green-400' :
+                                                        task.status && task.status.startsWith && task.status.startsWith('WARNINGS') ? 'bg-yellow-500/20 text-yellow-400' :
+                                                        !task.endtime ? 'bg-blue-500/20 text-blue-400 animate-pulse' :
+                                                        'bg-red-500/20 text-red-400'
+                                                    }`}>{!task.endtime ? 'running' : (task.status || '?')}</span>
+                                                </td>
+                                                <td className="p-3 text-gray-400">{task.starttime ? fmtDate(task.starttime * 1000) : '-'}</td>
+                                                <td className="p-3 text-gray-400">{task.starttime ? pbsFormatDuration(task.starttime, task.endtime) : '-'}</td>
+                                                <td className="p-3 text-gray-500">{task.user || '-'}</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                                {pbsTasks.length === 0 && <div className="text-center py-8 text-gray-500">{t('pbsNoTasksFound') || 'No tasks found'}</div>}
+                            </div>
+
+                            {/* Task Log Viewer */}
+                            {pbsTaskLog && (
+                                <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
+                                    <div className="flex items-center justify-between p-3 border-b border-proxmox-border">
+                                        <span className="text-sm font-medium text-white">{t('pbsTaskLog') || 'Task Log'}</span>
+                                        <button onClick={() => setPbsTaskLog(null)} className="text-gray-500 hover:text-white"><Icons.X className="w-4 h-4" /></button>
+                                    </div>
+                                    <div className="p-3">
+                                        <div className="text-xs text-gray-500 mb-2">
+                                            {t('status') || 'Status'}: <span className={pbsTaskLog.status?.status === 'stopped' ? 'text-green-400' : 'text-blue-400'}>{pbsTaskLog.status?.status || '?'}</span>
+                                            {pbsTaskLog.status?.exitstatus && <span> | {t('pbsExitStatus') || 'Exit'}: {pbsTaskLog.status.exitstatus}</span>}
+                                        </div>
+                                        <pre className="text-xs text-gray-300 font-mono bg-proxmox-dark rounded p-3 max-h-64 overflow-auto whitespace-pre-wrap">
+                                            {(pbsTaskLog.log || []).map(l => l.t || l.d || '').join('\n') || (t('pbsNoLogOutput') || 'No log output')}
+                                        </pre>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    {/* Jobs Tab */}
+                    {pbsActiveTab === 'jobs' && (
+                        <div className="space-y-6">
+                            {pbsJobsError && <div role="alert" className="bg-yellow-500/10 border border-yellow-500/30 rounded-lg p-3 text-sm text-yellow-300">
+                                {t('pbsLoadAllDataError') || 'Could not load all data:'} {t('pbsJobsTab') || 'Jobs'}
+                            </div>}
+                            {/* Sync Jobs */}
+                            <div>
+                                <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">{t('pbsSyncJobs') || 'Sync Jobs'} ({(pbsJobs.sync || []).length})</h3>
+                                {pbsJobs.errors?.sync ? <PbsJobReadError kind="sync" /> : (pbsJobs.sync || []).length > 0 ? (
+                                    <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
+                                        <table className="w-full text-sm">
+                                            <thead><tr className="border-b border-proxmox-border text-gray-500 text-xs">
+                                                <th className="text-left p-3">{t('id') || 'ID'}</th><th className="text-left p-3">{t('pbsSyncDirection') || 'Direction'}</th><th className="text-left p-3">{t('source') || 'Source'} → {t('target') || 'Target'}</th><th className="text-left p-3">{t('schedule') || 'Schedule'}</th><th className="text-left p-3">{t('lastRun') || 'Last Run'}</th><th className="text-left p-3">{t('status') || 'Status'}</th><th className="text-left p-3">{t('pbsNextRun') || 'Next Run'}</th>
+                                                {isAdmin && <th className="text-right p-3">{t('actions') || 'Actions'}</th>}
+                                            </tr></thead>
+                                            <tbody>
+                                                {(pbsJobs.sync || []).map((job, i) => { const ends = pbsSyncEnds(job); return (
+                                                    <tr key={i} className="border-b border-proxmox-border/50 hover:bg-proxmox-hover/30">
+                                                        <td className="p-3 text-white font-medium">{job.id}</td>
+                                                        <td className="p-3"><PbsSyncDirection direction={job['sync-direction']} /></td>
+                                                        <td className="p-3 text-gray-300">{ends.source} <span className="text-gray-500">→</span> {ends.target}</td>
+                                                        <td className="p-3 text-gray-400">{job.schedule || (t('manual') || 'manual')}</td>
+                                                        <td className="p-3 text-gray-500">{job['last-run-endtime'] ? fmtDate(job['last-run-endtime'] * 1000) : '-'}</td>
+                                                        <td className="p-3"><PbsRunState state={job['last-run-state']} /></td>
+                                                        <td className="p-3 text-gray-500">{job['next-run'] ? fmtDate(job['next-run'] * 1000) : '-'}</td>
+                                                        {isAdmin && (
+                                                            <td className="p-3 text-right">
+                                                                <button onClick={() => pbsRunJob('sync', job.id)} className="px-2 py-1 rounded text-xs bg-blue-500/20 text-blue-400 hover:bg-blue-500/30 transition-all flex items-center gap-1 ml-auto">
+                                                                    <Icons.Play className="w-3 h-3" /> Run
+                                                                </button>
+                                                            </td>
+                                                        )}
+                                                    </tr>
+                                                ); })}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                ) : <div className="text-center py-6 text-gray-500 bg-proxmox-card border border-proxmox-border rounded-xl text-sm">{t('pbsNoSyncJobsConfigured') || 'No sync jobs configured'}</div>}
+                            </div>
+
+                            {/* Verify Jobs */}
+                            <div>
+                                <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">{t('pbsVerifyJobs') || 'Verify Jobs'} ({(pbsJobs.verify || []).length})</h3>
+                                {pbsJobs.errors?.verify ? <PbsJobReadError kind="verify" /> : (pbsJobs.verify || []).length > 0 ? (
+                                    <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
+                                        <table className="w-full text-sm">
+                                            <thead><tr className="border-b border-proxmox-border text-gray-500 text-xs">
+                                                <th className="text-left p-3">{t('id') || 'ID'}</th><th className="text-left p-3">{t('pbsStore') || 'Store'}</th><th className="text-left p-3">{t('schedule') || 'Schedule'}</th><th className="text-left p-3">{t('pbsIgnoreVerified') || 'Ignore Verified'}</th><th className="text-left p-3">{t('lastRun') || 'Last Run'}</th><th className="text-left p-3">{t('status') || 'Status'}</th><th className="text-left p-3">{t('pbsNextRun') || 'Next Run'}</th>
+                                                {isAdmin && <th className="text-right p-3">{t('actions') || 'Actions'}</th>}
+                                            </tr></thead>
+                                            <tbody>
+                                                {(pbsJobs.verify || []).map((job, i) => (
+                                                    <tr key={i} className="border-b border-proxmox-border/50 hover:bg-proxmox-hover/30">
+                                                        <td className="p-3 text-white font-medium">{job.id}</td>
+                                                        <td className="p-3 text-gray-300">{job.store}</td>
+                                                        <td className="p-3 text-gray-400">{job.schedule || (t('manual') || 'manual')}</td>
+                                                        <td className="p-3 text-gray-400">{job['ignore-verified'] ? (t('yes') || 'Yes') : (t('no') || 'No')}</td>
+                                                        <td className="p-3 text-gray-500">{job['last-run-endtime'] ? fmtDate(job['last-run-endtime'] * 1000) : '-'}</td>
+                                                        <td className="p-3"><PbsRunState state={job['last-run-state']} /></td>
+                                                        <td className="p-3 text-gray-500">{job['next-run'] ? fmtDate(job['next-run'] * 1000) : '-'}</td>
+                                                        {isAdmin && (
+                                                            <td className="p-3 text-right">
+                                                                <button onClick={() => pbsRunJob('verify', job.id)} className="px-2 py-1 rounded text-xs bg-green-500/20 text-green-400 hover:bg-green-500/30 transition-all flex items-center gap-1 ml-auto">
+                                                                    <Icons.Play className="w-3 h-3" /> Run
+                                                                </button>
+                                                            </td>
+                                                        )}
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                ) : <div className="text-center py-6 text-gray-500 bg-proxmox-card border border-proxmox-border rounded-xl text-sm">{t('pbsNoVerifyJobsConfigured') || 'No verify jobs configured'}</div>}
+                            </div>
+
+                            {/* Prune Jobs */}
+                            <div>
+                                <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">{t('pbsPruneJobs') || 'Prune Jobs'} ({(pbsJobs.prune || []).length})</h3>
+                                {pbsJobs.errors?.prune ? <PbsJobReadError kind="prune" /> : (pbsJobs.prune || []).length > 0 ? (
+                                    <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
+                                        <table className="w-full text-sm">
+                                            <thead><tr className="border-b border-proxmox-border text-gray-500 text-xs">
+                                                <th className="text-left p-3">{t('id') || 'ID'}</th><th className="text-left p-3">{t('pbsStore') || 'Store'}</th><th className="text-left p-3">{t('schedule') || 'Schedule'}</th><th className="text-left p-3">{t('retention') || 'Retention'}</th><th className="text-left p-3">{t('lastRun') || 'Last Run'}</th><th className="text-left p-3">{t('status') || 'Status'}</th><th className="text-left p-3">{t('pbsNextRun') || 'Next Run'}</th>
+                                                {isAdmin && <th className="text-right p-3">{t('actions') || 'Actions'}</th>}
+                                            </tr></thead>
+                                            <tbody>
+                                                {(pbsJobs.prune || []).map((job, i) => (
+                                                    <tr key={i} className="border-b border-proxmox-border/50 hover:bg-proxmox-hover/30">
+                                                        <td className="p-3 text-white font-medium">{job.id}</td>
+                                                        <td className="p-3 text-gray-300">{job.store}</td>
+                                                        <td className="p-3 text-gray-400">{job.schedule || (t('manual') || 'manual')}</td>
+                                                        <td className="p-3 text-gray-400 text-xs">
+                                                            {[job['keep-last'] && `L:${job['keep-last']}`, job['keep-daily'] && `D:${job['keep-daily']}`, job['keep-weekly'] && `W:${job['keep-weekly']}`, job['keep-monthly'] && `M:${job['keep-monthly']}`, job['keep-yearly'] && `Y:${job['keep-yearly']}`].filter(Boolean).join(' ') || '-'}
+                                                        </td>
+                                                        <td className="p-3 text-gray-500">{job['last-run-endtime'] ? fmtDate(job['last-run-endtime'] * 1000) : '-'}</td>
+                                                        <td className="p-3"><PbsRunState state={job['last-run-state']} /></td>
+                                                        <td className="p-3 text-gray-500">{job['next-run'] ? fmtDate(job['next-run'] * 1000) : '-'}</td>
+                                                        {isAdmin && (
+                                                            <td className="p-3 text-right">
+                                                                <button onClick={() => pbsRunJob('prune', job.id)} className="px-2 py-1 rounded text-xs bg-yellow-500/20 text-yellow-400 hover:bg-yellow-500/30 transition-all flex items-center gap-1 ml-auto">
+                                                                    <Icons.Play className="w-3 h-3" /> Run
+                                                                </button>
+                                                            </td>
+                                                        )}
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                ) : <div className="text-center py-6 text-gray-500 bg-proxmox-card border border-proxmox-border rounded-xl text-sm">{t('pbsNoPruneJobsConfigured') || 'No prune jobs configured'}</div>}
+                            </div>
+
+                            {/* Remotes */}
+                            {pbsRemotes.length > 0 && (
+                                <div>
+                                    <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">{t('pbsRemotes') || 'Remotes'} ({pbsRemotes.length})</h3>
+                                    <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
+                                        <table className="w-full text-sm">
+                                            <thead><tr className="border-b border-proxmox-border text-gray-500 text-xs">
+                                                <th className="text-left p-3">{t('name') || 'Name'}</th><th className="text-left p-3">{t('host') || 'Host'}</th><th className="text-left p-3">{t('pbsAuthId') || 'Auth ID'}</th><th className="text-left p-3">{t('pbsFingerprint') || 'Fingerprint'}</th>
+                                            </tr></thead>
+                                            <tbody>
+                                                {pbsRemotes.map((remote, i) => (
+                                                    <tr key={i} className="border-b border-proxmox-border/50">
+                                                        <td className="p-3 text-white font-medium">{remote.name}</td>
+                                                        <td className="p-3 text-gray-300">{remote.host || '-'}</td>
+                                                        <td className="p-3 text-gray-400">{remote['auth-id'] || remote.userid || '-'}</td>
+                                                        <td className="p-3 text-gray-500 font-mono text-xs truncate max-w-[200px]">{remote.fingerprint ? remote.fingerprint.substring(0, 23) + '...' : '-'}</td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    {/* Prune Dialog */}
+                    {showPbsPrune && (
+                        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+                            <div className="bg-proxmox-card border border-proxmox-border rounded-2xl shadow-2xl w-full max-w-md animate-scale-in">
+                                <div className="p-6">
+                                    <h2 className="text-xl font-bold text-white mb-1">{t('pbsPruneDatastore') || 'Prune Datastore'}</h2>
+                                    <p className="text-sm text-gray-400 mb-4">{showPbsPrune}</p>
+                                    <div className="space-y-3">
+                                        {[{k: 'keep_last', l: t('pbsKeepLast') || 'Keep Last'}, {k: 'keep_daily', l: t('pbsKeepDaily') || 'Keep Daily'}, {k: 'keep_weekly', l: t('pbsKeepWeekly') || 'Keep Weekly'}, {k: 'keep_monthly', l: t('pbsKeepMonthly') || 'Keep Monthly'}, {k: 'keep_yearly', l: t('pbsKeepYearly') || 'Keep Yearly'}].map(f => (
+                                            <div key={f.k} className="flex items-center justify-between">
+                                                <label className="text-sm text-gray-300">{f.l}</label>
+                                                <input type="number" min="0" max="365" value={pbsPruneForm[f.k] || ''} onChange={e => setPbsPruneForm(p => ({...p, [f.k]: parseInt(e.target.value) || 0}))} className="w-20 bg-proxmox-dark border border-proxmox-border rounded px-2 py-1 text-sm text-white text-center" />
+                                            </div>
+                                        ))}
+                                        <div className="flex items-center justify-between pt-2">
+                                            <label className="text-sm text-gray-300">{t('pbsDryRunPreview') || 'Dry Run (preview only)'}</label>
+                                            <button onClick={() => setPbsPruneForm(p => ({...p, dry_run: !p.dry_run}))} className={`w-10 h-5 rounded-full transition-all ${pbsPruneForm.dry_run ? 'bg-blue-500' : 'bg-red-500'}`}>
+                                                <div className={`w-4 h-4 bg-white rounded-full transition-transform ${pbsPruneForm.dry_run ? 'translate-x-5' : 'translate-x-0.5'}`}></div>
+                                            </button>
+                                        </div>
+                                        {!pbsPruneForm.dry_run && (
+                                            <div className="bg-red-500/10 border border-red-500/30 rounded-lg p-3 text-xs text-red-400">
+                                                {t('pbsPrunePermanentWarning') || "Warning: This will permanently delete backups that don't match the retention policy!"}
+                                            </div>
+                                        )}
+                                    </div>
+                                    <div className="flex justify-end gap-2 mt-6">
+                                        <button onClick={() => setShowPbsPrune(null)} className="px-4 py-2 rounded-lg bg-proxmox-dark text-gray-400 hover:text-white transition-colors text-sm">{t('cancel') || 'Cancel'}</button>
+                                        <button onClick={() => { pbsAction('prune', showPbsPrune, pbsPruneForm); setShowPbsPrune(null); }} className={`px-4 py-2 rounded-lg text-white text-sm font-medium ${pbsPruneForm.dry_run ? 'bg-blue-500 hover:bg-blue-600' : 'bg-red-500 hover:bg-red-600'}`}>
+                                            {pbsPruneForm.dry_run ? (t('pbsPreviewPrune') || 'Preview Prune') : (t('pbsExecutePrune') || 'Execute Prune')}
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Reports Tab — MK Apr 2026 (#273) */}
+                    {pbsActiveTab === 'reports' && (
+                        <div id="pbs-report-content" className="space-y-5">
+                            {/* Top toolbar: time-range, sub-tab selector, exports */}
+                            <div className="flex items-center gap-3 flex-wrap">
+                                <div className="flex gap-1">
+                                    {[
+                                        { id: 'summary', label: t('reportSummary') || 'Summary' },
+                                        { id: 'inventory', label: t('reportInventory') || 'Inventory' },
+                                        { id: 'gap', label: t('reportGap') || 'Gap Analysis' },
+                                    ].map(sub => (
+                                        <button key={sub.id} onClick={() => setPbsReportSubTab(sub.id)}
+                                            className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${
+                                                pbsReportSubTab === sub.id
+                                                    ? 'bg-blue-500 text-white'
+                                                    : 'bg-proxmox-dark text-gray-400 hover:text-white border border-proxmox-border'
+                                            }`}>
+                                            {sub.label}
+                                        </button>
+                                    ))}
+                                </div>
+                                {pbsReportSubTab !== 'inventory' && (
+                                    <select
+                                        value={pbsReportDays}
+                                        onChange={e => setPbsReportDays(parseInt(e.target.value))}
+                                        className="bg-proxmox-dark border border-proxmox-border rounded px-2 py-1.5 text-xs text-white"
+                                        title={t('reportWindow') || 'Time window'}
+                                    >
+                                        <option value={1}>{t('last24h') || 'Last 24h'}</option>
+                                        <option value={7}>{t('last7d') || 'Last 7 days'}</option>
+                                        <option value={30}>{t('last30d') || 'Last 30 days'}</option>
+                                        <option value={90}>{t('last90d') || 'Last 90 days'}</option>
+                                        <option value={365}>{t('last365d') || 'Last 365 days'}</option>
+                                    </select>
+                                )}
+                                {pbsReportSubTab === 'gap' && (
+                                    <select
+                                        value={pbsReportGapCluster}
+                                        onChange={e => setPbsReportGapCluster(e.target.value)}
+                                        className="bg-proxmox-dark border border-proxmox-border rounded px-2 py-1.5 text-xs text-white"
+                                    >
+                                        <option value="">{t('selectCluster') || 'Select cluster...'}</option>
+                                        {(clusters || []).filter(c => (selectedPBS?.linked_clusters || []).includes(c.id)).map(c => (
+                                            <option key={c.id} value={c.id}>{clusterLabel(c)}</option>
+                                        ))}
+                                        {(selectedPBS?.linked_clusters || []).length === 0 && (clusters || []).map(c => (
+                                            <option key={c.id} value={c.id}>{clusterLabel(c)}</option>
+                                        ))}
+                                    </select>
+                                )}
+                                <div className="flex-1" />
+                                <button
+                                    onClick={() => {
+                                        if (pbsReportSubTab === 'summary') fetchPBSReportSummary(selectedPBS.id, pbsReportDays);
+                                        else if (pbsReportSubTab === 'inventory') fetchPBSReportInventory(selectedPBS.id, 0);
+                                        else if (pbsReportSubTab === 'gap') fetchPBSReportGap(selectedPBS.id, pbsReportGapCluster, pbsReportDays);
+                                    }}
+                                    className="px-2.5 py-1 text-xs rounded border border-proxmox-border text-gray-400 hover:text-white hover:border-gray-500"
+                                    title={t('refresh') || 'Refresh'}>
+                                    <Icons.RefreshCw className={`w-3.5 h-3.5 ${pbsReportLoading ? 'animate-spin' : ''}`} />
+                                </button>
+                                <button
+                                    onClick={() => {
+                                        const el = document.getElementById('pbs-report-content');
+                                        if (!el) return;
+                                        const run = () => window.html2canvas(el, {backgroundColor: '#111a21', scale: 2, useCORS: true}).then(c => {
+                                            const a = document.createElement('a');
+                                            a.download = `pegaprox-pbs-${selectedPBS.name}-${pbsReportSubTab}-${new Date().toISOString().slice(0,10)}.png`;
+                                            a.href = c.toDataURL('image/png'); a.click();
+                                        });
+                                        if (window.html2canvas) { run(); return; }
+                                        const s = document.createElement('script'); s.src = '/static/js/html2canvas.min.js'; s.onload = run;
+                                        s.onerror = () => {
+                                            const _ag = (() => { try { return localStorage.getItem('pegaprox-air-gap') === '1'; } catch(_) { return false; } })();
+                                            if (_ag) { console.error('[air-gap] html2canvas missing locally; PNG export disabled'); return; }
+                                            const s2 = document.createElement('script'); s2.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js'; s2.onload = run; document.head.appendChild(s2);
+                                        };
+                                        document.head.appendChild(s);
+                                    }}
+                                    className="px-2.5 py-1 text-xs rounded border border-proxmox-border text-gray-400 hover:text-white hover:border-gray-500"
+                                    title={t('exportPng') || 'Export as PNG'}>PNG</button>
+                                <button
+                                    onClick={() => {
+                                        const blocks = [];
+                                        const fmtB = n => !n ? '0 B' : formatBytes(n);
+                                        const fmtD = ts => ts ? new Date(ts * 1000).toLocaleString() : '—';
+                                        if (pbsReportSubTab === 'summary' && pbsReportSummary) {
+                                            const r = pbsReportSummary;
+                                            blocks.push({ type: 'stats', data: [
+                                                { label: t('totalJobs') || 'Jobs', value: String(r.totals?.jobs || 0), color: '#3c82c8' },
+                                                { label: t('success') || 'Success', value: String(r.totals?.success || 0), color: '#2a9f2a' },
+                                                { label: t('warning') || 'Warning', value: String(r.totals?.warning || 0), color: '#c89600' },
+                                                { label: t('failed') || 'Failed', value: String(r.totals?.failed || 0), color: '#dc3232' },
+                                                { label: (t('successRate') || 'Success rate') + ' %', value: `${r.totals?.success_rate || 0}%`, color: '#2a9f2a' },
+                                            ]});
+                                            blocks.push({ type: 'spacer', height: 4 });
+                                            blocks.push({
+                                                type: 'table',
+                                                title: `${t('perVmRollup') || 'Per-VM last backup'} (${t('reportWindow') || 'Window'}: ${r.window?.days || pbsReportDays}d)`,
+                                                columns: [t('type') || 'Type', t('vmid') || 'VMID', t('name') || 'Name', t('lastBackup') || 'Last backup', t('status') || 'Status', t('size') || 'Size', t('duration') || 'Duration', `${t('datastore') || 'Datastore'}/NS`, t('verified') || 'Verified'],
+                                                rows: (r.per_vm || []).map(v => [
+                                                    v.type || '-', String(v.vmid || '-'), v.vm_name || '-',
+                                                    fmtD(v.last_backup_ts), v.status || '-', fmtB(v.size),
+                                                    v.duration_s ? `${Math.floor(v.duration_s/60)}m ${v.duration_s%60}s` : '-',
+                                                    `${v.datastore || '-'}${v.namespace ? '/' + v.namespace : ''}`,
+                                                    v.verified ? 'yes' : 'no',
+                                                ])
+                                            });
+                                        } else if (pbsReportSubTab === 'inventory' && pbsReportInventory) {
+                                            const r = pbsReportInventory;
+                                            blocks.push({ type: 'stats', data: [
+                                                { label: t('snapshots') || 'Snapshots', value: String(r.count || 0), color: '#3c82c8' },
+                                            ]});
+                                            blocks.push({ type: 'spacer', height: 4 });
+                                            blocks.push({
+                                                type: 'table',
+                                                title: t('backupInventory') || 'Backup Inventory',
+                                                columns: [t('type') || 'Type', t('vmid') || 'VMID', t('name') || 'Name', t('timestamp') || 'Timestamp', t('datastore') || 'Datastore', t('namespace') || 'Namespace', t('size') || 'Size', t('verified') || 'Verified', t('protected') || 'Protected'],
+                                                rows: (r.entries || []).map(e => [
+                                                    e.type || '-', String(e.vmid || '-'), e.vm_name || '-',
+                                                    fmtD(e.backup_time), e.datastore || '-', e.namespace || '-',
+                                                    fmtB(e.size),
+                                                    e.verified ? 'ok' : (e.verified_state || 'none'),
+                                                    e.protected ? 'yes' : 'no',
+                                                ])
+                                            });
+                                        } else if (pbsReportSubTab === 'gap' && pbsReportGap) {
+                                            const r = pbsReportGap;
+                                            blocks.push({ type: 'stats', data: [
+                                                { label: t('protected') || 'Protected', value: String(r.counts?.protected || 0), color: '#2a9f2a' },
+                                                { label: t('stale') || 'Stale', value: String(r.counts?.stale || 0), color: '#c89600' },
+                                                { label: t('unprotected') || 'Unprotected', value: String(r.counts?.unprotected || 0), color: '#dc3232' },
+                                            ]});
+                                            blocks.push({ type: 'spacer', height: 4 });
+                                            blocks.push({
+                                                type: 'table', title: t('unprotectedVms') || 'Unprotected VMs',
+                                                columns: [t('type') || 'Type', t('vmid') || 'VMID', t('name') || 'Name', t('node') || 'Node', t('status') || 'Status'],
+                                                rows: (r.unprotected || []).map(v => [v.type, v.vmid, v.vm_name || '-', v.node, v.status])
+                                            });
+                                            blocks.push({
+                                                type: 'table', title: t('staleBackups') || 'Stale (last backup older than window)',
+                                                columns: [t('type') || 'Type', t('vmid') || 'VMID', t('name') || 'Name', t('lastBackup') || 'Last backup', `${t('datastore') || 'Datastore'}/NS`],
+                                                rows: (r.stale || []).map(v => [v.type, v.vmid, v.vm_name || '-', fmtD(v.last_backup_ts), `${v.datastore}${v.namespace ? '/' + v.namespace : ''}`])
+                                            });
+                                            blocks.push({
+                                                type: 'table', title: t('protected') || 'Protected',
+                                                columns: [t('type') || 'Type', t('vmid') || 'VMID', t('name') || 'Name', t('lastBackup') || 'Last backup', `${t('datastore') || 'Datastore'}/NS`],
+                                                rows: (r.protected || []).map(v => [v.type, v.vmid, v.vm_name || '-', fmtD(v.last_backup_ts), `${v.datastore}${v.namespace ? '/' + v.namespace : ''}`])
+                                            });
+                                        }
+                                        generatePegaProxPDF({
+                                            title: `PBS Report — ${pbsReportSubTab}`,
+                                            subtitle: selectedPBS?.name,
+                                            clusterName: pbsReportSubTab === 'gap' && pbsReportGapCluster
+                                                ? (allClusters.find(c => c.id === pbsReportGapCluster)?.name || '')
+                                                : '',
+                                            filename: `pegaprox-pbs-${selectedPBS?.name}-${pbsReportSubTab}-${new Date().toISOString().slice(0,10)}.pdf`,
+                                            content: blocks,
+                                            orientation: pbsReportSubTab === 'inventory' ? 'landscape' : 'portrait',
+                                        });
+                                    }}
+                                    className="px-2.5 py-1 text-xs rounded border border-proxmox-border text-gray-400 hover:text-white hover:border-gray-500"
+                                    title={t('exportPdf') || 'Export as PDF'}>PDF</button>
+                            </div>
+
+                            {pbsReportLoading && (
+                                <div className="flex items-center justify-center py-12">
+                                    <Icons.RotateCw className="animate-spin w-6 h-6 text-gray-500" />
+                                </div>
+                            )}
+
+                            {/* ── Summary sub-view ── */}
+                            {!pbsReportLoading && pbsReportSubTab === 'summary' && pbsReportSummary && (() => {
+                                const r = pbsReportSummary;
+                                const t_total = r.totals?.jobs || 0;
+                                const succ = r.totals?.success || 0;
+                                const warn = r.totals?.warning || 0;
+                                const fail = r.totals?.failed || 0;
+                                const rate = r.totals?.success_rate || 0;
+                                const perDayMax = Math.max(1, ...((r.per_day || []).map(d => (d.success + d.warning + d.failed))));
+                                return (
+                                <>
+                                    {/* Stat cards */}
+                                    <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+                                        <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4 text-center">
+                                            <div className="text-3xl font-bold text-blue-400">{t_total}</div>
+                                            <div className="text-xs text-gray-500 mt-1">{t('totalJobs') || 'Total jobs'}</div>
+                                        </div>
+                                        <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4 text-center">
+                                            <div className="text-3xl font-bold text-green-400">{succ}</div>
+                                            <div className="text-xs text-gray-500 mt-1">{t('success') || 'Success'}</div>
+                                        </div>
+                                        <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4 text-center">
+                                            <div className="text-3xl font-bold text-yellow-400">{warn}</div>
+                                            <div className="text-xs text-gray-500 mt-1">{t('warning') || 'Warning'}</div>
+                                        </div>
+                                        <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4 text-center">
+                                            <div className="text-3xl font-bold text-red-400">{fail}</div>
+                                            <div className="text-xs text-gray-500 mt-1">{t('failed') || 'Failed'}</div>
+                                        </div>
+                                        <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4 text-center">
+                                            <div className={`text-3xl font-bold ${rate >= 95 ? 'text-green-400' : rate >= 80 ? 'text-yellow-400' : 'text-red-400'}`}>{rate}%</div>
+                                            <div className="text-xs text-gray-500 mt-1">{t('successRate') || 'Success rate'}</div>
+                                        </div>
+                                    </div>
+
+                                    {/* Per-day mini bar chart (inline SVG) */}
+                                    <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4">
+                                        <div className="text-sm font-medium text-gray-300 mb-3">{t('perDayActivity') || 'Per-day activity'}</div>
+                                        <div className="flex items-end gap-0.5 h-24">
+                                            {(r.per_day || []).map((d, i) => {
+                                                const totalDay = d.success + d.warning + d.failed;
+                                                return (
+                                                    <div key={i} className="flex-1 flex flex-col-reverse gap-0.5" title={`${d.date}: ${d.success} ok / ${d.warning} warn / ${d.failed} fail`}>
+                                                        {d.success > 0 && <div style={{height: `${(d.success/perDayMax)*100}%`, minHeight: 2}} className="bg-green-500/80" />}
+                                                        {d.warning > 0 && <div style={{height: `${(d.warning/perDayMax)*100}%`, minHeight: 2}} className="bg-yellow-500/80" />}
+                                                        {d.failed > 0 && <div style={{height: `${(d.failed/perDayMax)*100}%`, minHeight: 2}} className="bg-red-500/80" />}
+                                                        {totalDay === 0 && <div className="bg-gray-700/30" style={{height: '2px'}} />}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                        <div className="flex justify-between text-[10px] text-gray-600 mt-1">
+                                            <span>{r.window?.days} {t('daysAgo') || 'days ago'}</span>
+                                            <span>{t('now') || 'now'}</span>
+                                        </div>
+                                    </div>
+
+                                    {/* Compliance hints */}
+                                    {r.unverified_older_than_30d > 0 && (
+                                        <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-lg p-3 text-sm text-yellow-300 flex items-start gap-2">
+                                            <Icons.AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                                            <div>
+                                                <span className="font-medium">{r.unverified_older_than_30d}</span> {t('unverifiedOld') || 'snapshot(s) older than 30 days without successful verification.'}
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {/* Per-VM rollup table */}
+                                    <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
+                                        <div className="px-4 py-3 border-b border-proxmox-border flex items-center justify-between">
+                                            <div className="text-sm font-medium text-gray-300">{t('perVmRollup') || 'Per-VM last backup'}</div>
+                                            <div className="text-xs text-gray-500">{(r.per_vm || []).length} {t('entries') || 'entries'}</div>
+                                        </div>
+                                        <div className="max-h-96 overflow-auto">
+                                            <table className="w-full text-xs">
+                                                <thead className="bg-proxmox-dark text-gray-500 sticky top-0">
+                                                    <tr>
+                                                        <th className="text-left p-2 pl-4">{t('type') || 'Type'}</th>
+                                                        <th className="text-left p-2">{t('vmid') || 'VMID'}</th>
+                                                        <th className="text-left p-2">{t('name') || 'Name'}</th>
+                                                        <th className="text-left p-2">{t('lastBackup') || 'Last backup'}</th>
+                                                        <th className="text-left p-2">{t('status') || 'Status'}</th>
+                                                        <th className="text-left p-2">{t('size') || 'Size'}</th>
+                                                        <th className="text-left p-2">{t('duration') || 'Duration'}</th>
+                                                        <th className="text-left p-2">{t('location') || 'Location'}</th>
+                                                        <th className="text-left p-2">{t('verified') || 'Verified'}</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    {(r.per_vm || []).map((v, i) => (
+                                                        <tr key={i} className="border-t border-proxmox-border/30 hover:bg-proxmox-hover/30">
+                                                            <td className="p-2 pl-4 text-gray-400 font-mono">{v.type}</td>
+                                                            <td className="p-2 text-gray-300 font-mono">{v.vmid}</td>
+                                                            <td className="p-2 text-white">{v.vm_name || <span className="text-gray-600">—</span>}</td>
+                                                            <td className="p-2 text-gray-400">{v.last_backup_ts ? fmtDate(v.last_backup_ts * 1000) : '—'}</td>
+                                                            <td className="p-2">
+                                                                <span className={`px-1.5 py-0.5 rounded text-[10px] ${
+                                                                    v.status === 'success' ? 'bg-green-500/20 text-green-400' :
+                                                                    v.status === 'warning' ? 'bg-yellow-500/20 text-yellow-400' :
+                                                                    'bg-red-500/20 text-red-400'
+                                                                }`}>{v.status}</span>
+                                                            </td>
+                                                            <td className="p-2 text-gray-400">{formatBytes(v.size)}</td>
+                                                            <td className="p-2 text-gray-500">{v.duration_s ? `${Math.floor(v.duration_s/60)}m ${v.duration_s%60}s` : '—'}</td>
+                                                            <td className="p-2 text-gray-500">{v.datastore || '—'}{v.namespace ? `/${v.namespace}` : ''}</td>
+                                                            <td className="p-2">{v.verified ? <Icons.Check className="w-3.5 h-3.5 text-green-400" /> : <span className="text-gray-600">—</span>}</td>
+                                                        </tr>
+                                                    ))}
+                                                    {(r.per_vm || []).length === 0 && (
+                                                        <tr><td colSpan="9" className="p-8 text-center text-gray-500">{t('noBackupsInWindow') || 'No backups in selected window'}</td></tr>
+                                                    )}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                </>
+                                );
+                            })()}
+
+                            {/* ── Inventory sub-view ── */}
+                            {!pbsReportLoading && pbsReportSubTab === 'inventory' && pbsReportInventory && (() => {
+                                const inv = pbsReportInventory;
+                                const q = (pbsReportSearch || '').toLowerCase();
+                                const filtered = (inv.entries || []).filter(e => !q ||
+                                    (e.vm_name || '').toLowerCase().includes(q) ||
+                                    String(e.vmid || '').includes(q) ||
+                                    (e.datastore || '').toLowerCase().includes(q) ||
+                                    (e.namespace || '').toLowerCase().includes(q)
+                                );
+                                return (
+                                <>
+                                    <div className="flex items-center gap-3">
+                                        <input
+                                            value={pbsReportSearch}
+                                            onChange={e => setPbsReportSearch(e.target.value)}
+                                            placeholder={t('searchBackups') || 'Search by VM name, ID, datastore…'}
+                                            className="flex-1 max-w-md bg-proxmox-dark border border-proxmox-border rounded px-3 py-1.5 text-sm text-white"
+                                        />
+                                        <div className="text-xs text-gray-500">{filtered.length} / {inv.count || 0}</div>
+                                    </div>
+                                    <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
+                                        <div className="max-h-[600px] overflow-auto">
+                                            <table className="w-full text-xs">
+                                                <thead className="bg-proxmox-dark text-gray-500 sticky top-0">
+                                                    <tr>
+                                                        <th className="text-left p-2 pl-4">{t('type') || 'Type'}</th>
+                                                        <th className="text-left p-2">{t('vmid') || 'VMID'}</th>
+                                                        <th className="text-left p-2">{t('name') || 'Name'}</th>
+                                                        <th className="text-left p-2">{t('timestamp') || 'Timestamp'}</th>
+                                                        <th className="text-left p-2">{t('datastore') || 'Datastore'}</th>
+                                                        <th className="text-left p-2" title={t('namespace') || 'Namespace'}>{t('namespaceShort') || 'NS'}</th>
+                                                        <th className="text-left p-2">{t('size') || 'Size'}</th>
+                                                        <th className="text-left p-2">{t('verified') || 'Verified'}</th>
+                                                        <th className="text-left p-2">{t('protected') || 'Prot.'}</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    {filtered.map((e, i) => (
+                                                        <tr key={i} className="border-t border-proxmox-border/30 hover:bg-proxmox-hover/30">
+                                                            <td className="p-2 pl-4 text-gray-400 font-mono">{e.type}</td>
+                                                            <td className="p-2 text-gray-300 font-mono">{e.vmid}</td>
+                                                            <td className="p-2 text-white">{e.vm_name || <span className="text-gray-600">—</span>}</td>
+                                                            <td className="p-2 text-gray-400">{fmtDate(e.backup_time * 1000)}</td>
+                                                            <td className="p-2 text-gray-300">{e.datastore}</td>
+                                                            <td className="p-2 text-gray-500">{e.namespace || <span className="text-gray-700">root</span>}</td>
+                                                            <td className="p-2 text-gray-400">{formatBytes(e.size)}</td>
+                                                            <td className="p-2">
+                                                                {e.verified
+                                                                    ? <span className="text-green-400 text-[10px]">ok</span>
+                                                                    : e.verified_state
+                                                                        ? <span className="text-yellow-400 text-[10px]">{e.verified_state}</span>
+                                                                        : <span className="text-gray-600 text-[10px]">—</span>}
+                                                            </td>
+                                                            <td className="p-2">{e.protected ? <Icons.Lock className="w-3 h-3 text-blue-400" /> : <span className="text-gray-700">—</span>}</td>
+                                                        </tr>
+                                                    ))}
+                                                    {filtered.length === 0 && (
+                                                        <tr><td colSpan="9" className="p-8 text-center text-gray-500">{t('noMatchingBackups') || 'No matching backups'}</td></tr>
+                                                    )}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                </>
+                                );
+                            })()}
+
+                            {/* ── Gap Analysis sub-view ── */}
+                            {!pbsReportLoading && pbsReportSubTab === 'gap' && !pbsReportGapCluster && (
+                                <div className="text-center py-16">
+                                    <Icons.AlertCircle className="w-10 h-10 text-gray-700 mx-auto mb-3" />
+                                    <p className="text-gray-400">{t('pickClusterForGap') || 'Pick a cluster above to run gap analysis'}</p>
+                                    <p className="text-xs text-gray-600 mt-1">{t('pickClusterForGapDesc') || 'Shows which VMs in the chosen cluster are protected, stale, or completely unprotected on this PBS.'}</p>
+                                </div>
+                            )}
+                            {!pbsReportLoading && pbsReportSubTab === 'gap' && pbsReportGap && (() => {
+                                const g = pbsReportGap;
+                                // NS May 2026 — null-safe defaults; backend may omit empty arrays/counts
+                                const counts = g.counts || {};
+                                const winDays = g.window?.days ?? pbsReportDays;
+                                const unprotectedArr = Array.isArray(g.unprotected) ? g.unprotected : [];
+                                const staleArr = Array.isArray(g.stale) ? g.stale : [];
+                                const protectedArr = Array.isArray(g.protected) ? g.protected : [];
+                                return (
+                                <>
+                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                                        <div className="bg-proxmox-card border border-green-500/30 rounded-xl p-4">
+                                            <div className="text-2xl font-bold text-green-400">{counts.protected || 0}</div>
+                                            <div className="text-xs text-gray-500 mt-1">{t('protected') || 'Protected'} <span className="text-gray-600">(&lt; {winDays}d)</span></div>
+                                        </div>
+                                        <div className="bg-proxmox-card border border-yellow-500/30 rounded-xl p-4">
+                                            <div className="text-2xl font-bold text-yellow-400">{counts.stale || 0}</div>
+                                            <div className="text-xs text-gray-500 mt-1">{t('stale') || 'Stale'} <span className="text-gray-600">(&gt; {winDays}d)</span></div>
+                                        </div>
+                                        <div className="bg-proxmox-card border border-red-500/30 rounded-xl p-4">
+                                            <div className="text-2xl font-bold text-red-400">{counts.unprotected || 0}</div>
+                                            <div className="text-xs text-gray-500 mt-1">{t('unprotected') || 'No backups at all'}</div>
+                                        </div>
+                                    </div>
+
+                                    {unprotectedArr.length > 0 && (
+                                        <div className="bg-proxmox-card border border-red-500/30 rounded-xl overflow-hidden">
+                                            <div className="px-4 py-2 bg-red-500/10 text-red-300 text-sm font-medium">🔴 {t('unprotectedVms') || 'Unprotected VMs'} ({unprotectedArr.length})</div>
+                                            <table className="w-full text-xs">
+                                                <thead className="text-gray-500"><tr><th className="text-left p-2 pl-4">{t('type') || 'Type'}</th><th className="text-left p-2">{t('vmid') || 'VMID'}</th><th className="text-left p-2">{t('name') || 'Name'}</th><th className="text-left p-2">{t('node') || 'Node'}</th><th className="text-left p-2">{t('status') || 'Status'}</th></tr></thead>
+                                                <tbody>
+                                                    {unprotectedArr.map((v, i) => (
+                                                        <tr key={i} className="border-t border-proxmox-border/30"><td className="p-2 pl-4 text-gray-400 font-mono">{v.type}</td><td className="p-2 text-gray-300 font-mono">{v.vmid}</td><td className="p-2 text-white">{v.vm_name || '—'}</td><td className="p-2 text-gray-400">{v.node}</td><td className="p-2 text-gray-500">{v.status}</td></tr>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    )}
+
+                                    {staleArr.length > 0 && (
+                                        <div className="bg-proxmox-card border border-yellow-500/30 rounded-xl overflow-hidden">
+                                            <div className="px-4 py-2 bg-yellow-500/10 text-yellow-300 text-sm font-medium">🟡 {t('staleBackups') || 'Stale (last backup older than window)'} ({staleArr.length})</div>
+                                            <table className="w-full text-xs">
+                                                <thead className="text-gray-500"><tr><th className="text-left p-2 pl-4">{t('type') || 'Type'}</th><th className="text-left p-2">{t('vmid') || 'VMID'}</th><th className="text-left p-2">{t('name') || 'Name'}</th><th className="text-left p-2">{t('lastBackup') || 'Last backup'}</th><th className="text-left p-2">{t('location') || 'Location'}</th></tr></thead>
+                                                <tbody>
+                                                    {staleArr.map((v, i) => (
+                                                        <tr key={i} className="border-t border-proxmox-border/30"><td className="p-2 pl-4 text-gray-400 font-mono">{v.type}</td><td className="p-2 text-gray-300 font-mono">{v.vmid}</td><td className="p-2 text-white">{v.vm_name || '—'}</td><td className="p-2 text-gray-400">{fmtDate(v.last_backup_ts * 1000)}</td><td className="p-2 text-gray-500">{v.datastore}{v.namespace ? `/${v.namespace}` : ''}</td></tr>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    )}
+
+                                    {protectedArr.length > 0 && (
+                                        <div className="bg-proxmox-card border border-green-500/30 rounded-xl overflow-hidden">
+                                            <div className="px-4 py-2 bg-green-500/10 text-green-300 text-sm font-medium">🟢 {t('protected') || 'Protected'} ({protectedArr.length})</div>
+                                            <div className="max-h-72 overflow-auto">
+                                                <table className="w-full text-xs">
+                                                    <thead className="bg-proxmox-dark text-gray-500 sticky top-0"><tr><th className="text-left p-2 pl-4">{t('type') || 'Type'}</th><th className="text-left p-2">{t('vmid') || 'VMID'}</th><th className="text-left p-2">{t('name') || 'Name'}</th><th className="text-left p-2">{t('lastBackup') || 'Last backup'}</th><th className="text-left p-2">{t('location') || 'Location'}</th></tr></thead>
+                                                    <tbody>
+                                                        {protectedArr.map((v, i) => (
+                                                            <tr key={i} className="border-t border-proxmox-border/30"><td className="p-2 pl-4 text-gray-400 font-mono">{v.type}</td><td className="p-2 text-gray-300 font-mono">{v.vmid}</td><td className="p-2 text-white">{v.vm_name || '—'}</td><td className="p-2 text-gray-400">{fmtDate(v.last_backup_ts * 1000)}</td><td className="p-2 text-gray-500">{v.datastore}{v.namespace ? `/${v.namespace}` : ''}</td></tr>
+                                                        ))}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        </div>
+                                    )}
+                                </>
+                                );
+                            })()}
+
+                            {!pbsReportLoading && (
+                                (pbsReportSubTab === 'summary' && !pbsReportSummary) ||
+                                (pbsReportSubTab === 'inventory' && !pbsReportInventory)
+                            ) && (
+                                <div className="text-center py-8 text-sm text-gray-500">
+                                    {t('noReportData') || 'No report data. Try Refresh or a different window.'}
+                                </div>
+                            )}
+                        </div>
+                    )}
+                </div>
+            );
+            const renderPbsDialogs = () => (
+                <>
+                    {/* LW: Feb 2026 - add/edit PBS server modal */}
+                    {showAddPBS && (
+                        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+                            <div className="bg-proxmox-card border border-proxmox-border rounded-2xl shadow-2xl w-full max-w-lg animate-scale-in max-h-[90vh] overflow-y-auto">
+                                <div className="p-6">
+                                    <h2 className="text-xl font-bold text-white mb-4">{editingPBS ? (t('editPbsServer') || 'Edit PBS Server') : (t('addPbsServer') || 'Add Backup Server')}</h2>
+                                    <div className="space-y-4">
+                                        <div>
+                                            <label className="block text-sm text-gray-400 mb-1">{t('name') || 'Name'} *</label>
+                                            <input value={pbsForm.name} onChange={e => setPbsForm(p => ({...p, name: e.target.value}))} placeholder="My PBS Server" className="w-full bg-proxmox-dark border border-proxmox-border rounded-lg p-2.5 text-sm text-white" />
+                                        </div>
+                                        <div className="grid grid-cols-3 gap-3">
+                                            <div className="col-span-2">
+                                                <label className="block text-sm text-gray-400 mb-1">{t('host') || 'Host'} *</label>
+                                                <input value={pbsForm.host} onChange={e => setPbsForm(p => ({...p, host: e.target.value}))} placeholder="pbs.example.com" className="w-full bg-proxmox-dark border border-proxmox-border rounded-lg p-2.5 text-sm text-white" />
+                                            </div>
+                                            <div>
+                                                <label className="block text-sm text-gray-400 mb-1">{t('port') || 'Port'}</label>
+                                                <input type="number" value={pbsForm.port} onChange={e => setPbsForm(p => ({...p, port: parseInt(e.target.value) || 8007}))} className="w-full bg-proxmox-dark border border-proxmox-border rounded-lg p-2.5 text-sm text-white" />
+                                            </div>
+                                        </div>
+
+                                        <div className="border-t border-proxmox-border pt-4">
+                                            <p className="text-xs text-gray-500 mb-3">{t('pbsAuthMethodHint') || 'Provide either Username + Password OR API Token (recommended)'}</p>
+                                            <div>
+                                                <label className="block text-sm text-gray-400 mb-1">{t('username') || 'Username'}</label>
+                                                <input value={pbsForm.user} onChange={e => setPbsForm(p => ({...p, user: e.target.value}))} placeholder="root@pam" className="w-full bg-proxmox-dark border border-proxmox-border rounded-lg p-2.5 text-sm text-white" />
+                                            </div>
+                                            <div className="mt-3">
+                                                <label className="block text-sm text-gray-400 mb-1">{t('password') || 'Password'}</label>
+                                                <input type="password" value={pbsForm.password} onChange={e => setPbsForm(p => ({...p, password: e.target.value}))} placeholder={t('password') || 'Password'} className="w-full bg-proxmox-dark border border-proxmox-border rounded-lg p-2.5 text-sm text-white" />
+                                            </div>
+                                            <div className="mt-3">
+                                                <label className="block text-sm text-gray-400 mb-1">{t('apiTokenId') || 'API Token ID'}</label>
+                                                <input value={pbsForm.api_token_id} onChange={e => setPbsForm(p => ({...p, api_token_id: e.target.value}))} placeholder="user@pam!tokenname" className="w-full bg-proxmox-dark border border-proxmox-border rounded-lg p-2.5 text-sm text-white" />
+                                            </div>
+                                            <div className="mt-3">
+                                                <label className="block text-sm text-gray-400 mb-1">{t('apiTokenSecret') || 'API Token Secret'}</label>
+                                                <input type="password" value={pbsForm.api_token_secret} onChange={e => setPbsForm(p => ({...p, api_token_secret: e.target.value}))} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" className="w-full bg-proxmox-dark border border-proxmox-border rounded-lg p-2.5 text-sm text-white" />
+                                            </div>
+                                        </div>
+
+                                        <div className="border-t border-proxmox-border pt-4">
+                                            <div>
+                                                <label className="block text-sm text-gray-400 mb-1 flex items-center justify-between">
+                                                    <span>{t('fingerprintOptional') || 'Fingerprint (optional)'}</span>
+                                                    {/* NS May 2026 — auto-fetch via /api/pbs/probe-fingerprint */}
+                                                    <FingerprintFetcher
+                                                        host={pbsForm.host}
+                                                        port={pbsForm.port}
+                                                        authFetch={authFetch}
+                                                        apiUrl={API_URL}
+                                                        onFetched={fp => setPbsForm(p => ({...p, fingerprint: fp}))}
+                                                    />
+                                                </label>
+                                                <input value={pbsForm.fingerprint} onChange={e => setPbsForm(p => ({...p, fingerprint: e.target.value}))} placeholder="AA:BB:CC:..." className="w-full bg-proxmox-dark border border-proxmox-border rounded-lg p-2.5 text-sm text-white font-mono text-xs" />
+                                            </div>
+                                            <div className="flex items-center gap-3 mt-3">
+                                                <button onClick={() => setPbsForm(p => ({...p, ssl_verify: !p.ssl_verify}))} className={`w-10 h-5 rounded-full transition-all ${pbsForm.ssl_verify ? 'bg-green-500' : 'bg-gray-600'}`}>
+                                                    <div className={`w-4 h-4 bg-white rounded-full transition-transform ${pbsForm.ssl_verify ? 'translate-x-5' : 'translate-x-0.5'}`}></div>
+                                                </button>
+                                                <span className="text-sm text-gray-300">{t('sslVerification') || 'SSL Verification'}</span>
+                                            </div>
+                                        </div>
+
+                                        {/* Link to PVE Clusters */}
+                                        {clusters.length > 0 && (
+                                            <div className="border-t border-proxmox-border pt-4">
+                                                <label className="block text-sm text-gray-400 mb-2">{t('linkToPveClusters') || 'Link to PVE Clusters'}</label>
+                                                <div className="space-y-1.5">
+                                                    {clusters.map(cl => (
+                                                        <label key={cl.id} className="flex items-center gap-2 px-3 py-2 rounded-lg bg-proxmox-dark hover:bg-proxmox-hover cursor-pointer transition-colors">
+                                                            <input type="checkbox" checked={(pbsForm.linked_clusters || []).includes(cl.id)} onChange={e => {
+                                                                const linked = pbsForm.linked_clusters || [];
+                                                                setPbsForm(p => ({...p, linked_clusters: e.target.checked ? [...linked, cl.id] : linked.filter(id => id !== cl.id)}));
+                                                            }} className="rounded border-proxmox-border" />
+                                                            <Icons.Server className="w-4 h-4 text-proxmox-orange" />
+                                                            <span className="text-sm text-gray-300">{cl.display_name || cl.name}</span>
+                                                        </label>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        <div>
+                                            <label className="block text-sm text-gray-400 mb-1">{t('notes') || 'Notes'}</label>
+                                            <textarea value={pbsForm.notes} onChange={e => setPbsForm(p => ({...p, notes: e.target.value}))} rows={2} placeholder={t('optionalNotesPlaceholder') || 'Optional notes...'} className="w-full bg-proxmox-dark border border-proxmox-border rounded-lg p-2.5 text-sm text-white resize-none" />
+                                        </div>
+
+                                        {/* NS Apr 2026: SSH settings for running apt-upgrade on PBS host */}
+                                        <div className="pt-3 border-t border-proxmox-border">
+                                            <button type="button" onClick={() => setPbsForm(p => ({...p, _showSsh: !p._showSsh}))}
+                                                className="flex items-center gap-2 text-sm text-gray-400 hover:text-white transition-colors">
+                                                <Icons.ChevronRight className={`w-3 h-3 transform transition-transform ${pbsForm._showSsh ? 'rotate-90' : ''}`} />
+                                                {t('pbsSshOptionalTitle') || 'SSH (Optional — needed for Update Manager)'}
+                                            </button>
+                                            {pbsForm._showSsh && (
+                                                <div className="mt-3 space-y-3 p-3 bg-proxmox-dark/50 rounded-lg">
+                                                    <p className="text-xs text-gray-400">
+                                                        {t('pbsSshHint') || 'SSH is only used for the Update Manager (apt dist-upgrade). If left blank, Portal Proxmox UI falls back to the PBS web password. Use a dedicated key if your PBS has password-login disabled.'}
+                                                    </p>
+                                                    <div className="grid grid-cols-2 gap-2">
+                                                        <div>
+                                                            <label className="block text-xs text-gray-400 mb-1">{t('sshUser') || 'SSH User'}</label>
+                                                            <input type="text" value={pbsForm.ssh_user || ''} onChange={e => setPbsForm(p => ({...p, ssh_user: e.target.value}))}
+                                                                placeholder="root"
+                                                                className="w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg text-white text-sm" />
+                                                        </div>
+                                                        <div>
+                                                            <label className="block text-xs text-gray-400 mb-1">{t('sshPort') || 'SSH Port'}</label>
+                                                            <input type="number" value={pbsForm.ssh_port || 22} onChange={e => setPbsForm(p => ({...p, ssh_port: parseInt(e.target.value) || 22}))}
+                                                                className="w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg text-white text-sm" />
+                                                        </div>
+                                                    </div>
+                                                    <div>
+                                                        <label className="block text-xs text-gray-400 mb-1">{t('sshPrivateKey') || 'SSH Private Key'}</label>
+                                                        <textarea value={pbsForm.ssh_key || ''} onChange={e => setPbsForm(p => ({...p, ssh_key: e.target.value}))}
+                                                            className="w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg text-white placeholder-gray-500 font-mono text-xs"
+                                                            placeholder={editingPBS ? (t('keepExistingSshKeyPlaceholder') || 'Leave blank to keep existing key') : "-----BEGIN OPENSSH PRIVATE KEY-----"} rows={4} />
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        {/* Test Result */}
+                                        {pbsTestResult && (
+                                            <div className={`p-3 rounded-lg text-sm ${pbsTestResult.success ? 'bg-green-500/10 border border-green-500/30 text-green-400' : 'bg-red-500/10 border border-red-500/30 text-red-400'}`}>
+                                                {pbsTestResult.success ? (
+                                                    <span>{(t('pbsConnectionSuccessful') || 'Connection successful! PBS v{version} - {datastores} datastore(s)').replace('{version}', () => pbsTestResult.version?.version ?? '').replace('{datastores}', () => pbsTestResult.datastores ?? '')}</span>
+                                                ) : (
+                                                    <span>{t('connectionFailed') || 'Connection failed'}: {pbsTestResult.error}</span>
+                                                )}
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    <div className="flex justify-between mt-6">
+                                        <button onClick={async () => {
+                                            setPbsTestLoading(true); setPbsTestResult(null);
+                                            const result = await handleTestPBS(pbsForm, editingPBS?.id);
+                                            setPbsTestResult(result);
+                                            setPbsTestLoading(false);
+                                        }} disabled={pbsTestLoading || !pbsForm.host} className="px-4 py-2 rounded-lg bg-proxmox-dark border border-proxmox-border text-gray-300 hover:text-white text-sm flex items-center gap-2 disabled:opacity-50">
+                                            {pbsTestLoading ? <Icons.Loader className="w-4 h-4 animate-spin" /> : <Icons.Zap className="w-4 h-4" />}
+                                            {t('testConnection') || 'Test Connection'}
+                                        </button>
+                                        <div className="flex gap-2">
+                                            <button onClick={() => { setShowAddPBS(false); setEditingPBS(null); setPbsTestResult(null); setPbsForm({ name: '', host: '', port: 8007, user: 'root@pam', password: '', api_token_id: '', api_token_secret: '', fingerprint: '', ssl_verify: false, linked_clusters: [], notes: '', ssh_user: '', ssh_port: 22, ssh_key: '', _showSsh: false }); }} className="px-4 py-2 rounded-lg bg-proxmox-dark text-gray-400 hover:text-white transition-colors text-sm">{t('cancel') || 'Cancel'}</button>
+                                            <button onClick={async () => {
+                                                if (!pbsForm.name || !pbsForm.host) { addToast('Name and host are required', 'error'); return; }
+                                                if (!pbsForm.api_token_id && !pbsForm.password) { addToast(t('pbsPasswordOrTokenRequired') || 'Provide password or API token', 'error'); return; }
+                                                let result;
+                                                if (editingPBS) {
+                                                    result = await handleUpdatePBS(editingPBS.id, pbsForm);
+                                                } else {
+                                                    result = await handleAddPBS(pbsForm);
+                                                }
+                                                if (result?.success) {
+                                                    setShowAddPBS(false); setEditingPBS(null); setPbsTestResult(null);
+                                                    setPbsForm({ name: '', host: '', port: 8007, user: 'root@pam', password: '', api_token_id: '', api_token_secret: '', fingerprint: '', ssl_verify: false, linked_clusters: [], notes: '', ssh_user: '', ssh_port: 22, ssh_key: '', _showSsh: false });
+                                                } else if (result?.error) {
+                                                    addToast(result.error, 'error');
+                                                }
+                                            }} disabled={!pbsForm.name || !pbsForm.host} className="px-4 py-2 rounded-lg bg-blue-500 hover:bg-blue-600 text-white text-sm font-medium disabled:opacity-50">
+                                                {editingPBS ? (t('save') || 'Save') : (t('addPbsServer') || 'Add Backup Server')}
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* NS May 2026 — live backup progress pane */}
+                    {activeBackupProgress && selectedCluster && (
+                        <BackupProgressPane
+                            clusterId={selectedCluster.id}
+                            upid={activeBackupProgress.upid}
+                            node={activeBackupProgress.node}
+                            authFetch={authFetch}
+                            apiUrl={API_URL}
+                            onClose={() => setActiveBackupProgress(null)}
+                        />
+                    )}
+
+                    {/* LW May 2026 — encryption key modal */}
+                    {showEncryptionKeyModal && (
+                        <EncryptionKeyModal
+                            authFetch={authFetch}
+                            apiUrl={API_URL}
+                            onClose={() => setShowEncryptionKeyModal(false)}
+                        />
+                    )}
+
+                    {/* NS May 2026 — verify-schedule modal */}
+                    {showVerifyScheduleModal && (
+                        <VerifyScheduleModal
+                            authFetch={authFetch}
+                            apiUrl={API_URL}
+                            onClose={() => setShowVerifyScheduleModal(false)}
+                        />
+                    )}
+
+                    {/* NS May 2026 — restore wizard. clusterId comes from
+                        showRestoreWizard.clusterId (preferred), then selectedCluster,
+                        then the first linked cluster of the active PBS. */}
+                    {showRestoreWizard && (() => {
+                        const cid = showRestoreWizard.clusterId
+                                    || selectedCluster?.id
+                                    || (selectedPBS?.linked_clusters || [])[0];
+                        if (!cid) return null;
+                        const cluster = allClusters.find(c => c.id === cid);
+                        return (
+                            <BackupRestoreWizard
+                                clusterId={cid}
+                                snapshot={showRestoreWizard.snapshot}
+                                datastoreName={showRestoreWizard.datastoreName}
+                                nodes={cluster?.id === selectedCluster?.id ? Object.keys(clusterMetrics || {}) : (showRestoreWizard.nodes || [])}
+                                storages={cluster?.id === selectedCluster?.id
+                                    ? (clusterDatastores?.shared || []).map(s => s.storage).concat(
+                                        Object.values(clusterDatastores?.local || {}).flatMap(arr => (arr || []).map(s => s.storage)))
+                                    : []}
+                                authFetch={authFetch}
+                                apiUrl={API_URL}
+                                onClose={() => setShowRestoreWizard(null)}
+                                onStarted={(j) => {
+                                    addToast?.(`Restore started: ${j.mode}`, 'success');
+                                    if (j.upid && j.upid !== 'OK') {
+                                        const node = j.upid.split(':')[1];
+                                        setActiveBackupProgress({ upid: j.upid, node });
+                                    }
+                                }}
+                            />
+                        );
+                    })()}
+                </>
+            );
+
             // NS 2026-06-05 — Cloud skin (Preview): the whole console layout is its own
             // self-contained shell (cloud.js). Mount it instead of the Modern/Corporate
             // chrome.
@@ -21362,6 +23016,16 @@
                         assignGroup: isAdmin ? (c) => setShowAssignGroup(c) : undefined,
                         groups: isAdmin ? () => setShowGroupManager(true) : undefined,
                         del: (c) => handleDeleteCluster(c.id),
+                    },
+                    // the Backup Servers page: the list the dashboard polls, and the PBS view of Modern
+                    pbs: {
+                        servers: pbsServers,
+                        selected: selectedPBS,
+                        renderView: renderPbsView,
+                        open: (p) => { setSelectedPBS(p); setPbsActiveTab('dashboard'); setPbsSelectedStore(null); },
+                        close: () => setSelectedPBS(null),
+                        refresh: fetchPBSServers,
+                        add: isAdmin && !haReadOnly ? () => { setEditingPBS(null); setShowAddPBS(true); } : undefined,
                     },
                     refresh: () => {
                         if (!selectedCluster) return;
@@ -21468,6 +23132,7 @@
                         <PegaProxSettingsModal isOpen={showSettings} onClose={() => setShowSettings(false)} addToast={addToast} onGroupsChanged={fetchClusterGroups} />
                         {showApiReference && <ApiReferenceModal onClose={() => setShowApiReference(false)} />}
                         {renderClusterDialogs()}
+                        {renderPbsDialogs()}
                         {maintDialog && (
                             <MaintenanceDialog clusterId={maintDialog.clusterId} node={maintDialog.node} options={maintDialog.options}
                                 onOptions={(o) => setMaintDialog(prev => prev ? { ...prev, options: o } : prev)}
@@ -25411,1416 +27076,7 @@
                                     </div>
                                     </SiteAuthProvider>
                                 ) : selectedPBS ? (
-                                    /* LW: Feb 2026 - PBS view */
-                                    <div className="space-y-6">
-                                        {/* LW: Feb 2026 - PBS header */}
-                                        <div className={`flex items-center justify-between `} style={{}}>
-                                            <div className="flex items-center gap-4">
-                                                <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-blue-500/20 to-cyan-500/10 border border-blue-500/30 flex items-center justify-center">
-                                                        <Icons.Shield className="w-6 h-6 text-blue-400" />
-                                                    </div>
-                                                <div>
-                                                    <h1 className="text-2xl font-bold" style={{color: '#e9ecef'}}>{selectedPBS.name}</h1>
-                                                    <div className={`flex items-center gap-3 text-sm`} style={{color: '#adbbc4'}}>
-                                                        <span>{selectedPBS.host}:{selectedPBS.port}</span>
-                                                        <span className="flex items-center gap-1" style={{color: selectedPBS.connected ? '#60b515' : '#f54f47'}}>
-                                                            <span className="w-2 h-2 rounded-full" style={{background: selectedPBS.connected ? '#60b515' : '#f54f47'}}></span>
-                                                            {selectedPBS.connected ? (t('pbsConnected') || 'Connected') : (t('disconnected') || 'Disconnected')}
-                                                        </span>
-                                                        {pbsStatus?.version && <span>v{pbsStatus.version.version}</span>}
-                                                        {/* NS May 2026 — PBS health pill */}
-                                                        {selectedPBS.connected && (
-                                                            <PbsHealthBadge pbsId={selectedPBS.id} authFetch={authFetch} apiUrl={API_URL} />
-                                                        )}
-                                                    </div>
-                                                </div>
-                                            </div>
-                                            <div className="flex items-center gap-2">
-                                                {/* editing the server and its keys is the active's (#625) */}
-                                                {isAdmin && !haReadOnly && (
-                                                    <>
-                                                        <button onClick={() => { setEditingPBS(selectedPBS); setPbsForm({ name: selectedPBS.name, host: selectedPBS.host, port: selectedPBS.port, user: selectedPBS.user, password: '********', api_token_id: selectedPBS.api_token_id || '', api_token_secret: selectedPBS.using_api_token ? '********' : '', fingerprint: selectedPBS.fingerprint || '', ssl_verify: selectedPBS.ssl_verify || false, linked_clusters: selectedPBS.linked_clusters || [], notes: selectedPBS.notes || '', ssh_user: selectedPBS.ssh_user || '', ssh_port: selectedPBS.ssh_port || 22, ssh_key: selectedPBS.has_ssh_key ? '********' : '', _showSsh: !!selectedPBS.ssh_user }); setShowAddPBS(true); }} className="px-3 py-2 rounded-lg bg-proxmox-card border border-proxmox-border text-gray-400 hover:text-white hover:border-blue-500/30 transition-all text-sm flex items-center gap-2">
-                                                            <Icons.Edit className="w-4 h-4" /> {t('edit') || 'Edit'}
-                                                        </button>
-                                                        <button onClick={() => handleDeletePBS(selectedPBS.id)} className="px-3 py-2 rounded-lg bg-proxmox-card border border-proxmox-border text-gray-400 hover:text-red-400 hover:border-red-500/30 transition-all text-sm flex items-center gap-2">
-                                                            <Icons.Trash className="w-4 h-4" /> {t('delete') || 'Delete'}
-                                                        </button>
-                                                    </>
-                                                )}
-                                                {/* LW May 2026 — Encryption Key generator */}
-                                                {isAdmin && !haReadOnly && (
-                                                    <button onClick={() => setShowEncryptionKeyModal(true)}
-                                                        className="px-3 py-2 rounded-lg bg-proxmox-card border border-proxmox-border text-gray-400 hover:text-yellow-400 hover:border-yellow-500/30 transition-all text-sm flex items-center gap-2"
-                                                        title={t('encryptionKey') || 'Encryption Key'}>
-                                                        <Icons.Lock className="w-4 h-4" /> {t('encryptionKey') || 'Encryption Key'}
-                                                    </button>
-                                                )}
-                                                {/* NS May 2026 — Auto-Verify schedule settings */}
-                                                {isAdmin && !haReadOnly && (
-                                                    <button onClick={() => setShowVerifyScheduleModal(true)}
-                                                        className="px-3 py-2 rounded-lg bg-proxmox-card border border-proxmox-border text-gray-400 hover:text-cyan-400 hover:border-cyan-500/30 transition-all text-sm flex items-center gap-2"
-                                                        title={t('autoVerify') || 'Auto Verify'}>
-                                                        <Icons.Clock className="w-4 h-4" /> {t('autoVerify') || 'Auto Verify'}
-                                                    </button>
-                                                )}
-                                                <button onClick={() => { fetchPBSStatus(selectedPBS.id); fetchPBSDatastores(selectedPBS.id); fetchPBSTasks(selectedPBS.id); fetchPBSJobs(selectedPBS.id); }} className="px-3 py-2 rounded-lg bg-proxmox-card border border-proxmox-border text-gray-400 hover:text-white hover:border-proxmox-orange/30 transition-all text-sm flex items-center gap-2">
-                                                    <Icons.RefreshCw className={`w-4 h-4 ${pbsLoading ? 'animate-spin' : ''}`} /> {t('refresh') || 'Refresh'}
-                                                </button>
-                                            </div>
-                                        </div>
-
-                                        {/* LW: Feb 2026 - PBS tabs */}
-                                        <div className={'flex items-center gap-1 p-1 bg-proxmox-card border border-proxmox-border rounded-xl w-fit'
-                                        }>
-                                            {[
-                                                { id: 'dashboard', label: t('pbsDashboardTab') || 'Dashboard', icon: Icons.Activity },
-                                                { id: 'datastores', label: t('datastores') || 'Datastores', icon: Icons.Database },
-                                                { id: 'tasks', label: t('tasks') || 'Tasks', icon: Icons.ClipboardList },
-                                                { id: 'jobs', label: t('pbsJobsTab') || 'Jobs', icon: Icons.Clock },
-                                                { id: 'reports', label: t('reports') || 'Reports', icon: Icons.FileText },  // MK Apr 2026: #273
-                                            ].map(tab => (
-                                                <button key={tab.id} onClick={() => setPbsActiveTab(tab.id)}
-                                                    className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
-                                                            pbsActiveTab === tab.id ? 'bg-blue-500 text-white' : 'text-gray-400 hover:text-white hover:bg-proxmox-hover'
-                                                          }`
-                                                    }>
-                                                    <tab.icon /> {tab.label}
-                                                </button>
-                                            ))}
-                                        </div>
-
-                                        {/* Dashboard Tab */}
-                                        {pbsActiveTab === 'dashboard' && pbsStatus && (
-                                            <div className="space-y-6">
-                                                {pbsStatus.errors && pbsStatus.errors.length > 0 && (
-                                                    <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-lg p-3 text-sm text-yellow-300">
-                                                        <span className="font-medium">{t('pbsLoadAllDataError') || 'Could not load all data:'}</span> {pbsStatus.errors.join('; ')}
-                                                        <div className="text-xs text-yellow-400/70 mt-1">{t('pbsApiTokenPrivilegesHint') || 'Check that the API token has Sys.Audit and Datastore.Audit privileges on the PBS server.'}</div>
-                                                    </div>
-                                                )}
-                                                {/* Resource Gauges */}
-                                                <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                                                    {(() => {
-                                                        const srv = pbsStatus.server || {};
-                                                        const cpuPct = ((srv.cpu || 0) * 100).toFixed(1);
-                                                        const memUsed = srv.memory?.used || 0;
-                                                        const memTotal = srv.memory?.total || 1;
-                                                        const memPct = ((memUsed / memTotal) * 100).toFixed(1);
-                                                        const rootUsed = srv.root?.used || 0;
-                                                        const rootTotal = srv.root?.total || 1;
-                                                        const rootPct = ((rootUsed / rootTotal) * 100).toFixed(1);
-                                                        const uptime = srv.uptime || 0;
-                                                        const days = Math.floor(uptime / 86400);
-                                                        const hours = Math.floor((uptime % 86400) / 3600);
-                                                        const mins = Math.floor((uptime % 3600) / 60);
-                                                        // LW: corporate Clarity gauge cards
-                                                        const cardCls = 'bg-proxmox-card border border-proxmox-border rounded-xl p-4';
-                                                        const cardStyle = {};
-                                                        const barH = 'h-2';
-                                                        const barRound = 'rounded-full';
-                                                        return (
-                                                            <>
-                                                                <div className={cardCls} style={cardStyle}>
-                                                                    <div className="flex items-center justify-between mb-3">
-                                                                        <span className="text-sm" style={{color: '#adbbc4'}}>{t('cpu') || 'CPU'}</span>
-                                                                        <span className="text-lg font-bold" style={{color: '#e9ecef'}}>{cpuPct}%</span>
-                                                                    </div>
-                                                                    <div className={`w-full ${barH} bg-proxmox-dark ${barRound} overflow-hidden`} style={{}}>
-                                                                        <div className={`h-full ${barRound} transition-all ${(parseFloat(cpuPct) > 80 ? 'bg-red-500' : parseFloat(cpuPct) > 50 ? 'bg-yellow-500' : 'bg-blue-500')}`} style={{width: `${cpuPct}%`}}></div>
-                                                                    </div>
-                                                                    <div className="text-xs mt-2" style={{color: 'var(--corp-text-muted)'}}>{srv.cpuinfo?.cpus || '?'} CPUs - {srv.cpuinfo?.model || ''}</div>
-                                                                </div>
-                                                                <div className={cardCls} style={cardStyle}>
-                                                                    <div className="flex items-center justify-between mb-3">
-                                                                        <span className="text-sm" style={{color: '#adbbc4'}}>{t('memory') || 'Memory'}</span>
-                                                                        <span className="text-lg font-bold" style={{color: '#e9ecef'}}>{memPct}%</span>
-                                                                    </div>
-                                                                    <div className={`w-full ${barH} bg-proxmox-dark ${barRound} overflow-hidden`} style={{}}>
-                                                                        <div className={`h-full ${barRound} transition-all ${parseFloat(memPct) > 80 ? 'bg-red-500' : parseFloat(memPct) > 50 ? 'bg-yellow-500' : 'bg-green-500'}`} style={{width: `${memPct}%`}}></div>
-                                                                    </div>
-                                                                    <div className="text-xs mt-2" style={{color: 'var(--corp-text-muted)'}}>{formatBytes(memUsed)} / {formatBytes(memTotal)}</div>
-                                                                </div>
-                                                                <div className={cardCls} style={cardStyle}>
-                                                                    <div className="flex items-center justify-between mb-3">
-                                                                        <span className="text-sm" style={{color: '#adbbc4'}}>{t('pbsRootDisk') || 'Root Disk'}</span>
-                                                                        <span className="text-lg font-bold" style={{color: '#e9ecef'}}>{rootPct}%</span>
-                                                                    </div>
-                                                                    <div className={`w-full ${barH} bg-proxmox-dark ${barRound} overflow-hidden`} style={{}}>
-                                                                        <div className={`h-full ${barRound} transition-all ${parseFloat(rootPct) > 85 ? 'bg-red-500' : parseFloat(rootPct) > 60 ? 'bg-yellow-500' : 'bg-cyan-500'}`} style={{width: `${rootPct}%`}}></div>
-                                                                    </div>
-                                                                    <div className="text-xs mt-2" style={{color: 'var(--corp-text-muted)'}}>{formatBytes(rootUsed)} / {formatBytes(rootTotal)}</div>
-                                                                </div>
-                                                                <div className={cardCls} style={cardStyle}>
-                                                                    <div className="flex items-center justify-between mb-3">
-                                                                        <span className="text-sm" style={{color: '#adbbc4'}}>{t('uptime') || 'Uptime'}</span>
-                                                                        <Icons.Clock className="w-4 h-4" style={{color: 'var(--corp-text-muted)'}} />
-                                                                    </div>
-                                                                    <div className="text-lg font-bold" style={{color: '#e9ecef'}}>{days}d {hours}h {mins}m</div>
-                                                                    <div className="text-xs mt-2" style={{color: 'var(--corp-text-muted)'}}>{t('pbsLoadLabel') || 'Load'}: {(srv.loadavg || [0,0,0]).map(v => v.toFixed(2)).join(', ')}</div>
-                                                                </div>
-                                                            </>
-                                                        );
-                                                    })()}
-                                                </div>
-
-                                                {/* LW: Feb 2026 - datastore cards */}
-                                                <div>
-                                                    <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">{t('datastores') || 'Datastores'} ({pbsDatastores.length})</h2>
-                                                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                                                        {pbsDatastores.map(ds => {
-                                                            const used = ds.used || 0;
-                                                            const total = ds.total || ds.avail ? (ds.used || 0) + (ds.avail || 0) : 1;
-                                                            const pct = total > 0 ? ((used / total) * 100).toFixed(1) : 0;
-                                                            const detail = ds.detail || {};
-                                                            const gc = pbsGcView(ds);
-                                                            return (
-                                                                <div key={ds.name || ds.store}
-                                                                    className="bg-proxmox-card border border-proxmox-border rounded-xl p-4 hover:border-blue-500/30 transition-all cursor-pointer"
-                                                                    style={{}}
-                                                                    onClick={() => { setPbsActiveTab('datastores'); setPbsSelectedStore(ds.name || ds.store); }}
-                                                                >
-                                                                    <>
-                                                                            <div className="flex items-center justify-between mb-3">
-                                                                                <div className="flex items-center gap-2">
-                                                                                    <Icons.Database className="w-5 h-5 text-blue-400" />
-                                                                                    <span className="font-semibold text-white">{ds.name || ds.store}</span>
-                                                                                </div>
-                                                                                <span className={`text-sm font-bold ${parseFloat(pct) > 85 ? 'text-red-400' : parseFloat(pct) > 60 ? 'text-yellow-400' : 'text-green-400'}`}>{pct}%</span>
-                                                                            </div>
-                                                                            <div className="w-full h-2 bg-proxmox-dark rounded-full overflow-hidden mb-3">
-                                                                                <div className={`h-full rounded-full ${parseFloat(pct) > 85 ? 'bg-red-500' : parseFloat(pct) > 60 ? 'bg-yellow-500' : 'bg-blue-500'}`} style={{width: `${pct}%`}}></div>
-                                                                            </div>
-                                                                            <div className="grid grid-cols-2 gap-2 text-xs">
-                                                                                <div><span className="text-gray-500">{t('used') || 'Used'}:</span> <span className="text-gray-300">{formatBytes(used)}</span></div>
-                                                                                <div><span className="text-gray-500">{t('total') || 'Total'}:</span> <span className="text-gray-300">{formatBytes(total)}</span></div>
-                                                                                {gc.dedup !== null && (
-                                                                                    <>
-                                                                                        <div><span className="text-gray-500">{t('pbsDedupShort') || 'Dedup'}:</span> <span className="text-cyan-400">{gc.dedup.toFixed(2)}x</span></div>
-                                                                                        <div><span className="text-gray-500">{t('pbsChunksShort') || 'Chunks'}:</span> <span className="text-gray-300">{(gc.status['disk-chunks'] || 0).toLocaleString()}</span></div>
-                                                                                    </>
-                                                                                )}
-                                                                                {detail['total-snapshots'] !== undefined && (
-                                                                                    <div className="col-span-2"><span className="text-gray-500">{t('snapshots') || 'Snapshots'}:</span> <span className="text-gray-300">{detail['total-snapshots']}</span></div>
-                                                                                )}
-                                                                            </div>
-                                                                            {isAdmin && (
-                                                                                <div className="flex gap-2 mt-3 pt-3 border-t border-proxmox-border/50">
-                                                                                    <button onClick={e => { e.stopPropagation(); setPbsActionLoading(p => ({...p, [`gc-${ds.name||ds.store}`]: true})); pbsAction('gc', ds.name || ds.store).finally(() => setPbsActionLoading(p => ({...p, [`gc-${ds.name||ds.store}`]: false}))); }} className="flex-1 px-2 py-1 rounded bg-proxmox-dark text-xs text-gray-400 hover:text-white hover:bg-blue-500/20 transition-all" disabled={pbsActionLoading[`gc-${ds.name||ds.store}`]}>
-                                                                                        {pbsActionLoading[`gc-${ds.name||ds.store}`] ? (t('starting') || 'Starting...') : 'GC'}
-                                                                                    </button>
-                                                                                    <button onClick={e => { e.stopPropagation(); pbsAction('verify', ds.name || ds.store); }} className="flex-1 px-2 py-1 rounded bg-proxmox-dark text-xs text-gray-400 hover:text-white hover:bg-green-500/20 transition-all">{t('pbsVerify') || 'Verify'}</button>
-                                                                                </div>
-                                                                            )}
-                                                                        </>
-                                                                </div>
-                                                            );
-                                                        })}
-                                                    </div>
-                                                </div>
-
-                                                {/* LW: disk info */}
-                                                {pbsDisks.length > 0 && (
-                                                    <div>
-                                                        <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">{t('disks') || 'Disks'} ({pbsDisks.length})</h2>
-                                                        <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
-                                                            <table className="w-full text-sm">
-                                                                <thead><tr className="border-b border-proxmox-border text-gray-500 text-xs">
-                                                                    <th className="text-left p-3">{t('device') || 'Device'}</th><th className="text-left p-3">{t('type') || 'Type'}</th><th className="text-left p-3">{t('size') || 'Size'}</th><th className="text-left p-3">{t('model') || 'Model'}</th><th className="text-left p-3">{t('status') || 'Status'}</th>
-                                                                </tr></thead>
-                                                                <tbody>
-                                                                    {pbsDisks.map((disk, i) => (
-                                                                        <tr key={i} className="border-b border-proxmox-border/50">
-                                                                            <td className="p-3 text-white font-medium font-mono text-xs">{disk.devpath || '-'}</td>
-                                                                            <td className="p-3 text-gray-400">{disk.disk_type || disk['disk-type'] || '-'}</td>
-                                                                            <td className="p-3 text-gray-300">{disk.size ? formatBytes(disk.size) : '-'}</td>
-                                                                            <td className="p-3 text-gray-400 truncate max-w-[200px]">{disk.model || disk.vendor || '-'}</td>
-                                                                            <td className="p-3">
-                                                                                {(() => {
-                                                                                    // #690 — PBS /disks/list carries SMART health in `status` (PASSED/FAILED/UNKNOWN),
-                                                                                    // not `health`; HDDs have no `wearout`, so the old read showed a bare N/A. Prefer
-                                                                                    // status, fall back to health, then wearout for SSDs.
-                                                                                    // #751 — some PBS builds emit it lowercase ("passed"), so match case-insensitively
-                                                                                    // or a healthy disk turns red.
-                                                                                    const smart = disk.status || disk.health || (disk.wearout != null ? `${disk.wearout}%` : '');
-                                                                                    const su = String(smart).toUpperCase();
-                                                                                    const ok = su === 'PASSED' || su === 'OK';
-                                                                                    const unk = !smart || su === 'UNKNOWN';
-                                                                                    return (
-                                                                                        <span className={`px-2 py-0.5 rounded text-xs ${ok ? 'bg-green-500/20 text-green-400' : unk ? 'bg-gray-500/20 text-gray-400' : 'bg-red-500/20 text-red-400'}`}>
-                                                                                            {smart || 'N/A'}
-                                                                                        </span>
-                                                                                    );
-                                                                                })()}
-                                                                            </td>
-                                                                        </tr>
-                                                                    ))}
-                                                                </tbody>
-                                                            </table>
-                                                        </div>
-                                                    </div>
-                                                )}
-
-                                                {/* recent tasks */}
-                                                {pbsTasks.length > 0 && (
-                                                    <div>
-                                                        <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">{t('recentTasks') || 'Recent Tasks'}</h2>
-                                                        <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
-                                                            <table className="w-full text-sm">
-                                                                <thead><tr className="border-b border-proxmox-border text-gray-500 text-xs">
-                                                                    <th className="text-left p-3">{t('type') || 'Type'}</th><th className="text-left p-3">{t('status') || 'Status'}</th><th className="text-left p-3">{t('started') || 'Started'}</th><th className="text-left p-3">{t('duration') || 'Duration'}</th><th className="text-left p-3">{t('pbsWorker') || 'Worker'}</th>
-                                                                </tr></thead>
-                                                                <tbody>
-                                                                    {pbsTasks.slice(0, 10).map((task, i) => (
-                                                                        <tr key={i} className="border-b border-proxmox-border/50 hover:bg-proxmox-hover/30 cursor-pointer" onClick={() => viewPBSTaskLog(task.upid)}>
-                                                                            <td className="p-3 text-white font-medium">{task.worker_type || '-'}</td>
-                                                                            <td className="p-3">
-                                                                                <span className={`px-2 py-0.5 rounded text-xs font-medium ${
-                                                                                    task.status === 'OK' || task.status === 'ok' ? 'bg-green-500/20 text-green-400' :
-                                                                                    task.status && task.status.startsWith && task.status.startsWith('WARNINGS') ? 'bg-yellow-500/20 text-yellow-400' :
-                                                                                    !task.endtime ? 'bg-blue-500/20 text-blue-400' :
-                                                                                    'bg-red-500/20 text-red-400'
-                                                                                }`}>
-                                                                                    {!task.endtime ? 'running' : (task.status || '?')}
-                                                                                </span>
-                                                                            </td>
-                                                                            <td className="p-3 text-gray-400">{task.starttime ? fmtDate(task.starttime * 1000) : '-'}</td>
-                                                                            <td className="p-3 text-gray-400">{task.starttime ? pbsFormatDuration(task.starttime, task.endtime) : '-'}</td>
-                                                                            <td className="p-3 text-gray-500 truncate max-w-[200px]">{task.worker_id || '-'}</td>
-                                                                        </tr>
-                                                                    ))}
-                                                                </tbody>
-                                                            </table>
-                                                        </div>
-                                                    </div>
-                                                )}
-
-                                                {/* Linked Clusters */}
-                                                {selectedPBS.linked_clusters && selectedPBS.linked_clusters.length > 0 && (
-                                                    <div>
-                                                        <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">{t('pbsLinkedPveClusters') || 'Linked PVE Clusters'}</h2>
-                                                        <div className="flex gap-2 flex-wrap">
-                                                            {selectedPBS.linked_clusters.map(cid => {
-                                                                const cl = allClusters.find(c => c.id === cid);
-                                                                return cl ? (
-                                                                    <button key={cid} onClick={() => { setSelectedCluster(cl); setSelectedPBS(null); }} className="px-3 py-2 rounded-lg bg-proxmox-card border border-proxmox-border text-sm text-gray-300 hover:text-white hover:border-proxmox-orange/30 transition-all flex items-center gap-2">
-                                                                        <Icons.Server className="w-4 h-4 text-proxmox-orange" />{cl.display_name || cl.name}
-                                                                    </button>
-                                                                ) : null;
-                                                            })}
-                                                        </div>
-                                                    </div>
-                                                )}
-
-                                                {/* Traffic Control / Bandwidth Limits */}
-                                                {pbsTrafficControl && pbsTrafficControl.length > 0 && (
-                                                    <div>
-                                                        <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">{t('pbsTrafficControl') || 'Traffic Control'}</h2>
-                                                        <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
-                                                            <table className="w-full text-sm">
-                                                                <thead><tr className="border-b border-proxmox-border text-gray-500 text-xs">
-                                                                    <th className="text-left p-3">{t('name') || 'Name'}</th><th className="text-left p-3">{t('pbsRateIn') || 'Rate In'}</th><th className="text-left p-3">{t('pbsRateOut') || 'Rate Out'}</th><th className="text-left p-3">{t('pbsBurstIn') || 'Burst In'}</th><th className="text-left p-3">{t('pbsBurstOut') || 'Burst Out'}</th><th className="text-left p-3">{t('network') || 'Network'}</th><th className="text-left p-3">{t('pbsTimeframe') || 'Timeframe'}</th>
-                                                                </tr></thead>
-                                                                <tbody>
-                                                                    {pbsTrafficControl.map((tc, i) => (
-                                                                        <tr key={i} className="border-b border-proxmox-border/50 hover:bg-proxmox-hover/30">
-                                                                            <td className="p-3 text-white font-medium">{tc.name || '-'}</td>
-                                                                            <td className="p-3 text-cyan-400">{tc['rate-in'] ? formatBytes(tc['rate-in']) + '/s' : (t('pbsUnlimited') || 'unlimited')}</td>
-                                                                            <td className="p-3 text-cyan-400">{tc['rate-out'] ? formatBytes(tc['rate-out']) + '/s' : (t('pbsUnlimited') || 'unlimited')}</td>
-                                                                            <td className="p-3 text-gray-400">{tc['burst-in'] ? formatBytes(tc['burst-in']) : '-'}</td>
-                                                                            <td className="p-3 text-gray-400">{tc['burst-out'] ? formatBytes(tc['burst-out']) : '-'}</td>
-                                                                            <td className="p-3 text-gray-400">{(tc.network || []).join(', ') || (t('pbsNetworkAll') || 'all')}</td>
-                                                                            <td className="p-3 text-gray-500">{tc.timeframe || (t('pbsTimeframeAlways') || 'always')}</td>
-                                                                        </tr>
-                                                                    ))}
-                                                                </tbody>
-                                                            </table>
-                                                        </div>
-                                                    </div>
-                                                )}
-
-                                                {/* Notification Targets */}
-                                                {pbsNotifications && pbsNotifications._pbsId === selectedPBS.id && (
-                                                    <div>
-                                                        <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">{t('notifications') || 'Notifications'}</h2>
-                                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                                            <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4">
-                                                                    <h3 className="text-sm font-medium text-gray-300 mb-3 flex items-center gap-2">
-                                                                        <Icons.Bell className="w-4 h-4 text-blue-400" />{t('pbsNotificationTargets') || 'Targets'} ({pbsNotifications.targets?.length || 0})
-                                                                    </h3>
-                                                                    {/* LW Sep 2026 (#803) - the card used to vanish entirely when the list was
-                                                                        empty, so "none configured" and "we could not read it" both looked like
-                                                                        the feature was missing. */}
-                                                                    {pbsNotifications.errors?.targets ? (
-                                                                        <p className="text-xs text-red-400">{t('pbsNotificationsReadFailed') || 'Could not read the notification configuration from PBS.'}</p>
-                                                                    ) : !pbsNotifications.targets?.length ? (
-                                                                        <p className="text-xs text-gray-500">{t('pbsNoNotificationTargets') || 'No notification targets configured on this PBS.'}</p>
-                                                                    ) : (
-                                                                    <div className="space-y-2">
-                                                                        {pbsNotifications.targets.map((target, i) => (
-                                                                            <div key={i} className="flex items-center justify-between p-2 rounded bg-proxmox-dark/50">
-                                                                                <div className="flex items-center gap-2">
-                                                                                    <span className={`px-2 py-0.5 rounded text-xs font-medium ${
-                                                                                        target.type === 'sendmail' ? 'bg-green-500/20 text-green-400' :
-                                                                                        target.type === 'smtp' ? 'bg-blue-500/20 text-blue-400' :
-                                                                                        target.type === 'gotify' ? 'bg-purple-500/20 text-purple-400' :
-                                                                                        target.type === 'webhook' ? 'bg-orange-500/20 text-orange-400' :
-                                                                                        'bg-gray-500/20 text-gray-400'
-                                                                                    }`}>{target.type || 'unknown'}</span>
-                                                                                    <span className="text-white text-sm">{target.name || target.endpoint || '-'}</span>
-                                                                                </div>
-                                                                                {target.disable && <span className="text-xs text-red-400">{t('disabled') || 'disabled'}</span>}
-                                                                            </div>
-                                                                        ))}
-                                                                    </div>
-                                                                    )}
-                                                            </div>
-                                                            <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4">
-                                                                    <h3 className="text-sm font-medium text-gray-300 mb-3 flex items-center gap-2">
-                                                                        <Icons.Filter className="w-4 h-4 text-yellow-400" />{t('pbsNotificationMatchers') || 'Matchers'} ({pbsNotifications.matchers?.length || 0})
-                                                                    </h3>
-                                                                    {pbsNotifications.errors?.matchers ? (
-                                                                        <p className="text-xs text-red-400">{t('pbsNotificationsReadFailed') || 'Could not read the notification configuration from PBS.'}</p>
-                                                                    ) : !pbsNotifications.matchers?.length ? (
-                                                                        <p className="text-xs text-gray-500">{t('pbsNoNotificationMatchers') || 'No notification matchers configured on this PBS.'}</p>
-                                                                    ) : (
-                                                                    <div className="space-y-2">
-                                                                        {pbsNotifications.matchers.map((m, i) => (
-                                                                            <div key={i} className="flex items-center justify-between p-2 rounded bg-proxmox-dark/50">
-                                                                                <div>
-                                                                                    <span className="text-white text-sm">{m.name || '-'}</span>
-                                                                                    {m.target && <span className="text-xs text-gray-500 ml-2">to: {Array.isArray(m.target) ? m.target.join(', ') : m.target}</span>}
-                                                                                </div>
-                                                                                {m.disable && <span className="text-xs text-red-400">{t('disabled') || 'disabled'}</span>}
-                                                                            </div>
-                                                                        ))}
-                                                                    </div>
-                                                                    )}
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                )}
-
-                                                {/* Syslog (latest entries) */}
-                                                <div>
-                                                    <div className="flex items-center justify-between mb-4">
-                                                        <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider">{t('syslog') || 'Syslog'}</h2>
-                                                        <button onClick={() => fetchPBSSyslog(selectedPBS.id, 200)} className="text-xs text-gray-500 hover:text-white transition-colors flex items-center gap-1">
-                                                            <Icons.RefreshCw className="w-3 h-3" />{t('pbsLoadMore') || 'Load More'}
-                                                        </button>
-                                                    </div>
-                                                    {(() => {
-                                                        // LW Sep 2026 (#802) - a status from a previously selected PBS says nothing
-                                                        // about this one, so anything not stamped with the current id is "idle".
-                                                        const syslogState = pbsSyslogStatus.id === selectedPBS.id ? pbsSyslogStatus.state : 'idle';
-                                                        if (syslogState !== 'idle' && pbsSyslog.length > 0) return (
-                                                            <div className="bg-proxmox-dark border border-proxmox-border rounded-xl p-3 max-h-64 overflow-y-auto font-mono text-xs">
-                                                                {pbsSyslog.map((entry, i) => (
-                                                                    <div key={i} className={`py-0.5 ${
-                                                                        (entry.t || entry.n || '').toLowerCase().includes('error') ? 'text-red-400' :
-                                                                        (entry.t || entry.n || '').toLowerCase().includes('warn') ? 'text-yellow-400' :
-                                                                        'text-gray-400'
-                                                                    }`}>{entry.t || entry.n || JSON.stringify(entry)}</div>
-                                                                ))}
-                                                            </div>
-                                                        );
-                                                        if (syslogState === 'loading') return (
-                                                            <div className="w-full text-center py-6 text-gray-500 bg-proxmox-card border border-proxmox-border rounded-xl">
-                                                                <span className="text-sm">{t('loading') || 'Loading...'}</span>
-                                                            </div>
-                                                        );
-                                                        if (syslogState === 'error') return (
-                                                            <div className="bg-proxmox-card border border-red-500/30 rounded-xl p-4 text-center">
-                                                                <Icons.AlertTriangle className="w-6 h-6 mx-auto mb-2 text-red-400" />
-                                                                <p className="text-sm text-gray-300">{pbsSyslogStatus.message}</p>
-                                                                <button onClick={() => fetchPBSSyslog(selectedPBS.id)} className="mt-3 text-xs text-gray-400 hover:text-white underline">
-                                                                    {t('retry') || 'Retry'}
-                                                                </button>
-                                                            </div>
-                                                        );
-                                                        if (syslogState === 'loaded') return (
-                                                            <div className="w-full text-center py-6 text-gray-500 bg-proxmox-card border border-proxmox-border rounded-xl">
-                                                                <Icons.Terminal className="w-6 h-6 mx-auto mb-2 opacity-30" />
-                                                                <span className="text-sm">{t('pbsSyslogEmpty') || 'PBS returned no syslog entries.'}</span>
-                                                            </div>
-                                                        );
-                                                        return (
-                                                            <button onClick={() => fetchPBSSyslog(selectedPBS.id)} className="w-full text-center py-6 text-gray-500 bg-proxmox-card border border-proxmox-border rounded-xl hover:border-blue-500/30 transition-all cursor-pointer">
-                                                                <Icons.Terminal className="w-6 h-6 mx-auto mb-2 opacity-30" />
-                                                                <span className="text-sm">{t('pbsLoadSyslog') || 'Click to load syslog'}</span>
-                                                            </button>
-                                                        );
-                                                    })()}
-                                                </div>
-                                            </div>
-                                        )}
-
-                                        {/* Datastores Tab */}
-                                        {pbsActiveTab === 'datastores' && (
-                                            <div className="flex gap-6">
-                                                {/* Datastore List */}
-                                                <div className="w-64 shrink-0 space-y-2">
-                                                    <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-2">{t('datastores') || 'Datastores'}</h3>
-                                                    {/* NS May 2026 — Capacity forecast tile */}
-                                                    <PbsCapacityForecast pbsId={selectedPBS.id} authFetch={authFetch} apiUrl={API_URL} />
-                                                    {pbsDatastores.map(ds => {
-                                                        const name = ds.name || ds.store;
-                                                        const used = ds.used || 0;
-                                                        const total = ds.used && ds.avail ? ds.used + ds.avail : 1;
-                                                        const pct = total > 0 ? ((used / total) * 100).toFixed(0) : 0;
-                                                        return (
-                                                            <button key={name} onClick={() => { setPbsSelectedStore(name); setPbsSelectedGroup(null); setPbsSelectedNs(''); }}
-                                                                className={`w-full text-left px-3 py-2.5 rounded-xl transition-all ${
-                                                                    pbsSelectedStore === name ? 'bg-blue-500/20 border border-blue-500/30 text-white' : 'bg-proxmox-card border border-proxmox-border text-gray-300 hover:border-blue-500/20'
-                                                                }`}>
-                                                                <div className="flex items-center justify-between">
-                                                                    <span className="text-sm font-medium truncate">{name}</span>
-                                                                    <span className="text-xs text-gray-500">{pct}%</span>
-                                                                </div>
-                                                                <div className="w-full h-1 bg-proxmox-dark rounded-full mt-1.5 overflow-hidden">
-                                                                    <div className="h-full bg-blue-500 rounded-full" style={{width: `${pct}%`}}></div>
-                                                                </div>
-                                                            </button>
-                                                        );
-                                                    })}
-                                                </div>
-
-                                                {/* Datastore Detail */}
-                                                <div className="flex-1 min-w-0 space-y-6">
-                                                    {pbsSelectedStore ? (
-                                                        <>
-                                                            {/* Datastore Actions */}
-                                                            {isAdmin && (
-                                                                <div className="flex items-center gap-2 flex-wrap">
-                                                                    <button onClick={() => { setPbsActionLoading(p => ({...p, gc: true})); pbsAction('gc', pbsSelectedStore).finally(() => setPbsActionLoading(p => ({...p, gc: false}))); }} disabled={pbsActionLoading.gc} className="px-3 py-2 rounded-lg bg-proxmox-card border border-proxmox-border text-sm text-gray-300 hover:text-white hover:border-blue-500/30 transition-all flex items-center gap-2 disabled:opacity-50">
-                                                                        <Icons.Trash className="w-4 h-4" /> {pbsActionLoading.gc ? (t('starting') || 'Starting...') : (t('pbsGarbageCollection') || 'Garbage Collection')}
-                                                                    </button>
-                                                                    <button onClick={() => { setPbsActionLoading(p => ({...p, verify: true})); pbsAction('verify', pbsSelectedStore).finally(() => setPbsActionLoading(p => ({...p, verify: false}))); }} disabled={pbsActionLoading.verify} className="px-3 py-2 rounded-lg bg-proxmox-card border border-proxmox-border text-sm text-gray-300 hover:text-white hover:border-green-500/30 transition-all flex items-center gap-2 disabled:opacity-50">
-                                                                        <Icons.CheckCircle className="w-4 h-4" /> {pbsActionLoading.verify ? (t('starting') || 'Starting...') : (t('pbsVerify') || 'Verify')}
-                                                                    </button>
-                                                                    <button onClick={() => setShowPbsPrune(pbsSelectedStore)} className="px-3 py-2 rounded-lg bg-proxmox-card border border-proxmox-border text-sm text-gray-300 hover:text-white hover:border-yellow-500/30 transition-all flex items-center gap-2">
-                                                                        <Icons.Archive className="w-4 h-4" /> {t('pbsPruneAction') || 'Prune'}
-                                                                    </button>
-                                                                </div>
-                                                            )}
-
-                                                            {/* Namespace Selector + GC Status */}
-                                                            {(() => {
-                                                                const currentDs = pbsDatastores.find(d => (d.name || d.store) === pbsSelectedStore);
-                                                                const gc = pbsGcView(currentDs);
-                                                                const gcStatus = gc.status;
-                                                                const gcSecs = Number(gc.job.duration) || 0;
-                                                                // PBS writes the task state: "OK", "WARNINGS: n", or the error itself
-                                                                const gcState = String(gc.job['last-run-state'] || '');
-                                                                const gcStateOk = !gcState || /^(TASK )?OK$/i.test(gcState);
-                                                                const gcStateWarn = /^(TASK )?WARNINGS/i.test(gcState);
-                                                                return (
-                                                                    <div className="flex flex-wrap gap-4 items-start">
-                                                                        {pbsNamespaces.length > 0 && (
-                                                                            <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-3 flex items-center gap-2">
-                                                                                <span className="text-xs text-gray-500">{t('namespace') || 'Namespace'}:</span>
-                                                                                <select className="bg-proxmox-dark border border-proxmox-border rounded px-2 py-1 text-sm text-white"
-                                                                                    value={pbsSelectedNs}
-                                                                                    onChange={e => {
-                                                                                        const ns = e.target.value;
-                                                                                        setPbsSelectedNs(ns);
-                                                                                        setPbsGroups([]);
-                                                                                        setPbsSnapshots([]);
-                                                                                        fetchPBSGroups(selectedPBS.id, pbsSelectedStore, ns);
-                                                                                    }}
-                                                                                >
-                                                                                    <option value="">{t('pbsNamespaceRoot') || 'Root'}</option>
-                                                                                    {pbsNamespaces.map((ns, i) => <option key={i} value={ns.ns || ns.name}>{ns.ns || ns.name}</option>)}
-                                                                                </select>
-                                                                            </div>
-                                                                        )}
-                                                                        {(gc.job['last-run-endtime'] || gcStatus.upid) && (
-                                                                            <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-3 flex-1 min-w-[300px]">
-                                                                                <span className="text-xs text-gray-500 block mb-1.5">{t('pbsGarbageCollection') || 'Garbage Collection'}</span>
-                                                                                <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
-                                                                                    <span className="text-gray-500">{t('pbsLastGc') || 'Last GC'}:</span><span className="text-gray-300">{gc.job['last-run-endtime'] ? fmtDate(gc.job['last-run-endtime'] * 1000) : '-'}</span>
-                                                                                    {!gcStateOk && (
-                                                                                        <><span className="text-gray-500">{t('status') || 'Status'}:</span><span className={`${gcStateWarn ? 'text-yellow-400' : 'text-red-400'} break-words`}>{gcState}</span></>
-                                                                                    )}
-                                                                                    <span className="text-gray-500">{t('duration') || 'Duration'}:</span><span className="text-gray-300">{gcSecs ? `${Math.floor(gcSecs / 60)}m ${gcSecs % 60}s` : '-'}</span>
-                                                                                    <span className="text-gray-500">{t('pbsDedupFactor') || 'Dedup Factor'}:</span><span className="text-cyan-400 font-medium">{gc.dedup !== null ? `${gc.dedup.toFixed(2)}x` : '-'}</span>
-                                                                                    {gcStatus['disk-bytes'] !== undefined && (
-                                                                                        <><span className="text-gray-500">{t('pbsDiskChunks') || 'Disk Chunks'}:</span><span className="text-gray-300">{(gcStatus['disk-chunks'] || 0).toLocaleString()}</span>
-                                                                                        <span className="text-gray-500">{t('pbsDiskBytes') || 'Disk Bytes'}:</span><span className="text-gray-300">{formatBytes(gcStatus['disk-bytes'] || 0)}</span></>
-                                                                                    )}
-                                                                                    {gcStatus['pending-chunks'] > 0 && (
-                                                                                        <><span className="text-gray-500">{t('pending') || 'Pending'}:</span><span className="text-yellow-400">{gcStatus['pending-chunks']} chunks ({formatBytes(gcStatus['pending-bytes'] || 0)})</span></>
-                                                                                    )}
-                                                                                    {gcStatus['removed-chunks'] > 0 && (
-                                                                                        <><span className="text-gray-500">Removed:</span><span className="text-green-400">{gcStatus['removed-chunks']} chunks ({formatBytes(gcStatus['removed-bytes'] || 0)})</span></>
-                                                                                    )}
-                                                                                </div>
-                                                                            </div>
-                                                                        )}
-                                                                    </div>
-                                                                );
-                                                            })()}
-
-                                                            <PbsDatastoreSchedules
-                                                                store={pbsSelectedStore}
-                                                                datastore={pbsDatastores.find(d => (d.name || d.store) === pbsSelectedStore)}
-                                                                jobs={pbsJobs}
-                                                                error={pbsJobsError}
-                                                            />
-
-                                                            {/* Backup Groups */}
-                                                            <div>
-                                                                <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">{t('pbsBackupGroups') || 'Backup Groups'} ({pbsGroups.length})</h3>
-                                                                {pbsGroups.length > 0 ? (
-                                                                    <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
-                                                                        <table className="w-full text-sm">
-                                                                            <thead><tr className="border-b border-proxmox-border text-gray-500 text-xs">
-                                                                                <th className="text-left p-3">{t('type') || 'Type'}</th><th className="text-left p-3">{t('vmid') || 'ID'} / {t('name') || 'Name'}</th><th className="text-left p-3">{t('snapshots') || 'Backups'}</th><th className="text-left p-3">{t('lastBackup') || 'Last Backup'}</th><th className="text-left p-3">{t('size') || 'Size'}</th><th className="text-right p-3">{t('notes') || 'Notes'}</th>
-                                                                            </tr></thead>
-                                                                            <tbody>
-                                                                                {pbsGroups.sort((a, b) => `${a['backup-type']}/${a['backup-id']}`.localeCompare(`${b['backup-type']}/${b['backup-id']}`)).map((grp, i) => (
-                                                                                    <tr key={i} className={`border-b border-proxmox-border/50 hover:bg-proxmox-hover/30 cursor-pointer ${pbsSelectedGroup === `${grp['backup-type']}/${grp['backup-id']}` ? 'bg-blue-500/10' : ''}`}
-                                                                                        onClick={() => setPbsSelectedGroup(`${grp['backup-type']}/${grp['backup-id']}`)}>
-                                                                                        <td className="p-3">
-                                                                                            <span className={`px-2 py-0.5 rounded text-xs font-medium ${
-                                                                                                grp['backup-type'] === 'vm' ? 'bg-blue-500/20 text-blue-400' :
-                                                                                                grp['backup-type'] === 'ct' ? 'bg-green-500/20 text-green-400' :
-                                                                                                'bg-purple-500/20 text-purple-400'
-                                                                                            }`}>{grp['backup-type']}</span>
-                                                                                        </td>
-                                                                                        <td className="p-3 text-white font-medium">
-                                                                                            <span className="font-mono">{grp['backup-id']}</span>
-                                                                                            {(() => {
-                                                                                                const nm = grp.vm_name || pbsLookupName(grp['backup-type'], grp['backup-id']);
-                                                                                                return nm ? <span className="ml-2 text-gray-400 font-normal" title={nm}>· {nm}</span> : null;
-                                                                                            })()}
-                                                                                        </td>
-                                                                                        <td className="p-3 text-gray-300">{grp['backup-count'] || grp.count || '-'}</td>
-                                                                                        <td className="p-3 text-gray-400">{grp['last-backup'] ? fmtDate(grp['last-backup'] * 1000) : '-'}</td>
-                                                                                        <td className="p-3 text-gray-400">{grp.size ? formatBytes(grp.size) : '-'}</td>
-                                                                                        <td className="p-3 text-right" onClick={(e) => e.stopPropagation()}>
-                                                                                            <button onClick={() => {
-                                                                                                const nm = pbsLookupName(grp['backup-type'], grp['backup-id']);
-                                                                                                const lbl = nm ? `${grp['backup-type']}/${grp['backup-id']} (${nm})` : `${grp['backup-type']}/${grp['backup-id']}`;
-                                                                                                setPbsEditingNotes({ type: 'group', params: { 'backup-type': grp['backup-type'], 'backup-id': grp['backup-id'] }, label: lbl });
-                                                                                                setPbsNotesText(grp.comment || grp.notes || '');
-                                                                                            }} className="px-2 py-1 rounded text-xs text-gray-500 hover:text-cyan-400 hover:bg-cyan-500/10 transition-all" title={t('groupNotes') || 'Group Notes'}>
-                                                                                                <Icons.FileText className="w-3.5 h-3.5" />
-                                                                                            </button>
-                                                                                        </td>
-                                                                                    </tr>
-                                                                                ))}
-                                                                            </tbody>
-                                                                        </table>
-                                                                    </div>
-                                                                ) : (
-                                                                    <div className="text-center py-8 text-gray-500 bg-proxmox-card border border-proxmox-border rounded-xl">{t('pbsNoBackupGroupsFound') || 'No backup groups found'}</div>
-                                                                )}
-                                                            </div>
-
-                                                            {/* Snapshots for selected group */}
-                                                            <div>
-                                                                <div className="flex items-center justify-between mb-3">
-                                                                    <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider">
-                                                                        {t('snapshots') || 'Snapshots'} {pbsSelectedGroup ? (() => {
-                                                                            const [bt, bid] = pbsSelectedGroup.split('/');
-                                                                            const nm = pbsLookupName(bt, bid);
-                                                                            return ` - ${pbsSelectedGroup}${nm ? ` · ${nm}` : ''}`;
-                                                                        })() : `(${t('all') || 'All'})`}
-                                                                    </h3>
-                                                                    {pbsSelectedGroup && (
-                                                                        <button onClick={() => setPbsSelectedGroup(null)} className="text-xs text-gray-500 hover:text-white transition-colors">{t('pbsShowAll') || 'Show All'}</button>
-                                                                    )}
-                                                                </div>
-                                                                {(() => {
-                                                                    const filtered = pbsSelectedGroup 
-                                                                        ? pbsSnapshots.filter(s => `${s['backup-type']}/${s['backup-id']}` === pbsSelectedGroup)
-                                                                        : pbsSnapshots;
-                                                                    const sorted = [...filtered].sort((a, b) => (b['backup-time'] || 0) - (a['backup-time'] || 0));
-                                                                    return sorted.length > 0 ? (
-                                                                        <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
-                                                                            <table className="w-full text-sm">
-                                                                                <thead><tr className="border-b border-proxmox-border text-gray-500 text-xs">
-                                                                                    <th className="text-left p-3">{t('type') || 'Type'} / {t('vmid') || 'ID'} / {t('name') || 'Name'}</th><th className="text-left p-3">{t('timestamp') || 'Time'}</th><th className="text-left p-3">{t('size') || 'Size'}</th><th className="text-left p-3">{t('verified') || 'Verified'}</th><th className="text-center p-3">{t('protected') || 'Protected'}</th>
-                                                                                    <th className="text-right p-3">{t('actions') || 'Actions'}</th>
-                                                                                </tr></thead>
-                                                                                <tbody>
-                                                                                    {sorted.slice(0, 50).map((snap, i) => (
-                                                                                        <tr key={i} className="border-b border-proxmox-border/50 hover:bg-proxmox-hover/30">
-                                                                                            <td className="p-3">
-                                                                                                <span className="text-white font-mono">{snap['backup-type']}/{snap['backup-id']}</span>
-                                                                                                {(() => {
-                                                                                                    const nm = snap.vm_name || pbsLookupName(snap['backup-type'], snap['backup-id']);
-                                                                                                    return nm ? <span className="ml-2 text-gray-400" title={nm}>· {nm}</span> : null;
-                                                                                                })()}
-                                                                                            </td>
-                                                                                            <td className="p-3 text-gray-300">{snap['backup-time'] ? fmtDate(snap['backup-time'] * 1000) : '-'}</td>
-                                                                                            <td className="p-3 text-gray-400">{snap.size ? formatBytes(snap.size) : '-'}</td>
-                                                                                            <td className="p-3">
-                                                                                                {snap.verification ? (
-                                                                                                    <span className={`px-2 py-0.5 rounded text-xs ${snap.verification.state === 'ok' ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'}`}>
-                                                                                                        {snap.verification.state}
-                                                                                                    </span>
-                                                                                                ) : <span className="text-gray-600">-</span>}
-                                                                                            </td>
-                                                                                            <td className="p-3 text-center">
-                                                                                                <button onClick={() => isAdmin && pbsToggleProtected(snap)} className={`px-2 py-0.5 rounded text-xs transition-all ${snap.protected ? 'bg-yellow-500/20 text-yellow-400 border border-yellow-500/30' : 'bg-proxmox-dark text-gray-600 border border-proxmox-border'} ${isAdmin ? 'cursor-pointer hover:opacity-80' : 'cursor-default'}`} title={isAdmin ? (t('pbsToggleProtection') || 'Toggle protection') : (snap.protected ? (t('protected') || 'Protected') : (t('unprotected') || 'Unprotected'))}>
-                                                                                                    {snap.protected ? Icons.Shield ? <Icons.Shield className="w-3.5 h-3.5 inline" /> : (t('yes') || 'Yes') : '-'}
-                                                                                                </button>
-                                                                                            </td>
-                                                                                            <td className="p-3 text-right flex items-center justify-end gap-1">
-                                                                                                {snap['backup-type'] === 'host' ? (
-                                                                                                    <button onClick={() => pbsOpenFileBrowser(snap)} className="px-2 py-1 rounded text-xs text-gray-500 hover:text-blue-400 hover:bg-blue-500/10 transition-all" title={t('pbsBrowseFiles') || 'Browse Files'}>
-                                                                                                        {Icons.FolderOpen ? <Icons.FolderOpen className="w-3.5 h-3.5" /> : <Icons.Folder className="w-3.5 h-3.5" />}
-                                                                                                    </button>
-                                                                                                ) : (
-                                                                                                    <button onClick={() => pbsOpenFileBrowser(snap)} className="px-2 py-1 rounded text-xs text-gray-600 hover:text-blue-400 hover:bg-blue-500/10 transition-all" title={t('pbsBrowseCatalog') || 'Browse Catalog (if available)'}>
-                                                                                                        <Icons.Folder className="w-3.5 h-3.5" />
-                                                                                                    </button>
-                                                                                                )}
-                                                                                                <button onClick={() => {
-                                                                                                    const nm = pbsLookupName(snap['backup-type'], snap['backup-id']);
-                                                                                                    const lbl = nm ? `${snap['backup-type']}/${snap['backup-id']} (${nm})` : `${snap['backup-type']}/${snap['backup-id']}`;
-                                                                                                    setPbsEditingNotes({ type: 'snapshot', params: { 'backup-type': snap['backup-type'], 'backup-id': snap['backup-id'], 'backup-time': snap['backup-time'] }, label: lbl });
-                                                                                                    setPbsNotesText(snap.comment || snap.notes || '');
-                                                                                                }} className="px-2 py-1 rounded text-xs text-gray-500 hover:text-cyan-400 hover:bg-cyan-500/10 transition-all" title={t('notes') || 'Notes'}>
-                                                                                                    <Icons.FileText className="w-3.5 h-3.5" />
-                                                                                                </button>
-                                                                                                {/* NS May 2026 — Restore Wizard trigger */}
-                                                                                                {can('vm.backup') && (
-                                                                                                    <button onClick={() => {
-                                                                                                        const isoTime = new Date(snap['backup-time'] * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
-                                                                                                        setShowRestoreWizard({
-                                                                                                            snapshot: {
-                                                                                                                volid: `pbs-${selectedPBS.name.toLowerCase().replace(/[^a-z0-9-]/g, '-')}:backup/${snap['backup-type']}/${snap['backup-id']}/${isoTime}`,
-                                                                                                                vmid: parseInt(snap['backup-id']),
-                                                                                                                type: snap['backup-type'],
-                                                                                                                backup_time: snap['backup-time'],
-                                                                                                                backup_time_iso: isoTime,
-                                                                                                            },
-                                                                                                            datastoreName: pbsSelectedStore,
-                                                                                                            clusterId: (selectedPBS.linked_clusters || [])[0],
-                                                                                                            nodes: [],
-                                                                                                        });
-                                                                                                    }} className="px-2 py-1 rounded text-xs text-gray-500 hover:text-green-400 hover:bg-green-500/10 transition-all" title={t('restoreBackup') || 'Restore'}>
-                                                                                                        <Icons.RotateCcw className="w-3.5 h-3.5" />
-                                                                                                    </button>
-                                                                                                )}
-                                                                                                {isAdmin && (
-                                                                                                    <button onClick={() => {
-                                                                                                        const nm = pbsLookupName(snap['backup-type'], snap['backup-id']);
-                                                                                                        const label = nm ? `${snap['backup-type']}/${snap['backup-id']} (${nm})` : `${snap['backup-type']}/${snap['backup-id']}`;
-                                                                                                        if (confirm(`${t('deleteSnapshot') || 'Delete snapshot'} ${label} @ ${fmtDate(snap['backup-time'] * 1000)}?`)) pbsAction('delete-snapshot', pbsSelectedStore, { backup_type: snap['backup-type'], backup_id: snap['backup-id'], backup_time: snap['backup-time'] });
-                                                                                                    }} className="px-2 py-1 rounded text-xs text-gray-500 hover:text-red-400 hover:bg-red-500/10 transition-all" title={t('delete') || 'Delete'}>
-                                                                                                        <Icons.Trash className="w-3.5 h-3.5" />
-                                                                                                    </button>
-                                                                                                )}
-                                                                                            </td>
-                                                                                        </tr>
-                                                                                    ))}
-                                                                                </tbody>
-                                                                            </table>
-                                                                            {sorted.length > 50 && <div className="text-center py-2 text-xs text-gray-500">Showing 50 of {sorted.length} snapshots</div>}
-                                                                        </div>
-                                                                    ) : (
-                                                                        <div className="text-center py-8 text-gray-500 bg-proxmox-card border border-proxmox-border rounded-xl">{t('noSnapshots') || 'No snapshots found'}</div>
-                                                                    );
-                                                                })()}
-                                                            </div>
-                                                        </>
-                                                    ) : (
-                                                        <div className="text-center py-16 text-gray-500">
-                                                            <Icons.Database className="w-12 h-12 mx-auto mb-4 opacity-30" />
-                                                            <p>{t('pbsSelectDatastoreDetails') || 'Select a datastore to view details'}</p>
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            </div>
-                                        )}
-
-                                        {/* Tasks Tab */}
-                                        {pbsActiveTab === 'tasks' && (
-                                            <div className="space-y-4">
-                                                <div className="flex items-center justify-between">
-                                                    <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider">{t('tasks') || 'Tasks'} ({pbsTasks.length})</h3>
-                                                    <button onClick={() => fetchPBSTasks(selectedPBS.id)} className="text-xs text-gray-500 hover:text-white transition-colors flex items-center gap-1">
-                                                        <Icons.RefreshCw className="w-3 h-3" /> {t('refresh') || 'Refresh'}
-                                                    </button>
-                                                </div>
-                                                <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
-                                                    <table className="w-full text-sm">
-                                                        <thead><tr className="border-b border-proxmox-border text-gray-500 text-xs">
-                                                            <th className="text-left p-3">{t('type') || 'Type'}</th><th className="text-left p-3">{t('pbsWorkerId') || 'Worker ID'}</th><th className="text-left p-3">{t('status') || 'Status'}</th><th className="text-left p-3">{t('started') || 'Started'}</th><th className="text-left p-3">{t('duration') || 'Duration'}</th><th className="text-left p-3">{t('user') || 'User'}</th>
-                                                        </tr></thead>
-                                                        <tbody>
-                                                            {pbsTasks.map((task, i) => (
-                                                                <tr key={i} className={`border-b border-proxmox-border/50 hover:bg-proxmox-hover/30 cursor-pointer ${pbsTaskLog?.upid === task.upid ? 'bg-blue-500/10' : ''}`}
-                                                                    onClick={() => viewPBSTaskLog(task.upid)}>
-                                                                    <td className="p-3 text-white font-medium">{task.worker_type || '-'}</td>
-                                                                    <td className="p-3 text-gray-300 truncate max-w-[200px]">{task.worker_id || '-'}</td>
-                                                                    <td className="p-3">
-                                                                        <span className={`px-2 py-0.5 rounded text-xs font-medium ${
-                                                                            task.status === 'OK' || task.status === 'ok' ? 'bg-green-500/20 text-green-400' :
-                                                                            task.status && task.status.startsWith && task.status.startsWith('WARNINGS') ? 'bg-yellow-500/20 text-yellow-400' :
-                                                                            !task.endtime ? 'bg-blue-500/20 text-blue-400 animate-pulse' :
-                                                                            'bg-red-500/20 text-red-400'
-                                                                        }`}>{!task.endtime ? 'running' : (task.status || '?')}</span>
-                                                                    </td>
-                                                                    <td className="p-3 text-gray-400">{task.starttime ? fmtDate(task.starttime * 1000) : '-'}</td>
-                                                                    <td className="p-3 text-gray-400">{task.starttime ? pbsFormatDuration(task.starttime, task.endtime) : '-'}</td>
-                                                                    <td className="p-3 text-gray-500">{task.user || '-'}</td>
-                                                                </tr>
-                                                            ))}
-                                                        </tbody>
-                                                    </table>
-                                                    {pbsTasks.length === 0 && <div className="text-center py-8 text-gray-500">{t('pbsNoTasksFound') || 'No tasks found'}</div>}
-                                                </div>
-
-                                                {/* Task Log Viewer */}
-                                                {pbsTaskLog && (
-                                                    <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
-                                                        <div className="flex items-center justify-between p-3 border-b border-proxmox-border">
-                                                            <span className="text-sm font-medium text-white">{t('pbsTaskLog') || 'Task Log'}</span>
-                                                            <button onClick={() => setPbsTaskLog(null)} className="text-gray-500 hover:text-white"><Icons.X className="w-4 h-4" /></button>
-                                                        </div>
-                                                        <div className="p-3">
-                                                            <div className="text-xs text-gray-500 mb-2">
-                                                                {t('status') || 'Status'}: <span className={pbsTaskLog.status?.status === 'stopped' ? 'text-green-400' : 'text-blue-400'}>{pbsTaskLog.status?.status || '?'}</span>
-                                                                {pbsTaskLog.status?.exitstatus && <span> | {t('pbsExitStatus') || 'Exit'}: {pbsTaskLog.status.exitstatus}</span>}
-                                                            </div>
-                                                            <pre className="text-xs text-gray-300 font-mono bg-proxmox-dark rounded p-3 max-h-64 overflow-auto whitespace-pre-wrap">
-                                                                {(pbsTaskLog.log || []).map(l => l.t || l.d || '').join('\n') || (t('pbsNoLogOutput') || 'No log output')}
-                                                            </pre>
-                                                        </div>
-                                                    </div>
-                                                )}
-                                            </div>
-                                        )}
-
-                                        {/* Jobs Tab */}
-                                        {pbsActiveTab === 'jobs' && (
-                                            <div className="space-y-6">
-                                                {pbsJobsError && <div role="alert" className="bg-yellow-500/10 border border-yellow-500/30 rounded-lg p-3 text-sm text-yellow-300">
-                                                    {t('pbsLoadAllDataError') || 'Could not load all data:'} {t('pbsJobsTab') || 'Jobs'}
-                                                </div>}
-                                                {/* Sync Jobs */}
-                                                <div>
-                                                    <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">{t('pbsSyncJobs') || 'Sync Jobs'} ({(pbsJobs.sync || []).length})</h3>
-                                                    {pbsJobs.errors?.sync ? <PbsJobReadError kind="sync" /> : (pbsJobs.sync || []).length > 0 ? (
-                                                        <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
-                                                            <table className="w-full text-sm">
-                                                                <thead><tr className="border-b border-proxmox-border text-gray-500 text-xs">
-                                                                    <th className="text-left p-3">{t('id') || 'ID'}</th><th className="text-left p-3">{t('pbsSyncDirection') || 'Direction'}</th><th className="text-left p-3">{t('source') || 'Source'} → {t('target') || 'Target'}</th><th className="text-left p-3">{t('schedule') || 'Schedule'}</th><th className="text-left p-3">{t('lastRun') || 'Last Run'}</th><th className="text-left p-3">{t('status') || 'Status'}</th><th className="text-left p-3">{t('pbsNextRun') || 'Next Run'}</th>
-                                                                    {isAdmin && <th className="text-right p-3">{t('actions') || 'Actions'}</th>}
-                                                                </tr></thead>
-                                                                <tbody>
-                                                                    {(pbsJobs.sync || []).map((job, i) => { const ends = pbsSyncEnds(job); return (
-                                                                        <tr key={i} className="border-b border-proxmox-border/50 hover:bg-proxmox-hover/30">
-                                                                            <td className="p-3 text-white font-medium">{job.id}</td>
-                                                                            <td className="p-3"><PbsSyncDirection direction={job['sync-direction']} /></td>
-                                                                            <td className="p-3 text-gray-300">{ends.source} <span className="text-gray-500">→</span> {ends.target}</td>
-                                                                            <td className="p-3 text-gray-400">{job.schedule || (t('manual') || 'manual')}</td>
-                                                                            <td className="p-3 text-gray-500">{job['last-run-endtime'] ? fmtDate(job['last-run-endtime'] * 1000) : '-'}</td>
-                                                                            <td className="p-3"><PbsRunState state={job['last-run-state']} /></td>
-                                                                            <td className="p-3 text-gray-500">{job['next-run'] ? fmtDate(job['next-run'] * 1000) : '-'}</td>
-                                                                            {isAdmin && (
-                                                                                <td className="p-3 text-right">
-                                                                                    <button onClick={() => pbsRunJob('sync', job.id)} className="px-2 py-1 rounded text-xs bg-blue-500/20 text-blue-400 hover:bg-blue-500/30 transition-all flex items-center gap-1 ml-auto">
-                                                                                        <Icons.Play className="w-3 h-3" /> Run
-                                                                                    </button>
-                                                                                </td>
-                                                                            )}
-                                                                        </tr>
-                                                                    ); })}
-                                                                </tbody>
-                                                            </table>
-                                                        </div>
-                                                    ) : <div className="text-center py-6 text-gray-500 bg-proxmox-card border border-proxmox-border rounded-xl text-sm">{t('pbsNoSyncJobsConfigured') || 'No sync jobs configured'}</div>}
-                                                </div>
-
-                                                {/* Verify Jobs */}
-                                                <div>
-                                                    <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">{t('pbsVerifyJobs') || 'Verify Jobs'} ({(pbsJobs.verify || []).length})</h3>
-                                                    {pbsJobs.errors?.verify ? <PbsJobReadError kind="verify" /> : (pbsJobs.verify || []).length > 0 ? (
-                                                        <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
-                                                            <table className="w-full text-sm">
-                                                                <thead><tr className="border-b border-proxmox-border text-gray-500 text-xs">
-                                                                    <th className="text-left p-3">{t('id') || 'ID'}</th><th className="text-left p-3">{t('pbsStore') || 'Store'}</th><th className="text-left p-3">{t('schedule') || 'Schedule'}</th><th className="text-left p-3">{t('pbsIgnoreVerified') || 'Ignore Verified'}</th><th className="text-left p-3">{t('lastRun') || 'Last Run'}</th><th className="text-left p-3">{t('status') || 'Status'}</th><th className="text-left p-3">{t('pbsNextRun') || 'Next Run'}</th>
-                                                                    {isAdmin && <th className="text-right p-3">{t('actions') || 'Actions'}</th>}
-                                                                </tr></thead>
-                                                                <tbody>
-                                                                    {(pbsJobs.verify || []).map((job, i) => (
-                                                                        <tr key={i} className="border-b border-proxmox-border/50 hover:bg-proxmox-hover/30">
-                                                                            <td className="p-3 text-white font-medium">{job.id}</td>
-                                                                            <td className="p-3 text-gray-300">{job.store}</td>
-                                                                            <td className="p-3 text-gray-400">{job.schedule || (t('manual') || 'manual')}</td>
-                                                                            <td className="p-3 text-gray-400">{job['ignore-verified'] ? (t('yes') || 'Yes') : (t('no') || 'No')}</td>
-                                                                            <td className="p-3 text-gray-500">{job['last-run-endtime'] ? fmtDate(job['last-run-endtime'] * 1000) : '-'}</td>
-                                                                            <td className="p-3"><PbsRunState state={job['last-run-state']} /></td>
-                                                                            <td className="p-3 text-gray-500">{job['next-run'] ? fmtDate(job['next-run'] * 1000) : '-'}</td>
-                                                                            {isAdmin && (
-                                                                                <td className="p-3 text-right">
-                                                                                    <button onClick={() => pbsRunJob('verify', job.id)} className="px-2 py-1 rounded text-xs bg-green-500/20 text-green-400 hover:bg-green-500/30 transition-all flex items-center gap-1 ml-auto">
-                                                                                        <Icons.Play className="w-3 h-3" /> Run
-                                                                                    </button>
-                                                                                </td>
-                                                                            )}
-                                                                        </tr>
-                                                                    ))}
-                                                                </tbody>
-                                                            </table>
-                                                        </div>
-                                                    ) : <div className="text-center py-6 text-gray-500 bg-proxmox-card border border-proxmox-border rounded-xl text-sm">{t('pbsNoVerifyJobsConfigured') || 'No verify jobs configured'}</div>}
-                                                </div>
-
-                                                {/* Prune Jobs */}
-                                                <div>
-                                                    <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">{t('pbsPruneJobs') || 'Prune Jobs'} ({(pbsJobs.prune || []).length})</h3>
-                                                    {pbsJobs.errors?.prune ? <PbsJobReadError kind="prune" /> : (pbsJobs.prune || []).length > 0 ? (
-                                                        <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
-                                                            <table className="w-full text-sm">
-                                                                <thead><tr className="border-b border-proxmox-border text-gray-500 text-xs">
-                                                                    <th className="text-left p-3">{t('id') || 'ID'}</th><th className="text-left p-3">{t('pbsStore') || 'Store'}</th><th className="text-left p-3">{t('schedule') || 'Schedule'}</th><th className="text-left p-3">{t('retention') || 'Retention'}</th><th className="text-left p-3">{t('lastRun') || 'Last Run'}</th><th className="text-left p-3">{t('status') || 'Status'}</th><th className="text-left p-3">{t('pbsNextRun') || 'Next Run'}</th>
-                                                                    {isAdmin && <th className="text-right p-3">{t('actions') || 'Actions'}</th>}
-                                                                </tr></thead>
-                                                                <tbody>
-                                                                    {(pbsJobs.prune || []).map((job, i) => (
-                                                                        <tr key={i} className="border-b border-proxmox-border/50 hover:bg-proxmox-hover/30">
-                                                                            <td className="p-3 text-white font-medium">{job.id}</td>
-                                                                            <td className="p-3 text-gray-300">{job.store}</td>
-                                                                            <td className="p-3 text-gray-400">{job.schedule || (t('manual') || 'manual')}</td>
-                                                                            <td className="p-3 text-gray-400 text-xs">
-                                                                                {[job['keep-last'] && `L:${job['keep-last']}`, job['keep-daily'] && `D:${job['keep-daily']}`, job['keep-weekly'] && `W:${job['keep-weekly']}`, job['keep-monthly'] && `M:${job['keep-monthly']}`, job['keep-yearly'] && `Y:${job['keep-yearly']}`].filter(Boolean).join(' ') || '-'}
-                                                                            </td>
-                                                                            <td className="p-3 text-gray-500">{job['last-run-endtime'] ? fmtDate(job['last-run-endtime'] * 1000) : '-'}</td>
-                                                                            <td className="p-3"><PbsRunState state={job['last-run-state']} /></td>
-                                                                            <td className="p-3 text-gray-500">{job['next-run'] ? fmtDate(job['next-run'] * 1000) : '-'}</td>
-                                                                            {isAdmin && (
-                                                                                <td className="p-3 text-right">
-                                                                                    <button onClick={() => pbsRunJob('prune', job.id)} className="px-2 py-1 rounded text-xs bg-yellow-500/20 text-yellow-400 hover:bg-yellow-500/30 transition-all flex items-center gap-1 ml-auto">
-                                                                                        <Icons.Play className="w-3 h-3" /> Run
-                                                                                    </button>
-                                                                                </td>
-                                                                            )}
-                                                                        </tr>
-                                                                    ))}
-                                                                </tbody>
-                                                            </table>
-                                                        </div>
-                                                    ) : <div className="text-center py-6 text-gray-500 bg-proxmox-card border border-proxmox-border rounded-xl text-sm">{t('pbsNoPruneJobsConfigured') || 'No prune jobs configured'}</div>}
-                                                </div>
-
-                                                {/* Remotes */}
-                                                {pbsRemotes.length > 0 && (
-                                                    <div>
-                                                        <h3 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">{t('pbsRemotes') || 'Remotes'} ({pbsRemotes.length})</h3>
-                                                        <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
-                                                            <table className="w-full text-sm">
-                                                                <thead><tr className="border-b border-proxmox-border text-gray-500 text-xs">
-                                                                    <th className="text-left p-3">{t('name') || 'Name'}</th><th className="text-left p-3">{t('host') || 'Host'}</th><th className="text-left p-3">{t('pbsAuthId') || 'Auth ID'}</th><th className="text-left p-3">{t('pbsFingerprint') || 'Fingerprint'}</th>
-                                                                </tr></thead>
-                                                                <tbody>
-                                                                    {pbsRemotes.map((remote, i) => (
-                                                                        <tr key={i} className="border-b border-proxmox-border/50">
-                                                                            <td className="p-3 text-white font-medium">{remote.name}</td>
-                                                                            <td className="p-3 text-gray-300">{remote.host || '-'}</td>
-                                                                            <td className="p-3 text-gray-400">{remote['auth-id'] || remote.userid || '-'}</td>
-                                                                            <td className="p-3 text-gray-500 font-mono text-xs truncate max-w-[200px]">{remote.fingerprint ? remote.fingerprint.substring(0, 23) + '...' : '-'}</td>
-                                                                        </tr>
-                                                                    ))}
-                                                                </tbody>
-                                                            </table>
-                                                        </div>
-                                                    </div>
-                                                )}
-                                            </div>
-                                        )}
-
-                                        {/* Prune Dialog */}
-                                        {showPbsPrune && (
-                                            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-                                                <div className="bg-proxmox-card border border-proxmox-border rounded-2xl shadow-2xl w-full max-w-md animate-scale-in">
-                                                    <div className="p-6">
-                                                        <h2 className="text-xl font-bold text-white mb-1">{t('pbsPruneDatastore') || 'Prune Datastore'}</h2>
-                                                        <p className="text-sm text-gray-400 mb-4">{showPbsPrune}</p>
-                                                        <div className="space-y-3">
-                                                            {[{k: 'keep_last', l: t('pbsKeepLast') || 'Keep Last'}, {k: 'keep_daily', l: t('pbsKeepDaily') || 'Keep Daily'}, {k: 'keep_weekly', l: t('pbsKeepWeekly') || 'Keep Weekly'}, {k: 'keep_monthly', l: t('pbsKeepMonthly') || 'Keep Monthly'}, {k: 'keep_yearly', l: t('pbsKeepYearly') || 'Keep Yearly'}].map(f => (
-                                                                <div key={f.k} className="flex items-center justify-between">
-                                                                    <label className="text-sm text-gray-300">{f.l}</label>
-                                                                    <input type="number" min="0" max="365" value={pbsPruneForm[f.k] || ''} onChange={e => setPbsPruneForm(p => ({...p, [f.k]: parseInt(e.target.value) || 0}))} className="w-20 bg-proxmox-dark border border-proxmox-border rounded px-2 py-1 text-sm text-white text-center" />
-                                                                </div>
-                                                            ))}
-                                                            <div className="flex items-center justify-between pt-2">
-                                                                <label className="text-sm text-gray-300">{t('pbsDryRunPreview') || 'Dry Run (preview only)'}</label>
-                                                                <button onClick={() => setPbsPruneForm(p => ({...p, dry_run: !p.dry_run}))} className={`w-10 h-5 rounded-full transition-all ${pbsPruneForm.dry_run ? 'bg-blue-500' : 'bg-red-500'}`}>
-                                                                    <div className={`w-4 h-4 bg-white rounded-full transition-transform ${pbsPruneForm.dry_run ? 'translate-x-5' : 'translate-x-0.5'}`}></div>
-                                                                </button>
-                                                            </div>
-                                                            {!pbsPruneForm.dry_run && (
-                                                                <div className="bg-red-500/10 border border-red-500/30 rounded-lg p-3 text-xs text-red-400">
-                                                                    {t('pbsPrunePermanentWarning') || "Warning: This will permanently delete backups that don't match the retention policy!"}
-                                                                </div>
-                                                            )}
-                                                        </div>
-                                                        <div className="flex justify-end gap-2 mt-6">
-                                                            <button onClick={() => setShowPbsPrune(null)} className="px-4 py-2 rounded-lg bg-proxmox-dark text-gray-400 hover:text-white transition-colors text-sm">{t('cancel') || 'Cancel'}</button>
-                                                            <button onClick={() => { pbsAction('prune', showPbsPrune, pbsPruneForm); setShowPbsPrune(null); }} className={`px-4 py-2 rounded-lg text-white text-sm font-medium ${pbsPruneForm.dry_run ? 'bg-blue-500 hover:bg-blue-600' : 'bg-red-500 hover:bg-red-600'}`}>
-                                                                {pbsPruneForm.dry_run ? (t('pbsPreviewPrune') || 'Preview Prune') : (t('pbsExecutePrune') || 'Execute Prune')}
-                                                            </button>
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        )}
-
-                                        {/* Reports Tab — MK Apr 2026 (#273) */}
-                                        {pbsActiveTab === 'reports' && (
-                                            <div id="pbs-report-content" className="space-y-5">
-                                                {/* Top toolbar: time-range, sub-tab selector, exports */}
-                                                <div className="flex items-center gap-3 flex-wrap">
-                                                    <div className="flex gap-1">
-                                                        {[
-                                                            { id: 'summary', label: t('reportSummary') || 'Summary' },
-                                                            { id: 'inventory', label: t('reportInventory') || 'Inventory' },
-                                                            { id: 'gap', label: t('reportGap') || 'Gap Analysis' },
-                                                        ].map(sub => (
-                                                            <button key={sub.id} onClick={() => setPbsReportSubTab(sub.id)}
-                                                                className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${
-                                                                    pbsReportSubTab === sub.id
-                                                                        ? 'bg-blue-500 text-white'
-                                                                        : 'bg-proxmox-dark text-gray-400 hover:text-white border border-proxmox-border'
-                                                                }`}>
-                                                                {sub.label}
-                                                            </button>
-                                                        ))}
-                                                    </div>
-                                                    {pbsReportSubTab !== 'inventory' && (
-                                                        <select
-                                                            value={pbsReportDays}
-                                                            onChange={e => setPbsReportDays(parseInt(e.target.value))}
-                                                            className="bg-proxmox-dark border border-proxmox-border rounded px-2 py-1.5 text-xs text-white"
-                                                            title={t('reportWindow') || 'Time window'}
-                                                        >
-                                                            <option value={1}>{t('last24h') || 'Last 24h'}</option>
-                                                            <option value={7}>{t('last7d') || 'Last 7 days'}</option>
-                                                            <option value={30}>{t('last30d') || 'Last 30 days'}</option>
-                                                            <option value={90}>{t('last90d') || 'Last 90 days'}</option>
-                                                            <option value={365}>{t('last365d') || 'Last 365 days'}</option>
-                                                        </select>
-                                                    )}
-                                                    {pbsReportSubTab === 'gap' && (
-                                                        <select
-                                                            value={pbsReportGapCluster}
-                                                            onChange={e => setPbsReportGapCluster(e.target.value)}
-                                                            className="bg-proxmox-dark border border-proxmox-border rounded px-2 py-1.5 text-xs text-white"
-                                                        >
-                                                            <option value="">{t('selectCluster') || 'Select cluster...'}</option>
-                                                            {(clusters || []).filter(c => (selectedPBS?.linked_clusters || []).includes(c.id)).map(c => (
-                                                                <option key={c.id} value={c.id}>{clusterLabel(c)}</option>
-                                                            ))}
-                                                            {(selectedPBS?.linked_clusters || []).length === 0 && (clusters || []).map(c => (
-                                                                <option key={c.id} value={c.id}>{clusterLabel(c)}</option>
-                                                            ))}
-                                                        </select>
-                                                    )}
-                                                    <div className="flex-1" />
-                                                    <button
-                                                        onClick={() => {
-                                                            if (pbsReportSubTab === 'summary') fetchPBSReportSummary(selectedPBS.id, pbsReportDays);
-                                                            else if (pbsReportSubTab === 'inventory') fetchPBSReportInventory(selectedPBS.id, 0);
-                                                            else if (pbsReportSubTab === 'gap') fetchPBSReportGap(selectedPBS.id, pbsReportGapCluster, pbsReportDays);
-                                                        }}
-                                                        className="px-2.5 py-1 text-xs rounded border border-proxmox-border text-gray-400 hover:text-white hover:border-gray-500"
-                                                        title={t('refresh') || 'Refresh'}>
-                                                        <Icons.RefreshCw className={`w-3.5 h-3.5 ${pbsReportLoading ? 'animate-spin' : ''}`} />
-                                                    </button>
-                                                    <button
-                                                        onClick={() => {
-                                                            const el = document.getElementById('pbs-report-content');
-                                                            if (!el) return;
-                                                            const run = () => window.html2canvas(el, {backgroundColor: '#111a21', scale: 2, useCORS: true}).then(c => {
-                                                                const a = document.createElement('a');
-                                                                a.download = `pegaprox-pbs-${selectedPBS.name}-${pbsReportSubTab}-${new Date().toISOString().slice(0,10)}.png`;
-                                                                a.href = c.toDataURL('image/png'); a.click();
-                                                            });
-                                                            if (window.html2canvas) { run(); return; }
-                                                            const s = document.createElement('script'); s.src = '/static/js/html2canvas.min.js'; s.onload = run;
-                                                            s.onerror = () => {
-                                                                const _ag = (() => { try { return localStorage.getItem('pegaprox-air-gap') === '1'; } catch(_) { return false; } })();
-                                                                if (_ag) { console.error('[air-gap] html2canvas missing locally; PNG export disabled'); return; }
-                                                                const s2 = document.createElement('script'); s2.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js'; s2.onload = run; document.head.appendChild(s2);
-                                                            };
-                                                            document.head.appendChild(s);
-                                                        }}
-                                                        className="px-2.5 py-1 text-xs rounded border border-proxmox-border text-gray-400 hover:text-white hover:border-gray-500"
-                                                        title={t('exportPng') || 'Export as PNG'}>PNG</button>
-                                                    <button
-                                                        onClick={() => {
-                                                            const blocks = [];
-                                                            const fmtB = n => !n ? '0 B' : formatBytes(n);
-                                                            const fmtD = ts => ts ? new Date(ts * 1000).toLocaleString() : '—';
-                                                            if (pbsReportSubTab === 'summary' && pbsReportSummary) {
-                                                                const r = pbsReportSummary;
-                                                                blocks.push({ type: 'stats', data: [
-                                                                    { label: t('totalJobs') || 'Jobs', value: String(r.totals?.jobs || 0), color: '#3c82c8' },
-                                                                    { label: t('success') || 'Success', value: String(r.totals?.success || 0), color: '#2a9f2a' },
-                                                                    { label: t('warning') || 'Warning', value: String(r.totals?.warning || 0), color: '#c89600' },
-                                                                    { label: t('failed') || 'Failed', value: String(r.totals?.failed || 0), color: '#dc3232' },
-                                                                    { label: (t('successRate') || 'Success rate') + ' %', value: `${r.totals?.success_rate || 0}%`, color: '#2a9f2a' },
-                                                                ]});
-                                                                blocks.push({ type: 'spacer', height: 4 });
-                                                                blocks.push({
-                                                                    type: 'table',
-                                                                    title: `${t('perVmRollup') || 'Per-VM last backup'} (${t('reportWindow') || 'Window'}: ${r.window?.days || pbsReportDays}d)`,
-                                                                    columns: [t('type') || 'Type', t('vmid') || 'VMID', t('name') || 'Name', t('lastBackup') || 'Last backup', t('status') || 'Status', t('size') || 'Size', t('duration') || 'Duration', `${t('datastore') || 'Datastore'}/NS`, t('verified') || 'Verified'],
-                                                                    rows: (r.per_vm || []).map(v => [
-                                                                        v.type || '-', String(v.vmid || '-'), v.vm_name || '-',
-                                                                        fmtD(v.last_backup_ts), v.status || '-', fmtB(v.size),
-                                                                        v.duration_s ? `${Math.floor(v.duration_s/60)}m ${v.duration_s%60}s` : '-',
-                                                                        `${v.datastore || '-'}${v.namespace ? '/' + v.namespace : ''}`,
-                                                                        v.verified ? 'yes' : 'no',
-                                                                    ])
-                                                                });
-                                                            } else if (pbsReportSubTab === 'inventory' && pbsReportInventory) {
-                                                                const r = pbsReportInventory;
-                                                                blocks.push({ type: 'stats', data: [
-                                                                    { label: t('snapshots') || 'Snapshots', value: String(r.count || 0), color: '#3c82c8' },
-                                                                ]});
-                                                                blocks.push({ type: 'spacer', height: 4 });
-                                                                blocks.push({
-                                                                    type: 'table',
-                                                                    title: t('backupInventory') || 'Backup Inventory',
-                                                                    columns: [t('type') || 'Type', t('vmid') || 'VMID', t('name') || 'Name', t('timestamp') || 'Timestamp', t('datastore') || 'Datastore', t('namespace') || 'Namespace', t('size') || 'Size', t('verified') || 'Verified', t('protected') || 'Protected'],
-                                                                    rows: (r.entries || []).map(e => [
-                                                                        e.type || '-', String(e.vmid || '-'), e.vm_name || '-',
-                                                                        fmtD(e.backup_time), e.datastore || '-', e.namespace || '-',
-                                                                        fmtB(e.size),
-                                                                        e.verified ? 'ok' : (e.verified_state || 'none'),
-                                                                        e.protected ? 'yes' : 'no',
-                                                                    ])
-                                                                });
-                                                            } else if (pbsReportSubTab === 'gap' && pbsReportGap) {
-                                                                const r = pbsReportGap;
-                                                                blocks.push({ type: 'stats', data: [
-                                                                    { label: t('protected') || 'Protected', value: String(r.counts?.protected || 0), color: '#2a9f2a' },
-                                                                    { label: t('stale') || 'Stale', value: String(r.counts?.stale || 0), color: '#c89600' },
-                                                                    { label: t('unprotected') || 'Unprotected', value: String(r.counts?.unprotected || 0), color: '#dc3232' },
-                                                                ]});
-                                                                blocks.push({ type: 'spacer', height: 4 });
-                                                                blocks.push({
-                                                                    type: 'table', title: t('unprotectedVms') || 'Unprotected VMs',
-                                                                    columns: [t('type') || 'Type', t('vmid') || 'VMID', t('name') || 'Name', t('node') || 'Node', t('status') || 'Status'],
-                                                                    rows: (r.unprotected || []).map(v => [v.type, v.vmid, v.vm_name || '-', v.node, v.status])
-                                                                });
-                                                                blocks.push({
-                                                                    type: 'table', title: t('staleBackups') || 'Stale (last backup older than window)',
-                                                                    columns: [t('type') || 'Type', t('vmid') || 'VMID', t('name') || 'Name', t('lastBackup') || 'Last backup', `${t('datastore') || 'Datastore'}/NS`],
-                                                                    rows: (r.stale || []).map(v => [v.type, v.vmid, v.vm_name || '-', fmtD(v.last_backup_ts), `${v.datastore}${v.namespace ? '/' + v.namespace : ''}`])
-                                                                });
-                                                                blocks.push({
-                                                                    type: 'table', title: t('protected') || 'Protected',
-                                                                    columns: [t('type') || 'Type', t('vmid') || 'VMID', t('name') || 'Name', t('lastBackup') || 'Last backup', `${t('datastore') || 'Datastore'}/NS`],
-                                                                    rows: (r.protected || []).map(v => [v.type, v.vmid, v.vm_name || '-', fmtD(v.last_backup_ts), `${v.datastore}${v.namespace ? '/' + v.namespace : ''}`])
-                                                                });
-                                                            }
-                                                            generatePegaProxPDF({
-                                                                title: `PBS Report — ${pbsReportSubTab}`,
-                                                                subtitle: selectedPBS?.name,
-                                                                clusterName: pbsReportSubTab === 'gap' && pbsReportGapCluster
-                                                                    ? (allClusters.find(c => c.id === pbsReportGapCluster)?.name || '')
-                                                                    : '',
-                                                                filename: `pegaprox-pbs-${selectedPBS?.name}-${pbsReportSubTab}-${new Date().toISOString().slice(0,10)}.pdf`,
-                                                                content: blocks,
-                                                                orientation: pbsReportSubTab === 'inventory' ? 'landscape' : 'portrait',
-                                                            });
-                                                        }}
-                                                        className="px-2.5 py-1 text-xs rounded border border-proxmox-border text-gray-400 hover:text-white hover:border-gray-500"
-                                                        title={t('exportPdf') || 'Export as PDF'}>PDF</button>
-                                                </div>
-
-                                                {pbsReportLoading && (
-                                                    <div className="flex items-center justify-center py-12">
-                                                        <Icons.RotateCw className="animate-spin w-6 h-6 text-gray-500" />
-                                                    </div>
-                                                )}
-
-                                                {/* ── Summary sub-view ── */}
-                                                {!pbsReportLoading && pbsReportSubTab === 'summary' && pbsReportSummary && (() => {
-                                                    const r = pbsReportSummary;
-                                                    const t_total = r.totals?.jobs || 0;
-                                                    const succ = r.totals?.success || 0;
-                                                    const warn = r.totals?.warning || 0;
-                                                    const fail = r.totals?.failed || 0;
-                                                    const rate = r.totals?.success_rate || 0;
-                                                    const perDayMax = Math.max(1, ...((r.per_day || []).map(d => (d.success + d.warning + d.failed))));
-                                                    return (
-                                                    <>
-                                                        {/* Stat cards */}
-                                                        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-                                                            <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4 text-center">
-                                                                <div className="text-3xl font-bold text-blue-400">{t_total}</div>
-                                                                <div className="text-xs text-gray-500 mt-1">{t('totalJobs') || 'Total jobs'}</div>
-                                                            </div>
-                                                            <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4 text-center">
-                                                                <div className="text-3xl font-bold text-green-400">{succ}</div>
-                                                                <div className="text-xs text-gray-500 mt-1">{t('success') || 'Success'}</div>
-                                                            </div>
-                                                            <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4 text-center">
-                                                                <div className="text-3xl font-bold text-yellow-400">{warn}</div>
-                                                                <div className="text-xs text-gray-500 mt-1">{t('warning') || 'Warning'}</div>
-                                                            </div>
-                                                            <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4 text-center">
-                                                                <div className="text-3xl font-bold text-red-400">{fail}</div>
-                                                                <div className="text-xs text-gray-500 mt-1">{t('failed') || 'Failed'}</div>
-                                                            </div>
-                                                            <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4 text-center">
-                                                                <div className={`text-3xl font-bold ${rate >= 95 ? 'text-green-400' : rate >= 80 ? 'text-yellow-400' : 'text-red-400'}`}>{rate}%</div>
-                                                                <div className="text-xs text-gray-500 mt-1">{t('successRate') || 'Success rate'}</div>
-                                                            </div>
-                                                        </div>
-
-                                                        {/* Per-day mini bar chart (inline SVG) */}
-                                                        <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4">
-                                                            <div className="text-sm font-medium text-gray-300 mb-3">{t('perDayActivity') || 'Per-day activity'}</div>
-                                                            <div className="flex items-end gap-0.5 h-24">
-                                                                {(r.per_day || []).map((d, i) => {
-                                                                    const totalDay = d.success + d.warning + d.failed;
-                                                                    return (
-                                                                        <div key={i} className="flex-1 flex flex-col-reverse gap-0.5" title={`${d.date}: ${d.success} ok / ${d.warning} warn / ${d.failed} fail`}>
-                                                                            {d.success > 0 && <div style={{height: `${(d.success/perDayMax)*100}%`, minHeight: 2}} className="bg-green-500/80" />}
-                                                                            {d.warning > 0 && <div style={{height: `${(d.warning/perDayMax)*100}%`, minHeight: 2}} className="bg-yellow-500/80" />}
-                                                                            {d.failed > 0 && <div style={{height: `${(d.failed/perDayMax)*100}%`, minHeight: 2}} className="bg-red-500/80" />}
-                                                                            {totalDay === 0 && <div className="bg-gray-700/30" style={{height: '2px'}} />}
-                                                                        </div>
-                                                                    );
-                                                                })}
-                                                            </div>
-                                                            <div className="flex justify-between text-[10px] text-gray-600 mt-1">
-                                                                <span>{r.window?.days} {t('daysAgo') || 'days ago'}</span>
-                                                                <span>{t('now') || 'now'}</span>
-                                                            </div>
-                                                        </div>
-
-                                                        {/* Compliance hints */}
-                                                        {r.unverified_older_than_30d > 0 && (
-                                                            <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-lg p-3 text-sm text-yellow-300 flex items-start gap-2">
-                                                                <Icons.AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                                                                <div>
-                                                                    <span className="font-medium">{r.unverified_older_than_30d}</span> {t('unverifiedOld') || 'snapshot(s) older than 30 days without successful verification.'}
-                                                                </div>
-                                                            </div>
-                                                        )}
-
-                                                        {/* Per-VM rollup table */}
-                                                        <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
-                                                            <div className="px-4 py-3 border-b border-proxmox-border flex items-center justify-between">
-                                                                <div className="text-sm font-medium text-gray-300">{t('perVmRollup') || 'Per-VM last backup'}</div>
-                                                                <div className="text-xs text-gray-500">{(r.per_vm || []).length} {t('entries') || 'entries'}</div>
-                                                            </div>
-                                                            <div className="max-h-96 overflow-auto">
-                                                                <table className="w-full text-xs">
-                                                                    <thead className="bg-proxmox-dark text-gray-500 sticky top-0">
-                                                                        <tr>
-                                                                            <th className="text-left p-2 pl-4">{t('type') || 'Type'}</th>
-                                                                            <th className="text-left p-2">{t('vmid') || 'VMID'}</th>
-                                                                            <th className="text-left p-2">{t('name') || 'Name'}</th>
-                                                                            <th className="text-left p-2">{t('lastBackup') || 'Last backup'}</th>
-                                                                            <th className="text-left p-2">{t('status') || 'Status'}</th>
-                                                                            <th className="text-left p-2">{t('size') || 'Size'}</th>
-                                                                            <th className="text-left p-2">{t('duration') || 'Duration'}</th>
-                                                                            <th className="text-left p-2">{t('location') || 'Location'}</th>
-                                                                            <th className="text-left p-2">{t('verified') || 'Verified'}</th>
-                                                                        </tr>
-                                                                    </thead>
-                                                                    <tbody>
-                                                                        {(r.per_vm || []).map((v, i) => (
-                                                                            <tr key={i} className="border-t border-proxmox-border/30 hover:bg-proxmox-hover/30">
-                                                                                <td className="p-2 pl-4 text-gray-400 font-mono">{v.type}</td>
-                                                                                <td className="p-2 text-gray-300 font-mono">{v.vmid}</td>
-                                                                                <td className="p-2 text-white">{v.vm_name || <span className="text-gray-600">—</span>}</td>
-                                                                                <td className="p-2 text-gray-400">{v.last_backup_ts ? fmtDate(v.last_backup_ts * 1000) : '—'}</td>
-                                                                                <td className="p-2">
-                                                                                    <span className={`px-1.5 py-0.5 rounded text-[10px] ${
-                                                                                        v.status === 'success' ? 'bg-green-500/20 text-green-400' :
-                                                                                        v.status === 'warning' ? 'bg-yellow-500/20 text-yellow-400' :
-                                                                                        'bg-red-500/20 text-red-400'
-                                                                                    }`}>{v.status}</span>
-                                                                                </td>
-                                                                                <td className="p-2 text-gray-400">{formatBytes(v.size)}</td>
-                                                                                <td className="p-2 text-gray-500">{v.duration_s ? `${Math.floor(v.duration_s/60)}m ${v.duration_s%60}s` : '—'}</td>
-                                                                                <td className="p-2 text-gray-500">{v.datastore || '—'}{v.namespace ? `/${v.namespace}` : ''}</td>
-                                                                                <td className="p-2">{v.verified ? <Icons.Check className="w-3.5 h-3.5 text-green-400" /> : <span className="text-gray-600">—</span>}</td>
-                                                                            </tr>
-                                                                        ))}
-                                                                        {(r.per_vm || []).length === 0 && (
-                                                                            <tr><td colSpan="9" className="p-8 text-center text-gray-500">{t('noBackupsInWindow') || 'No backups in selected window'}</td></tr>
-                                                                        )}
-                                                                    </tbody>
-                                                                </table>
-                                                            </div>
-                                                        </div>
-                                                    </>
-                                                    );
-                                                })()}
-
-                                                {/* ── Inventory sub-view ── */}
-                                                {!pbsReportLoading && pbsReportSubTab === 'inventory' && pbsReportInventory && (() => {
-                                                    const inv = pbsReportInventory;
-                                                    const q = (pbsReportSearch || '').toLowerCase();
-                                                    const filtered = (inv.entries || []).filter(e => !q ||
-                                                        (e.vm_name || '').toLowerCase().includes(q) ||
-                                                        String(e.vmid || '').includes(q) ||
-                                                        (e.datastore || '').toLowerCase().includes(q) ||
-                                                        (e.namespace || '').toLowerCase().includes(q)
-                                                    );
-                                                    return (
-                                                    <>
-                                                        <div className="flex items-center gap-3">
-                                                            <input
-                                                                value={pbsReportSearch}
-                                                                onChange={e => setPbsReportSearch(e.target.value)}
-                                                                placeholder={t('searchBackups') || 'Search by VM name, ID, datastore…'}
-                                                                className="flex-1 max-w-md bg-proxmox-dark border border-proxmox-border rounded px-3 py-1.5 text-sm text-white"
-                                                            />
-                                                            <div className="text-xs text-gray-500">{filtered.length} / {inv.count || 0}</div>
-                                                        </div>
-                                                        <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
-                                                            <div className="max-h-[600px] overflow-auto">
-                                                                <table className="w-full text-xs">
-                                                                    <thead className="bg-proxmox-dark text-gray-500 sticky top-0">
-                                                                        <tr>
-                                                                            <th className="text-left p-2 pl-4">{t('type') || 'Type'}</th>
-                                                                            <th className="text-left p-2">{t('vmid') || 'VMID'}</th>
-                                                                            <th className="text-left p-2">{t('name') || 'Name'}</th>
-                                                                            <th className="text-left p-2">{t('timestamp') || 'Timestamp'}</th>
-                                                                            <th className="text-left p-2">{t('datastore') || 'Datastore'}</th>
-                                                                            <th className="text-left p-2" title={t('namespace') || 'Namespace'}>{t('namespaceShort') || 'NS'}</th>
-                                                                            <th className="text-left p-2">{t('size') || 'Size'}</th>
-                                                                            <th className="text-left p-2">{t('verified') || 'Verified'}</th>
-                                                                            <th className="text-left p-2">{t('protected') || 'Prot.'}</th>
-                                                                        </tr>
-                                                                    </thead>
-                                                                    <tbody>
-                                                                        {filtered.map((e, i) => (
-                                                                            <tr key={i} className="border-t border-proxmox-border/30 hover:bg-proxmox-hover/30">
-                                                                                <td className="p-2 pl-4 text-gray-400 font-mono">{e.type}</td>
-                                                                                <td className="p-2 text-gray-300 font-mono">{e.vmid}</td>
-                                                                                <td className="p-2 text-white">{e.vm_name || <span className="text-gray-600">—</span>}</td>
-                                                                                <td className="p-2 text-gray-400">{fmtDate(e.backup_time * 1000)}</td>
-                                                                                <td className="p-2 text-gray-300">{e.datastore}</td>
-                                                                                <td className="p-2 text-gray-500">{e.namespace || <span className="text-gray-700">root</span>}</td>
-                                                                                <td className="p-2 text-gray-400">{formatBytes(e.size)}</td>
-                                                                                <td className="p-2">
-                                                                                    {e.verified
-                                                                                        ? <span className="text-green-400 text-[10px]">ok</span>
-                                                                                        : e.verified_state
-                                                                                            ? <span className="text-yellow-400 text-[10px]">{e.verified_state}</span>
-                                                                                            : <span className="text-gray-600 text-[10px]">—</span>}
-                                                                                </td>
-                                                                                <td className="p-2">{e.protected ? <Icons.Lock className="w-3 h-3 text-blue-400" /> : <span className="text-gray-700">—</span>}</td>
-                                                                            </tr>
-                                                                        ))}
-                                                                        {filtered.length === 0 && (
-                                                                            <tr><td colSpan="9" className="p-8 text-center text-gray-500">{t('noMatchingBackups') || 'No matching backups'}</td></tr>
-                                                                        )}
-                                                                    </tbody>
-                                                                </table>
-                                                            </div>
-                                                        </div>
-                                                    </>
-                                                    );
-                                                })()}
-
-                                                {/* ── Gap Analysis sub-view ── */}
-                                                {!pbsReportLoading && pbsReportSubTab === 'gap' && !pbsReportGapCluster && (
-                                                    <div className="text-center py-16">
-                                                        <Icons.AlertCircle className="w-10 h-10 text-gray-700 mx-auto mb-3" />
-                                                        <p className="text-gray-400">{t('pickClusterForGap') || 'Pick a cluster above to run gap analysis'}</p>
-                                                        <p className="text-xs text-gray-600 mt-1">{t('pickClusterForGapDesc') || 'Shows which VMs in the chosen cluster are protected, stale, or completely unprotected on this PBS.'}</p>
-                                                    </div>
-                                                )}
-                                                {!pbsReportLoading && pbsReportSubTab === 'gap' && pbsReportGap && (() => {
-                                                    const g = pbsReportGap;
-                                                    // NS May 2026 — null-safe defaults; backend may omit empty arrays/counts
-                                                    const counts = g.counts || {};
-                                                    const winDays = g.window?.days ?? pbsReportDays;
-                                                    const unprotectedArr = Array.isArray(g.unprotected) ? g.unprotected : [];
-                                                    const staleArr = Array.isArray(g.stale) ? g.stale : [];
-                                                    const protectedArr = Array.isArray(g.protected) ? g.protected : [];
-                                                    return (
-                                                    <>
-                                                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                                                            <div className="bg-proxmox-card border border-green-500/30 rounded-xl p-4">
-                                                                <div className="text-2xl font-bold text-green-400">{counts.protected || 0}</div>
-                                                                <div className="text-xs text-gray-500 mt-1">{t('protected') || 'Protected'} <span className="text-gray-600">(&lt; {winDays}d)</span></div>
-                                                            </div>
-                                                            <div className="bg-proxmox-card border border-yellow-500/30 rounded-xl p-4">
-                                                                <div className="text-2xl font-bold text-yellow-400">{counts.stale || 0}</div>
-                                                                <div className="text-xs text-gray-500 mt-1">{t('stale') || 'Stale'} <span className="text-gray-600">(&gt; {winDays}d)</span></div>
-                                                            </div>
-                                                            <div className="bg-proxmox-card border border-red-500/30 rounded-xl p-4">
-                                                                <div className="text-2xl font-bold text-red-400">{counts.unprotected || 0}</div>
-                                                                <div className="text-xs text-gray-500 mt-1">{t('unprotected') || 'No backups at all'}</div>
-                                                            </div>
-                                                        </div>
-
-                                                        {unprotectedArr.length > 0 && (
-                                                            <div className="bg-proxmox-card border border-red-500/30 rounded-xl overflow-hidden">
-                                                                <div className="px-4 py-2 bg-red-500/10 text-red-300 text-sm font-medium">🔴 {t('unprotectedVms') || 'Unprotected VMs'} ({unprotectedArr.length})</div>
-                                                                <table className="w-full text-xs">
-                                                                    <thead className="text-gray-500"><tr><th className="text-left p-2 pl-4">{t('type') || 'Type'}</th><th className="text-left p-2">{t('vmid') || 'VMID'}</th><th className="text-left p-2">{t('name') || 'Name'}</th><th className="text-left p-2">{t('node') || 'Node'}</th><th className="text-left p-2">{t('status') || 'Status'}</th></tr></thead>
-                                                                    <tbody>
-                                                                        {unprotectedArr.map((v, i) => (
-                                                                            <tr key={i} className="border-t border-proxmox-border/30"><td className="p-2 pl-4 text-gray-400 font-mono">{v.type}</td><td className="p-2 text-gray-300 font-mono">{v.vmid}</td><td className="p-2 text-white">{v.vm_name || '—'}</td><td className="p-2 text-gray-400">{v.node}</td><td className="p-2 text-gray-500">{v.status}</td></tr>
-                                                                        ))}
-                                                                    </tbody>
-                                                                </table>
-                                                            </div>
-                                                        )}
-
-                                                        {staleArr.length > 0 && (
-                                                            <div className="bg-proxmox-card border border-yellow-500/30 rounded-xl overflow-hidden">
-                                                                <div className="px-4 py-2 bg-yellow-500/10 text-yellow-300 text-sm font-medium">🟡 {t('staleBackups') || 'Stale (last backup older than window)'} ({staleArr.length})</div>
-                                                                <table className="w-full text-xs">
-                                                                    <thead className="text-gray-500"><tr><th className="text-left p-2 pl-4">{t('type') || 'Type'}</th><th className="text-left p-2">{t('vmid') || 'VMID'}</th><th className="text-left p-2">{t('name') || 'Name'}</th><th className="text-left p-2">{t('lastBackup') || 'Last backup'}</th><th className="text-left p-2">{t('location') || 'Location'}</th></tr></thead>
-                                                                    <tbody>
-                                                                        {staleArr.map((v, i) => (
-                                                                            <tr key={i} className="border-t border-proxmox-border/30"><td className="p-2 pl-4 text-gray-400 font-mono">{v.type}</td><td className="p-2 text-gray-300 font-mono">{v.vmid}</td><td className="p-2 text-white">{v.vm_name || '—'}</td><td className="p-2 text-gray-400">{fmtDate(v.last_backup_ts * 1000)}</td><td className="p-2 text-gray-500">{v.datastore}{v.namespace ? `/${v.namespace}` : ''}</td></tr>
-                                                                        ))}
-                                                                    </tbody>
-                                                                </table>
-                                                            </div>
-                                                        )}
-
-                                                        {protectedArr.length > 0 && (
-                                                            <div className="bg-proxmox-card border border-green-500/30 rounded-xl overflow-hidden">
-                                                                <div className="px-4 py-2 bg-green-500/10 text-green-300 text-sm font-medium">🟢 {t('protected') || 'Protected'} ({protectedArr.length})</div>
-                                                                <div className="max-h-72 overflow-auto">
-                                                                    <table className="w-full text-xs">
-                                                                        <thead className="bg-proxmox-dark text-gray-500 sticky top-0"><tr><th className="text-left p-2 pl-4">{t('type') || 'Type'}</th><th className="text-left p-2">{t('vmid') || 'VMID'}</th><th className="text-left p-2">{t('name') || 'Name'}</th><th className="text-left p-2">{t('lastBackup') || 'Last backup'}</th><th className="text-left p-2">{t('location') || 'Location'}</th></tr></thead>
-                                                                        <tbody>
-                                                                            {protectedArr.map((v, i) => (
-                                                                                <tr key={i} className="border-t border-proxmox-border/30"><td className="p-2 pl-4 text-gray-400 font-mono">{v.type}</td><td className="p-2 text-gray-300 font-mono">{v.vmid}</td><td className="p-2 text-white">{v.vm_name || '—'}</td><td className="p-2 text-gray-400">{fmtDate(v.last_backup_ts * 1000)}</td><td className="p-2 text-gray-500">{v.datastore}{v.namespace ? `/${v.namespace}` : ''}</td></tr>
-                                                                            ))}
-                                                                        </tbody>
-                                                                    </table>
-                                                                </div>
-                                                            </div>
-                                                        )}
-                                                    </>
-                                                    );
-                                                })()}
-
-                                                {!pbsReportLoading && (
-                                                    (pbsReportSubTab === 'summary' && !pbsReportSummary) ||
-                                                    (pbsReportSubTab === 'inventory' && !pbsReportInventory)
-                                                ) && (
-                                                    <div className="text-center py-8 text-sm text-gray-500">
-                                                        {t('noReportData') || 'No report data. Try Refresh or a different window.'}
-                                                    </div>
-                                                )}
-                                            </div>
-                                        )}
-                                    </div>
+                                    renderPbsView()
                                 ) : selectedVMware ? (
                                     /* VMware Server Management View */
                                     <div className="space-y-6">
@@ -29486,179 +29742,6 @@
 
                     </div>
 
-                    {/* LW: Feb 2026 - add/edit PBS server modal */}
-                    {showAddPBS && (
-                        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-                            <div className="bg-proxmox-card border border-proxmox-border rounded-2xl shadow-2xl w-full max-w-lg animate-scale-in max-h-[90vh] overflow-y-auto">
-                                <div className="p-6">
-                                    <h2 className="text-xl font-bold text-white mb-4">{editingPBS ? (t('editPbsServer') || 'Edit PBS Server') : (t('addPbsServer') || 'Add Backup Server')}</h2>
-                                    <div className="space-y-4">
-                                        <div>
-                                            <label className="block text-sm text-gray-400 mb-1">{t('name') || 'Name'} *</label>
-                                            <input value={pbsForm.name} onChange={e => setPbsForm(p => ({...p, name: e.target.value}))} placeholder="My PBS Server" className="w-full bg-proxmox-dark border border-proxmox-border rounded-lg p-2.5 text-sm text-white" />
-                                        </div>
-                                        <div className="grid grid-cols-3 gap-3">
-                                            <div className="col-span-2">
-                                                <label className="block text-sm text-gray-400 mb-1">{t('host') || 'Host'} *</label>
-                                                <input value={pbsForm.host} onChange={e => setPbsForm(p => ({...p, host: e.target.value}))} placeholder="pbs.example.com" className="w-full bg-proxmox-dark border border-proxmox-border rounded-lg p-2.5 text-sm text-white" />
-                                            </div>
-                                            <div>
-                                                <label className="block text-sm text-gray-400 mb-1">{t('port') || 'Port'}</label>
-                                                <input type="number" value={pbsForm.port} onChange={e => setPbsForm(p => ({...p, port: parseInt(e.target.value) || 8007}))} className="w-full bg-proxmox-dark border border-proxmox-border rounded-lg p-2.5 text-sm text-white" />
-                                            </div>
-                                        </div>
-
-                                        <div className="border-t border-proxmox-border pt-4">
-                                            <p className="text-xs text-gray-500 mb-3">{t('pbsAuthMethodHint') || 'Provide either Username + Password OR API Token (recommended)'}</p>
-                                            <div>
-                                                <label className="block text-sm text-gray-400 mb-1">{t('username') || 'Username'}</label>
-                                                <input value={pbsForm.user} onChange={e => setPbsForm(p => ({...p, user: e.target.value}))} placeholder="root@pam" className="w-full bg-proxmox-dark border border-proxmox-border rounded-lg p-2.5 text-sm text-white" />
-                                            </div>
-                                            <div className="mt-3">
-                                                <label className="block text-sm text-gray-400 mb-1">{t('password') || 'Password'}</label>
-                                                <input type="password" value={pbsForm.password} onChange={e => setPbsForm(p => ({...p, password: e.target.value}))} placeholder={t('password') || 'Password'} className="w-full bg-proxmox-dark border border-proxmox-border rounded-lg p-2.5 text-sm text-white" />
-                                            </div>
-                                            <div className="mt-3">
-                                                <label className="block text-sm text-gray-400 mb-1">{t('apiTokenId') || 'API Token ID'}</label>
-                                                <input value={pbsForm.api_token_id} onChange={e => setPbsForm(p => ({...p, api_token_id: e.target.value}))} placeholder="user@pam!tokenname" className="w-full bg-proxmox-dark border border-proxmox-border rounded-lg p-2.5 text-sm text-white" />
-                                            </div>
-                                            <div className="mt-3">
-                                                <label className="block text-sm text-gray-400 mb-1">{t('apiTokenSecret') || 'API Token Secret'}</label>
-                                                <input type="password" value={pbsForm.api_token_secret} onChange={e => setPbsForm(p => ({...p, api_token_secret: e.target.value}))} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" className="w-full bg-proxmox-dark border border-proxmox-border rounded-lg p-2.5 text-sm text-white" />
-                                            </div>
-                                        </div>
-
-                                        <div className="border-t border-proxmox-border pt-4">
-                                            <div>
-                                                <label className="block text-sm text-gray-400 mb-1 flex items-center justify-between">
-                                                    <span>{t('fingerprintOptional') || 'Fingerprint (optional)'}</span>
-                                                    {/* NS May 2026 — auto-fetch via /api/pbs/probe-fingerprint */}
-                                                    <FingerprintFetcher
-                                                        host={pbsForm.host}
-                                                        port={pbsForm.port}
-                                                        authFetch={authFetch}
-                                                        apiUrl={API_URL}
-                                                        onFetched={fp => setPbsForm(p => ({...p, fingerprint: fp}))}
-                                                    />
-                                                </label>
-                                                <input value={pbsForm.fingerprint} onChange={e => setPbsForm(p => ({...p, fingerprint: e.target.value}))} placeholder="AA:BB:CC:..." className="w-full bg-proxmox-dark border border-proxmox-border rounded-lg p-2.5 text-sm text-white font-mono text-xs" />
-                                            </div>
-                                            <div className="flex items-center gap-3 mt-3">
-                                                <button onClick={() => setPbsForm(p => ({...p, ssl_verify: !p.ssl_verify}))} className={`w-10 h-5 rounded-full transition-all ${pbsForm.ssl_verify ? 'bg-green-500' : 'bg-gray-600'}`}>
-                                                    <div className={`w-4 h-4 bg-white rounded-full transition-transform ${pbsForm.ssl_verify ? 'translate-x-5' : 'translate-x-0.5'}`}></div>
-                                                </button>
-                                                <span className="text-sm text-gray-300">{t('sslVerification') || 'SSL Verification'}</span>
-                                            </div>
-                                        </div>
-
-                                        {/* Link to PVE Clusters */}
-                                        {clusters.length > 0 && (
-                                            <div className="border-t border-proxmox-border pt-4">
-                                                <label className="block text-sm text-gray-400 mb-2">{t('linkToPveClusters') || 'Link to PVE Clusters'}</label>
-                                                <div className="space-y-1.5">
-                                                    {clusters.map(cl => (
-                                                        <label key={cl.id} className="flex items-center gap-2 px-3 py-2 rounded-lg bg-proxmox-dark hover:bg-proxmox-hover cursor-pointer transition-colors">
-                                                            <input type="checkbox" checked={(pbsForm.linked_clusters || []).includes(cl.id)} onChange={e => {
-                                                                const linked = pbsForm.linked_clusters || [];
-                                                                setPbsForm(p => ({...p, linked_clusters: e.target.checked ? [...linked, cl.id] : linked.filter(id => id !== cl.id)}));
-                                                            }} className="rounded border-proxmox-border" />
-                                                            <Icons.Server className="w-4 h-4 text-proxmox-orange" />
-                                                            <span className="text-sm text-gray-300">{cl.display_name || cl.name}</span>
-                                                        </label>
-                                                    ))}
-                                                </div>
-                                            </div>
-                                        )}
-
-                                        <div>
-                                            <label className="block text-sm text-gray-400 mb-1">{t('notes') || 'Notes'}</label>
-                                            <textarea value={pbsForm.notes} onChange={e => setPbsForm(p => ({...p, notes: e.target.value}))} rows={2} placeholder={t('optionalNotesPlaceholder') || 'Optional notes...'} className="w-full bg-proxmox-dark border border-proxmox-border rounded-lg p-2.5 text-sm text-white resize-none" />
-                                        </div>
-
-                                        {/* NS Apr 2026: SSH settings for running apt-upgrade on PBS host */}
-                                        <div className="pt-3 border-t border-proxmox-border">
-                                            <button type="button" onClick={() => setPbsForm(p => ({...p, _showSsh: !p._showSsh}))}
-                                                className="flex items-center gap-2 text-sm text-gray-400 hover:text-white transition-colors">
-                                                <Icons.ChevronRight className={`w-3 h-3 transform transition-transform ${pbsForm._showSsh ? 'rotate-90' : ''}`} />
-                                                {t('pbsSshOptionalTitle') || 'SSH (Optional — needed for Update Manager)'}
-                                            </button>
-                                            {pbsForm._showSsh && (
-                                                <div className="mt-3 space-y-3 p-3 bg-proxmox-dark/50 rounded-lg">
-                                                    <p className="text-xs text-gray-400">
-                                                        {t('pbsSshHint') || 'SSH is only used for the Update Manager (apt dist-upgrade). If left blank, Portal Proxmox UI falls back to the PBS web password. Use a dedicated key if your PBS has password-login disabled.'}
-                                                    </p>
-                                                    <div className="grid grid-cols-2 gap-2">
-                                                        <div>
-                                                            <label className="block text-xs text-gray-400 mb-1">{t('sshUser') || 'SSH User'}</label>
-                                                            <input type="text" value={pbsForm.ssh_user || ''} onChange={e => setPbsForm(p => ({...p, ssh_user: e.target.value}))}
-                                                                placeholder="root"
-                                                                className="w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg text-white text-sm" />
-                                                        </div>
-                                                        <div>
-                                                            <label className="block text-xs text-gray-400 mb-1">{t('sshPort') || 'SSH Port'}</label>
-                                                            <input type="number" value={pbsForm.ssh_port || 22} onChange={e => setPbsForm(p => ({...p, ssh_port: parseInt(e.target.value) || 22}))}
-                                                                className="w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg text-white text-sm" />
-                                                        </div>
-                                                    </div>
-                                                    <div>
-                                                        <label className="block text-xs text-gray-400 mb-1">{t('sshPrivateKey') || 'SSH Private Key'}</label>
-                                                        <textarea value={pbsForm.ssh_key || ''} onChange={e => setPbsForm(p => ({...p, ssh_key: e.target.value}))}
-                                                            className="w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg text-white placeholder-gray-500 font-mono text-xs"
-                                                            placeholder={editingPBS ? (t('keepExistingSshKeyPlaceholder') || 'Leave blank to keep existing key') : "-----BEGIN OPENSSH PRIVATE KEY-----"} rows={4} />
-                                                    </div>
-                                                </div>
-                                            )}
-                                        </div>
-
-                                        {/* Test Result */}
-                                        {pbsTestResult && (
-                                            <div className={`p-3 rounded-lg text-sm ${pbsTestResult.success ? 'bg-green-500/10 border border-green-500/30 text-green-400' : 'bg-red-500/10 border border-red-500/30 text-red-400'}`}>
-                                                {pbsTestResult.success ? (
-                                                    <span>{(t('pbsConnectionSuccessful') || 'Connection successful! PBS v{version} - {datastores} datastore(s)').replace('{version}', () => pbsTestResult.version?.version ?? '').replace('{datastores}', () => pbsTestResult.datastores ?? '')}</span>
-                                                ) : (
-                                                    <span>{t('connectionFailed') || 'Connection failed'}: {pbsTestResult.error}</span>
-                                                )}
-                                            </div>
-                                        )}
-                                    </div>
-
-                                    <div className="flex justify-between mt-6">
-                                        <button onClick={async () => {
-                                            setPbsTestLoading(true); setPbsTestResult(null);
-                                            const result = await handleTestPBS(pbsForm, editingPBS?.id);
-                                            setPbsTestResult(result);
-                                            setPbsTestLoading(false);
-                                        }} disabled={pbsTestLoading || !pbsForm.host} className="px-4 py-2 rounded-lg bg-proxmox-dark border border-proxmox-border text-gray-300 hover:text-white text-sm flex items-center gap-2 disabled:opacity-50">
-                                            {pbsTestLoading ? <Icons.Loader className="w-4 h-4 animate-spin" /> : <Icons.Zap className="w-4 h-4" />}
-                                            {t('testConnection') || 'Test Connection'}
-                                        </button>
-                                        <div className="flex gap-2">
-                                            <button onClick={() => { setShowAddPBS(false); setEditingPBS(null); setPbsTestResult(null); setPbsForm({ name: '', host: '', port: 8007, user: 'root@pam', password: '', api_token_id: '', api_token_secret: '', fingerprint: '', ssl_verify: false, linked_clusters: [], notes: '', ssh_user: '', ssh_port: 22, ssh_key: '', _showSsh: false }); }} className="px-4 py-2 rounded-lg bg-proxmox-dark text-gray-400 hover:text-white transition-colors text-sm">{t('cancel') || 'Cancel'}</button>
-                                            <button onClick={async () => {
-                                                if (!pbsForm.name || !pbsForm.host) { addToast('Name and host are required', 'error'); return; }
-                                                if (!pbsForm.api_token_id && !pbsForm.password) { addToast(t('pbsPasswordOrTokenRequired') || 'Provide password or API token', 'error'); return; }
-                                                let result;
-                                                if (editingPBS) {
-                                                    result = await handleUpdatePBS(editingPBS.id, pbsForm);
-                                                } else {
-                                                    result = await handleAddPBS(pbsForm);
-                                                }
-                                                if (result?.success) {
-                                                    setShowAddPBS(false); setEditingPBS(null); setPbsTestResult(null);
-                                                    setPbsForm({ name: '', host: '', port: 8007, user: 'root@pam', password: '', api_token_id: '', api_token_secret: '', fingerprint: '', ssl_verify: false, linked_clusters: [], notes: '', ssh_user: '', ssh_port: 22, ssh_key: '', _showSsh: false });
-                                                } else if (result?.error) {
-                                                    addToast(result.error, 'error');
-                                                }
-                                            }} disabled={!pbsForm.name || !pbsForm.host} className="px-4 py-2 rounded-lg bg-blue-500 hover:bg-blue-600 text-white text-sm font-medium disabled:opacity-50">
-                                                {editingPBS ? (t('save') || 'Save') : (t('addPbsServer') || 'Add Backup Server')}
-                                            </button>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    )}
-
                     {/* PBS Notes Edit Modal */}
                     {pbsEditingNotes && (
                         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm" onClick={() => setPbsEditingNotes(null)}>
@@ -31102,68 +31185,7 @@
                         </div>
                     </div>
 
-                    {/* NS May 2026 — live backup progress pane */}
-                    {activeBackupProgress && selectedCluster && (
-                        <BackupProgressPane
-                            clusterId={selectedCluster.id}
-                            upid={activeBackupProgress.upid}
-                            node={activeBackupProgress.node}
-                            authFetch={authFetch}
-                            apiUrl={API_URL}
-                            onClose={() => setActiveBackupProgress(null)}
-                        />
-                    )}
-
-                    {/* LW May 2026 — encryption key modal */}
-                    {showEncryptionKeyModal && (
-                        <EncryptionKeyModal
-                            authFetch={authFetch}
-                            apiUrl={API_URL}
-                            onClose={() => setShowEncryptionKeyModal(false)}
-                        />
-                    )}
-
-                    {/* NS May 2026 — verify-schedule modal */}
-                    {showVerifyScheduleModal && (
-                        <VerifyScheduleModal
-                            authFetch={authFetch}
-                            apiUrl={API_URL}
-                            onClose={() => setShowVerifyScheduleModal(false)}
-                        />
-                    )}
-
-                    {/* NS May 2026 — restore wizard. clusterId comes from
-                        showRestoreWizard.clusterId (preferred), then selectedCluster,
-                        then the first linked cluster of the active PBS. */}
-                    {showRestoreWizard && (() => {
-                        const cid = showRestoreWizard.clusterId
-                                    || selectedCluster?.id
-                                    || (selectedPBS?.linked_clusters || [])[0];
-                        if (!cid) return null;
-                        const cluster = allClusters.find(c => c.id === cid);
-                        return (
-                            <BackupRestoreWizard
-                                clusterId={cid}
-                                snapshot={showRestoreWizard.snapshot}
-                                datastoreName={showRestoreWizard.datastoreName}
-                                nodes={cluster?.id === selectedCluster?.id ? Object.keys(clusterMetrics || {}) : (showRestoreWizard.nodes || [])}
-                                storages={cluster?.id === selectedCluster?.id
-                                    ? (clusterDatastores?.shared || []).map(s => s.storage).concat(
-                                        Object.values(clusterDatastores?.local || {}).flatMap(arr => (arr || []).map(s => s.storage)))
-                                    : []}
-                                authFetch={authFetch}
-                                apiUrl={API_URL}
-                                onClose={() => setShowRestoreWizard(null)}
-                                onStarted={(j) => {
-                                    addToast?.(`Restore started: ${j.mode}`, 'success');
-                                    if (j.upid && j.upid !== 'OK') {
-                                        const node = j.upid.split(':')[1];
-                                        setActiveBackupProgress({ upid: j.upid, node });
-                                    }
-                                }}
-                            />
-                        );
-                    })()}
+                    {renderPbsDialogs()}
 
                     {renderClusterDialogs()}
                     
