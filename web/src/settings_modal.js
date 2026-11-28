@@ -17,10 +17,6 @@
             alert:         { order: 120, title: 'Alerts', titleKey: 'alerts',               icon: '🔔' },
             site_recovery: { order: 130, title: 'Site Recovery', titleKey: 'siteRecovery',        icon: '🚨' },
             pbs:           { order: 140, title: 'Proxmox Backup Server',icon: '🗄️' },
-            vmware:        { order: 150, title: 'ESXi',       icon: '📡' },
-            xapi:          { order: 160, title: 'XCP-ng',               icon: '🔶' },
-            plugins:       { order: 170, title: 'Plugins', titleKey: 'plugins',              icon: '🧩' },
-            autoinstall:   { order: 175, title: 'Automated Installs', titleKey: 'permCatAutoInstall',   icon: '💿' },
             metrics:       { order: 180, title: 'Telemetry', titleKey: 'permCatTelemetry',            icon: '📈' },
             admin:         { order: 999, title: 'Administration', titleKey: 'permCatAdmin',       icon: '⚙️' },
         };
@@ -109,7 +105,7 @@
                                                         <div className="text-[10px] text-gray-500 font-mono truncate" title={p.permission}>{p.permission}</div>
                                                         {/* MK Sep 2026 (#818) - a permission whose reach is wider than its
                                                             name suggests says so here, where somebody is about to tick it.
-                                                            metrics.view and the two autoinstall ones carry one; the server
+                                                            metrics.view, changes.approve and update.manage carry one; the server
                                                             sends '' for the rest, so nothing else grows a line. */}
                                                         {p.warning && (
                                                             <div className="mt-1 flex items-start gap-1 text-[10px] leading-snug text-yellow-400/90">
@@ -1078,8 +1074,6 @@
             const [testEmailAddress, setTestEmailAddress] = useState('');
             const [loginBgFile, setLoginBgFile] = useState(null);
             const [loginBgError, setLoginBgError] = useState(null);
-            const [discoveredPlugins, setDiscoveredPlugins] = useState([]);
-            const [editingPluginConfig, setEditingPluginConfig] = useState(null); // {id, name, config}
 
             // Password policy state - NS Jan 2026
             const [passwordPolicy, setPasswordPolicy] = useState({
@@ -1108,7 +1102,6 @@
                     fetchUsers();
                     fetchAuditLogs();
                     fetchServerSettings();
-                    fetchPlugins();
                     fetchTenants();
                     fetchMyTenants();
                     fetchPermissions();
@@ -1855,30 +1848,6 @@
                 } catch (err) {
                     console.error('fetching server settings:', err);
                 }
-            };
-
-            // NS: Mar 2026 - Plugin management
-            const fetchPlugins = async () => {
-                try {
-                    const res = await fetch(`${API_URL}/plugins`, { credentials: 'include', headers: getAuthHeaders() });
-                    if (res && res.ok) setDiscoveredPlugins(await res.json());
-                } catch (e) { console.warn('plugins fetch:', e); }
-            };
-            const togglePlugin = async (pluginId, enabled) => {
-                try {
-                    const action = enabled ? 'disable' : 'enable';
-                    const res = await fetch(`${API_URL}/plugins/${pluginId}/${action}`, {
-                        method: 'POST', credentials: 'include', headers: getAuthHeaders()
-                    });
-                    if (res && res.ok) {
-                        const data = await res.json().catch(() => ({}));
-                        addToast(data.message || `Plugin ${action}d`, 'success');
-                        fetchPlugins();
-                    } else {
-                        const err = await res.json().catch(() => ({}));
-                        addToast(err.error || `Failed to ${action} plugin`, 'error');
-                    }
-                } catch (e) { addToast('Network error', 'error'); }
             };
 
             // LW: Feb 2026 - LDAP save and test functions
@@ -6838,184 +6807,6 @@
                                     {/* MK Apr 2026 — webhook alert channels */}
                                     <AlertChannelsPanel t={t} addToast={addToast} getAuthHeaders={getAuthHeaders} />
                                     
-                                    {/* NS: Plugin Management */}
-                                    <div className="bg-proxmox-dark border border-proxmox-border rounded-xl p-4 space-y-4">
-                                        <div className="flex items-center justify-between">
-                                            <h4 className="font-medium text-white flex items-center gap-2">
-                                                <Icons.Package className="w-4 h-4" />
-                                                {t('plugins') || 'Plugins'}
-                                            </h4>
-                                            {/* a process loads its own plugins: a standby does not switch, rescan
-                                                or delete them, forwarding or not (#625) */}
-                                            {!haStandby && <button onClick={async () => {
-                                                try {
-                                                    await fetch(`${API_URL}/plugins/rescan`, { method: 'POST', credentials: 'include', headers: getAuthHeaders() });
-                                                    fetchPlugins();
-                                                    addToast('Plugins rescanned', 'success');
-                                                } catch (e) {}
-                                            }} className="text-xs text-gray-400 hover:text-white flex items-center gap-1">
-                                                <Icons.RefreshCw className="w-3 h-3" />
-                                                Rescan
-                                            </button>}
-                                        </div>
-                                        <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-lg p-3">
-                                            <p className="text-xs text-yellow-400">
-                                                {t('pluginDisclaimer') || 'Portal Proxmox UI takes no responsibility or liability for community plugins. Administrators should always review and scan plugin code before enabling. Only install plugins from trusted sources.'}
-                                            </p>
-                                        </div>
-                                        {discoveredPlugins.length === 0 ? (
-                                            <p className="text-sm text-gray-500">{t('noPlugins') || 'No plugins detected. Place plugin folders in the plugins/ directory.'}</p>
-                                        ) : (
-                                            <div className="space-y-2">
-                                                {discoveredPlugins.map(plugin => (
-                                                    <div key={plugin.id} className="flex items-center justify-between p-3 bg-proxmox-darker rounded-lg border border-proxmox-border">
-                                                        <div className="flex-1 min-w-0 mr-3">
-                                                            <div className="flex items-center gap-2">
-                                                                <span className="font-medium text-white text-sm">{plugin.name}</span>
-                                                                <span className="text-xs text-gray-500">v{plugin.version}</span>
-                                                            </div>
-                                                            {plugin.author && <p className="text-xs text-gray-500">{t('pluginAuthor') || 'by'} {plugin.author}</p>}
-                                                            {plugin.description && <p className="text-xs text-gray-400 mt-0.5">{plugin.description}</p>}
-                                                            {plugin.error && <p className="text-xs text-red-400 mt-0.5">{plugin.error}</p>}
-                                                            {/* MK Sep 2026 (#642) - which clusters this plugin belongs to.
-                                                                Nothing ticked = every cluster, which is where plugins start and
-                                                                what the reporter's standalone nodes were seeing. */}
-                                                            {clusters.length > 1 && (
-                                                                <div className="mt-1.5 flex items-center gap-2 flex-wrap">
-                                                                    <span className="text-xs text-gray-500">
-                                                                        {t('showOnClusters') || 'Show on'}:
-                                                                    </span>
-                                                                    {(plugin.clusters || []).length === 0 && (
-                                                                        <span className="text-xs text-gray-400">
-                                                                            {t('allClusters') || 'All clusters'}
-                                                                        </span>
-                                                                    )}
-                                                                    {clusters.map(c => {
-                                                                        const on = (plugin.clusters || []).indexOf(c.id) >= 0;
-                                                                        return (
-                                                                            <button key={c.id} type="button"
-                                                                                onClick={async () => {
-                                                                                    const cur = plugin.clusters || [];
-                                                                                    const next = on ? cur.filter(x => x !== c.id) : cur.concat([c.id]);
-                                                                                    try {
-                                                                                        const r = await fetch(`${API_URL}/plugins/${plugin.id}/clusters`, {
-                                                                                            method: 'PUT', credentials: 'include',
-                                                                                            headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-                                                                                            body: JSON.stringify({ clusters: next })
-                                                                                        });
-                                                                                        if (r && r.ok) fetchPlugins();
-                                                                                        else addToast((await r.json().catch(() => ({}))).error || 'Failed', 'error');
-                                                                                    } catch (e) { addToast('Error', 'error'); }
-                                                                                }}
-                                                                                className={`text-xs px-1.5 py-0.5 rounded border transition-colors ${
-                                                                                    on ? 'border-proxmox-orange text-proxmox-orange'
-                                                                                       : 'border-proxmox-border text-gray-500 hover:text-gray-300'}`}>
-                                                                                {c.name || c.id}
-                                                                            </button>
-                                                                        );
-                                                                    })}
-                                                                </div>
-                                                            )}
-                                                        </div>
-                                                        <div className="flex items-center gap-2">
-                                                            <div className={`toggle-switch ${plugin.enabled ? 'active' : ''} ${haStandby ? 'opacity-50 cursor-not-allowed' : ''}`}
-                                                                onClick={haStandby ? undefined : () => togglePlugin(plugin.id, plugin.enabled)} />
-                                                            <button onClick={async () => {
-                                                                try {
-                                                                    const r = await fetch(`${API_URL}/plugins/${plugin.id}/config`, { credentials: 'include', headers: getAuthHeaders() });
-                                                                    if (r && r.ok) {
-                                                                        const d = await r.json();
-                                                                        let cfgText = d.config || '{}';
-                                                                        try { cfgText = JSON.stringify(JSON.parse(cfgText), null, 4); } catch(e) {}
-                                                                        setEditingPluginConfig({ id: plugin.id, name: plugin.name, config: cfgText });
-                                                                    } else {
-                                                                        const e = await r.json().catch(() => ({}));
-                                                                        addToast(e.error || 'No config found', 'info');
-                                                                    }
-                                                                } catch (e) { addToast('Error loading config', 'error'); }
-                                                            }} className="text-gray-400/50 hover:text-proxmox-orange transition-colors" title="Edit config.json">
-                                                                <Icons.Edit className="w-4 h-4" />
-                                                            </button>
-                                                            {!haStandby && <button onClick={async () => {
-                                                                if (!confirm(`Delete plugin "${plugin.name}"? This removes all plugin files.`)) return;
-                                                                try {
-                                                                    const r = await fetch(`${API_URL}/plugins/${plugin.id}`, { method: 'DELETE', credentials: 'include', headers: getAuthHeaders() });
-                                                                    if (r && r.ok) { addToast('Plugin deleted', 'success'); fetchPlugins(); }
-                                                                    else { const e = await r.json().catch(() => ({})); addToast(e.error || 'Failed', 'error'); }
-                                                                } catch (e) { addToast('Error', 'error'); }
-                                                            }} className="text-red-400/50 hover:text-red-400 transition-colors" title="Delete plugin">
-                                                                <Icons.Trash2 className="w-4 h-4" />
-                                                            </button>}
-                                                        </div>
-                                                    </div>
-                                                ))}
-                                            </div>
-                                        )}
-                                    </div>
-
-                                    {/* Plugin Config Editor — uses high z-index to overlay everything */}
-                                    {editingPluginConfig && (
-                                        <div style={{position:'fixed',inset:0,zIndex:99999,display:'flex',alignItems:'center',justifyContent:'center',padding:'24px',background:'rgba(0,0,0,0.85)'}} onClick={() => setEditingPluginConfig(null)}>
-                                            <div className="w-full max-w-4xl bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden shadow-2xl" style={{maxHeight: '90vh', display: 'flex', flexDirection: 'column'}} onClick={e => e.stopPropagation()}>
-                                                <div className="flex items-center justify-between p-4 border-b border-proxmox-border flex-shrink-0">
-                                                    <div>
-                                                        <h3 className="text-white font-semibold text-base">{editingPluginConfig.name} — config.json</h3>
-                                                        <p className="text-xs text-gray-500 mt-0.5">Edit plugin configuration (JSON)</p>
-                                                    </div>
-                                                    <button onClick={() => setEditingPluginConfig(null)} className="p-2 hover:bg-proxmox-border rounded"><Icons.X /></button>
-                                                </div>
-                                                <div className="p-4 flex-1 overflow-hidden">
-                                                    <textarea
-                                                        value={editingPluginConfig.config}
-                                                        onChange={e => setEditingPluginConfig({...editingPluginConfig, config: e.target.value})}
-                                                        className="w-full h-full px-4 py-3 bg-proxmox-darker border border-proxmox-border rounded-lg text-white text-sm focus:outline-none focus:border-proxmox-orange resize-none"
-                                                        spellCheck="false"
-                                                        style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace', tabSize: 4, minHeight: '50vh' }}
-                                                    />
-                                                </div>
-                                                <div className="flex items-center justify-between p-4 border-t border-proxmox-border flex-shrink-0">
-                                                    <button onClick={() => {
-                                                        try {
-                                                            const formatted = JSON.stringify(JSON.parse(editingPluginConfig.config), null, 4);
-                                                            setEditingPluginConfig({...editingPluginConfig, config: formatted});
-                                                        } catch (e) { addToast('Invalid JSON — cannot format', 'error'); }
-                                                    }} className="px-3 py-1.5 text-xs bg-proxmox-border hover:bg-gray-600 rounded-lg transition-colors">
-                                                        Format JSON
-                                                    </button>
-                                                    <div className="flex gap-2">
-                                                        <button onClick={() => setEditingPluginConfig(null)} className="px-4 py-2 bg-proxmox-border hover:bg-gray-600 rounded-lg text-sm transition-colors">
-                                                            {t('cancel')}
-                                                        </button>
-                                                        <button onClick={async () => {
-                                                            try {
-                                                                JSON.parse(editingPluginConfig.config);
-                                                            } catch (e) {
-                                                                addToast('Invalid JSON: ' + e.message, 'error');
-                                                                return;
-                                                            }
-                                                            try {
-                                                                const r = await fetch(`${API_URL}/plugins/${editingPluginConfig.id}/config`, {
-                                                                    method: 'PUT', credentials: 'include',
-                                                                    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-                                                                    body: JSON.stringify({ config: editingPluginConfig.config })
-                                                                });
-                                                                if (r && r.ok) {
-                                                                    addToast('Config saved. Restart plugin to apply changes.', 'success');
-                                                                    setEditingPluginConfig(null);
-                                                                } else {
-                                                                    const e = await r.json().catch(() => ({}));
-                                                                    addToast(e.error || 'Save failed', 'error');
-                                                                }
-                                                            } catch (e) { addToast('Error saving config', 'error'); }
-                                                        }} className="px-4 py-2 bg-proxmox-orange hover:bg-orange-600 rounded-lg text-sm font-medium transition-colors">
-                                                            {t('saveSettings')}
-                                                        </button>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    )}
-
                                     {/* Save Button */}
                                     <div className="flex justify-end gap-3">
                                         {haStandby ? <HaSettingsOnActive own /> : (

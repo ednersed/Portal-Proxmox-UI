@@ -1990,8 +1990,8 @@ ROLE_TEMPLATES = {
             # pools + replication
             'pool.view', 'pool.manage', 'pool.assign',
             'replication.view', 'replication.manage',
-            # site recovery - full access for tenant admins
-            'site_recovery.view', 'site_recovery.manage', 'site_recovery.failover',
+            # site recovery: Portal Proxmox UI runs no plans, the gaps of carried-over ones are seen
+            'site_recovery.view',
         ]
     },
     'tenant_operator': {

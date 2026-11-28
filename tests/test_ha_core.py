@@ -1242,30 +1242,31 @@ def _tables(db):
 
 def test_a_missing_table_is_created_from_the_sent_statement(env, db, seed):
     _be_active()
-    db.conn.execute("INSERT INTO power_rates (cluster_id, kwh_price) VALUES ('c1', 0.42)")
+    db.conn.execute("INSERT INTO hardening_profiles (id, name, created_at, updated_at) "
+                    "VALUES ('cis', 'CIS level 1', '2026-11-28', '2026-11-28')")
     db.conn.commit()
     snap = _wire(ha.build_snapshot())
-    assert snap['tables']['power_rates']['sql'].startswith('CREATE TABLE power_rates')
+    assert snap['tables']['hardening_profiles']['sql'].startswith('CREATE TABLE hardening_profiles')
 
-    db.conn.execute('DROP TABLE power_rates')
+    db.conn.execute('DROP TABLE hardening_profiles')
     db.conn.commit()
     _be_standby()
 
     summary = ha.apply_snapshot(snap)
 
-    assert summary['created'] == ['power_rates']
-    row = db.conn.execute('SELECT kwh_price FROM power_rates WHERE cluster_id = ?', ('c1',)).fetchone()
-    assert row[0] == 0.42
+    assert summary['created'] == ['hardening_profiles']
+    row = db.conn.execute('SELECT name FROM hardening_profiles WHERE id = ?', ('cis',)).fetchone()
+    assert row[0] == 'CIS level 1'
 
 
 @pytest.mark.parametrize('sql', [
     pytest.param('CREATE TABLE other_table (id TEXT PRIMARY KEY)', id='other-name'),
-    pytest.param('CREATE TABLE auto_install_profiles_x (id TEXT)', id='prefixed-name'),
+    pytest.param('CREATE TABLE blueprint_templates_x (id TEXT)', id='prefixed-name'),
     pytest.param('DROP TABLE users', id='drop'),
-    pytest.param('CREATE VIEW auto_install_profiles AS SELECT * FROM users', id='view'),
-    pytest.param('CREATE TABLE auto_install_profiles AS SELECT * FROM users', id='create-as-select'),
-    pytest.param('CREATE TEMP TABLE auto_install_profiles (id TEXT)', id='temp'),
-    pytest.param('CREATE TABLE main.auto_install_profiles (id TEXT)', id='schema-qualified'),
+    pytest.param('CREATE VIEW blueprint_templates AS SELECT * FROM users', id='view'),
+    pytest.param('CREATE TABLE blueprint_templates AS SELECT * FROM users', id='create-as-select'),
+    pytest.param('CREATE TEMP TABLE blueprint_templates (id TEXT)', id='temp'),
+    pytest.param('CREATE TABLE main.blueprint_templates (id TEXT)', id='schema-qualified'),
     pytest.param('', id='empty'),
 ])
 def test_a_statement_that_is_not_that_tables_create_is_refused(env, db, seed, sql):
@@ -1275,28 +1276,28 @@ def test_a_statement_that_is_not_that_tables_create_is_refused(env, db, seed, sq
 def test_a_create_with_a_second_statement_behind_it_is_refused(env, db, seed):
     # the name check passes; sqlite3 itself refuses to run two statements in one execute
     _refused_and_rolled_back(
-        env, db, seed, 'CREATE TABLE auto_install_profiles (id TEXT); DROP TABLE users', Exception)
+        env, db, seed, 'CREATE TABLE blueprint_templates (id TEXT); DROP TABLE users', Exception)
 
 
 def _refused_and_rolled_back(env, db, seed, sql, exc):
     snap = _snapshot_from_the_active(env, db, seed)
-    assert ha.SYNC_TABLES.index('power_rates') < ha.SYNC_TABLES.index('auto_install_profiles')
-    # power_rates is recreated first, users rewritten even earlier; all of it has to go
-    db.conn.execute('DROP TABLE power_rates')
-    db.conn.execute('DROP TABLE auto_install_profiles')
+    assert ha.SYNC_TABLES.index('hardening_profiles') < ha.SYNC_TABLES.index('blueprint_templates')
+    # hardening_profiles is recreated first, users rewritten even earlier; all of it has to go
+    db.conn.execute('DROP TABLE hardening_profiles')
+    db.conn.execute('DROP TABLE blueprint_templates')
     db.conn.execute("DELETE FROM users WHERE username = 'bob'")
     db.conn.commit()
     seed.user('carol')
     _set(db, 'smtp_host', 'mail.standby.example')
     _be_standby()
-    snap['tables']['auto_install_profiles']['sql'] = sql
+    snap['tables']['blueprint_templates']['sql'] = sql
     before_tables = _tables(db)
 
     with pytest.raises(exc):
         ha.apply_snapshot(snap)
 
     assert _tables(db) == before_tables
-    assert 'power_rates' not in before_tables and 'other_table' not in before_tables
+    assert 'hardening_profiles' not in before_tables and 'other_table' not in before_tables
     assert _users(db) == {'alice', 'carol'}
     assert _settings(db)['smtp_host'] == 'mail.standby.example'
     assert not db.conn.in_transaction

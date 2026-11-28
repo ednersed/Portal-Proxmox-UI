@@ -639,43 +639,13 @@ class FakeManager:
         return types.SimpleNamespace(get=get)
 
 
-RATES_STAMP = '2026-10-01T09:00:00'
-
-
 def install(db, set_manager, fleet, tenants=None):
-    """The live side of `fleet`: a manager per cluster, tenants, cost and power rates and
-    host power profiles, all with fixed stamps."""
+    """The live side of `fleet`: a manager per cluster and tenants. (The cost and power rates
+    and host power profiles went with their reports in Portal Proxmox UI.)"""
     for cid in fleet.clusters:
         set_manager(cid, FakeManager(cid, fleet.live[cid]))
     for tid, data in (tenants or {}).items():
         db.save_tenant(tid, data)
-    cur = db.conn.cursor()
-    cost = [('__default__', 0.012, 0.0035, 0.10, 'EUR', ''),
-            ('cluster_3', 0.02, 0.005, 0.08, 'EUR', 'lab tier')]
-    for row in cost:
-        cur.execute('INSERT INTO cost_rates (cluster_id, cpu_per_core_h, mem_per_gb_h, storage_per_gb_month, '
-                    'currency, notes, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?) '
-                    'ON CONFLICT(cluster_id) DO UPDATE SET cpu_per_core_h=excluded.cpu_per_core_h, '
-                    'mem_per_gb_h=excluded.mem_per_gb_h, storage_per_gb_month=excluded.storage_per_gb_month, '
-                    'currency=excluded.currency, notes=excluded.notes, updated_at=excluded.updated_at, '
-                    'updated_by=excluded.updated_by', row + (RATES_STAMP, 'root'))
-    power = [('__default__', 80.0, 300.0, 0.3, 1.5, 0.30, 0.40),
-             ('cluster_1', 120.0, 450.0, 0.375, 1.35, 0.28, 0.38)]
-    for row in power:
-        cur.execute('INSERT OR REPLACE INTO power_rates (cluster_id, node_idle_w, node_max_w, mem_w_per_gb, pue, '
-                    'kwh_price, kg_co2_per_kwh, currency, notes, updated_at, updated_by) '
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, 'EUR', '', ?, 'root')", row + (RATES_STAMP,))
-    first = next(iter(fleet.clusters))
-    nodes = list(fleet.clusters[first].nodes)
-    for node, idle, mx in ((nodes[1], 140.0, 520.0), (nodes[-1], 95.0, 410.0)):
-        cur.execute('INSERT OR REPLACE INTO power_host_profiles (cluster_id, node, idle_w, max_w, notes, '
-                    "updated_at, updated_by) VALUES (?, ?, ?, ?, 'measured', ?, 'root')",
-                    (first, node, idle, mx, RATES_STAMP))
-    if 'cluster_3' in fleet.clusters:
-        cur.execute('INSERT OR REPLACE INTO power_host_profiles (cluster_id, node, idle_w, max_w, notes, '
-                    "updated_at, updated_by) VALUES ('cluster_3', 'lab-b', 60.0, 60.0, 'flat', ?, 'root')",
-                    (RATES_STAMP,))
-    db.conn.commit()
 
 
 # --- the routes ----------------------------------------------------------------------------

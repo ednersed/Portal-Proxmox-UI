@@ -3,8 +3,8 @@
 Every key added for the QDevice setup, the QNetd hosts, the ESXi review step and the ESXi
 bulk migration had to occur exactly once per language block, and no value may carry an
 em-dash. The setup, the hosts and both ESXi parts went with their routes and with Modern,
-which drew their entry points, and their strings with them: what is left are the alert rules
-of the QDevice and the QNetd.
+which drew their entry points, and their strings with them, and the QNetd alert rule went
+with the QNetd hosts it watched: what is left is the alert rule of the QDevice.
 LW Oct 2026
 """
 import os
@@ -26,7 +26,7 @@ EN = SRC[_en_start:_en_end]
 
 def _new_keys():
     keys = []
-    for pat in (r'^\s+(qdev[A-Z]\w*|qnetd[A-Z]\w*|v2p(?:Network|Job|Skip|Storage|Boot|Verify|Review|NoNics)\w*|esxiBulk\w*): ',):
+    for pat in (r'^\s+(qdev[A-Z]\w*|qdevice[A-Z]\w*|qnetd[A-Z]\w*|v2p(?:Network|Job|Skip|Storage|Boot|Verify|Review|NoNics)\w*|esxiBulk\w*): ',):
         keys += re.findall(pat, EN, re.M)
     return sorted(set(keys))
 
@@ -35,9 +35,10 @@ KEYS = _new_keys()
 
 
 def test_key_set_is_complete():
-    # the alert rules stay; the setup, the hosts and the ESXi migration are gone with their strings
-    assert {'qnetdAlertTitle', 'qnetdAlertSummary', 'qnetdAlertHelp'} <= set(KEYS)
-    assert not [k for k in KEYS if k.startswith(('qdevSetup', 'esxiBulk', 'v2p'))]
+    # the QDevice alert rule stays; the setup, the QNetd hosts and their alert rule and the
+    # ESXi migration are gone with their strings
+    assert {'qdeviceAlertTitle', 'qdeviceAlertSummary', 'qdeviceAlertHelp'} <= set(KEYS)
+    assert not [k for k in KEYS if k.startswith(('qdevSetup', 'qnetd', 'esxiBulk', 'v2p'))]
 
 
 @pytest.mark.parametrize('key', KEYS)
@@ -48,7 +49,7 @@ def test_key_in_every_language(key):
 
 def test_no_em_dash_in_the_new_values():
     bad = []
-    for m in re.finditer(r'^\s+((?:qdev|qnetd|esxiBulk|v2p(?:Network|Job|Skip|Storage|Boot|Verify|Review|NoNics))\w*): (.*)$', SRC, re.M):
+    for m in re.finditer(r'^\s+((?:qdevice|qdev|qnetd|esxiBulk|v2p(?:Network|Job|Skip|Storage|Boot|Verify|Review|NoNics))\w*): (.*)$', SRC, re.M):
         if EM_DASH in m.group(2):
             bad.append(m.group(1))
     assert not bad, bad

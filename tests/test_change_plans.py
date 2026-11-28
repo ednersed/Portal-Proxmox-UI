@@ -457,31 +457,17 @@ def test_expired_is_derived_and_filterable(estate, db):
 
 # -- HA classification and the migration ----------------------------------------------------
 
-def test_the_plans_are_replicated_and_the_drift_events_stay_per_host():
+# Portal Proxmox UI: config drift is gone, and with it the drift events a plan linked to
+def test_the_plans_are_replicated():
     assert 'change_plans' in ha.SYNC_TABLES and 'change_plans' not in ha.LOCAL_TABLES
-    assert 'drift_events' in ha.LOCAL_TABLES
+    assert 'drift_events' not in ha.LOCAL_TABLES + ha.SYNC_TABLES
 
 
-def test_an_existing_database_gets_the_column_and_the_table(db):
+def test_an_existing_database_gets_the_table(db):
     db.conn.execute('DROP TABLE change_plans')
-    db.conn.execute('ALTER TABLE drift_events DROP COLUMN change_id')
     db.conn.commit()
     db._init_db()
-    cols = {r[1] for r in db.conn.execute('PRAGMA table_info(drift_events)').fetchall()}
-    assert 'change_id' in cols
     assert db.conn.execute('SELECT COUNT(*) FROM change_plans').fetchone()[0] == 0
-
-
-# -- the drift link -------------------------------------------------------------------------
-
-LIVE = [('vm_config', 'qemu/101', {'cores': 4}),
-        ('vm_config', 'qemu/102', {'cores': 4}),
-        ('storage', 'local', {'content': 'iso'}),
-        ('cluster_options', 'global', {'keyboard': 'de'}),
-        ('network', 'pve1/vmbr0', {'address': '10.0.0.2'})]
-BASE = {('vm_config', 'qemu/101'): {'cores': 2}, ('vm_config', 'qemu/102'): {'cores': 2},
-        ('storage', 'local'): {'content': 'iso,backup'}, ('cluster_options', 'global'): {'keyboard': 'en'},
-        ('network', 'pve1/vmbr0'): {'address': '10.0.0.1'}}
 
 
 def test_a_plan_of_a_cluster_the_requester_lost_is_gone_for_them_too(estate, db):

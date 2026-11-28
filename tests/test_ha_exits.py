@@ -440,14 +440,6 @@ EXITS = {
     # and its own port at the address it paired with (the other socket only binds, to
     # tell an address of this host)
     ('pegaprox/witness.py', '_dial_own', 'socket'): (2, 'local'),
-    # the QNetd helper on a Unix socket of this host: the root socket unit of the local kind
-    # (/run/pegaprox-qnetd/local.sock) or the sidecar's volume. No cluster, no node
-    ('pegaprox/core/qnetd.py', '_UnixHelper.call', 'socket'): (1, 'local'),
-    # one command with a deadline, on the clients of NodeShell (the manager's _ssh_connect)
-    # and SshTransport (secure_ssh_client): both guard_client'ed, every exec asks
-    ('pegaprox/core/qnetd.py', '_exec_bounded', 'ssh-exec'): (1, 'client'),
-    # the helper copied to an ssh QNetd host over SFTP, on the same guarded client
-    ('pegaprox/core/qnetd.py', 'SshTransport.install_helper', 'ssh-exec'): (1, 'client'),
 }
 
 VERDICTS = {'guard', 'client', 'console', 'login', 'read', 'local', 'external', 'peer', 'unused'}
@@ -495,10 +487,11 @@ def test_the_inventory_counts_what_the_report_says():
     # webhook of site recovery, removed with them, and every exit of the VMware/ESXi
     # client, the V2P migrator and the cross-hypervisor moves (XHM), and every exit of the
     # XCP-ng manager, and the member calls and console tunnel of the federation, and the
-    # two listeners of the syslog receiver
-    assert sum(n for n, _v in EXITS.values()) == 196 and len(EXITS) == 122
-    assert len({(f, q) for f, q, _k in EXITS}) == 112
-    assert by['guard'] == 32 and by['client'] == 61
+    # two listeners of the syslog receiver, and the QNetd helper (its local socket, the
+    # bounded SSH command and the SFTP copy of the helper)
+    assert sum(n for n, _v in EXITS.values()) == 193 and len(EXITS) == 119
+    assert len({(f, q) for f, q, _k in EXITS}) == 109
+    assert by['guard'] == 32 and by['client'] == 59
 
 
 @pytest.mark.parametrize('key', sorted(k for k, v in EXITS.items() if v[1] == 'guard'),
@@ -780,14 +773,6 @@ AUTOMATIONS = {
     ('pegaprox/core/pbs.py', 'PBSManager.start_update'): (2, 'job'),
     # a disconnected PBS logged in again, a login and GET /version (#1156)
     ('pegaprox/core/pbs.py', 'start_reconnect_loop'): (1, 'read'),
-    # a QDevice setup, removal or bulk run of an admin, through ha.as_job
-    ('pegaprox/core/qnetd.py', 'launch'): (1, 'job'),
-    # the status of the QNetd hosts the qnetd alert rules watch, at most once a minute:
-    # version, status and ca of the helper, in ha.reading() (READ_SITES)
-    ('pegaprox/core/qnetd.py', 'kick_refresh'): (1, 'read'),
-    # the deadline of one SSH command: it closes that channel of this process, nothing
-    # is sent to anyone
-    ('pegaprox/core/qnetd.py', '_exec_bounded'): (1, 'local'),
     # the thread fallback and the greenlets of a fan-out with a whole deadline, both on the carried tasks
     ('pegaprox/utils/concurrent.py', 'run_per_node'): (2, 'carry'),
     ('pegaprox/utils/concurrent.py', 'gevent_to_thread'): (1, 'console'),
@@ -1131,9 +1116,6 @@ READ_SITES = [
     ('pegaprox/utils/vnc_grab.py', 'screendump_to_png', {'_pve_node_exec': 1}),
     # the login check of a cluster just added: a login and `sudo -n true` per node (#1136)
     ('pegaprox/core/node_creds.py', 'check_in_background.run', {'run_check': 1}),
-    # the background status of the QNetd hosts (version, status, ca of the helper over SSH
-    # for an ssh host): plain threads of the alert loop, refused unasked in an automatic group
-    ('pegaprox/core/qnetd.py', 'kick_refresh.work', {'run_per_node': 1}),
 ]
 
 

@@ -920,8 +920,8 @@ def test_every_route_kept_from_forwarding_exists(api):
     missing = [e for e in kept if e not in served and e[1] not in gone]
     assert missing == []
     # Portal Proxmox UI: less the five plugin writes, the auto-install run and the insights
-    # snapshot of upstream's list (their modules are gone)
-    assert len(lists['_STANDBY_NOT_FORWARDED']) >= 15 and len(lists['_STANDBY_CONSOLES']) == 5
+    # snapshot of upstream's list (their modules are gone), and the VMware console
+    assert len(lists['_STANDBY_NOT_FORWARDED']) >= 15 and len(lists['_STANDBY_CONSOLES']) == 4
 
 
 def test_a_standby_forwards_none_of_them(fwd, seed):

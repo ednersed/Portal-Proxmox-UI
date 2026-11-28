@@ -218,7 +218,7 @@ _FORWARD_CHUNK = 1024 * 1024
 # (LEADER_ONLY_READS). A GET rule, as app.url_map writes it; the active serves nothing
 # else as a forwarded read.
 #
-# Leader-only: the alerts that fire, drift, the push inbox and the migration history, and
+# Leader-only: the alerts that fire and the migration history, and
 # the timeline that reads them together with the node state history.
 # A standby has rows of its own in those tables, under ids of its own (from when it
 # acted, or from before it joined), and an ack picked from such a list would name
@@ -227,10 +227,6 @@ _FORWARD_CHUNK = 1024 * 1024
 # falls back to the standby's copy.
 LEADER_ONLY_READS = frozenset((
     '/api/clusters/<cluster_id>/active-alerts',
-    '/api/clusters/<cluster_id>/drift/status',
-    '/api/clusters/<cluster_id>/drift/events',
-    '/api/clusters/<cluster_id>/drift/policy',
-    '/api/push/inbox',
     '/api/migration-history',
     '/api/clusters/<cluster_id>/vms/<int:vmid>/migration-history',
     '/api/clusters/<cluster_id>/balance-history',
@@ -238,10 +234,6 @@ LEADER_ONLY_READS = frozenset((
     '/api/timeline/evidence',
 ))
 FORWARDED_READS = LEADER_ONLY_READS | frozenset((
-    '/api/vmware/migrations',
-    '/api/vmware/migrations/<mid>',
-    '/api/xhm/migrations',
-    '/api/xhm/migrations/<mid>',
     '/api/clusters/<cluster_id>/updates/status',
     # the update checks the active ran, of every cluster at once (api/settings.py)
     '/api/updates-overview',
@@ -262,30 +254,13 @@ FORWARDED_READS = LEADER_ONLY_READS | frozenset((
     '/api/cluster-groups/<group_id>/lb-history',
     '/api/clusters/<cluster_id>/templates/deployments',
     '/api/templates/deployments/<dep_id>',
-    '/api/clusters/<cluster_id>/oci/jobs',
-    '/api/dr-drills/<drill_id>',
-    '/api/site-recovery/plans/<plan_id>/drills',
-    '/api/site-recovery/plans/<plan_id>/events',
-    # the boot screenshots of a test failover, in the same instance's tables as its event
-    '/api/site-recovery/plans/<plan_id>/events/<event_id>/screenshots/<int:vmid>',
     '/api/clusters/<cluster_id>/snapshot-policies/<pid>/runs',
     # a bulk migration runs in the process of the instance that started it (#952)
     '/api/bulk-migrations',
     '/api/bulk-migrations/<run_id>',
-    # and an ESXi bulk run as well (core/esxi_bulk.py)
-    '/api/vmware/bulk-migrate',
-    '/api/vmware/bulk-migrate/<run_id>',
     # and so does a batch restore
     '/api/batch-restores',
     '/api/batch-restores/<run_id>',
-    # a QDevice setup, removal or bulk setup (core/qnetd.py), and what the active asks
-    # the QNetd hosts and nodes: a 'local' QNetd host is the active's own machine
-    '/api/qnetd/jobs',
-    '/api/qnetd/jobs/<job_id>',
-    '/api/qnetd/hosts',
-    '/api/qnetd/hosts/<host_id>/status',
-    '/api/clusters/<cluster_id>/qdevice/preflight',
-    '/api/clusters/<cluster_id>/qdevice/plan',
 ))
 # The writes that open a console. Every caller of the console token opens one; the
 # others hand out a ticket or carry the session (vnc-poll is a whole VNC transport over
@@ -298,7 +273,6 @@ CONSOLE_WRITES = frozenset((
     ('POST', '/api/clusters/<cluster_id>/nodes/<node>/shell'),
     ('POST', '/api/clusters/<cluster_id>/vms/<node>/<vm_type>/<int:vmid>/termproxy'),
     ('POST', '/api/clusters/<cluster_id>/vms/<node>/<vm_type>/<int:vmid>/vnc-poll'),
-    ('POST', '/api/vmware/<vmware_id>/vms/<vm_id>/console'),
 ))
 
 # Shared configuration. Everything else in the database is per host: sessions,
@@ -310,17 +284,17 @@ SYNC_TABLES = (
     'clusters', 'cluster_groups', 'node_maintenance', 'balancing_excluded_vms',
     'balancing_excluded_pools', 'affinity_rules', 'vm_tags', 'alerts', 'cluster_alerts',
     'alert_mutes', 'scheduled_tasks', 'scheduled_actions', 'update_schedules', 'custom_scripts',
-    'node_bmc_endpoints', 'esxi_storages', 'storage_clusters', 'pbs_servers',
+    'node_bmc_endpoints', 'storage_clusters', 'pbs_servers',
     # the root passwords of single nodes, sealed like the cluster's own (#1136)
     'cluster_node_credentials',
-    'vmware_servers', 'xcpng_pools', 'xcpng_pool_members', 'xcpng_vmid_map',
-    'cross_cluster_replications', 'efficient_snapshots', 'site_recovery_plans',
-    'site_recovery_vms', 'snapshot_policies', 'drift_baselines', 'multi_cluster_vnets',
-    # planned changes and who approved them; the drift events that point at one stay per host
+    'cross_cluster_replications', 'efficient_snapshots',
+    # Portal Proxmox UI runs no recovery plans: a database carried over keeps them, and
+    # their failed-over marks hold replication jobs on whichever instance leads
+    'site_recovery_plans', 'site_recovery_vms',
+    'snapshot_policies', 'multi_cluster_vnets',
+    # planned changes and who approved them
     'change_plans',
-    'siem_targets', 'push_subscriptions', 'plugin_state', 'status_incidents',
-    'custom_cloud_templates', 'power_rates', 'power_host_profiles', 'cost_rates',
-    'auto_install_profiles',
+    'siem_targets', 'custom_cloud_templates',
     'pegaprox_kv',
     # Proxmox HA rules a rolling update switched off: whoever acts next switches them on (#954)
     'suspended_ha_rules',
@@ -336,26 +310,19 @@ SYNC_TABLES = (
     'recovery_targets', 'restore_test_marks',
     # manual confirmations of a guest's recoverability, beside the automatic facts
     'recovery_confirmations',
-    # the QNetd hosts and which cluster votes through which (core/qnetd.py)
-    'qnetd_hosts', 'qnetd_attachments',
     # the custom node hardening profiles, picks of the built-in controls
     'hardening_profiles',
     # VM blueprints: a library image or a PVE template plus hardware and Cloud-Init, and
     # the template each cluster deploys one from (#1220)
     'vm_blueprints', 'blueprint_templates',
-    # which tenant and role of this instance a federation member's tenants and roles map
-    # onto: the group is one member, and a promoted standby keeps the admin's mapping
-    'federation_identity_map',
 )
 LOCAL_TABLES = (
     'sessions', 'audit_log', 'task_users', 'migration_history', 'metrics_history',
     # the signed checkpoints of this host's audit chain, one chain per instance
     'audit_checkpoints',
-    'active_alerts', 'site_recovery_events', 'cve_history', 'backup_verifications',
-    'status_uptime', 'cloud_init_deployments', 'blueprint_deployments', 'dr_drills', 'dr_drill_checks',
-    # the boot screenshots of a test failover, beside the event they belong to
-    'site_recovery_screenshots',
-    'snapshot_runs', 'drift_events', 'auto_install_runs', 'push_inbox',
+    'active_alerts', 'cve_history', 'backup_verifications',
+    'cloud_init_deployments', 'blueprint_deployments',
+    'snapshot_runs',
     'balance_recommendations',
     # when the nodes went offline, into maintenance or out of quorum, as this instance saw it
     'node_state_history',
@@ -363,9 +330,6 @@ LOCAL_TABLES = (
     'ha_change_journal', 'ha_cv_dirty',
     # the parts of this host's metrics snapshots and the guest rosters they share
     'metrics_part', 'metrics_roster',
-    # what this host last pulled from which federation member: a promoted standby pulls
-    # everything once, and an unchanged row writes nothing
-    'federation_sync_state',
 )
 
 # server_settings keys that describe this host, not the deployment
@@ -380,15 +344,13 @@ LOCAL_SETTING_PREFIXES = ('acme_',)
 # Columns every login, token use or push delivery writes. They still travel in
 # the body, but leaving them out of the etag keeps a busy active from forcing a
 # full transfer on nearly every poll.
-# A standby writes some of them itself: a passkey sign-in there counts sign_count up,
-# a plugin it loads notes its own error. Out of the etag, they are also no change of
+# A standby writes some of them itself: a passkey sign-in there counts sign_count up.
+# Out of the etag, they are also no change of
 # its own that the next sync would have to keep a copy of (_why_not_carried).
 VOLATILE_COLUMNS = {
     'users': ('last_login', 'last_ldap_sync', 'last_oidc_sync'),
     'api_tokens': ('last_used_at', 'last_used_ip'),
     'webauthn_credentials': ('last_used_at', 'last_used_ip', 'sign_count'),
-    'push_subscriptions': ('last_used_at', 'failures'),
-    'plugin_state': ('loaded_at', 'error'),
     'siem_targets': ('last_status', 'last_ok_at', 'last_error_at', 'last_error',
                      'sent_count', 'error_count'),
     # every scheduler pass of the active writes it; it goes along with the next pull
@@ -404,13 +366,9 @@ ENCRYPTED_COLUMNS = {
     'users': ('totp_secret_encrypted', 'totp_pending_secret_encrypted'),
     'clusters': ('pass_encrypted', 'ssh_key_encrypted', 'api_token_secret_encrypted',
                  'ha_settings'),
-    'esxi_storages': ('password_encrypted',),
     'node_bmc_endpoints': ('bmc_password_encrypted',),
     'cluster_node_credentials': ('password_encrypted',),
-    'qnetd_hosts': ('password_encrypted', 'ssh_key_encrypted'),
     'pbs_servers': ('pass_encrypted', 'api_token_secret_encrypted', 'ssh_key_encrypted'),
-    'vmware_servers': ('pass_encrypted',),
-    'auto_install_profiles': ('answer_encrypted',),
 }
 SECRET_SETTING_KEYS = ('smtp_password', 'ldap_bind_password', 'oidc_client_secret')
 
