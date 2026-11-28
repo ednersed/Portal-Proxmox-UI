@@ -160,6 +160,31 @@ def _password_stamp():
     return datetime.now(timezone.utc).isoformat(timespec='seconds')
 
 
+# Portal Proxmox UI: the tables of the features removed from this fork, dropped on start
+# (_init_db). Kept as a list so a table of upstream's is never dropped by accident: only a
+# name here goes.
+REMOVED_FEATURE_TABLES = (
+    # VMware/ESXi
+    'vmware_servers', 'esxi_storages',
+    # XCP-ng
+    'xcpng_pools', 'xcpng_pool_members', 'xcpng_vmid_map',
+    # Site Recovery: what its runs left (the plans and their guests stay, see _init_db)
+    'site_recovery_events', 'site_recovery_screenshots', 'dr_drills', 'dr_drill_checks',
+    # the federation of instances
+    'federation_identity_map', 'federation_sync_state',
+    # the plugins and the status page plugin
+    'plugin_state', 'status_incidents', 'status_uptime',
+    # QNetd hosts (the QDevice setup)
+    'qnetd_hosts', 'qnetd_attachments',
+    # automated installs
+    'auto_install_profiles', 'auto_install_runs',
+    # config drift
+    'drift_baselines', 'drift_events',
+    # power and cost reports, web push
+    'power_rates', 'power_host_profiles', 'cost_rates', 'push_subscriptions',
+)
+
+
 class PegaProxDB:
     """
     SQLite database wrapper - MK
@@ -829,32 +854,6 @@ class PegaProxDB:
         except Exception as e:
             logging.error(f"federation migration of clusters failed, every cluster row "
                           f"stays this instance's own: {e}")
-        try:
-            # the tenants and roles the members' accounts name, and what an admin here
-            # mapped each onto ('' = not mapped, the accounts naming it cannot sign in)
-            cursor.execute('''
-                CREATE TABLE IF NOT EXISTS federation_identity_map (
-                    home TEXT NOT NULL,
-                    kind TEXT NOT NULL,
-                    home_value TEXT NOT NULL,
-                    local_value TEXT NOT NULL DEFAULT '',
-                    users INTEGER NOT NULL DEFAULT 0,
-                    mapped_by TEXT NOT NULL DEFAULT '',
-                    mapped_at INTEGER NOT NULL DEFAULT 0,
-                    PRIMARY KEY (home, kind, home_value)
-                )
-            ''')
-            cursor.execute('''
-                CREATE TABLE IF NOT EXISTS federation_sync_state (
-                    peer TEXT PRIMARY KEY,
-                    etag TEXT NOT NULL DEFAULT '',
-                    pulled_at INTEGER NOT NULL DEFAULT 0,
-                    rows INTEGER NOT NULL DEFAULT 0
-                )
-            ''')
-        except Exception as e:
-            logging.error(f"federation identity tables could not be created, identities "
-                          f"stay local: {e}")
 
         # Scheduled actions table - NS Jan 2026
         cursor.execute('''
@@ -1017,39 +1016,6 @@ class PegaProxDB:
             )
         ''')
 
-        # The QNetd hosts a cluster's QDevice can vote through (core/qnetd.py). address/port
-        # is what the cluster nodes dial; the ssh_* columns are how PegaProx itself reaches a
-        # host of kind 'ssh'. Both secrets sealed like the cluster's own.
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS qnetd_hosts (
-                id TEXT PRIMARY KEY,
-                name TEXT NOT NULL,
-                kind TEXT NOT NULL,
-                address TEXT NOT NULL,
-                port INTEGER DEFAULT 5403,
-                ssh_host TEXT DEFAULT '',
-                ssh_port INTEGER DEFAULT 22,
-                ssh_user TEXT DEFAULT '',
-                password_encrypted TEXT DEFAULT '',
-                ssh_key_encrypted TEXT DEFAULT '',
-                ca_sha256 TEXT DEFAULT '',
-                created_by TEXT DEFAULT '',
-                created_at TEXT,
-                updated_at TEXT
-            )
-        ''')
-        # one QNetd host per cluster; a QDevice knows exactly one
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS qnetd_attachments (
-                cluster_id TEXT PRIMARY KEY,
-                qnetd_id TEXT NOT NULL,
-                cluster_name TEXT NOT NULL,
-                attached_at TEXT,
-                attached_by TEXT DEFAULT ''
-            )
-        ''')
-        cursor.execute('CREATE INDEX IF NOT EXISTS idx_qnetd_attachments_host '
-                       'ON qnetd_attachments(qnetd_id)')
 
         # NS #501 Jun 2026 — persisted active (fired) alert instances for ack +
         # escalation tracking. The in-memory cooldown map only deduped sends; this
@@ -1106,20 +1072,6 @@ class PegaProxDB:
         ''')
         cursor.execute('CREATE INDEX IF NOT EXISTS idx_alert_mutes_cluster ON alert_mutes(cluster_id)')
 
-        # LW: ESXi integration was a pain, but people kept asking for it
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS esxi_storages (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL UNIQUE,
-                host TEXT NOT NULL,
-                username TEXT,
-                password_encrypted TEXT,
-                datastore TEXT,
-                enabled INTEGER DEFAULT 1,
-                last_sync TEXT,
-                config TEXT DEFAULT '{}'
-            )
-        ''')
         
         # NS: storage clusters for ceph/gluster/zfs pools shared across nodes
         cursor.execute('''
@@ -1168,24 +1120,6 @@ class PegaProxDB:
                 api_token_id TEXT DEFAULT '',
                 api_token_secret_encrypted TEXT DEFAULT '',
                 fingerprint TEXT DEFAULT '',
-                ssl_verify INTEGER DEFAULT 0,
-                enabled INTEGER DEFAULT 1,
-                linked_clusters TEXT DEFAULT '[]',
-                notes TEXT DEFAULT '',
-                created_at TEXT,
-                updated_at TEXT
-            )
-        ''')
-        # NS: Feb 2026 - VMware/vCenter integration
-        cursor.execute('''
-            CREATE TABLE IF NOT EXISTS vmware_servers (
-                id TEXT PRIMARY KEY,
-                name TEXT NOT NULL,
-                host TEXT NOT NULL,
-                port INTEGER DEFAULT 443,
-                username TEXT NOT NULL,
-                pass_encrypted TEXT DEFAULT '',
-                server_type TEXT DEFAULT 'vcenter',
                 ssl_verify INTEGER DEFAULT 0,
                 enabled INTEGER DEFAULT 1,
                 linked_clusters TEXT DEFAULT '[]',
@@ -1857,45 +1791,14 @@ class PegaProxDB:
         except Exception as e:
             logging.error(f"Error creating efficient_snapshots table: {e}")
 
-        # MK: Mar 2026 - XCP-ng synthetic VMID mapping
-        # XCP-ng uses UUIDs but our frontend expects integer VMIDs
-        try:
-            cursor.execute('''
-                CREATE TABLE IF NOT EXISTS xcpng_vmid_map (
-                    cluster_id TEXT NOT NULL,
-                    uuid TEXT NOT NULL,
-                    vmid INTEGER NOT NULL,
-                    PRIMARY KEY (cluster_id, uuid)
-                )
-            ''')
-            cursor.execute('''
-                CREATE UNIQUE INDEX IF NOT EXISTS idx_xcpng_vmid ON xcpng_vmid_map(cluster_id, vmid)
-            ''')
-        except Exception as e:
-            logging.error(f"Error creating xcpng_vmid_map table: {e}")
 
-        # LW Mar 2026 - resource pools for XCP-ng (DB-backed, XAPI has no equivalent)
-        try:
-            cursor.execute('''
-                CREATE TABLE IF NOT EXISTS xcpng_pools (
-                    cluster_id TEXT NOT NULL,
-                    poolid TEXT NOT NULL,
-                    comment TEXT DEFAULT '',
-                    PRIMARY KEY (cluster_id, poolid)
-                )
-            ''')
-            cursor.execute('''
-                CREATE TABLE IF NOT EXISTS xcpng_pool_members (
-                    cluster_id TEXT NOT NULL,
-                    poolid TEXT NOT NULL,
-                    vmid INTEGER NOT NULL,
-                    PRIMARY KEY (cluster_id, poolid, vmid)
-                )
-            ''')
-        except Exception as e:
-            logging.error(f"Error creating xcpng_pools tables: {e}")
 
-        # NS: Mar 2026 - Site Recovery Plans (#150)
+
+        # NS: Mar 2026 - Site Recovery Plans (#150). Portal Proxmox UI runs no recovery plans;
+        # the plans and their guests stay for a database carried over from PegaProx, whose
+        # failed-over marks still hold its replication jobs (background/cross_cluster_replication.py
+        # HELD_JOB_SQL). The events, console frames and drills of the plans are dropped
+        # (REMOVED_FEATURE_TABLES)
         try:
             cursor.execute('''
                 CREATE TABLE IF NOT EXISTS site_recovery_plans (
@@ -1937,42 +1840,12 @@ class PegaProxDB:
                     failed_over_vmid INTEGER
                 )
             ''')
-            cursor.execute('''
-                CREATE TABLE IF NOT EXISTS site_recovery_events (
-                    id TEXT PRIMARY KEY,
-                    plan_id TEXT NOT NULL,
-                    event_type TEXT NOT NULL,
-                    status TEXT NOT NULL DEFAULT 'running',
-                    started_at TEXT,
-                    completed_at TEXT,
-                    details TEXT DEFAULT '{}',
-                    triggered_by TEXT DEFAULT ''
-                )
-            ''')
             # indexes for common queries
             cursor.execute('CREATE INDEX IF NOT EXISTS idx_sr_vms_plan ON site_recovery_vms(plan_id, vmid)')
-            cursor.execute('CREATE INDEX IF NOT EXISTS idx_sr_events_plan ON site_recovery_events(plan_id, started_at)')
             cursor.execute('CREATE INDEX IF NOT EXISTS idx_sr_plans_status ON site_recovery_plans(status)')
             # the replication scheduler asks per job whether a plan has its guest failed over
             cursor.execute('CREATE INDEX IF NOT EXISTS idx_sr_vms_vmid ON site_recovery_vms(vmid)')
             cursor.execute('CREATE INDEX IF NOT EXISTS idx_sr_vms_repl ON site_recovery_vms(replication_job_id)')
-            # MK Oct 2026 - one console frame per guest a test failover booted, the evidence
-            # that it came up. The event's details say what was taken and how long it took;
-            # the pictures live here so the event list stays small. Size-capped and pruned in
-            # background/sr_boot_shots.py
-            cursor.execute('''
-                CREATE TABLE IF NOT EXISTS site_recovery_screenshots (
-                    event_id TEXT NOT NULL,
-                    plan_id TEXT NOT NULL,
-                    vmid INTEGER NOT NULL,
-                    test_vmid INTEGER,
-                    captured_at TEXT,
-                    duration_ms INTEGER DEFAULT 0,
-                    image BLOB NOT NULL,
-                    PRIMARY KEY (event_id, vmid)
-                )
-            ''')
-            cursor.execute('CREATE INDEX IF NOT EXISTS idx_sr_shots_plan ON site_recovery_screenshots(plan_id)')
             # MK Jul 2026 (#413) — per-plan option: bring Test-Failover clones up with
             # NICs disconnected (link_down) so a DR test can't collide with production
             # IPs on the network. Migrate existing DBs that predate the column.
@@ -2026,29 +1899,7 @@ class PegaProxDB:
         except Exception as e:
             logging.error(f"Error creating cve_history table: {e}")
 
-        # Plugin state tracking
-        try:
-            cursor.execute('''
-                CREATE TABLE IF NOT EXISTS plugin_state (
-                    plugin_id TEXT PRIMARY KEY,
-                    enabled INTEGER DEFAULT 0,
-                    loaded_at TEXT,
-                    error TEXT DEFAULT ''
-                )
-            ''')
-            logging.info("Ensured plugin_state table exists")
-        except Exception as e:
-            logging.error(f"Error creating plugin_state table: {e}")
 
-        # MK: Sep 2026 (#642) - which clusters a plugin applies to, comma separated.
-        # Empty means every cluster, which is what every install had before this.
-        try:
-            cols = [r[1] for r in cursor.execute("PRAGMA table_info(plugin_state)").fetchall()]
-            if 'clusters' not in cols:
-                cursor.execute("ALTER TABLE plugin_state ADD COLUMN clusters TEXT DEFAULT ''")
-                logging.info("Added clusters column to plugin_state table")
-        except Exception as e:
-            logging.error(f"Error adding clusters column to plugin_state: {e}")
 
         # NS: Apr 2026 - Backup verification results
         try:
@@ -2158,36 +2009,6 @@ class PegaProxDB:
                 logging.info("Added sidebar_show_vmid column to users table")
         except: pass
 
-        # MK: Apr 2026 - status page incident tracking + uptime history
-        try:
-            cursor.execute('''
-                CREATE TABLE IF NOT EXISTS status_incidents (
-                    id TEXT PRIMARY KEY,
-                    title TEXT NOT NULL,
-                    status TEXT DEFAULT 'investigating',
-                    severity TEXT DEFAULT 'minor',
-                    message TEXT DEFAULT '',
-                    components TEXT DEFAULT '[]',
-                    started_at TEXT NOT NULL,
-                    resolved_at TEXT,
-                    created_by TEXT DEFAULT 'system',
-                    updated_at TEXT
-                )
-            ''')
-            cursor.execute('''
-                CREATE TABLE IF NOT EXISTS status_uptime (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    cluster_id TEXT NOT NULL,
-                    timestamp TEXT NOT NULL,
-                    status TEXT NOT NULL,
-                    nodes_online INTEGER DEFAULT 0,
-                    nodes_total INTEGER DEFAULT 0
-                )
-            ''')
-            cursor.execute('CREATE INDEX IF NOT EXISTS idx_uptime_cluster ON status_uptime(cluster_id, timestamp DESC)')
-            logging.info("Ensured status_incidents + status_uptime tables exist")
-        except Exception as e:
-            logging.error(f"Error creating status tables: {e}")
 
         # LW: Apr 2026 - user folders for organizing users in the management UI
         try:
@@ -2419,44 +2240,6 @@ class PegaProxDB:
         except Exception as e:
             logging.error(f"Error creating siem_targets table: {e}")
 
-        # NS May 2026 — DR Drill: structured dry-run of a Site Recovery plan,
-        # produces compliance-ready evidence.
-        try:
-            cursor.execute('''
-                CREATE TABLE IF NOT EXISTS dr_drills (
-                    id TEXT PRIMARY KEY,
-                    plan_id TEXT NOT NULL,
-                    plan_name TEXT DEFAULT '',
-                    started_at TEXT NOT NULL,
-                    finished_at TEXT,
-                    status TEXT NOT NULL DEFAULT 'running',
-                    summary TEXT DEFAULT '',
-                    started_by TEXT DEFAULT '',
-                    pass_count INTEGER DEFAULT 0,
-                    warn_count INTEGER DEFAULT 0,
-                    fail_count INTEGER DEFAULT 0,
-                    rpo_breach_seconds INTEGER DEFAULT 0,
-                    estimated_rto_seconds INTEGER DEFAULT 0
-                )
-            ''')
-            cursor.execute('CREATE INDEX IF NOT EXISTS idx_dr_drills_plan ON dr_drills(plan_id, started_at DESC)')
-            cursor.execute('''
-                CREATE TABLE IF NOT EXISTS dr_drill_checks (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    drill_id TEXT NOT NULL,
-                    category TEXT NOT NULL,
-                    name TEXT NOT NULL,
-                    status TEXT NOT NULL,
-                    message TEXT DEFAULT '',
-                    detail TEXT DEFAULT '',
-                    duration_ms INTEGER DEFAULT 0,
-                    sequence INTEGER DEFAULT 0
-                )
-            ''')
-            cursor.execute('CREATE INDEX IF NOT EXISTS idx_dr_drill_checks_drill ON dr_drill_checks(drill_id, sequence)')
-            logging.info("Ensured dr_drills + dr_drill_checks tables exist")
-        except Exception as e:
-            logging.error(f"Error creating dr_drills tables: {e}")
 
         # NS May 2026 — Snapshot scheduling policies
         try:
@@ -2514,117 +2297,9 @@ class PegaProxDB:
         except Exception as e:
             logging.error(f"Error creating snapshot_policies tables: {e}")
 
-        # MK May 2026 — Power & Carbon tracking rates
-        try:
-            cursor.execute('''
-                CREATE TABLE IF NOT EXISTS power_rates (
-                    cluster_id TEXT PRIMARY KEY,
-                    node_idle_w REAL DEFAULT 80,
-                    node_max_w REAL DEFAULT 300,
-                    mem_w_per_gb REAL DEFAULT 0.3,
-                    pue REAL DEFAULT 1.5,
-                    kwh_price REAL DEFAULT 0.30,
-                    kg_co2_per_kwh REAL DEFAULT 0.4,
-                    currency TEXT DEFAULT 'EUR',
-                    notes TEXT DEFAULT '',
-                    updated_at TEXT,
-                    updated_by TEXT DEFAULT ''
-                )
-            ''')
-            cursor.execute('''
-                INSERT OR IGNORE INTO power_rates (cluster_id, updated_at) VALUES ('__default__', ?)
-            ''', (datetime.now().isoformat(),))
-            logging.info("Ensured power_rates table exists")
-        except Exception as e:
-            logging.error(f"Error creating power_rates table: {e}")
 
-        # #965 - per-host power profile (whole-system idle/max watts). A host without a
-        # row inherits node_idle_w / node_max_w from power_rates.
-        try:
-            cursor.execute('''
-                CREATE TABLE IF NOT EXISTS power_host_profiles (
-                    cluster_id TEXT NOT NULL,
-                    node TEXT NOT NULL,
-                    idle_w REAL NOT NULL,
-                    max_w REAL NOT NULL,
-                    notes TEXT DEFAULT '',
-                    updated_at TEXT,
-                    updated_by TEXT DEFAULT '',
-                    PRIMARY KEY (cluster_id, node)
-                )
-            ''')
-        except Exception as e:
-            logging.error(f"Error creating power_host_profiles table: {e}")
 
-        # MK May 2026 — Cost dashboard rates (global default + optional per-cluster overrides)
-        try:
-            cursor.execute('''
-                CREATE TABLE IF NOT EXISTS cost_rates (
-                    cluster_id TEXT PRIMARY KEY,
-                    cpu_per_core_h REAL DEFAULT 0.012,
-                    mem_per_gb_h REAL DEFAULT 0.0035,
-                    storage_per_gb_month REAL DEFAULT 0.10,
-                    currency TEXT DEFAULT 'EUR',
-                    notes TEXT DEFAULT '',
-                    updated_at TEXT,
-                    updated_by TEXT DEFAULT ''
-                )
-            ''')
-            # ensure a global default row exists (cluster_id = '__default__')
-            cursor.execute('''
-                INSERT OR IGNORE INTO cost_rates (cluster_id, updated_at) VALUES ('__default__', ?)
-            ''', (datetime.now().isoformat(),))
-            logging.info("Ensured cost_rates table exists")
-        except Exception as e:
-            logging.error(f"Error creating cost_rates table: {e}")
 
-        # NS May 2026 — Config drift detection: store baselines + change events
-        try:
-            cursor.execute('''
-                CREATE TABLE IF NOT EXISTS drift_baselines (
-                    id TEXT PRIMARY KEY,
-                    cluster_id TEXT NOT NULL,
-                    kind TEXT NOT NULL,
-                    scope TEXT NOT NULL,
-                    snapshot TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    created_by TEXT DEFAULT ''
-                )
-            ''')
-            cursor.execute('CREATE INDEX IF NOT EXISTS idx_drift_baseline_lookup ON drift_baselines(cluster_id, kind, scope)')
-            cursor.execute('''
-                CREATE TABLE IF NOT EXISTS drift_events (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    cluster_id TEXT NOT NULL,
-                    kind TEXT NOT NULL,
-                    scope TEXT NOT NULL,
-                    severity TEXT DEFAULT 'info',
-                    summary TEXT DEFAULT '',
-                    diff TEXT NOT NULL,
-                    detected_at TEXT NOT NULL,
-                    status TEXT NOT NULL DEFAULT 'open',
-                    acknowledged_at TEXT,
-                    acknowledged_by TEXT DEFAULT ''
-                )
-            ''')
-            cursor.execute('CREATE INDEX IF NOT EXISTS idx_drift_events_cluster ON drift_events(cluster_id, detected_at DESC)')
-            cursor.execute('CREATE INDEX IF NOT EXISTS idx_drift_events_status ON drift_events(status, cluster_id)')
-            # MK Oct 2026 - for the prune of old events (drift._prune_events); made here, before
-            # anything is served, as it takes seconds over a few hundred thousand rows
-            cursor.execute('CREATE INDEX IF NOT EXISTS idx_drift_events_age ON drift_events(status, detected_at)')
-            # MK Oct 2026 - what an event is: a deviation from the baseline (default), a policy
-            # violation, or an incident an admin confirmed. Local table, like the rest of the events.
-            _have = {r[1] for r in cursor.execute("PRAGMA table_info(drift_events)").fetchall()}
-            for _cn, _cd in (('category', "TEXT NOT NULL DEFAULT 'deviation'"),
-                             ('confirmed_by', "TEXT DEFAULT ''"),
-                             ('confirmed_at', 'TEXT'),
-                             # NS Oct 2026 - the approved change plan a deviation was planned under
-                             ('change_id', 'TEXT')):
-                if _cn not in _have:
-                    cursor.execute(f"ALTER TABLE drift_events ADD COLUMN {_cn} {_cd}")
-            logging.info("Ensured drift_baselines + drift_events tables exist")
-        except Exception as e:
-            logging.error(f"Error creating drift tables: {e}")
 
         # NS Oct 2026 - Change Guardian, basic stage: a planned change with a scope and a window,
         # approved by a second person. Shared with the standbys (core/ha.py SYNC_TABLES); times are UTC ISO.
@@ -2655,25 +2330,6 @@ class PegaProxDB:
         except Exception as e:
             logging.error(f"Error creating change_plans table: {e}")
 
-        # MK May 2026 — Web Push subscriptions for browser notifications
-        try:
-            cursor.execute('''
-                CREATE TABLE IF NOT EXISTS push_subscriptions (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    username TEXT NOT NULL,
-                    endpoint TEXT NOT NULL UNIQUE,
-                    p256dh TEXT NOT NULL,
-                    auth TEXT NOT NULL,
-                    user_agent TEXT DEFAULT '',
-                    created_at TEXT NOT NULL,
-                    last_used_at TEXT,
-                    failures INTEGER DEFAULT 0
-                )
-            ''')
-            cursor.execute('CREATE INDEX IF NOT EXISTS idx_push_user ON push_subscriptions(username)')
-            logging.info("Ensured push_subscriptions table exists")
-        except Exception as e:
-            logging.error(f"Error creating push_subscriptions table: {e}")
 
         # MK Jul 2026 — #612 Phase 1: cross-cluster EVPN vNets (multi-cluster SDN
         # orchestration). PVE has no cross-cluster SDN primitive — each cluster's
@@ -2708,61 +2364,6 @@ class PegaProxDB:
         except Exception as e:
             logging.error(f"Error creating multi_cluster_vnets table: {e}")
 
-        # MK Sep 2026 - automated installations: answer files plus the runs the
-        # prepared ISOs report back. The answer file is stored encrypted, it holds
-        # the root password of every machine built from it.
-        try:
-            cursor.execute('''
-                CREATE TABLE IF NOT EXISTS auto_install_profiles (
-                    id TEXT PRIMARY KEY,
-                    name TEXT NOT NULL,
-                    description TEXT DEFAULT '',
-                    answer_encrypted TEXT NOT NULL,
-                    target_cluster_id TEXT DEFAULT '',
-                    callback_url TEXT DEFAULT '',
-                    callback_fingerprint TEXT DEFAULT '',
-                    token_hash TEXT NOT NULL,
-                    token_hint TEXT DEFAULT '',
-                    enabled INTEGER DEFAULT 1,
-                    max_uses INTEGER DEFAULT 0,
-                    uses INTEGER DEFAULT 0,
-                    expires_at TEXT DEFAULT '',
-                    created_at TEXT,
-                    created_by TEXT DEFAULT '',
-                    updated_at TEXT,
-                    updated_by TEXT DEFAULT ''
-                )
-            ''')
-            cursor.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_auto_install_token '
-                           'ON auto_install_profiles(token_hash)')
-            cursor.execute('''
-                CREATE TABLE IF NOT EXISTS auto_install_runs (
-                    id TEXT PRIMARY KEY,
-                    profile_id TEXT NOT NULL,
-                    status TEXT NOT NULL DEFAULT 'installing',
-                    fingerprint TEXT DEFAULT '',
-                    hostname TEXT DEFAULT '',
-                    product TEXT DEFAULT '',
-                    version TEXT DEFAULT '',
-                    system_info TEXT DEFAULT '{}',
-                    message TEXT DEFAULT '',
-                    client_ip TEXT DEFAULT '',
-                    callback_token_hash TEXT DEFAULT '',
-                    started_at TEXT,
-                    updated_at TEXT
-                )
-            ''')
-            # the first cut of this table (Testing only) had no callback token
-            run_cols = [r[1] for r in cursor.execute("PRAGMA table_info(auto_install_runs)").fetchall()]
-            if 'callback_token_hash' not in run_cols:
-                cursor.execute("ALTER TABLE auto_install_runs ADD COLUMN callback_token_hash TEXT DEFAULT ''")
-            cursor.execute('CREATE INDEX IF NOT EXISTS idx_auto_install_runs_profile '
-                           'ON auto_install_runs(profile_id, started_at DESC)')
-            cursor.execute('CREATE INDEX IF NOT EXISTS idx_auto_install_runs_callback '
-                           'ON auto_install_runs(callback_token_hash)')
-            logging.info("Ensured auto_install tables exist")
-        except Exception as e:
-            logging.error(f"Error creating auto_install tables: {e}")
 
         # MK Oct 2026 - when a node went offline, came back, entered or left maintenance, and
         # when the cluster lost or regained quorum (node ''), as the poller saw it
@@ -2794,7 +2395,6 @@ class PegaProxDB:
                            'ON migration_history(cluster_id, timestamp)')
             cursor.execute('CREATE INDEX IF NOT EXISTS idx_backup_verify_cluster_time '
                            'ON backup_verifications(cluster_id, started_at)')
-            cursor.execute('CREATE INDEX IF NOT EXISTS idx_status_incidents_started ON status_incidents(started_at)')
         except Exception as e:
             logging.error(f"Error creating node_state_history and the timeline indexes: {e}")
 
@@ -2817,6 +2417,17 @@ class PegaProxDB:
             ''')
         except Exception as e:
             logging.error(f"Error creating hardening_profiles table: {e}")
+
+        # Portal Proxmox UI: the tables of the features this fork removed. Nothing reads or
+        # writes them any more and no member of an HA group shares them (core/ha.py
+        # SYNC_TABLES), so every instance drops its own copy on its next start. A snapshot from
+        # a leader that still runs an older release and carries them is not applied to them:
+        # the sync applies the SYNC_TABLES of the release that receives it
+        for _t in REMOVED_FEATURE_TABLES:
+            try:
+                cursor.execute(f'DROP TABLE IF EXISTS "{_t}"')
+            except Exception as e:
+                logging.error(f"Could not drop the table {_t} of a removed feature: {e}")
 
         conn.commit()
         logging.info("DB schema initialized")
@@ -3046,97 +2657,6 @@ class PegaProxDB:
         self.conn.commit()
         return cur.rowcount > 0
 
-    # --- QNetd hosts and the clusters attached to them (core/qnetd.py) ------------
-    _QNETD_COLS = ('id', 'name', 'kind', 'address', 'port', 'ssh_host', 'ssh_port', 'ssh_user',
-                   'ca_sha256', 'created_by', 'created_at', 'updated_at')
-
-    def _qnetd_row(self, r, secrets=False):
-        row = {c: r[c] for c in self._QNETD_COLS}
-        row['has_password'] = bool(r['password_encrypted'])
-        row['has_ssh_key'] = bool(r['ssh_key_encrypted'])
-        if secrets:
-            # server side only. A value that does not open is no credential: the login
-            # then fails at the host instead of offering ciphertext as a password
-            for col, key in (('password_encrypted', 'password'), ('ssh_key_encrypted', 'ssh_key')):
-                try:
-                    row[key] = self._decrypt(r[col]) if r[col] else ''
-                except Exception:
-                    logging.warning(f"[QNetd] {col} of host {r['id']} does not open with this key")
-                    row[key] = ''
-        return row
-
-    def list_qnetd_hosts(self):
-        cur = self.conn.cursor()
-        cur.execute('SELECT * FROM qnetd_hosts ORDER BY name COLLATE NOCASE')
-        return [self._qnetd_row(r) for r in cur.fetchall()]
-
-    def get_qnetd_host(self, host_id, secrets=False):
-        cur = self.conn.cursor()
-        cur.execute('SELECT * FROM qnetd_hosts WHERE id = ?', (host_id,))
-        r = cur.fetchone()
-        return self._qnetd_row(r, secrets) if r else None
-
-    def save_qnetd_host(self, host_id, fields, password=None, ssh_key=None):
-        """Insert or update one host. password / ssh_key: None keeps what is stored,
-        '' clears it, anything else is sealed."""
-        cur = self.conn.cursor()
-        now = datetime.now().astimezone().isoformat(timespec='seconds')
-        old = cur.execute('SELECT password_encrypted, ssh_key_encrypted FROM qnetd_hosts WHERE id = ?',
-                          (host_id,)).fetchone()
-        pw = (old['password_encrypted'] if old else '') if password is None else \
-            (self._encrypt(password) if password else '')
-        key = (old['ssh_key_encrypted'] if old else '') if ssh_key is None else \
-            (self._encrypt(ssh_key) if ssh_key else '')
-        vals = tuple(fields.get(c, d) for c, d in (('name', ''), ('kind', ''), ('address', ''),
-                                                  ('port', 5403), ('ssh_host', ''), ('ssh_port', 22),
-                                                  ('ssh_user', '')))
-        if old:
-            cur.execute('UPDATE qnetd_hosts SET name=?, kind=?, address=?, port=?, ssh_host=?, ssh_port=?, '
-                        'ssh_user=?, password_encrypted=?, ssh_key_encrypted=?, updated_at=? WHERE id=?',
-                        vals + (pw or '', key or '', now, host_id))
-        else:
-            cur.execute('INSERT INTO qnetd_hosts (id, name, kind, address, port, ssh_host, ssh_port, ssh_user, '
-                        'password_encrypted, ssh_key_encrypted, created_by, created_at, updated_at) '
-                        'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
-                        (host_id,) + vals + (pw or '', key or '', fields.get('created_by', ''), now, now))
-        self.conn.commit()
-
-    def set_qnetd_ca_pin(self, host_id, fingerprint):
-        """The CA a host answered with the first time ('' forgets it)."""
-        cur = self.conn.cursor()
-        cur.execute('UPDATE qnetd_hosts SET ca_sha256 = ? WHERE id = ?', (fingerprint or '', host_id))
-        self.conn.commit()
-
-    def delete_qnetd_host(self, host_id):
-        cur = self.conn.cursor()
-        cur.execute('DELETE FROM qnetd_hosts WHERE id = ?', (host_id,))
-        self.conn.commit()
-        return cur.rowcount > 0
-
-    def list_qnetd_attachments(self, qnetd_id=None, cluster_id=None):
-        cur = self.conn.cursor()
-        if qnetd_id is not None:
-            cur.execute('SELECT * FROM qnetd_attachments WHERE qnetd_id = ? ORDER BY cluster_name', (qnetd_id,))
-        elif cluster_id is not None:
-            cur.execute('SELECT * FROM qnetd_attachments WHERE cluster_id = ?', (cluster_id,))
-        else:
-            cur.execute('SELECT * FROM qnetd_attachments ORDER BY cluster_name')
-        return [dict(r) for r in cur.fetchall()]
-
-    def save_qnetd_attachment(self, cluster_id, qnetd_id, cluster_name, by):
-        cur = self.conn.cursor()
-        now = datetime.now().astimezone().isoformat(timespec='seconds')
-        cur.execute('INSERT OR REPLACE INTO qnetd_attachments (cluster_id, qnetd_id, cluster_name, '
-                    'attached_at, attached_by) VALUES (?,?,?,?,?)',
-                    (cluster_id, qnetd_id, cluster_name, now, by or ''))
-        self.conn.commit()
-
-    def delete_qnetd_attachment(self, cluster_id):
-        cur = self.conn.cursor()
-        cur.execute('DELETE FROM qnetd_attachments WHERE cluster_id = ?', (cluster_id,))
-        self.conn.commit()
-        return cur.rowcount > 0
-
     def _migrate_from_legacy(self):
         """Migrate data from legacy JSON/encrypted files to SQLite"""
         migrated_any = False
@@ -3273,9 +2793,6 @@ class PegaProxDB:
         # NS: Migrate remaining JSON files - these were scattered everywhere lol
         # MK: should have done this from the start but hindsight is 20/20
         if self._migrate_cluster_alerts():
-            migrated_any = True
-        
-        if self._migrate_esxi_storages():
             migrated_any = True
         
         if self._migrate_storage_clusters():
@@ -3907,46 +3424,6 @@ class PegaProxDB:
         logging.info(f"Migrated {migrated} cluster alerts to SQLite")
         return True
     
-    def _migrate_esxi_storages(self) -> bool:
-        """Migrate ESXi storage config from JSON to SQLite
-        
-        LW: this esxi stuff was added for vmware migration support
-        but those who do really need it for vmware migrations
-        """
-        esxi_file = os.path.join(CONFIG_DIR, 'esxi_storages.json')
-        if not os.path.exists(esxi_file):
-            return False
-        
-        try:
-            with open(esxi_file, 'r') as f:
-                data = json.load(f)
-        except:
-            return False
-        
-        cursor = self.conn.cursor()
-        
-        storages = data.get('storages', [])
-        for storage in storages:
-            try:
-                cursor.execute('''
-                    INSERT OR REPLACE INTO esxi_storages 
-                    (name, host, username, password_encrypted, datastore, enabled, config)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                ''', (
-                    storage.get('name', ''),
-                    storage.get('host', ''),
-                    storage.get('username', ''),
-                    storage.get('password', ''),  # Already encrypted in JSON
-                    storage.get('datastore', ''),
-                    1 if storage.get('enabled', True) else 0,
-                    json.dumps(storage.get('config', {}))
-                ))
-            except:
-                pass  # old configs might have weird formats
-        
-        logging.info(f"Migrated {len(storages)} ESXi storages to SQLite")
-        return True
-    
     def _migrate_storage_clusters(self) -> bool:
         """Migrate storage clusters from JSON to SQLite
         
@@ -4403,7 +3880,7 @@ class PegaProxDB:
     def delete_cluster(self, cluster_id: str):
         """Delete a cluster and ALL of its cluster-scoped rows.
 
-        #779 (zobsg) — this used to remove only the clusters row + xcpng_vmid_map, leaving orphaned
+        #779 (zobsg) — this used to remove only the clusters row + the XCP-ng VMID map, leaving orphaned
         rows in pool_permissions, vm_acls, node_maintenance, migration_history and ~20 other
         cluster_id-keyed tables (stale UI counts, DB bloat, and a small tail where a reused 8-char
         cluster id could inherit a stale pool/VM grant). Sweep every table that actually carries a
@@ -4543,8 +4020,8 @@ class PegaProxDB:
     # NS Oct 2026 (#991) - rows only somebody signed in can have written: the systems this
     # install connects to and the credentials it issued. Settings, tenants and the rate
     # tables are left out on purpose, a fresh install fills those before its setup runs.
-    CONFIGURATION_TABLES = ('clusters', 'pbs_servers', 'vmware_servers', 'xcpng_pools',
-                            'storage_clusters', 'api_tokens', 'webauthn_credentials')
+    CONFIGURATION_TABLES = ('clusters', 'pbs_servers', 'storage_clusters', 'api_tokens',
+                            'webauthn_credentials')
 
     def holds_configuration(self) -> bool:
         """True once this database holds anything from CONFIGURATION_TABLES. Raises
@@ -6312,27 +5789,6 @@ class PegaProxDB:
                 except Exception as e:
                     stats['errors'].append(f"User {row['username']} (pending TOTP): {str(e)}")
 
-            # 4. Rotate ESXi storage passwords if any registered. Column on
-            # esxi_storages is in fact named `password_encrypted` (cf. schema
-            # at db.py:619) — that name matches its own table, unlike the
-            # mis-named cluster column above. Table may not exist on older
-            # installs, so swallow the OperationalError quietly.
-            try:
-                cursor.execute('SELECT id, password_encrypted FROM esxi_storages WHERE password_encrypted IS NOT NULL AND password_encrypted != ""')
-                for row in cursor.fetchall():
-                    try:
-                        encrypted = row['password_encrypted']
-                        if encrypted and encrypted.startswith('aes256:'):
-                            decrypted = self._decrypt_with_key(encrypted, old_aesgcm)
-                            new_encrypted = self._encrypt_with_key(decrypted, new_aesgcm)
-                            cursor.execute('UPDATE esxi_storages SET password_encrypted = ? WHERE id = ?',
-                                         (new_encrypted, row['id']))
-                    except Exception as e:
-                        stats['errors'].append(f"ESXi storage {row['id']}: {str(e)}")
-            except Exception:
-                # esxi_storages may not exist on older installs
-                pass
-
             # Sessions block removed — the `sessions` table tracks
             # (token, username, created_at, expires_at, ip_address, user_agent)
             # and has no encrypted data column on the current schema. The old
@@ -6368,16 +5824,8 @@ class PegaProxDB:
             # someone re-entered the passwords. Same shape as the server_settings gap below.
             for _tbl, _cols in (('pbs_servers', ('pass_encrypted', 'api_token_secret_encrypted',
                                                  'ssh_key_encrypted')),
-                                ('vmware_servers', ('pass_encrypted',)),
-                                # MK Sep 2026 - an auto-install answer file holds the root
-                                # password of the host it builds. Missing here would mean a
-                                # rotation leaves every stored profile unreadable and the
-                                # next ISO fetch answering 500.
-                                ('auto_install_profiles', ('answer_encrypted',)),
                                 # the root passwords of single nodes (#1136)
-                                ('cluster_node_credentials', ('password_encrypted',)),
-                                # the SSH login of a QNetd host (core/qnetd.py)
-                                ('qnetd_hosts', ('password_encrypted', 'ssh_key_encrypted'))):
+                                ('cluster_node_credentials', ('password_encrypted',))):
                 try:
                     cursor.execute(f"SELECT id, {', '.join(_cols)} FROM {_tbl}")
                     for _r in cursor.fetchall():

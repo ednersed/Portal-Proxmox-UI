@@ -1,10 +1,9 @@
 """Key rotation has to reach every secret in the database.
 
 _decrypt raises rather than returning garbage, so a column the rotation walks
-past is not degraded — it is unreadable. The PBS and ESXi server credentials sat
-in their own tables and were never rotated, which meant a rotation run for
-compliance silently broke every backup job and every ESXi connection until
-someone re-entered the passwords by hand. The VAPID private key was missed for a
+past is not degraded — it is unreadable. The PBS server credentials sat in their
+own table and were never rotated, which meant a rotation run for compliance
+silently broke every backup job until someone re-entered the passwords by hand. The VAPID private key was missed for a
 different reason: it is nested inside the keypair object, so the settings loop
 walked past it, and _load_vapid answers a failed decrypt by generating a new
 keypair — dropping every push subscription.
@@ -32,18 +31,7 @@ def seeded(db):
         "api_token_secret_encrypted, ssh_key_encrypted) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         ('pbs1', 'pbs1', 'h', 8007, 'root@pam', db._encrypt('pbspw'),
          db._encrypt('pbstoken'), db._encrypt('pbskey')))
-    db.conn.execute(
-        "INSERT OR REPLACE INTO vmware_servers (id, name, host, port, username, pass_encrypted) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
-        ('esxi1', 'esxi1', 'h', 443, 'root', db._encrypt('esxipw')))
-    db.conn.execute(
-        "INSERT OR REPLACE INTO auto_install_profiles (id, name, answer_encrypted, token_hash) "
-        "VALUES (?, ?, ?, ?)",
-        ('ai1', 'rack-7', db._encrypt('[global]\nroot-password = "in the rack"\n'), 'deadbeef'))
     db.save_node_credential('c1', 'pve2', 'nodepw', 'root')
-    db.save_qnetd_host('q1', {'name': 'witness', 'kind': 'ssh', 'address': '192.0.2.50',
-                              'ssh_host': '192.0.2.50', 'ssh_user': 'root'},
-                       password='qnetdpw', ssh_key='-----BEGIN OPENSSH PRIVATE KEY-----')
     db.save_server_setting('ldap_bind_password', db._encrypt('bindpw'))
     db.save_server_setting(VAPID, {'private_pem': db._encrypt('-----BEGIN PRIVATE KEY-----'),
                                    'public_b64': 'pub'})
@@ -65,17 +53,8 @@ def test_every_secret_survives_a_rotation(seeded):
     assert seeded._decrypt(_col(seeded, 'pbs_servers', 'pass_encrypted', 'pbs1')) == 'pbspw'
     assert seeded._decrypt(_col(seeded, 'pbs_servers', 'api_token_secret_encrypted', 'pbs1')) == 'pbstoken'
     assert seeded._decrypt(_col(seeded, 'pbs_servers', 'ssh_key_encrypted', 'pbs1')) == 'pbskey'
-    assert seeded._decrypt(_col(seeded, 'vmware_servers', 'pass_encrypted', 'esxi1')) == 'esxipw'
-    # MK Sep 2026 - the source-level guard below is satisfied by a mention, so the
-    # answer file needs a real round trip: unreadable here means the next prepared
-    # ISO gets a 500 instead of an install.
-    assert 'in the rack' in seeded._decrypt(
-        _col(seeded, 'auto_install_profiles', 'answer_encrypted', 'ai1'))
     # the root password of a single node (#1136)
     assert seeded.node_credential_secrets('c1') == {'pve2': 'nodepw'}
-    # the SSH login of a QNetd host
-    q = seeded.get_qnetd_host('q1', secrets=True)
-    assert (q['password'], q['ssh_key']) == ('qnetdpw', '-----BEGIN OPENSSH PRIVATE KEY-----')
     settings = seeded.get_server_settings()
     assert seeded._decrypt(settings['ldap_bind_password']) == 'bindpw'
     assert seeded._decrypt(settings[VAPID]['private_pem']).startswith('-----BEGIN')

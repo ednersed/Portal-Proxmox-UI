@@ -290,20 +290,6 @@ def test_global_group_collapse_denied_to_a_tenant_user(api, seed, db):
 
 
 # ── push subscriptions were addressable by endpoint alone ────────────────────
-def test_push_unsubscribe_is_owner_scoped(api, seed, db):
-    seed.tenant('acme', clusters=['cluster_1'])
-    victim = seed.user('victim', role='user', tenant_id='acme')
-    attacker = seed.user('attacker', role='user', tenant_id='acme')
-    ep = 'https://fcm.googleapis.com/fcm/send/VICTIMENDPOINT'
-    db.conn.execute("INSERT INTO push_subscriptions (username, endpoint, p256dh, auth, created_at) "
-                    "VALUES ('victim', ?, 'k', 'a', '2026-01-01')", (ep,))
-    db.conn.commit()
-    api.as_user(attacker).post('/api/push/unsubscribe', json={'endpoint': ep})
-    still = db.conn.execute("SELECT username FROM push_subscriptions WHERE endpoint = ?",
-                            (ep,)).fetchone()
-    assert still is not None and still[0] == 'victim', "another user's subscription was deleted"
-
-
 # ── webhook secrets must not come back on ANY response path ───────────────────
 def test_alert_channel_update_does_not_echo_the_secret(api, seed, monkeypatch):
     seed.tenant('acme', clusters=['cluster_1'])

@@ -93,13 +93,9 @@ PERMISSIONS = {
     'alert.manage': 'Create, edit, delete alert rules',
 
     # Site Recovery - NS Mar 2026
+    # Portal Proxmox UI runs no recovery plans; a database carried over keeps them, and this
+    # still decides who sees their gaps in the recovery evidence (api/pbs.py _site_gaps)
     'site_recovery.view': 'View recovery plans and events',
-    'site_recovery.manage': 'Create/edit/delete recovery plans and VMs',
-    'site_recovery.failover': 'Execute failover, failback and test operations',
-
-    # Plugin permissions
-    'plugins.view': 'View installed plugins',
-    'plugins.manage': 'Enable, disable and configure plugins',
 
     # Admin permissions
     'admin.users': 'Manage users',
@@ -147,43 +143,8 @@ PERMISSIONS = {
     'pbs.subscription.view': 'View subscription status',
     'pbs.subscription.set': 'Set subscription key',
 
-    # VMware/vCenter permissions
-    'vmware.view': 'View vCenter/ESXi servers',
-    'vmware.config': 'Add/edit/remove vCenter connections',
-    'vmware.vm.view': 'View VMware VMs and details',
-    'vmware.vm.power': 'Start/stop/restart VMware VMs',
-    'vmware.vm.snapshot': 'Create/delete VMware VM snapshots',
-    'vmware.vm.migrate': 'Migrate VMs to Proxmox (V2V)',
-    'vmware.host.view': 'View ESXi host details',
-    'vmware.datastore.view': 'View VMware datastores',
-    'vmware.network.view': 'View VMware networks',
-    'vmware.vm.manage': 'Modify VMware VM configuration',
-    'vmware.cluster.manage': 'Manage VMware cluster settings (DRS, HA)',
-
-    # XCP-ng / XAPI permissions - NS Mar 2026
-    'xapi.view': 'View XCP-ng pools and status',
-    'xapi.config': 'Add/edit/remove XCP-ng pool connections',
-    'xapi.vm.view': 'View XCP-ng VMs',
-    'xapi.vm.power': 'Start/stop/restart XCP-ng VMs',
-    'xapi.vm.create': 'Create VMs from XCP-ng templates',
-    'xapi.vm.config': 'Modify XCP-ng VM configuration',
-    'xapi.vm.delete': 'Delete XCP-ng VMs',
-    'xapi.vm.clone': 'Clone XCP-ng VMs',
-    'xapi.vm.migrate': 'Live migrate VMs within XCP-ng pool',
-    'xapi.vm.snapshot': 'Create/delete XCP-ng VM snapshots',
-    'xapi.host.view': 'View XCP-ng host details',
-    'xapi.storage.view': 'View XCP-ng storage repositories',
-    'xapi.network.view': 'View XCP-ng networks',
-    'xapi.pool.manage': 'Manage XCP-ng pool operations (join/leave)',
-    'xapi.template.view': 'View XCP-ng VM templates',
-    'xapi.template.manage': 'Create/delete XCP-ng VM templates',
-
     # Telemetry - MK Sep 2026 (#818)
     'metrics.view': 'Scrape the Prometheus endpoint (/api/metrics)',
-
-    # Automated installations - MK Sep 2026
-    'autoinstall.view': 'View automated installation profiles and runs',
-    'autoinstall.manage': 'Create, edit and revoke automated installation profiles',
 
     # Change Guardian - NS Oct 2026
     'changes.view': 'View planned changes and their approval state',
@@ -202,17 +163,6 @@ PERMISSION_WARNINGS = {
         'which clusters or tenants the holder is otherwise limited to. Grant it to '
         'a dedicated monitoring account, not to a tenant role.'
     ),
-    'autoinstall.view': (
-        'Not tenant-scoped. Shows every installation profile and every machine that '
-        'fetched one - hardware serials, MAC and IP addresses - across all tenants. '
-        'Only takes effect for accounts that see every cluster.'
-    ),
-    'autoinstall.manage': (
-        'Not tenant-scoped. Answer files carry the root password of every host '
-        'installed from them, and this is the ability to decide what a new Proxmox '
-        'host boots into - treat it like physical access to the rack. Only takes '
-        'effect for accounts that see every cluster.'
-    ),
     'changes.approve': (
         'Four eyes: whoever requested a plan never approves it, with any account or token of '
         'theirs. A holder who is not an administrator approves only plans for guests they '
@@ -225,6 +175,32 @@ PERMISSION_WARNINGS = {
         'every cluster.'
     ),
 }
+
+# Portal Proxmox UI: the permissions of the features this fork removed (VMware/ESXi, XCP-ng,
+# the plugins, automated installs, running recovery plans). An account, a role or a tenant
+# override saved before still names them: a list that is checked drops them instead of
+# refusing the whole save (drop_removed), and no route asks for one any more.
+REMOVED_PERMISSIONS = frozenset((
+    'site_recovery.manage', 'site_recovery.failover',
+    'plugins.view', 'plugins.manage',
+    'vmware.view', 'vmware.config', 'vmware.vm.view', 'vmware.vm.power', 'vmware.vm.snapshot',
+    'vmware.vm.migrate', 'vmware.host.view', 'vmware.datastore.view', 'vmware.network.view',
+    'vmware.vm.manage', 'vmware.cluster.manage',
+    'xapi.view', 'xapi.config', 'xapi.vm.view', 'xapi.vm.power', 'xapi.vm.create',
+    'xapi.vm.config', 'xapi.vm.delete', 'xapi.vm.clone', 'xapi.vm.migrate', 'xapi.vm.snapshot',
+    'xapi.host.view', 'xapi.storage.view', 'xapi.network.view', 'xapi.pool.manage',
+    'xapi.template.view', 'xapi.template.manage',
+    'autoinstall.view', 'autoinstall.manage',
+))
+
+
+def drop_removed(perms):
+    """`perms` without the names of REMOVED_PERMISSIONS; anything that is not a list as it is,
+    for the check after it to refuse."""
+    if not isinstance(perms, list):
+        return perms
+    return [p for p in perms if p not in REMOVED_PERMISSIONS]
+
 
 # Default permissions per role
 ROLE_PERMISSIONS = {
@@ -241,16 +217,10 @@ ROLE_PERMISSIONS = {
         'pool.view', 'pool.assign',
         'replication.view',
         'site_recovery.view',
-        'plugins.view',
         'pbs.view', 'pbs.datastore.view', 'pbs.datastore.gc', 'pbs.datastore.verify',
         'pbs.snapshot.notes', 'pbs.snapshot.browse',
         'pbs.jobs.view', 'pbs.tasks.view',
         'pbs.notifications.view', 'pbs.traffic.view', 'pbs.disks.view', 'pbs.subscription.view',
-        'vmware.view', 'vmware.vm.view', 'vmware.vm.power', 'vmware.vm.snapshot',
-        'vmware.vm.migrate', 'vmware.vm.manage', 'vmware.host.view', 'vmware.datastore.view', 'vmware.network.view',
-        'xapi.view', 'xapi.vm.view', 'xapi.vm.power', 'xapi.vm.snapshot',
-        'xapi.vm.clone', 'xapi.vm.config', 'xapi.vm.migrate',
-        'xapi.host.view', 'xapi.storage.view', 'xapi.network.view', 'xapi.template.view',
     ],
     ROLE_VIEWER: [
         'vm.view', 'vm.console',
@@ -263,11 +233,7 @@ ROLE_PERMISSIONS = {
         'pool.view',
         'replication.view',
         'site_recovery.view',
-        'plugins.view',
         'pbs.view', 'pbs.datastore.view', 'pbs.jobs.view', 'pbs.tasks.view',
         'pbs.notifications.view', 'pbs.traffic.view', 'pbs.disks.view', 'pbs.subscription.view',
-        'vmware.view', 'vmware.vm.view', 'vmware.host.view', 'vmware.datastore.view', 'vmware.network.view',
-        'xapi.view', 'xapi.vm.view', 'xapi.host.view', 'xapi.storage.view', 'xapi.network.view',
-        'xapi.template.view',
     ],
 }

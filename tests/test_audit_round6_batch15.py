@@ -142,33 +142,6 @@ def test_token_may_carry_a_custom_role_within_the_owners_perms(seed, monkeypatch
     assert res.get('success'), res
 
 
-# ── DR drills were a read path around the plan's per-VM gate ──────────────────
-def _seed_plan(db, plan_id='plan_x', src='cluster_1', dst='cluster_1', vmids=(200, 201)):
-    db.conn.execute(
-        "INSERT INTO site_recovery_plans (id, group_id, name, source_cluster, target_cluster, "
-        "pre_failover_webhook, post_failover_webhook, created_at) "
-        "VALUES (?, 'g1', 'prod-dr', ?, ?, 'https://hooks.example/T0/SECRET', '', '2026-01-01')",
-        (plan_id, src, dst))
-    for i, v in enumerate(vmids):
-        db.conn.execute(
-            "INSERT INTO site_recovery_vms (id, plan_id, vmid, vm_name, vm_type) "
-            "VALUES (?, ?, ?, ?, 'qemu')", (f'{plan_id}-v{i}', plan_id, v, f'vm{v}'))
-    db.conn.commit()
-
-
-def test_dr_drill_detail_denied_for_a_scoped_caller(api, seed, db):
-    u = _pool_user(seed, 'mallory4', perms=['cluster.view', 'site_recovery.view'])
-    _cluster(api)
-    _seed_plan(db)
-    db.conn.execute(
-        "INSERT INTO dr_drills (id, plan_id, plan_name, started_at, status, started_by) "
-        "VALUES ('d1', 'plan_x', 'prod-dr', '2026-01-01', 'done', 'admin')")
-    db.conn.commit()
-    assert api.as_user(u).get('/api/dr-drills/d1').status_code == 404
-    assert api.as_user(u).get('/api/site-recovery/plans/plan_x/drills').status_code == 404
-
-
-# ── plan list: no per-VM confinement, and it shipped the webhook secrets ──────
 # ── alert reads named VMs the caller may not see ──────────────────────────────
 def test_active_alerts_scoped(api, seed, db):
     u = _pool_user(seed, 'mallory8', perms=['cluster.view'])

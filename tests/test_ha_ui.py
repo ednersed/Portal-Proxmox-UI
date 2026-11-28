@@ -3569,10 +3569,6 @@ STANDBY_GATES = [
     ('settings_modal.js', 'onClick={handleAcmeDnsComplete}', '{acmeResult?.pending_dns && !haStandby && (', 2300),
     ('settings_modal.js', 'onClick={() => refreshPoolCache(selectedPoolCluster)}',
      '{selectedPoolCluster && !haStandby && (', 300),
-    ('settings_modal.js', 'await fetch(`${API_URL}/plugins/rescan`', '{!haStandby && <button onClick={async () => {', 300),
-    ('settings_modal.js', '() => togglePlugin(plugin.id, plugin.enabled)', 'onClick={haStandby ? undefined : ', 300),
-    ('settings_modal.js', "await fetch(`${API_URL}/plugins/${plugin.id}`, { method: 'DELETE'",
-     '{!haStandby && <button onClick={async () => {', 400),
     ('security.js', 'onClick={() => setShowImportModal(true)}', SAVE_NOTE, 300),
     ('node_modals.js', 'onClick={openWarn}', OWN_NOTE, 300),
     ('node_modals.js', 'onClick={openRfWarn}', OWN_NOTE, 300),
@@ -3618,12 +3614,9 @@ def test_the_forms_that_save_as_you_type_are_locked_on_a_standby():
 # -- runtime ------------------------------------------------------------------------------------
 
 NOTE = '[data-ha-settings-on-active]'
-PLUGIN = {'id': 'hello', 'name': 'Hello', 'version': '1.0', 'enabled': True, 'loaded': True}
-SETTINGS_READS = {('GET', '/api/settings/server'): (200, {'domain': 'pegaprox-b.example', 'port': 5000}),
-                  ('GET', '/api/plugins'): (200, [PLUGIN])}
+SETTINGS_READS = {('GET', '/api/settings/server'): (200, {'domain': 'pegaprox-b.example', 'port': 5000})}
 # the writes these pages would send and a standby refuses, forwarded or not
-REFUSED_WRITES = ('/api/settings/server', '/api/settings/acme/request', '/api/plugins/rescan',
-                  '/api/plugins/hello/enable', '/api/plugins/hello/disable', '/api/plugins/hello',
+REFUSED_WRITES = ('/api/settings/server', '/api/settings/acme/request',
                   '/api/config/restore', '/api/hardware-monitoring/consent',
                   '/api/hardware-monitoring/redfish-consent', '/api/webauthn/register/begin')
 

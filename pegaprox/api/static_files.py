@@ -565,8 +565,8 @@ def set_user_perms(username):
 
         # per-tenant permissions
         role = data.get('role')
-        extra = _permission_list(data.get('extra'))
-        denied = _permission_list(data.get('denied'))
+        extra = drop_removed(_permission_list(data.get('extra')))
+        denied = drop_removed(_permission_list(data.get('denied')))
         if extra is None or denied is None:
             return jsonify({'error': 'extra and denied must be lists of permission names'}), 400
 
@@ -618,8 +618,8 @@ def set_user_perms(username):
             log_audit(request.session.get('user', ''), 'security.global_perms_denied',
                       f"Denied setting GLOBAL permissions for {username} (caller is not a global admin)")
             return jsonify({'error': 'Access denied: only a global admin may set global permissions'}), 403
-        extra = _permission_list(data.get('permissions'))
-        denied = _permission_list(data.get('denied_permissions'))
+        extra = drop_removed(_permission_list(data.get('permissions')))
+        denied = drop_removed(_permission_list(data.get('denied_permissions')))
         if extra is None or denied is None:
             return jsonify({'error': 'permissions and denied_permissions must be lists of '
                                      'permission names'}), 400

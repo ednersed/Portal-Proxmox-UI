@@ -837,14 +837,13 @@ def test_the_etag_a_member_notes_takes_in_the_files_the_sync_wrote(env, db, seed
 
 
 def test_what_a_serving_standby_writes_itself_is_no_change(env, db, seed):
-    """A sign-in on a standby that serves users writes last_login and a passkey counter, a
-    plugin notes its load error at boot: VOLATILE_COLUMNS, no copy for them."""
+    """A sign-in on a standby that serves users writes last_login and a passkey counter:
+    VOLATILE_COLUMNS, no copy for them."""
     _leader(env)
     seed.user('alice')
     db.conn.execute('INSERT INTO webauthn_credentials (username, credential_id, public_key, name, '
                     "user_handle, created_at, sign_count) VALUES ('alice', ?, ?, 'key', ?, '2026-10-01', 1)",
                     (b'\x01cred', b'\x04' + bytes(64), b'\x00h'))
-    db.conn.execute("INSERT INTO plugin_state (plugin_id, enabled, error) VALUES ('probe', 1, '')")
     db.conn.commit()
     snap = _wire(ha.build_snapshot())
     _member(env, B)
@@ -852,7 +851,6 @@ def test_what_a_serving_standby_writes_itself_is_no_change(env, db, seed):
 
     db.conn.execute("UPDATE webauthn_credentials SET sign_count = 7, last_used_at = 'now'")
     db.conn.execute("UPDATE users SET last_login = 'now'")
-    db.conn.execute("UPDATE plugin_state SET error = 'ImportError: no module named x'")
     db.conn.commit()
     assert ha.apply_snapshot(snap)['captured'] is None
 
@@ -1942,8 +1940,8 @@ def test_an_apply_that_fails_after_the_copy_does_not_pile_up_copies(env, db, see
     seed.user('alice')
     snap = _wire(ha.build_snapshot())
     from_b = _handed_on(snap, B, 4)
-    from_b['tables']['power_rates']['sql'] = 'DROP TABLE users'
-    db.conn.execute('DROP TABLE power_rates')
+    from_b['tables']['hardening_profiles']['sql'] = 'DROP TABLE users'
+    db.conn.execute('DROP TABLE hardening_profiles')
     db.conn.commit()
     seed.user('carol')
     assert ha.step_down(4, B)
@@ -2299,11 +2297,11 @@ def test_a_member_keeps_the_triggers_and_a_sync_does_not_count_its_rows(env, db,
     def made(table):
         return db.conn.execute('SELECT rowid FROM sqlite_master WHERE name = ?',
                                (f'ha_cv_{table}_i',)).fetchone()[0]
-    before = made('users'), made('xcpng_pools')
+    before = made('users'), made('blueprint_templates')
     ha.apply_snapshot(from_b)
     assert _trigger_count(db) == whole
     # dropped and made again where rows moved, left alone where there are none
-    assert made('users') != before[0] and made('xcpng_pools') == before[1]
+    assert made('users') != before[0] and made('blueprint_templates') == before[1]
     # none of the rows of the sync was counted
     assert ha._dirty_count() == n
     # a tick after the next promotion looks them over at once

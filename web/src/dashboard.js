@@ -833,17 +833,9 @@
                         pick: () => { onPickCluster(selectedCluster || clusters[0]); },
                     });
                 });
-                // Quick nav actions
-                // LW Nov 2026 - a layout with pages of its own hands them over (navActions, Cloud)
+                // Quick nav actions: the pages of the Cloud shell (navActions)
                 const nav = [
-                    ...(navActions || [
-                        ['goto-overview', t('overview') || 'Overview', 'Home'],
-                        ['goto-resources', t('resources') || 'Resources', 'Box'],
-                        ['goto-datacenter', t('datacenter') || 'Datacenter', 'Server'],
-                        ['goto-automation', t('automation') || 'Automation', 'Zap'],
-                        ['goto-reports', t('reports') || 'Reports', 'FileText'],
-                        ['goto-plugins', t('plugins') || 'Plugins', 'Package'],
-                    ]),
+                    ...(navActions || []),
                     // LW Nov 2026 - [id, title, icon] of a layout's own (Corporate Redesigned: the blueprints, #1220)
                     ...(extraActions || []),
                     ['settings',      t('settings') || 'Settings', 'Settings'],
@@ -8986,8 +8978,6 @@
             const EVENT_ALERT_METRICS = ['task_failed', 'ceph_health', 'ceph_osd_latency', 'replication', 'replication_rpo', 'snapshot_age', 'backup_coverage', 'zfs_health', 'clock_drift', 'restart_loop', 'qdevice'];
             // LW Oct 2026 - a guest without a restore test that passed within so many days
             EVENT_ALERT_METRICS.push('restore_test_age');
-            // one alert per QNetd host the cluster votes through, for the cluster as a whole
-            EVENT_ALERT_METRICS.push('qnetd');
             const [sessionExpired, setSessionExpired] = useState(false);  // our own 401 -> clear "session expired" overlay instead of silent failure
             const [clusterAffinityRules, setClusterAffinityRules] = useState([]);
             const [showAffinityModal, setShowAffinityModal] = useState(false);
@@ -9529,7 +9519,6 @@
                 if (alert.metric === 'clock_drift') return t('clockDriftSummary').replace('{n}', n);
                 if (alert.metric === 'restart_loop') return t('restartLoopSummary').replace('{n}', n).replace('{m}', alert.restart_window_minutes || 15);
                 if (alert.metric === 'qdevice') return t('qdeviceAlertSummary');
-                if (alert.metric === 'qnetd') return t('qnetdAlertSummary');
                 if (alert.metric === 'ceph_osd_latency') return t('cephOsdLatencySummary').replace('{n}', n);
                 if (alert.metric === 'replication_rpo') return Number(n) > 0 ? t('replicationRpoSummary').replace('{n}', n) : t('replicationRpoSummaryAuto');
                 if (alert.metric === 'restore_test_age') {
@@ -16351,7 +16340,7 @@
                                     </div>
                                     
                                     {/* Target Type Selection */}
-                                    {alertMetricSel !== 'ceph_health' && alertMetricSel !== 'qnetd' && (
+                                    {alertMetricSel !== 'ceph_health' && (
                                     <div className="grid grid-cols-2 gap-3">
                                         <div>
                                             <label className="block text-sm text-gray-400 mb-1">{t('targetType') || 'Apply to'}</label>
@@ -16392,8 +16381,6 @@
                                                 <option value="restart_loop">{t('restartLoopTitle')}</option>
                                                 <option value="qdevice">{t('qdeviceAlertTitle')}</option>
                                                 <option value="restore_test_age">{t('restoreTestAgeTitle')}</option>
-                                                {/* LW Oct 2026 - an administrator's rule, like the QNetd hosts it watches */}
-                                                {(isAdmin || alertMetricSel === 'qnetd') && <option value="qnetd">{t('qnetdAlertTitle')}</option>}
                                             </select>
                                         </div>
                                         {alertMetricSel === 'rolling_update' ? (
@@ -16413,7 +16400,6 @@
                                                     : alertMetricSel === 'ceph_osd_latency' ? t('cephOsdLatencyHelp')
                                                     : alertMetricSel === 'replication_rpo' ? t('replicationRpoHelp')
                                                     : alertMetricSel === 'restore_test_age' ? t('restoreTestAgeHelp')
-                                                    : alertMetricSel === 'qnetd' ? `${t('qnetdAlertHelp')} ${t('qnetdAlertAdminNote')}`
                                                     : t('alertSnapHelp')}
                                             </div>
                                         ) : <>

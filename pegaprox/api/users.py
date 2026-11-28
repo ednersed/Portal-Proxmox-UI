@@ -1045,8 +1045,9 @@ def create_user():
     display_name = data.get('display_name', username)
     email = data.get('email', '')
     tenant_id = data.get('tenant_id', DEFAULT_TENANT_ID)
-    permissions = data.get('permissions', [])  # extra perms
-    denied_permissions = data.get('denied_permissions', [])  # denied perms
+    # a page or a script of before may still send the permissions of removed features
+    permissions = drop_removed(data.get('permissions', []))  # extra perms
+    denied_permissions = drop_removed(data.get('denied_permissions', []))  # denied perms
     
     if not username or not password:
         return jsonify({'error': 'Username and password required'}), 400
@@ -1843,7 +1844,7 @@ def create_custom_role():
     
     role_id = data.get('id', '').lower().strip()
     name = data.get('name', role_id)
-    permissions = data.get('permissions', [])
+    permissions = drop_removed(data.get('permissions', []))
     tenant_id = data.get('tenant_id')  # None = global role
     
     if not role_id:
@@ -1939,7 +1940,7 @@ def update_custom_role(role_id):
 
     data = request.json or {}
     name = data.get('name')
-    permissions = data.get('permissions')
+    permissions = drop_removed(data.get('permissions'))
     tenant_id = data.get('tenant_id')  # which tenant's role to update
 
     # Tenant validation: non-admins can only update roles in their own tenant

@@ -102,7 +102,8 @@ def _builtin_size(role):
     return len(PERMISSIONS) if role == 'admin' else len(ROLE_PERMISSIONS[ROLE_VIEWER])
 
 
-@pytest.mark.parametrize('role,count', [('admin', None), ('viewer', 31)])
+# Portal Proxmox UI: 31 less the plugins, VMware and XCP-ng views (REMOVED_PERMISSIONS, 12)
+@pytest.mark.parametrize('role,count', [('admin', None), ('viewer', 19)])
 def test_the_builtin_roles_are_unchanged(roles, role, count):
     """The remap must not touch a builtin — that is the regression this could cause."""
     expected = _builtin_size(role) if count is None else count
