@@ -270,7 +270,8 @@ def test_the_banner_shows_on_a_standby_only(banner):
 
 def test_modern_and_corporate_render_it_next_to_the_password_banner(dash):
     main = dash[dash.index('function PegaProxDashboard('):]
-    at = main.index('<PasswordExpiryBanner onChangePassword={() => setShowProfile(true)} />')
+    # the last one: Cloud hands its own to the shell before this return
+    at = main.rindex('<PasswordExpiryBanner onChangePassword={() => setShowProfile(true)} />')
     assert main[at:at + 200].count('<HaStandbyBanner onOpenHa={openHaSettings} />') == 1
     # Modern and Corporate share this return; the cloud branch returns before it
     assert main.index('if (isCloud) {') < at

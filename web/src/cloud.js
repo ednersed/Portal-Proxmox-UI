@@ -2203,7 +2203,7 @@
             );
         }
 
-        function CloudShell({ clusters, selectedCluster, setSelectedCluster, clusterResources, clusterMetrics, allClusterMetrics, clusterDatastores, clusterNetworks, clusterPools, tasks, knownNodes, actions, isAdmin, currentUser, t, authFetch, addToast, renderClusterSettings, onOpenSettings, onOpenProfile, onOpenApiReference, onLogout }) {
+        function CloudShell({ clusters, selectedCluster, setSelectedCluster, clusterResources, clusterMetrics, allClusterMetrics, clusterDatastores, clusterNetworks, clusterPools, tasks, knownNodes, actions, isAdmin, currentUser, t, authFetch, addToast, renderClusterSettings, onOpenSettings, onOpenProfile, onOpenApiReference, onLogout, navRef, renderBanners }) {
             const [section, setSection] = React.useState('overview');
             // the PBS view polls its server every 30 s: leaving the page closes it
             const pbsOpen = !!(actions && actions.pbs && actions.pbs.selected);
@@ -2408,6 +2408,12 @@
                     setBpWant({ cid: id, vmid: guest.vmid, type: guest.type });
                 },
             };
+            // LW Nov 2026 - the command palette and the keys of the dashboard lead to the pages here
+            React.useEffect(() => {
+                if (!navRef) return;
+                navRef.current = { go: selectSection, openGuest: bpNav.openGuest, toggleTheme: () => setTheme(th => th === 'light' ? 'dark' : 'light') };
+            });
+            React.useEffect(() => () => { if (navRef) navRef.current = null; }, []);
             const pveCluster = !!selectedCluster && (!selectedCluster.cluster_type || selectedCluster.cluster_type === 'proxmox');
             const toBlueprints = canBp && !haReadOnly && pveCluster ? () => selectSection('templates') : undefined;
 
@@ -2607,6 +2613,7 @@
                             onOpenSettings && onOpenSettings();
                             window.dispatchEvent(new CustomEvent('pegaprox-navigate-ha'));
                         }} />
+                        {renderBanners && renderBanners()}
                         <div className="cloud-content-scroll">
                             {body}
                             <CloudSponsorFooter t={T} />
