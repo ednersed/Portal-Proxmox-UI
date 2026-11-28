@@ -212,8 +212,8 @@ def test_the_layout_renders_the_line_next_to_the_standby_banner(dash):
     # (the mounts of Modern's return went with Modern)
     assert '<HaCopiesBanner onOpenHa={openHaSettings} />' not in dash
     shell = _function(_read('web', 'src', 'cloud.js'), 'CloudShell')
-    at = shell.index('<HaCopiesBanner cloud onOpenHa={() => {')
-    assert shell.index('<HaStandbyBanner cloud') < at < shell.index('<div className="cloud-content-scroll">')
+    at = shell.index('<HaCopiesBanner onOpenHa={() => {')
+    assert shell.index('<HaStandbyBanner onOpenHa') < at < shell.index('<div className="cloud-content-scroll">')
     opener = shell[at:shell.index('}} />', at)]
     assert 'onOpenSettings && onOpenSettings();' in opener
     assert "window.dispatchEvent(new CustomEvent('pegaprox-navigate-ha'));" in opener

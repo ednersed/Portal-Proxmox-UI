@@ -60,7 +60,7 @@ def test_the_layout_mounts_the_bar(dash):
     # the mount of Modern's return went with Modern; the Cloud shell draws it under its top bar
     assert '<BroadcastBanners />' not in dash
     shell = _function(_read('web', 'src', 'cloud.js'), 'CloudShell')
-    assert shell.index('<CloudTopbar') < shell.index('<BroadcastBanners cloud />') < shell.index('<HaStandbyBanner cloud')
+    assert shell.index('<CloudTopbar') < shell.index('<BroadcastBanners />') < shell.index('<HaStandbyBanner onOpenHa')
 
 
 def test_the_tab_is_for_admins_and_the_standby_only_lists(modal, editor):

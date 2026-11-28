@@ -71,7 +71,7 @@ def test_the_shortcuts_and_the_banners_are_there_in_cloud():
         assert marker in block, marker
     cloud = _read('web', 'src', 'cloud.js')
     shell = cloud[cloud.index('function CloudShell('):]
-    assert shell.index('<HaLeaderBanner cloud') < shell.index('{renderBanners && renderBanners()}') < shell.index('<div className="cloud-content-scroll">')
+    assert shell.index('<HaLeaderBanner onOpenHa') < shell.index('{renderBanners && renderBanners()}') < shell.index('<div className="cloud-content-scroll">')
 
 
 def test_the_shortcuts_list_says_what_the_keys_do_in_both_languages():
