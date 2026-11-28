@@ -305,31 +305,6 @@ def test_a_refused_delete_of_a_token_cluster_is_said_as_well(pve):
 
 # --- the migration of linked mode ---------------------------------------------------------------
 
-def test_the_token_of_a_migration_from_another_site_goes_the_same_way(pve, monkeypatch):
-    from pegaprox.core import federation_migrate as fmig
-    fake = FakePVE({'pegaprox@pve': PASSWORD})
-    m = _connected(fake, pve, 'pegaprox@pve', PASSWORD)
-
-    token = fmig._make_token(m, 'fedmig-1', 101, ['local-lvm'], ['vmbr0'])
-    assert token['token_id'] == 'pegaprox@pve!fedmig-1'
-    [form] = [f for meth, p, who, f in fake.seen if p.endswith('/token/fedmig-1') and who == 'user']
-    assert form['privsep'] == '1'
-    # the rights of the token go on over the cluster's own session
-    acls = [(f['path'], who) for meth, p, who, f in fake.seen if p.endswith('/access/acl')]
-    assert acls and all(who == 'token' for _, who in acls)
-
-
-def test_a_token_cluster_refuses_a_migration_from_another_site_by_name(pve):
-    from pegaprox.core import federation_migrate as fmig
-    fake = FakePVE({'pegaprox@pve': PASSWORD})
-    fake.tokens['pegaprox@pve!pegaprox'] = 'tok-secret'
-    m = _connected(fake, pve, 'pegaprox@pve!pegaprox', 'tok-secret')
-
-    with pytest.raises(fmig.MigrationRefused) as e:
-        fmig._make_token(m, 'fedmig-2', 101, ['local-lvm'], ['vmbr0'])
-    assert e.value.status == 409 and 'password of pegaprox@pve' in e.value.error
-
-
 # --- a login PVE refused is not sent again for every guest ----------------------------------------
 
 def test_a_refused_login_is_not_sent_again_until_the_password_changes(pve):

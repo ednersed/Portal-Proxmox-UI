@@ -4043,10 +4043,10 @@ class PegaProxDB:
     # ========================================
     
     def _ha_settings_of(self, raw):
-        """The HA settings of a cluster row. A mirror of another member of the federation
-        holds them wrapped under that member's federation field key ('fedk1:'): not this
+        """The HA settings of a cluster row. A mirror an upstream federation left holds them
+        wrapped under another member's federation field key ('fedk1:'): not this
         instance's to read, and read as none rather than breaking the read of every
-        cluster (with the federation switched off a mirror is read like any row)."""
+        cluster."""
         value = self._decrypt(raw or '') or '{}'
         if value.startswith('fedk1:'):
             return {}
@@ -4086,31 +4086,16 @@ class PegaProxDB:
     def get_all_clusters(self) -> dict:
         """Get all clusters (returns dict like legacy format).
 
-        Rows mirrored from another member of the federation stay out: a mirror is
-        the copy an adoption opens, not a cluster this instance manages (its
-        credentials are wrapped under that member's federation field key).
-
-        MK Nov 2026 - with the federation switched off every row a federation owns
-        stays out as well, the enrolled ones of this instance included: nothing
-        fences their writes then, and another site may be adopting them right now
-        (PEGAPROX_FEDERATION=0 on a site that still takes part). An install that never
-        joined a federation has no such row and reads every row, as it always did."""
+        Rows an upstream PegaProx federation owns (fed_owner set) stay out: a mirror of
+        another member's cluster is not this instance's (its credentials are wrapped under
+        that member's federation field key), and an enrolled row may be another site's
+        to manage now. Portal Proxmox UI has no federation; an install that never joined
+        one has no such row and reads every row."""
         cursor = self.conn.cursor()
-        from pegaprox.core import federation as _fed
         if not self._clusters_have_fed_owner(cursor):
             cursor.execute("SELECT * FROM clusters")
-        elif not _fed.enabled():
-            cursor.execute("SELECT * FROM clusters WHERE fed_owner = ''")
         else:
-            try:
-                cursor.execute(
-                    "SELECT * FROM clusters WHERE fed_owner IN ('', ?)",
-                    (_fed.instance_id(),))
-            except Exception:
-                # fail closed: a federation state that cannot say who we are hides
-                # the mirrors (never lists them - their credentials are not ours to
-                # read), at the price of pausing the enrolled ones until it is fixed
-                cursor.execute("SELECT * FROM clusters WHERE fed_owner = ''")
+            cursor.execute("SELECT * FROM clusters WHERE fed_owner = ''")
         
         clusters = {}
         for row in cursor.fetchall():
@@ -4171,22 +4156,9 @@ class PegaProxDB:
         
         if not row:
             return None
-        # a mirror of another member's cluster is not this instance's to read; an
-        # identity that cannot say who we are hides mirrors the same way. Switched off,
-        # no row a federation owns is read (get_all_clusters says why), and the
-        # federation is asked nothing
-        from pegaprox.core import federation as _fed
-        owner = row['fed_owner'] if 'fed_owner' in row.keys() else ''
-        if not _fed.enabled():
-            if owner:
-                return None
-        else:
-            try:
-                if owner and owner != _fed.instance_id():
-                    return None
-            except Exception:
-                if owner:
-                    return None
+        # no row a federation owns is read (get_all_clusters says why)
+        if 'fed_owner' in row.keys() and row['fed_owner']:
+            return None
         
         # NS: Auto-migrate encrypted fields to AES-256-GCM if needed - Jan 2026
         pass_encrypted = row['pass_encrypted']
@@ -4274,27 +4246,18 @@ class PegaProxDB:
         cursor = self.conn.cursor()
         now = datetime.now().isoformat()
 
-        # MK Nov 2026 - a row another member of the federation leads is its mirror here,
-        # written by the sync alone. A restore (get_cluster hides the mirror, so the row
-        # looks new) or a save racing the row's change into a mirror would keep the foreign
-        # owner and put this instance's ciphertext into credential columns that hold only
-        # empty or wrapped ('fedk1:') values. Switched off, no federation row is saved.
+        # MK Nov 2026 - a row an upstream federation owns is not saved over. A restore
+        # (get_cluster hides it, so the row looks new) would keep the foreign owner and put
+        # this instance's ciphertext into credential columns that hold only empty or
+        # wrapped ('fedk1:') values.
         held_owner = ''
         if self._clusters_have_fed_owner(cursor):
             got = cursor.execute('SELECT fed_owner FROM clusters WHERE id = ?',
                                  (cluster_id,)).fetchone()
             held_owner = (got[0] if got is not None else '') or ''
         if held_owner:
-            from pegaprox.core import federation as _fed
-            ours = False
-            if _fed.enabled():
-                try:
-                    ours = held_owner == _fed.instance_id()
-                except Exception:
-                    ours = False
-            if not ours:
-                raise ValueError(f'cluster {cluster_id} belongs to another member of the '
-                                 f'federation - not saved here')
+            raise ValueError(f'cluster {cluster_id} belongs to a federation of PegaProx '
+                             f'instances - not saved here')
 
         # MK: Mar 2026 - preserve group_id/display_name/sort_order that aren't in config data (#111)
         cursor.execute('SELECT group_id, display_name, sort_order, created_at, '
@@ -4669,8 +4632,8 @@ class PegaProxDB:
                 'portal_only': bool(row_dict.get('portal_only', 0)),
                 'sidebar_show_vmid': bool(row_dict.get('sidebar_show_vmid', 0)),
                 'user_folder': row_dict.get('user_folder', ''),
-                # read-only here: the member of the federation this account is a mirror
-                # of, '' for an account of this instance
+                # read-only here: the member of an upstream federation this account is
+                # a mirror of, '' for an account of this instance (is_federation_mirror)
                 'fed_home': row_dict.get('fed_home') or '',
             }
 
@@ -4745,58 +4708,10 @@ class PegaProxDB:
             'fed_home': row_dict.get('fed_home') or '',
         }
 
-    # MK Nov 2026 - what a write here may change on a mirror of another federation member:
-    # the workbench, which does not travel. Never what the account is or may do, never its
-    # second factor, never what a directory derived (a mirror signs in at its home).
-    _MIRROR_LOCAL_USER_COLUMNS = ('last_login', 'theme', 'language', 'ui_layout',
-                                  'taskbar_auto_expand', 'avatar_mime', 'avatar_data',
-                                  'layout_chosen', 'sidebar_show_vmid', 'user_folder')
-
-    def _save_mirror_user(self, username: str, home: str, data: dict):
-        """save_user for a mirror while the federation runs: the workbench columns of the
-        row as it stands, nothing else. A row the sync deleted meanwhile stays deleted,
-        and a row homed elsewhere by now is not touched."""
-        values = {
-            'last_login': data.get('last_login'),
-            'theme': data.get('theme', ''),
-            'language': data.get('language', ''),
-            'ui_layout': data.get('ui_layout', 'modern'),
-            'taskbar_auto_expand': 1 if data.get('taskbar_auto_expand', True) else 0,
-            'avatar_mime': data.get('avatar_mime', ''),
-            'avatar_data': data.get('avatar_data', ''),
-            'layout_chosen': 1 if data.get('layout_chosen', False) else 0,
-            'sidebar_show_vmid': 1 if data.get('sidebar_show_vmid', False) else 0,
-            'user_folder': data.get('user_folder', ''),
-        }
-        cols = self._MIRROR_LOCAL_USER_COLUMNS
-        self.conn.execute(
-            f'UPDATE users SET {", ".join(f"{c} = ?" for c in cols)} '
-            f'WHERE username = ? AND fed_home = ?',
-            [values[c] for c in cols] + [username, home])
-        self.conn.commit()
-
     def save_user(self, username: str, data: dict):
         """Save or update user"""
         cursor = self.conn.cursor()
         now = datetime.now().isoformat()
-
-        # MK Nov 2026 - a mirror of another federation member: every whole-table save (an
-        # LDAP or OIDC sign-in, a user created, an expiry reset) writes a snapshot taken a
-        # moment ago, and written whole it would undo what the sync changed since, or
-        # bring back as a LOCAL account a mirror the sync deleted. With the federation
-        # running such a save touches the workbench only. Switched off nothing syncs, and
-        # the row keeps its home as before (the login refuses it then), and the save asks
-        # no extra query: the cached switch first, the INSERT's COALESCE keeps fed_home.
-        from pegaprox.core import federation as _fed
-        if _fed.enabled():
-            home = data.get('fed_home') or ''
-            if not home:
-                row = cursor.execute('SELECT fed_home FROM users WHERE username = ?',
-                                     (username,)).fetchone()
-                home = (row[0] if row is not None else '') or ''
-            if home:
-                self._save_mirror_user(username, home, data)
-                return
 
         cursor.execute('''
             INSERT OR REPLACE INTO users
@@ -4888,9 +4803,8 @@ class PegaProxDB:
 
         A `*` entry in an ACL is a wildcard, not this user, and is left alone.
 
-        MK Nov 2026 - commit=False leaves the statements in the caller's open transaction
-        (the federation drops a mirrored user inside its snapshot's one commit); the caller
-        commits and then calls invalidate_grant_caches() itself.
+        MK Nov 2026 - commit=False leaves the statements in the caller's open transaction;
+        the caller commits and then calls invalidate_grant_caches() itself.
         """
         removed = {'vm_acls': 0, 'pool_permissions': 0}
         cursor = self.conn.cursor()
@@ -6513,32 +6427,6 @@ class PegaProxDB:
                                            new_aesgcm)})))
             except Exception as e:
                 stats['errors'].append(f"Server settings secrets: {e}")
-
-            # MK Nov 2026 - the federation identity in pegaprox_kv: its signing key, its own
-            # field key and the field keys of the other members are sealed under this key.
-            # Left behind, the instance could no longer sign a call nor open a mirror
-            try:
-                _fid = cursor.execute("SELECT v FROM pegaprox_kv WHERE k = 'federation_identity'").fetchone()
-            except Exception:
-                _fid = None        # no pegaprox_kv yet: nothing federated here
-            if _fid is not None:
-                try:
-                    _ident = json.loads(_fid['v'])
-
-                    def _reseal(_v):
-                        if isinstance(_v, str) and _v.startswith('aes256:'):
-                            return self._encrypt_with_key(self._decrypt_with_key(_v, old_aesgcm), new_aesgcm)
-                        return _v
-                    for _k in ('signing_key', 'field_key'):
-                        if _k in _ident:
-                            _ident[_k] = _reseal(_ident[_k])
-                    for _rec in (_ident.get('peer_keys') or {}).values():
-                        if isinstance(_rec, dict) and 'key' in _rec:
-                            _rec['key'] = _reseal(_rec['key'])
-                    cursor.execute("UPDATE pegaprox_kv SET v = ? WHERE k = 'federation_identity'",
-                                   (json.dumps(_ident, sort_keys=True, separators=(',', ':')),))
-                except Exception as e:
-                    stats['errors'].append(f"Federation identity: {e}")
 
             # 3b. Re-sign the audit log.
             # sec (audit): _audit_hmac signs with self.aes_key, so after a rotation every

@@ -226,38 +226,3 @@ def refusal(src_mgr, src_node, vm_type, tgt_mgr, tgt_node=None, strict=False, ho
         return (f"The {pkg} version of {what} could not be read: whether Proxmox VE takes the move is "
                 f"not known (a source with {pkg} {_v(first)} or newer refuses an older target)")
     return None
-
-
-# a migration between two sites (core/federation_migrate.py): each site reads its own side,
-# the other one's comes as a number
-
-def known(value):
-    """A tunnel version another site sent, or None"""
-    return value if isinstance(value, int) and not isinstance(value, bool) and 0 < value < 100 else None
-
-
-def lowest(mgr, nodes, vm_type):
-    """The lowest tunnel version of these nodes that could be read, or None"""
-    got = [v for v in (tunnel_version(mgr, n, vm_type) for n in nodes or ()) if v is not None]
-    return min(got) if got else None
-
-
-def refusal_from(src, src_what, vm_type, tgt_mgr, tgt_nodes):
-    """refusal() for a source whose tunnel version src the other site read"""
-    for node in tgt_nodes or ():
-        tgt, _have = _side(tgt_mgr, node, vm_type)
-        if src is not None and tgt is not None and src > tgt:
-            tgt, have = _side(tgt_mgr, node, vm_type, refresh=True)
-            why = too_old(vm_type, src, src_what, tgt, _what(tgt_mgr, node), have)
-            if why:
-                return why
-    return None
-
-
-def refusal_to(src_mgr, src_node, vm_type, tgt, tgt_what):
-    """refusal() for a target whose tunnel version tgt the other site read"""
-    src, _have = _side(src_mgr, src_node, vm_type)
-    if src is None or tgt is None or src <= tgt:
-        return None
-    src, _have = _side(src_mgr, src_node, vm_type, refresh=True)
-    return too_old(vm_type, src, _what(src_mgr, src_node), tgt, tgt_what)

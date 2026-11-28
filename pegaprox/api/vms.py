@@ -3766,7 +3766,7 @@ def join_node_to_cluster(cluster_id):
             return jsonify({'success': False, 'error': 'Could not get cluster fingerprint. Check server logs for details.'}), 500
         
         # Connect to new node via SSH
-        ssh = secure_ssh_client(paramiko, cluster_id=cluster_id)
+        ssh = secure_ssh_client(paramiko)
         ssh.connect(node_ip, port=ssh_port, username=username, password=password, timeout=30)
         persist_host_keys(ssh)
         
@@ -3817,7 +3817,7 @@ def join_node_to_cluster(cluster_id):
             # Reconnect SSH after pve-cluster restart
             ssh.close()
             time.sleep(2)
-            ssh = secure_ssh_client(paramiko, cluster_id=cluster_id)
+            ssh = secure_ssh_client(paramiko)
             ssh.connect(node_ip, port=ssh_port, username=username, password=password, timeout=30)
             persist_host_keys(ssh)
         
@@ -4098,7 +4098,7 @@ def remove_node_from_cluster(cluster_id, node_name):
         # Connect to an online node via SSH (its commands ask the transport guard, #625).
         # Each of the two nodes gets its own password where it has one (#1136)
         ssh_password = ssh_password_to(mgr, online_node_ip)
-        ssh = secure_ssh_client(paramiko, cluster_id=cluster_id)
+        ssh = secure_ssh_client(paramiko)
         
         # Try SSH key first, then password
         connected = False
@@ -4156,7 +4156,7 @@ def remove_node_from_cluster(cluster_id, node_name):
         if removed_node_ip:
             try:
                 logging.info(f"[RemoveNode] Cleaning up cluster config on removed node {node_name} ({removed_node_ip})")
-                ssh_cleanup = secure_ssh_client(paramiko, cluster_id=cluster_id)
+                ssh_cleanup = secure_ssh_client(paramiko)
                 
                 # Try to connect to the removed node
                 cleanup_connected = False
@@ -4400,7 +4400,7 @@ def node_action_api(cluster_id, node_name, action):
             # Always use PTY for reliable execution. The channel of a transport is no
             # exec of the guarded client: the shutdown asks the guard itself (#625)
             transport = ssh.get_transport()
-            ha_transport.guard_ssh(node_ip, 'shutdown', cluster_id=cluster_id)
+            ha_transport.guard_ssh(node_ip, 'shutdown')
             channel = transport.open_session()
             channel.get_pty()
             channel.settimeout(10)
@@ -11351,9 +11351,7 @@ def get_hardware_options():
 @bp.route('/api/clusters/<cluster_id>/hardware-options', methods=['GET'])
 @require_auth(perms=['node.view'])
 def get_cluster_hardware_options(cluster_id):
-    """The same for one cluster, on its own cluster path: a dialog for another site's cluster
-    asks it there through the federation's relay (core/federation_relay.py), which carries
-    cluster paths only. MK Nov 2026"""
+    """The same for one cluster, on its own cluster path. MK Nov 2026"""
     return _hardware_options_of(cluster_id)
 
 
@@ -11422,8 +11420,8 @@ def _console_authz(user, cluster_id, vmid, vm_type=None, by_session=False):
         return False, 'no user'
     # NS Aug 2026 (audit re-verify) — a disabled account keeps no console access, even via a
     # pre-minted ws_token (this path is reached without require_auth's account-state gate).
-    from pegaprox.utils.auth import mirror_switched_off
-    if not user.get('enabled', True) or mirror_switched_off(user):
+    from pegaprox.utils.auth import is_federation_mirror
+    if not user.get('enabled', True) or is_federation_mirror(user):
         return False, 'account disabled'
     # MK Oct 2026 - a portal_only account opens a console with the ws token the portal's
     # vm/console route mints, which asks whether the hoster offers consoles at all. The
@@ -14848,13 +14846,6 @@ def remote_migrate_vm_api(cluster_id, node, vm_type, vmid):
     if delete_source and not user_can_access_vm(user, cluster_id, vmid, 'vm.delete', vm_type):
         return jsonify({'error': 'Access denied: removing the source guest needs '
                                  'vm.delete on it'}), 403
-    # MK Nov 2026 - the tunnel version of the target node when the caller read it there
-    # (a migration from another site, core/federation_migrate.py)
-    _tunnel = migration_tunnel.known(data.get('target_tunnel'))
-    if _tunnel is not None:
-        why = migration_tunnel.refusal_to(manager, node, vm_type, _tunnel, 'the target node')
-        if why:
-            return jsonify({'error': why, 'code': migration_tunnel.CODE}), 409
     result = manager.remote_migrate_vm(
         node, vmid, vm_type,
         target_endpoint, target_storage, target_bridge,
@@ -15117,15 +15108,7 @@ def cross_cluster_migrate_api():
     _xu = build_authz_user(request.session.get('user', ''), request.session)
     if caller_is_scoped(_xu, target_cluster_id):
         return jsonify({'error': 'Access denied to the target cluster'}), 403
-    # MK Nov 2026 - the migration writes on both clusters: neither may be one this instance
-    # holds no federation lease on. A dry run only reads (the preflight)
     _dry = str((data or {}).get('dry_run', '')).lower() in ('1', 'true', 'yes')
-    if not _dry:
-        from pegaprox.api.federation import refuse_unleased
-        for _cid in (source_cluster_id, target_cluster_id):
-            refused = refuse_unleased(_cid, f'cluster {_cid}')
-            if refused:
-                return refused
     from pegaprox.utils.rbac import acts_as_admin
     if not acts_as_admin(_xu):
         from pegaprox.utils.rbac import check_tenant_vmid, DEFAULT_TENANT_ID

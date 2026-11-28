@@ -1215,13 +1215,6 @@ def reapply_multi_vnet(vid):
     todo = [c for c in members if (prev.get(c) or {}).get('status') not in ('applied', 'in_sync')]
     if not todo:
         todo = members  # allow a full re-apply if everything already applied
-    # MK Nov 2026 - every member that is written again: none may be a cluster this
-    # instance holds no federation lease on. A member left alone is not asked
-    from pegaprox.api.federation import refuse_unleased
-    for _cid in todo:
-        refused = refuse_unleased(_cid, f'cluster {_cid}')
-        if refused:
-            return refused
     results = run_per_node(
         {cid: (lambda c=cid: _apply_on_cluster(c, defn)) for cid in todo},
         max_concurrent=8, timeout=180) or {}

@@ -179,28 +179,6 @@ def create_app():
             if request.path.startswith('/api/ha/peer/'):
                 from pegaprox.api.ha import signed_member_call
                 peer_call = signed_member_call()
-            # MK Nov 2026 - the same for a federation member's signed call: a lease round
-            # and the sync come from one member address. Switched off (the default), no
-            # call is a member's and none is checked
-            if request.path.startswith('/api/federation/peer/'):
-                from pegaprox.core import federation as _fed_core
-                if _fed_core.enabled():
-                    if request.path in ('/api/federation/peer/relay',
-                                        '/api/federation/peer/relay/upload',
-                                        '/api/federation/peer/relay/stream'):
-                        # a relayed request is judged by its headers, under its own domain;
-                        # the budgets per sending site stand in for the address limit
-                        from pegaprox.core import federation_relay as _fed_relay
-                        peer_call = _fed_relay.header_verdict(request)[0] in ('member', 'busy')
-                    else:
-                        from pegaprox.api.federation import request_fed_peer
-                        peer_call = request_fed_peer()[0] == 'member'
-            # and a relayed request run here: the outer call was counted against its site's
-            # budgets, and the address it carries is the user's at that site, for the audit.
-            # Counted against it, a member could spend the window of any address here
-            from pegaprox.utils.auth import RELAY_ENVIRON
-            if request.environ.get(RELAY_ENVIRON):
-                peer_call = True
             if not peer_call and not any(request.path.startswith(p) for p in skip_paths):
                 # the portal_only hook below looks API tokens up only for a counted request
                 request.environ['pegaprox.rate_counted'] = True
@@ -441,9 +419,6 @@ def create_app():
         # background the sandbox changes nothing.
         if response.mimetype == 'image/svg+xml':
             csp += "; sandbox"
-        # MK Nov 2026 - so is an answer another site of the federation gave (linked mode)
-        elif request.environ.get('pegaprox.fed_relayed'):
-            csp += "; sandbox"
         response.headers['Content-Security-Policy'] = csp
 
         # LW: Mar 2026 - only trust X-Forwarded-Proto from trusted proxies
@@ -468,11 +443,6 @@ def create_app():
 
     # Register all API blueprints
     register_blueprints(app)
-    # MK Nov 2026 - linked mode: a cluster path with another site's cluster id goes to the
-    # relay route (core/federation_relay.py). A WSGI wrapper, not a request hook, installed
-    # inside the lease fast path below; with the federation off it moves no path
-    from pegaprox.core import federation_relay as _fed_relay
-    app.wsgi_app = _fed_relay.RemotePaths(app.wsgi_app)
 
     # MK Oct 2026 - portal_only on the routes require_auth does not guard. require_auth holds
     # the account on every route behind it, with the record it loads anyway; the rest find
@@ -663,10 +633,6 @@ def create_app():
         path = request.path
         if not path.startswith('/api/') or path.startswith('/api/ha/') or path in _STANDBY_WRITABLE:
             return None
-        # a federation member's call to this host is answered here, never forwarded: a
-        # standby answers 503 FED_STANDBY itself (api/federation._peer_or_refuse)
-        if path.startswith('/api/federation/peer/'):
-            return None
         if (request.method, rule) in _STANDBY_LOCAL_WRITES:
             return None
         from pegaprox.core import ha
@@ -776,21 +742,8 @@ def create_app():
     # call, and they answered 400 or 500 with the guard's own words. The caller hears what
     # the write gate says instead: 503 HA_NO_LEASE, try again. A 2xx for what did go out
     # and a 503 of the route's own stay as they are.
-    #
-    # MK Nov 2026 - the same for a write the federation refused at its exit: this
-    # instance holds no live lease on the enrolled cluster it went to. The route answered
-    # whatever its failed cluster call made of it; the caller hears 409 FED_NO_LEASE. One
-    # environ lookup, no federation call, when nothing was refused.
     @app.after_request
     def say_no_lease_after_a_refused_write(response):
-        if 400 <= response.status_code < 600:
-            from pegaprox.core.federation import FED_REFUSED_ENVIRON
-            refused = request.environ.get(FED_REFUSED_ENVIRON)
-            if refused:
-                from pegaprox.api.federation import lease_refusal
-                resp, status = lease_refusal(refused[0])
-                resp.status_code = status
-                return resp
         if 400 <= response.status_code < 600 and response.status_code != 503:
             from pegaprox.core import ha
             if request.environ.get(ha.GUARD_REFUSED_ENVIRON):
@@ -802,17 +755,11 @@ def create_app():
 
     # and the same for a refusal that no route caught on its way up
     from pegaprox.core.ha import NoLease
-    from pegaprox.core.federation import LeaseRefused
 
     @app.errorhandler(NoLease)
     def refused_at_the_exit(e):
         from pegaprox.api.ha import guard_refusal
         return guard_refusal()
-
-    @app.errorhandler(LeaseRefused)
-    def refused_by_the_federation(e):
-        from pegaprox.api.federation import lease_refusal
-        return lease_refusal(e.cluster_id)
 
     # the lease calls of automatic failover, answered before Flask where Flask would
     # answer them with 200 anyway (_LeaseFastPath). It takes the hooks as they are now,

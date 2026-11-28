@@ -467,10 +467,8 @@ def delete_per_guest(guests, user=''):
         for jobs in lanes[i]:
             one_guest(jobs)
 
-    # a pool of its own: a wait for a task holds none of the shared slots. carry() here and not
-    # only in run_per_node: that one carries while the HA lease is in force, and a refusal of the
-    # federation's exit is to be noted for this request also when it is not (409 FED_NO_LEASE)
-    run_per_node({i: ha.carry(one_lane) for i in range(len(lanes))}, max_concurrent=BULK_DELETE_GUESTS,
+    # a pool of its own: a wait for a task holds none of the shared slots
+    run_per_node({i: one_lane for i in range(len(lanes))}, max_concurrent=BULK_DELETE_GUESTS,
                  timeout=BULK_DELETE_SECONDS + 60)
     # copies: a lane still waiting for Proxmox after the timeout goes on writing into its jobs
     out = [dict(job) for jobs in guests for job in jobs]

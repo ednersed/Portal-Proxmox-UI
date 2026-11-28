@@ -35,7 +35,6 @@ from pegaprox.api.helpers import (
     rolling_moved_templates, rolling_rules_give_way, rolling_rules_back_on, rolling_in_maintenance,
     rolling_moved_guests, rolling_wind_down, rolling_guests_left_moved, UI_LANGUAGE_LOCKS,
 )
-from pegaprox.api.federation import refuse_mirror_caller
 from pegaprox.app import get_allowed_origins, add_allowed_origin
 from pegaprox.globals import _cors_origins_env, _auto_allowed_origins
 
@@ -1668,98 +1667,6 @@ def _oidc_group_mappings(value):
             for m in value if isinstance(m, dict) and (m.get('group_id') or m.get('group_dn'))]
 
 
-# MK Nov 2026 - what decides the role, the tenant or the admin status an LDAP or OIDC
-# sign-in gives an account here (utils/ldap.py, utils/oidc.py), each as the save below
-# stores it. While the federation runs, a caller mirrored from another site changes none of
-# it: mapping a directory group it is in to admin would make it a local admin. The settings
-# page sends the whole form, so only a value that differs from the stored one counts
-EXTERNAL_ROLE_SETTINGS = {
-    'ldap_group_mappings': _ldap_group_mappings,
-    'ldap_admin_group': lambda v: str(v or '').strip(),
-    'ldap_user_group': lambda v: str(v or '').strip(),
-    'ldap_viewer_group': lambda v: str(v or '').strip(),
-    'ldap_default_role': lambda v: str(v).strip() if v else 'viewer',
-    'ldap_auto_create_users': bool,
-    # which groups a user is found in, and so which of the above match
-    'ldap_group_base_dn': lambda v: str(v or '').strip(),
-    'ldap_group_filter': lambda v: str(v or '(&(objectClass=group)(member={user_dn}))').strip(),
-    # what the provider is asked for: without the group scope (Graph group read with Entra)
-    # no group arrives, and a new account gets the default role in the default tenant
-    'oidc_scopes': lambda v: str(v).strip(),
-    'oidc_group_mappings': _oidc_group_mappings,
-    'oidc_admin_group_id': lambda v: str(v).strip(),
-    'oidc_user_group_id': lambda v: str(v).strip(),
-    'oidc_viewer_group_id': lambda v: str(v).strip(),
-    'oidc_default_role': lambda v: str(v).strip() if v else ROLE_VIEWER,
-    'oidc_auto_create_users': bool,
-}
-
-
-def _oidc_claim(v):
-    from pegaprox.utils.oidc import OIDC_USERNAME_CLAIMS
-    v = str(v or '').strip()
-    return v if v in OIDC_USERNAME_CLAIMS else ''
-
-
-# and who signs in at all: a mirrored admin that points LDAP or OIDC at a directory or
-# provider it runs (or turns off what checks it) gets the groups above for any account it
-# makes up there. Compared after the save below has taken the server field apart and
-# cleaned the CA, as it stores them
-EXTERNAL_SOURCE_SETTINGS = {
-    'ldap_enabled': bool,
-    'ldap_server': lambda v: str(v or '').strip(),
-    'ldap_port': lambda v: max(1, min(65535, int(v or 389))),
-    'ldap_use_ssl': bool,
-    'ldap_use_starttls': bool,
-    'ldap_bind_dn': lambda v: str(v or '').strip(),
-    'ldap_base_dn': lambda v: str(v or '').strip(),
-    'ldap_user_filter': lambda v: str(v or '(&(objectClass=person)(sAMAccountName={username}))').strip(),
-    'ldap_username_attribute': lambda v: str(v or 'sAMAccountName').strip(),
-    'ldap_verify_tls': bool,
-    'ldap_ca_cert': lambda v: str(v or ''),
-    'oidc_enabled': bool,
-    'oidc_provider': lambda v: str(v) if v in ('entra', 'okta', 'generic') else 'entra',
-    'oidc_cloud_environment': lambda v: str(v) if v in ('commercial', 'gcc', 'gcc_high', 'dod') else 'commercial',
-    'oidc_client_id': lambda v: str(v).strip(),
-    'oidc_tenant_id': lambda v: str(v).strip(),
-    'oidc_authority': lambda v: str(v).strip(),
-    'oidc_audiences': lambda v: str(v or '').strip(),
-    'oidc_username_claim': _oidc_claim,
-    'oidc_skip_jwt_verification': bool,
-    'oidc_skip_ssl_verify': bool,
-    'oidc_allow_private_ip': bool,
-}
-# stored encrypted and sent back as the mask: any other value is a new one
-EXTERNAL_SOURCE_SECRETS = ('ldap_bind_password', 'oidc_client_secret')
-
-
-def _external_role_changes(data, settings):
-    """The keys of EXTERNAL_ROLE_SETTINGS, EXTERNAL_SOURCE_SETTINGS and
-    EXTERNAL_SOURCE_SECRETS this save would change."""
-    after = {}
-    for key, stored_as in (*EXTERNAL_ROLE_SETTINGS.items(), *EXTERNAL_SOURCE_SETTINGS.items()):
-        if key in data:
-            try:
-                value = stored_as(data[key])
-            except (TypeError, ValueError):
-                value = data[key]       # the save fails on it too; counted as a change
-            if value is not None:
-                after[key] = value
-    # no scopes is stored as the provider's default, as the save does
-    if after.get('oidc_scopes') == '':
-        after['oidc_scopes'] = ('openid profile email User.Read GroupMember.Read.All'
-                                if after.get('oidc_provider', settings.get('oidc_provider')) == 'entra'
-                                else 'openid profile email')
-    changed = [k for k in EXTERNAL_SOURCE_SECRETS
-               if k in data and str(data[k] or '') not in ('', '********')]
-    # mappings that are saved clear the built-in groups, as the save does
-    if after.get('ldap_group_mappings'):
-        after.update(ldap_admin_group='', ldap_user_group='', ldap_viewer_group='')
-    if after.get('oidc_group_mappings'):
-        after.update(oidc_admin_group_id='', oidc_user_group_id='', oidc_viewer_group_id='')
-    return sorted(changed + [k for k, v in after.items() if v != settings.get(k)])
-
-
 @bp.route('/api/settings/server', methods=['POST'])
 @require_auth(perms=['admin.settings'])
 def update_server_settings():
@@ -1834,13 +1741,6 @@ def update_server_settings():
                 if _ca_error:
                     return jsonify({'error': _ca_error, 'code': 'LDAP_CA_CERT_INVALID'}), 400
                 data['ldap_ca_cert'] = _ca
-            # refused as a whole, before anything of it is saved
-            if _external_role_changes(data, settings):
-                denied = refuse_mirror_caller('Your account is mirrored from another site. Who '
-                                              'signs in here through LDAP or OIDC, and with which '
-                                              "role, is set by this instance's own accounts")
-                if denied:
-                    return denied
             
             # server config
             if 'domain' in data:
@@ -3280,11 +3180,6 @@ def restore_config():
     - restore_users: Restore user accounts (default: false for safety)
     - dry_run: Validate only, don't apply (default: false)
     """
-    # a backup carries the server settings and, with restore_users, accounts of any role:
-    # not a mirrored admin's to bring in (none while the federation is off)
-    denied = refuse_mirror_caller()
-    if denied:
-        return denied
     try:
         logging.info("[Restore] Starting config restore...")
         # NS: these help when debugging upload issues
@@ -5862,25 +5757,6 @@ def run_rolling_update(mgr, cluster_id, who, resume=None):
                  current_node=nodes_to_update[at] if at < total else '', current_step=resume_at['phase'])
         return status
 
-    def _lease_holds(idx, node_name, phase):
-        """MK Nov 2026 - a cluster enrolled in the federation takes a step of a rolling
-        update only while this instance holds a live lease on it: every phase of a node
-        writes on the cluster. The run waits, paused, and each Continue looks again, so a
-        Continue never gets past the fence. False when the run was cancelled meanwhile.
-        Nothing is asked while the federation is off."""
-        from pegaprox.core import federation as _fed
-        while _fed.enabled() and not _fed.worker_takes_writes_for(cluster_id):
-            status = _hold('federation_lease', 'paused_lease',
-                           {'node': node_name,
-                            'message': 'This instance holds no live federation lease on the '
-                                       'cluster - the run waits for it.'},
-                           {'index': idx, 'phase': phase},
-                           f"⏸ PAUSED - no live federation lease on {cluster_id}. "
-                           f"Continue once this instance holds it, or Cancel.")
-            if status != 'running':
-                return False
-        return True
-
     def _quorum_holds(idx, node_name, phase):
         """MK Oct 2026 - before node_name goes into maintenance and before its update: the
         cluster keeps its quorum with it down, or the run waits (paused, reason 'quorum'), and
@@ -6032,8 +5908,6 @@ def run_rolling_update(mgr, cluster_id, who, resume=None):
                 logging.info(f"[RollingUpdate] Node {node_name} has {update_count} updates available")
 
         if todo('maintenance'):
-            if not _lease_holds(idx, node_name, 'maintenance'):
-                return 'stop'
             if not _quorum_holds(idx, node_name, 'maintenance'):
                 return 'stop'
             # NS: force-refresh maintenance state from PVE before each node (#141)
@@ -6165,8 +6039,6 @@ def run_rolling_update(mgr, cluster_id, who, resume=None):
                 rolling_moved_guests(mgr, node_name, running, maintenance_task)
 
         if todo('updating'):
-            if not _lease_holds(idx, node_name, 'updating'):
-                return 'stop'
             if not _quorum_holds(idx, node_name, 'updating'):
                 return 'stop'
             # Step 2: Run apt update/upgrade
@@ -6290,8 +6162,6 @@ def run_rolling_update(mgr, cluster_id, who, resume=None):
             return 'stop'
 
         if todo('finishing'):
-            if not _lease_holds(idx, node_name, 'finishing'):
-                return 'stop'
             # Step 5: Disable maintenance mode. A node that came back while nobody watched is a
             # target for migrations again as well
             _set(current_step='finishing', node=(node_name, {'phase': 'finishing'}), drop={'rebooting_nodes': node_name},
@@ -6466,10 +6336,6 @@ def run_rolling_update(mgr, cluster_id, who, resume=None):
                  log=(f"=== Continuing {node_name} ({idx+1}/{total}) from phase {from_phase} ===" if resuming
                       else f"=== Processing {node_name} ({idx+1}/{total}) ==="))
             logging.info(f"[RollingUpdate] Processing node: {node_name}")
-
-            # the federation lease before the node, and again before each of its phases
-            if not _lease_holds(idx, node_name, from_phase):
-                break
 
             try:
                 if run_node(idx, node_name, from_phase, resuming and resume.get('recheck', True)) == 'stop':

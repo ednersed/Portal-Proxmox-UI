@@ -287,7 +287,7 @@ def _func(rel, qualname):
 #   read      reads only
 #   local     this host (systemctl, dpkg, ping, ip route, scp to here, a local convert)
 #   external  not a cluster: the update server, webhooks, OIDC, ACME, SMTP, SIEM, push
-#   peer      the other PegaProx members (signed peer calls, ha.py, federation.py)
+#   peer      the other PegaProx members (signed peer calls, ha.py)
 #   unused    no caller; the first one has to guard it
 
 EXITS = {
@@ -437,14 +437,6 @@ EXITS = {
     # the kept connections of the lease calls (_LeaseLink), to members only
     ('pegaprox/core/ha.py', '_LeaseLink._connect', 'socket'): (1, 'peer'),
     ('pegaprox/witness.py', 'https_call', 'http-session'): (1, 'peer'),
-    # the members of a federation: signed calls to other PegaProx instances on kept
-    # sessions, never to a cluster, and none at all while the federation is switched off
-    ('pegaprox/core/federation.py', '_session_for', 'http-session'): (1, 'peer'),
-    # linked mode: the console tunnel to another member's own console server, on its
-    # address and pinned to its certificate; that member checks the console token, the
-    # cluster and the guest or node as for its own users
-    ('pegaprox/core/federation_relay.py', 'open_console', 'socket'): (1, 'peer'),
-    ('pegaprox/core/federation_relay.py', 'open_console', 'ws'): (1, 'peer'),
     # the health check of a witness: its own port
     ('pegaprox/witness.py', 'cmd_health', 'socket'): (1, 'local'),
     # and its own port at the address it paired with (the other socket only binds, to
@@ -504,9 +496,9 @@ def test_the_inventory_counts_what_the_report_says():
     # two calls of the bundled plugins (client portal snapshots, ntfy), and the failover
     # webhook of site recovery, removed with them, and every exit of the VMware/ESXi
     # client, the V2P migrator and the cross-hypervisor moves (XHM), and every exit of the
-    # XCP-ng manager
-    assert sum(n for n, _v in EXITS.values()) == 201 and len(EXITS) == 127
-    assert len({(f, q) for f, q, _k in EXITS}) == 116
+    # XCP-ng manager, and the member calls and console tunnel of the federation
+    assert sum(n for n, _v in EXITS.values()) == 198 and len(EXITS) == 124
+    assert len({(f, q) for f, q, _k in EXITS}) == 114
     assert by['guard'] == 32 and by['client'] == 61
 
 
@@ -741,25 +733,6 @@ AUTOMATIONS = {
     # one thread (a greenlet under gevent) per client of the extra HTTP redirect port
     ('pegaprox/app.py', '_start_http_redirect'): (1, 'local'),
     ('pegaprox/core/ha.py', 'pull_soon'): (1, 'peer'),
-    # the federation's sync (60 s) and lease rounds (10 s): member calls and this host's
-    # database, no cluster call of their own; started when the federation is switched on.
-    # A cluster this instance lost to another member has its manager stopped in the
-    # same thread, nothing new is started for it
-    ('pegaprox/core/federation.py', 'start_workers'): (2, 'peer'),
-    # linked mode: one pull of the accounts of a member whose account has not arrived yet
-    # (at most once per member and half minute), and the reader of a console tunnel, which
-    # only passes another member's console bytes to the browser
-    ('pegaprox/core/federation_relay.py', '_pull_soon'): (1, 'peer'),
-    ('pegaprox/api/federation_relay.py', '_pump'): (1, 'peer'),
-    # the end of a migration between two sites: follows its task and drops the target's
-    # token, like the cleanup of a migration between two clusters of this instance
-    ('pegaprox/core/federation_migrate.py', 'follow'): (1, 'job'),
-    # the live feed of another site's clusters: reads that site's frames into a browser's
-    # stream here, sends nothing to a cluster
-    ('pegaprox/core/federation_stream.py', 'Feed.start'): (1, 'peer'),
-    # the watch over what is under way on an enrolled cluster: it only stops node commands
-    # and closes SSH clients of a cluster whose federation lease is gone, nothing goes out
-    ('pegaprox/core/ha_transport.py', '_watch_start'): (1, 'local'),
     # the lease loop, the etag tick and when_active (the deferred boot gates)
     ('pegaprox/core/ha.py', '_lease_spawn'): (1, 'lease'),
     ('pegaprox/api/vms.py', 'cross_cluster_migrate_api'): (1, 'job'),
