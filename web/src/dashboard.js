@@ -726,8 +726,21 @@
         // LW Apr 2026 — Global command palette. Opens on Ctrl/Cmd+K.
         // Indexes: clusters, VMs, storage (from resources), and a curated action list.
         // Keyboard-first: ↑/↓ to move, enter to pick, esc to close.
+        // LW Nov 2026 - the pages of the Cloud shell the palette offers: [section, key, fallback, icon]
+        const CLOUD_PALETTE_PAGES = [
+            ['overview', 'overview', 'Overview', 'Home'],
+            ['vms', 'virtualMachines', 'Virtual machines', 'Box'],
+            ['clusters', 'cloudNavClusters', 'Clusters', 'Cloud'],
+            ['nodes', 'hosts', 'Hosts', 'Server'],
+            ['datacenter', 'datacenter', 'Datacenter', 'Server'],
+            ['clustersettings', 'clusterSettings', 'Cluster settings', 'Settings'],
+            ['alertrules', 'cloudNavAlertRules', 'Alert rules', 'Zap'],
+            ['clusterreport', 'reportSummary', 'Summary', 'FileText'],
+            ['tasks', 'tasks', 'Tasks', 'ClipboardList'],
+        ];
+
         function CommandPalette({ t, clusters, clusterResources, clusterMetrics, selectedCluster,
-                                   onClose, onPickCluster, onPickVm, onAction, authFetch, onPickHit, extraActions }) {
+                                   onClose, onPickCluster, onPickVm, onAction, authFetch, onPickHit, extraActions, navActions }) {
             const [query, setQuery] = useState('');
             const [highlight, setHighlight] = useState(0);
             const inputRef = useRef(null);
@@ -807,13 +820,16 @@
                     });
                 });
                 // Quick nav actions
+                // LW Nov 2026 - a layout with pages of its own hands them over (navActions, Cloud)
                 const nav = [
-                    ['goto-overview', t('overview') || 'Overview', 'Home'],
-                    ['goto-resources', t('resources') || 'Resources', 'Box'],
-                    ['goto-datacenter', t('datacenter') || 'Datacenter', 'Server'],
-                    ['goto-automation', t('automation') || 'Automation', 'Zap'],
-                    ['goto-reports', t('reports') || 'Reports', 'FileText'],
-                    ['goto-plugins', t('plugins') || 'Plugins', 'Package'],
+                    ...(navActions || [
+                        ['goto-overview', t('overview') || 'Overview', 'Home'],
+                        ['goto-resources', t('resources') || 'Resources', 'Box'],
+                        ['goto-datacenter', t('datacenter') || 'Datacenter', 'Server'],
+                        ['goto-automation', t('automation') || 'Automation', 'Zap'],
+                        ['goto-reports', t('reports') || 'Reports', 'FileText'],
+                        ['goto-plugins', t('plugins') || 'Plugins', 'Package'],
+                    ]),
                     // LW Nov 2026 - [id, title, icon] of a layout's own (Corporate Redesigned: the blueprints, #1220)
                     ...(extraActions || []),
                     ['settings',      t('settings') || 'Settings', 'Settings'],
@@ -827,7 +843,7 @@
                     });
                 });
                 return out;
-            }, [clusters, clusterResources, clusterMetrics, selectedCluster, onPickCluster, onPickVm, onAction, extraActions, t]);
+            }, [clusters, clusterResources, clusterMetrics, selectedCluster, onPickCluster, onPickVm, onAction, extraActions, navActions, t]);
 
             // Fuzzy-ish scoring: substring > prefix > word boundary. Simple but fast.
             const results = React.useMemo(() => {
@@ -14247,6 +14263,9 @@
             const [showProfile, setShowProfile] = useState(false);
             // LW Apr 2026 — global fuzzy-search palette (Ctrl/Cmd+K)
             const [showCommandPalette, setShowCommandPalette] = useState(false);
+            // LW Nov 2026 - the Cloud shell sets this while it is mounted ({ go, openGuest,
+            // toggleTheme }), so the palette and the keys lead to its pages instead of the tabs of Modern
+            const cloudNavRef = useRef(null);
             // MK May 2026 — shortcuts overlay (`?`)
             const [showShortcutsModal, setShowShortcutsModal] = useState(false);
             // LW Oct 2026 - the API reference from the user menu
@@ -15178,8 +15197,11 @@
                     if (gKeyArmedRef.current) {
                         gKeyArmedRef.current = false;
                         if (gKeyTimerRef.current) clearTimeout(gKeyTimerRef.current);
-                        const map = { d: 'overview', r: 'resources', s: 'datacenter', a: 'automation', p: 'reports' };
-                        if (map[e.key]) { e.preventDefault(); setActiveTab(map[e.key]); return; }
+                        const cloudNav = cloudNavRef.current;
+                        const map = cloudNav
+                            ? { d: 'overview', r: 'vms', s: 'datacenter', a: 'alertrules', p: 'clusterreport' }
+                            : { d: 'overview', r: 'resources', s: 'datacenter', a: 'automation', p: 'reports' };
+                        if (map[e.key]) { e.preventDefault(); if (cloudNav) cloudNav.go(map[e.key]); else setActiveTab(map[e.key]); return; }
                         if (e.key === ',') { e.preventDefault(); setShowSettings(true); return; }
                         return;
                     }
@@ -15192,6 +15214,7 @@
                     }
                     if (e.key === 't') {
                         e.preventDefault();
+                        if (cloudNavRef.current) { cloudNavRef.current.toggleTheme(); return; }
                         const cur = document.body?.dataset?.corpTheme === 'light' ? 'light' : 'dark';
                         const next = cur === 'light' ? 'dark' : 'light';
                         try {
@@ -24490,6 +24513,69 @@
                 </div>
             );
 
+            // LW Nov 2026 - the command palette (Ctrl/Cmd+K) of both layouts. In Cloud (cloudNavRef set) a pick
+            // leads to the page of the shell: a guest opens on its VMs page, a cluster on the overview
+            const renderCommandPalette = () => {
+                if (!showCommandPalette) return null;
+                const cloud = cloudNavRef.current;
+                return (
+                    <CommandPalette
+                        t={t}
+                        clusters={clusters}
+                        clusterResources={clusterResources}
+                        clusterMetrics={clusterMetrics}
+                        selectedCluster={selectedCluster}
+                        onClose={() => setShowCommandPalette(false)}
+                        authFetch={authFetch}
+                        onPickHit={(hit) => {
+                            setShowCommandPalette(false);
+                            if (!cloud) { navigateToResult(hit); return; }
+                            const c = allClusters.find(cl => cl.id === hit.cluster_id);
+                            if (hit.vmid != null) cloud.openGuest(hit.cluster_id, { vmid: hit.vmid, type: hit.type === 'ct' ? 'lxc' : hit.type === 'vm' ? 'qemu' : hit.type });
+                            else if (c) { setSelectedCluster(c); cloud.go(hit.type === 'node' ? 'nodes' : 'overview'); }
+                        }}
+                        navActions={cloud ? CLOUD_PALETTE_PAGES.map(([id, key, fb, icon]) => ['cloud:' + id, t(key) || fb, icon]) : undefined}
+                        extraActions={can('vm.create') && clusters.some(c => !c.cluster_type || c.cluster_type === 'proxmox')
+                            ? [['cr-blueprints', t('crBpNavDeploy'), 'Template']] : undefined}
+                        onPickCluster={(c) => { setSelectedCluster(c); if (cloud) cloud.go('overview'); else setActiveTab('overview'); setShowCommandPalette(false); }}
+                        onPickVm={(vm) => {
+                            if (cloud) { setShowCommandPalette(false); cloud.openGuest(vm._clusterId, vm); return; }
+                            const c = allClusters.find(cl => cl.id === vm._clusterId);
+                            if (c) setSelectedCluster(c);
+                            setActiveTab('resources');
+                            setResourcesSubTab('management');
+                            setShowCommandPalette(false);
+                        }}
+                        onAction={(id) => {
+                            setShowCommandPalette(false);
+                            if (id === 'settings') setShowSettings(true);
+                            else if (id === 'profile') setShowProfile(true);
+                            else if (id === 'logout') logout();
+                            else if (id === 'audit') { setShowSettings(true); /* tab switches inside */ }
+                            else if (cloud && id.startsWith('cloud:')) cloud.go(id.slice(6));
+                            else if (cloud && id === 'cr-blueprints') {
+                                const pve = (c) => !!c && (!c.cluster_type || c.cluster_type === 'proxmox');
+                                const c = pve(selectedCluster) ? selectedCluster : allClusters.find(pve);
+                                if (c) { setSelectedCluster(c); cloud.go('templates'); }
+                            }
+                            else if (id === 'goto-overview') setActiveTab('overview');
+                            else if (id === 'goto-resources') setActiveTab('resources');
+                            else if (id === 'goto-datacenter') setActiveTab('datacenter');
+                            else if (id === 'goto-automation') setActiveTab('automation');
+                            else if (id === 'goto-reports') setActiveTab('reports');
+                            else if (id === 'goto-plugins') setActiveTab('plugins');
+                            else if (id === 'goto-settings') setActiveTab('settings');
+                            else if (id === 'cr-blueprints' && (mdBpNav)) {
+                                // the open cluster, else the first Proxmox VE one (Modern too, #1220)
+                                const pve = (c) => !!c && (!c.cluster_type || c.cluster_type === 'proxmox');
+                                const c = pve(selectedCluster) ? selectedCluster : allClusters.find(pve);
+                                if (c) mdBpNav.openBlueprints(c.id);
+                            }
+                        }}
+                    />
+                );
+            };
+
             // NS 2026-06-05 — Cloud skin (Preview): the whole console layout is its own
             // self-contained shell (cloud.js). Mount it instead of the Modern/Corporate
             // chrome.
@@ -24594,6 +24680,8 @@
                             onOpenProfile={() => setShowProfile(true)}
                             onOpenApiReference={() => setShowApiReference(true)}
                             onLogout={logout}
+                            navRef={cloudNavRef}
+                            renderBanners={() => <PasswordExpiryBanner onChangePassword={() => setShowProfile(true)} />}
                         />
                         {/* Resource-action modals — shared dashboard state, mounted here too so
                             they surface over the cloud shell. The classic copies live in the main
@@ -24651,6 +24739,24 @@
                         {renderClusterDialogs()}
                         {renderPbsDialogs()}
                         {renderAutomationDialogs()}
+                        {/* LW Nov 2026 - the windows and banners of Modern that are not of a page: the
+                            command palette (Ctrl/Cmd+K), the shortcuts (?), a node gone down, the link lost */}
+                        {renderCommandPalette()}
+                        <KeyboardShortcutsModal cloud open={showShortcutsModal} onClose={() => setShowShortcutsModal(false)} />
+                        <NodeAlertBanner
+                            alerts={nodeAlerts}
+                            currentClusterId={selectedCluster?.id}
+                            onDismiss={(nodeName) => setNodeAlerts(prev => {
+                                const next = { ...prev };
+                                delete next[nodeName];
+                                return next;
+                            })}
+                        />
+                        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, zIndex: 95, pointerEvents: 'none' }}>
+                            <div style={{ pointerEvents: 'auto' }}>
+                                <ConnectionLostBanner connected={wsConnected} />
+                            </div>
+                        </div>
                         {maintDialog && (
                             <MaintenanceDialog clusterId={maintDialog.clusterId} node={maintDialog.node} options={maintDialog.options}
                                 onOptions={(o) => setMaintDialog(prev => prev ? { ...prev, options: o } : prev)}
@@ -31158,48 +31264,7 @@
                     />
 
                     {/* LW Apr 2026 — global command palette (Ctrl/Cmd+K) */}
-                    {showCommandPalette && (
-                        <CommandPalette
-                            t={t}
-                            clusters={clusters}
-                            clusterResources={clusterResources}
-                            clusterMetrics={clusterMetrics}
-                            selectedCluster={selectedCluster}
-                            onClose={() => setShowCommandPalette(false)}
-                            authFetch={authFetch}
-                            onPickHit={(hit) => { setShowCommandPalette(false); navigateToResult(hit); }}
-                            extraActions={can('vm.create') && clusters.some(c => !c.cluster_type || c.cluster_type === 'proxmox')
-                                ? [['cr-blueprints', t('crBpNavDeploy'), 'Template']] : undefined}
-                            onPickCluster={(c) => { setSelectedCluster(c); setActiveTab('overview'); setShowCommandPalette(false); }}
-                            onPickVm={(vm) => {
-                                const c = allClusters.find(cl => cl.id === vm._clusterId);
-                                if (c) setSelectedCluster(c);
-                                setActiveTab('resources');
-                                setResourcesSubTab('management');
-                                setShowCommandPalette(false);
-                            }}
-                            onAction={(id) => {
-                                setShowCommandPalette(false);
-                                if (id === 'settings') setShowSettings(true);
-                                else if (id === 'profile') setShowProfile(true);
-                                else if (id === 'logout') logout();
-                                else if (id === 'audit') { setShowSettings(true); /* tab switches inside */ }
-                                else if (id === 'goto-overview') setActiveTab('overview');
-                                else if (id === 'goto-resources') setActiveTab('resources');
-                                else if (id === 'goto-datacenter') setActiveTab('datacenter');
-                                else if (id === 'goto-automation') setActiveTab('automation');
-                                else if (id === 'goto-reports') setActiveTab('reports');
-                                else if (id === 'goto-plugins') setActiveTab('plugins');
-                                else if (id === 'goto-settings') setActiveTab('settings');
-                                else if (id === 'cr-blueprints' && (mdBpNav)) {
-                                    // the open cluster, else the first Proxmox VE one (Modern too, #1220)
-                                    const pve = (c) => !!c && (!c.cluster_type || c.cluster_type === 'proxmox');
-                                    const c = pve(selectedCluster) ? selectedCluster : allClusters.find(pve);
-                                    if (c) mdBpNav.openBlueprints(c.id);
-                                }
-                            }}
-                        />
-                    )}
+                    {renderCommandPalette()}
 
                     {/* MK — `?` shortcuts overlay */}
                     <KeyboardShortcutsModal
