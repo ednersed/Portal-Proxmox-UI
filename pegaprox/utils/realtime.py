@@ -251,8 +251,8 @@ def validate_sse_token(token: str) -> dict:
         _acct = get_db().get_user(token_data.get('user'))
     except Exception:
         _acct = None
-    from pegaprox.utils.auth import mirror_switched_off
-    if _acct is not None and (not _acct.get('enabled', True) or mirror_switched_off(_acct)):
+    from pegaprox.utils.auth import is_federation_mirror
+    if _acct is not None and (not _acct.get('enabled', True) or is_federation_mirror(_acct)):
         with sse_tokens_lock:
             sse_tokens.pop(token, None)
         return None

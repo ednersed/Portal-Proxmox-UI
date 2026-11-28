@@ -59,14 +59,7 @@ _dbmod.KEY_FILE = os.path.join(_BOOT_CONFIG_DIR, '.pegaprox.key')
 # straight from the constants module at call time, not from the db module
 _constants.DATABASE_FILE = _dbmod.DATABASE_FILE
 _constants.KEY_FILE = _dbmod.KEY_FILE
-# the same for the federation's host-local lease file, which the module binds to the
-# config directory at import: every test gets a fresh one in its own tmp dir below
-# (_federation_forgotten); this is only the default nobody should land on
-import pegaprox.core.federation as _federation  # noqa: E402
-_federation.reset_for_tests(os.path.join(_BOOT_CONFIG_DIR, 'federation_leases.json'))
 _atexit.register(shutil.rmtree, _BOOT_CONFIG_DIR, True)
-_CHECKOUT_CONFIG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                'config')
 
 
 def _poll(done):
@@ -275,22 +268,6 @@ def _ha_state_out_of_the_checkout(tmp_path, monkeypatch, request):
                     f'{unconfirmed[:5]} - confirm the step before it (ha.confirm_step), run '
                     'the job through ha.as_job or carry the token into the fan-out (ha.carry); '
                     'mark the test guard_refusals where the refusal is what it tests')
-
-
-@pytest.fixture(autouse=True)
-def _federation_forgotten(tmp_path):
-    """The federation's caches live as long as the process (the switch, the identity, the
-    owner table, the lease state) and its workers would outlive a test that switched it
-    on: each test starts from nothing, with a lease file in its own tmp dir. No test may
-    leave a federation file in the checkout's config/."""
-    names = ('federation_leases.json', 'federation_state.json')
-    before = {n for n in names if os.path.exists(os.path.join(_CHECKOUT_CONFIG, n))}
-    _federation.reset_for_tests(str(tmp_path / 'federation_leases.json'))
-    yield
-    _federation.reset_for_tests(os.path.join(_BOOT_CONFIG_DIR, 'federation_leases.json'))
-    for name in names:
-        if name not in before and os.path.exists(os.path.join(_CHECKOUT_CONFIG, name)):
-            pytest.fail(f'a test wrote config/{name} into the checkout')
 
 
 @pytest.fixture(autouse=True)

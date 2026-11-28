@@ -23,7 +23,6 @@ from pegaprox.utils.auth import (
 )
 from pegaprox.utils.audit import log_audit, is_audit_pseudo_actor
 from pegaprox.utils.oidc import OIDC_AUTH_SOURCES, oidc_key_names_a_subject
-from pegaprox.api.federation import refuse_foreign, refuse_mirror_caller
 from pegaprox.utils.rbac import (
     invalidate_tenants_cache,
     load_custom_roles, save_custom_roles, get_custom_roles, invalidate_roles_cache,
@@ -182,26 +181,10 @@ def _caller_can_manage_user(target_user):
 
 def _local_admin_count(users, enabled_only=True):
     """The admins this instance can count on: its own accounts only. A mirror of a
-    federation member is not one - removing that member drops it, and an instance that
-    counted it could lose its last own admin first."""
+    federation member is not one: it cannot sign in (is_federation_mirror)."""
     return sum(1 for u in users.values()
                if u.get('role') == ROLE_ADMIN and not u.get('fed_home')
                and (u.get('enabled', True) or not enabled_only))
-
-
-def _federation_sites(users):
-    """{member id: site label} for the mirrors in `users`; asked only when one is there
-    and the federation runs."""
-    if not any(u.get('fed_home') for u in users.values()):
-        return {}
-    try:
-        from pegaprox.core import federation
-        if not federation.enabled():
-            return {}
-        return {iid: rec.get('site') or '' for iid, rec in federation.members().items()}
-    except Exception as e:
-        logging.warning(f"[FED] could not name the sites of the mirrored accounts: {e}")
-        return {}
 
 
 def _account_reach(target_user):
@@ -438,10 +421,6 @@ def admin_disable_2fa(username):
     if username is None:
         return jsonify({'error': 'User not found'}), 404
     
-    # Federation Phase 2: the home of a mirrored user owns its second factor
-    denied = refuse_foreign('users', (username,), f'User {username}')
-    if denied:
-        return denied
     
     user = users_db[username]
     _ct = _caller_tenant_or_none()
@@ -478,19 +457,11 @@ def reset_oidc_binding(username):
     An account keyed on the part before the @ of an address (releases that cut the name
     there) is found by its sub too, and cannot be told from a provider username without
     an @: the admin is told in the confirmation to delete such an account instead.
-
-    With the federation on, a caller whose account is mirrored from another site resets
-    no binding here (403 FED_MIRROR_ADMIN), and a mirrored account is reset at its home
-    (409 FED_FOREIGN).
     """
     users_db = load_users()
     username = find_user_key(users_db, username)
     if username is None:
         return jsonify({'error': 'User not found'}), 404
-    # whoever signs in next under this name gets the account: not a mirrored admin's call
-    denied = refuse_foreign('users', (username,), f'User {username}')
-    if denied:
-        return denied
 
     user = users_db[username]
     _ct = _caller_tenant_or_none()
@@ -539,10 +510,6 @@ def admin_change_password(username):
     if username is None:
         return jsonify({'error': 'User not found'}), 404
     
-    # Federation Phase 2: the home of a mirrored user owns its password
-    denied = refuse_foreign('users', (username,), f'User {username}')
-    if denied:
-        return denied
     
     data = request.get_json()
     new_password = data.get('password', '')
@@ -616,7 +583,6 @@ def get_users():
 
     # Return users without password info
     users_list = []
-    _sites = _federation_sites(users_db)
     for username, user in users_db.items():
         if _ct is not None and user.get('tenant_id', DEFAULT_TENANT_ID) != _ct:
             continue
@@ -641,10 +607,8 @@ def get_users():
             'permissions': user.get('permissions', []),  # LW: For permission display
             'portal_only': user.get('portal_only', False),
             'user_folder': user.get('user_folder', ''),
-            # a mirror of a federation member, and that member's site label when known:
-            # the home changes it, this instance refuses every edit
+            # a mirror of a federation member: it cannot sign in (is_federation_mirror)
             'fed_home': user.get('fed_home', ''),
-            'fed_site': _sites.get(user.get('fed_home', ''), ''),
         })
     
     return jsonify(users_list)
@@ -813,9 +777,6 @@ def reset_all_password_expiry():
     MK: This is useful after a security incident or when rotating passwords company-wide
     Can include admins too if the admin explicitly asks for it
     """
-    denied = refuse_mirror_caller()
-    if denied:
-        return denied
     data = request.json or {}
     include_admins = data.get('include_admins', False)  # opt-in for admins
     
@@ -847,7 +808,7 @@ def reset_all_password_expiry():
         if not user.get('enabled', True):
             continue  # skip disabled users
         if user.get('fed_home'):
-            continue  # a mirror of a federation member: its home's policy holds
+            continue  # a mirror of a federation member cannot sign in
         user['password_changed_at'] = old_date
         reset_count += 1
     
@@ -1102,11 +1063,6 @@ def create_user():
         return jsonify({'error': f"The username '{username}' is reserved for entries Portal Proxmox UI "
                                  f"writes itself - choose another"}), 400
     
-    # Federation Phase 2: the name may be a mirror of another member's user - saving
-    # over it would take the row as ours while the next sync still lists it there
-    denied = refuse_foreign('users', (username,), f'A user named {username}')
-    if denied:
-        return denied
     
     # Validate password policy
     is_valid, error_msg = validate_password_policy(password)
@@ -1208,10 +1164,6 @@ def update_user(username):
     if username is None:
         return jsonify({'error': 'User not found'}), 404
     
-    # Federation Phase 2: a mirrored user is the home's to change
-    denied = refuse_foreign('users', (username,), f'User {username}')
-    if denied:
-        return denied
     
     data = request.get_json()
     user = users_db[username]
@@ -1384,10 +1336,6 @@ def delete_user(username):
     if username == request.session['user']:
         return jsonify({'error': 'Cannot delete your own account'}), 400
     
-    # Federation Phase 2: a mirrored user is the home's to delete
-    denied = refuse_foreign('users', (username,), f'User {username}')
-    if denied:
-        return denied
     
     # Prevent deleting last admin
     user = users_db[username]
@@ -1592,11 +1540,6 @@ def create_tenant():
     MK: Improved to handle duplicate names by adding suffix
     """
     global tenants_db
-    # MK Nov 2026 - accounts, tenants and roles here are administered by this instance's
-    # own accounts, never by one mirrored from another federation member
-    denied = refuse_mirror_caller()
-    if denied:
-        return denied
 
     # NS Oct 2026 (#1060) - admin.tenants inside a tenant edits that tenant (update_tenant).
     # A new tenant names its clusters, which only a global admin assigns.
@@ -1662,9 +1605,6 @@ def create_tenant():
 def update_tenant(tenant_id):
     """Update tenant"""
     global tenants_db
-    denied = refuse_mirror_caller()
-    if denied:
-        return denied
     
     tenants_db = load_tenants()
     
@@ -1759,9 +1699,6 @@ def get_tenant_quota(tenant_id):
 def delete_tenant(tenant_id):
     """Delete tenant"""
     global tenants_db
-    denied = refuse_mirror_caller()
-    if denied:
-        return denied
 
     # same as create_tenant: a tenant-scoped admin.tenants holder deleted any tenant that had
     # no accounts yet, another one's included (#1060)
@@ -1906,9 +1843,6 @@ def list_all_roles():
 @require_auth(perms=['admin.roles'])
 def create_custom_role():
     """Create a new custom role"""
-    denied = refuse_mirror_caller()
-    if denied:
-        return denied
     data = request.json or {}
     
     role_id = data.get('id', '').lower().strip()
@@ -2004,9 +1938,6 @@ def create_custom_role():
 @require_auth(perms=['admin.roles'])
 def update_custom_role(role_id):
     """Update a custom role"""
-    denied = refuse_mirror_caller()
-    if denied:
-        return denied
     if role_id in BUILTIN_ROLES:
         return jsonify({'error': 'Cannot modify builtin roles'}), 400
 
@@ -2067,9 +1998,6 @@ def update_custom_role(role_id):
 @require_auth(perms=['admin.roles'])
 def delete_custom_role(role_id):
     """Delete a custom role"""
-    denied = refuse_mirror_caller()
-    if denied:
-        return denied
     if role_id in BUILTIN_ROLES:
         return jsonify({'error': 'Cannot delete builtin roles'}), 400
     
@@ -2171,9 +2099,6 @@ def get_role_templates():
 @require_auth(perms=['admin.roles'])
 def apply_role_template(template_id):
     """Create a new role from a template"""
-    denied = refuse_mirror_caller()
-    if denied:
-        return denied
     if template_id not in ROLE_TEMPLATES:
         return jsonify({'error': 'Template not found'}), 404
     

@@ -38,8 +38,7 @@ def test_no_route_runs_code_of_a_dropped_module(flask_app):
                   if getattr(flask_app.view_functions.get(r.endpoint), '__module__', '') in dropped)
     assert not hits, hits
     # flask_sock wraps the handler in its own function, so name the one it would add
-    from pegaprox.core import federation_relay as relay
-    assert relay.CONSOLE_PATH not in _rules(flask_app)
+    assert '/api/federation/console' not in _rules(flask_app)
 
 
 def test_no_route_of_a_dropped_module_is_served(flask_app):

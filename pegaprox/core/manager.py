@@ -103,7 +103,7 @@ def _password_login(mgr, usr, pwd, what):
         from pegaprox.utils.sanitization import refuse_climbing_paths
         refuse_climbing_paths(s)
         _refuse_redirects(s)
-        ha_transport.guard_session(s, cluster_id=getattr(mgr, 'id', None))
+        ha_transport.guard_session(s)
         # mgr.host is already IPv6-bracketed by the property, use it directly.
         login_url = f"https://{mgr.host}:{mgr.api_port}/api2/json/access/ticket"
         # failed over to a node with a root password of its own: that one (#1136)
@@ -326,7 +326,6 @@ from pegaprox.utils.concurrent import GEVENT_PATCHED
 from pegaprox.core.db import get_db
 from pegaprox.core import ha  # PegaProx's own warm standby (#625), not PVE HA
 from pegaprox.core import ha_transport, ha_vote
-from pegaprox.core.federation import LeaseRefused
 from pegaprox.core import rolling_runs
 from pegaprox.core import node_creds
 from pegaprox.core import node_history
@@ -1462,9 +1461,8 @@ class PegaProxManager:
         from pegaprox.utils.sanitization import refuse_climbing_paths
         refuse_climbing_paths(session)
         _refuse_redirects(session)
-        # an automatic leader that lost its lease sends no change from here (#625), nor
-        # does an instance without the federation's lease on this cluster
-        ha_transport.guard_session(session, cluster_id=getattr(self, 'id', None))
+        # an automatic leader that lost its lease sends no change from here (#625)
+        ha_transport.guard_session(session)
 
         self._session_cache = session
         self._session_auth_key = auth_key
@@ -2002,7 +2000,7 @@ class PegaProxManager:
                         session.mount('https://', _NoHostnameCheckAdapter())  # MK: #88
                     _refuse_redirects(session)
                     # the login passes in every role, the token it may mint needs the lease
-                    ha_transport.guard_session(session, cluster_id=getattr(self, 'id', None))
+                    ha_transport.guard_session(session)
 
                     if self._using_api_token:
                         # API Token auth - no ticket needed!
@@ -6703,15 +6701,6 @@ class PegaProxManager:
                     continue
                 self.logger.warning("[HA] HA monitor ends - this Portal Proxmox UI instance is a standby now")
                 break
-            # MK Nov 2026 - an enrolled cluster this instance holds no live federation lease
-            # on is the leading site's to watch and to fence: this tick checks nothing
-            from pegaprox.core import federation as _fed
-            if _fed.enabled() and not _fed.worker_takes_writes_for(self.id):
-                for _ in range(self._ha_interval()):
-                    if not self.ha_enabled or self.stop_event.is_set():
-                        break
-                    time.sleep(1)
-                continue
             try:
                 self._ha_check_nodes()
                 
@@ -6955,15 +6944,6 @@ class PegaProxManager:
                         return
             if not ha.is_active():
                 self.logger.warning(f"[HA] Recovery of {failed_node} dropped - this Portal Proxmox UI instance stepped down")
-                return
-            # MK Nov 2026 - the wait above outlasts a federation lease: an enrolled cluster
-            # whose lease ran out meanwhile is the leading site's to recover
-            from pegaprox.core import federation as _fed
-            if _fed.enabled() and not _fed.worker_takes_writes_for(self.id):
-                self.logger.warning(f"[HA] Recovery of {failed_node} dropped - this instance holds "
-                                    "no live federation lease on the cluster any more")
-                # the node stays down: tried again once the lease is back here
-                self._ha_retry_recovery(failed_node)
                 return
 
             # before anything is done to the node: only from the quorate side of the
@@ -7343,9 +7323,6 @@ class PegaProxManager:
             
         except Exception as e:
             self.logger.error(f"[HA] Error in recovery worker: {e}")
-            if isinstance(e, LeaseRefused):
-                # the lease went in the middle of it: the node is tried again once it is back
-                self._ha_retry_recovery(failed_node)
         finally:
             # only a lock this worker took: after a failed acquire the lock is the
             # other instance's, and deleting it let both recover (#625)
@@ -8134,16 +8111,6 @@ class PegaProxManager:
 
             return False
                     
-        except LeaseRefused:
-            # the lease went: the recovery worker marks the node to be tried again, and a
-            # guest already moved is not listed on the node any more. A journal run names it
-            # when the worker ends; without one it is named here
-            if config_moved and run is None:
-                self._ha_refuse('ha.recovery_refused',
-                                f"{vm_type}/{vmid} was moved to {target_node} and not started: the "
-                                "federation lease went right before its start - start it there from "
-                                "the site that leads the cluster now", node=original_node)
-            raise
         except Exception as e:
             self.logger.error(f"[HA] Error starting VM {vmid} on {target_node}: {e}")
             return False
@@ -8585,12 +8552,10 @@ class PegaProxManager:
         env = {**os.environ, 'IPMITOOL_PASSWORD': password, 'IPMI_PASSWORD': password}
         try:
             # the answer to "off" is not the proof, the status after it is
-            node_cmd(base + ['power', 'off'], capture_output=True, timeout=30, env=env, host=str(host),
-                     cluster_id=getattr(self, 'id', None))
+            node_cmd(base + ['power', 'off'], capture_output=True, timeout=30, env=env, host=str(host))
             for _ in range(self.FENCE_VERIFY_READS):
                 status = node_cmd(base + ['power', 'status'], capture_output=True, text=True,
-                                  timeout=15, env=env, host=str(host), read=True,
-                                  cluster_id=getattr(self, 'id', None))
+                                  timeout=15, env=env, host=str(host), read=True)
                 if status.returncode == 0 and re.search(r'power is off', status.stdout or '', re.I):
                     self.__dict__.setdefault('_ha_verified_fences', {})[node] = time.monotonic()
                     self.logger.info(f"[HA] ✓ {node} is powered off (read back from its BMC)")
@@ -9220,7 +9185,7 @@ if ours; then rm -f "$F" && { rmdir "$D" 2>/dev/null; echo "CLAIM_REMOVED"; } ||
                     # of -P on the argv, which is visible in `ps` to any local user during
                     # a fence.
                     env={**os.environ, 'IPMITOOL_PASSWORD': ipmi_pass, 'IPMI_PASSWORD': ipmi_pass},
-                    host=str(ipmi_host), cluster_id=getattr(self, 'id', None)
+                    host=str(ipmi_host)
                 )
                 
                 if result.returncode == 0:
@@ -9243,7 +9208,7 @@ if ours; then rm -f "$F" && { rmdir "$D" 2>/dev/null; echo "CLAIM_REMOVED"; } ||
                     ['ssh', '-o', 'ConnectTimeout=5', '-o', f'StrictHostKeyChecking={_hkc}',
                      '-o', f'UserKnownHostsFile={_kh}', *self._ssh_port_args(),
                      '--', f'{ssh_user}@{ssh_host}', 'poweroff'],
-                    capture_output=True, timeout=15, host=str(ssh_host), cluster_id=getattr(self, 'id', None)
+                    capture_output=True, timeout=15, host=str(ssh_host)
                 )
                 
                 # SSH might fail if node is really dead, that's OK
@@ -9500,9 +9465,6 @@ if ours; then rm -f "$F" && { rmdir "$D" 2>/dev/null; echo "CLAIM_REMOVED"; } ||
             
             return len(failed) == 0
             
-        except LeaseRefused:
-            # the federation lease went: the recovery worker marks the node to be tried again
-            raise
         except Exception as e:
             self.logger.error(f"[HA] Error stopping VMs via SSH: {e}")
             return False
@@ -11558,7 +11520,7 @@ echo "AGENT_INSTALLED_OK"
                 ['ssh', '-o', f'ConnectTimeout={ct}', '-o', f'StrictHostKeyChecking={_hkc}',
                  '-o', f'UserKnownHostsFile={_kh}',
                  '-o', 'BatchMode=yes', *self._ssh_port_args(), *login, command],
-                capture_output=True, text=True, timeout=timeout, host=host, cluster_id=getattr(self, 'id', None)
+                capture_output=True, text=True, timeout=timeout, host=host
             )
             if result.returncode == 0:
                 return result.stdout
@@ -11623,8 +11585,7 @@ echo "AGENT_INSTALLED_OK"
                     ['ssh', '-o', f'ConnectTimeout={ct}', '-o', f'StrictHostKeyChecking={_hkc}',
                      '-o', f'UserKnownHostsFile={_kh}',
                      '-i', key_file, *self._ssh_port_args(), *login, command],
-                    capture_output=True, text=True, timeout=timeout, host=host,
-                    cluster_id=getattr(self, 'id', None)
+                    capture_output=True, text=True, timeout=timeout, host=host
                 )
                 if result.returncode == 0:
                     return result.stdout
@@ -11684,8 +11645,7 @@ echo "AGENT_INSTALLED_OK"
                 ['sshpass', '-e', 'ssh', '-o', f'ConnectTimeout={ct}', '-o', f'StrictHostKeyChecking={_hkc}',
                  '-o', f'UserKnownHostsFile={_kh}',
                  *self._ssh_port_args(), *login, command],
-                capture_output=True, text=True, timeout=timeout, env=env, host=host,
-                cluster_id=getattr(self, 'id', None)
+                capture_output=True, text=True, timeout=timeout, env=env, host=host
             )
             if result.returncode == 0:
                 return result.stdout
@@ -11873,10 +11833,8 @@ echo "AGENT_INSTALLED_OK"
             target_real = os.path.realpath(poison_file)
             if os.path.commonpath([base_real, target_real]) != base_real:
                 raise Exception('poison pill path escaped base directory')
-            # a file on shared storage the node's agent acts on: an exit like any other
-            # (#625), and one that needs the federation's lease on this cluster as well
-            ha_transport.guard_write(f'poison pill for {target_node}',
-                                     cluster_id=getattr(self, 'id', None))
+            # a file on shared storage the node's agent acts on: an exit like any other (#625)
+            ha_transport.guard_write(f'poison pill for {target_node}')
             with open(target_real, 'w') as f:
                 import json
                 json.dump(poison_data, f)
@@ -11886,8 +11844,6 @@ echo "AGENT_INSTALLED_OK"
             
             return True
             
-        except LeaseRefused:
-            raise
         except Exception as e:
             self.logger.error(f"[HA] Failed to write poison pill: {e}")
             return False
@@ -12732,8 +12688,7 @@ echo "AGENT_INSTALLED_OK"
             
             self.logger.info(f"[HA] Running: ssh {user}@{host} '{command}'")
             
-            result = node_cmd(ssh_cmd, capture_output=True, text=True, timeout=30, host=host, need=need,
-                              cluster_id=getattr(self, 'id', None))
+            result = node_cmd(ssh_cmd, capture_output=True, text=True, timeout=30, host=host, need=need)
 
             if result.returncode == 0:
                 self.logger.info(f"[HA] ✓ Command successful: {result.stdout.strip()}")
@@ -12874,7 +12829,7 @@ echo "AGENT_INSTALLED_OK"
             self.logger.info(f"[HA] Running: sshpass ssh {user}@{host} '{command}'")
             
             result = node_cmd(ssh_cmd, capture_output=True, text=True, timeout=30, env=env, host=host,
-                              need=need, cluster_id=getattr(self, 'id', None))
+                              need=need)
             
             if result.returncode == 0:
                 self.logger.info(f"[HA] ✓ Command successful: {result.stdout.strip()}")
@@ -12982,8 +12937,6 @@ echo "AGENT_INSTALLED_OK"
             self.logger.error(f"[HA] Manual fix: mv {source_path} {target_path}")
             return False
             
-        except LeaseRefused:
-            raise
         except Exception as e:
             self.logger.error(f"[HA] Error moving VM config: {e}")
             return False
@@ -14301,8 +14254,7 @@ echo "AGENT_INSTALLED_OK"
 
                 # SUCCESS - release semaphore immediately, connection is established
                 # This allows new connections while this session runs
-                return ha_transport.guard_client(ssh, host, again=guard_asked,
-                                                 cluster_id=getattr(self, 'id', None))
+                return ha_transport.guard_client(ssh, host, again=guard_asked)
                 
             except paramiko.ssh_exception.AuthenticationException as e:
                 self.logger.error(f"SSH auth failed for {username}@{host}: {e}")
@@ -14614,7 +14566,7 @@ echo "AGENT_INSTALLED_OK"
                             # Get transport and open channel with PTY for sudo support
                             transport = ssh.get_transport()
                             # past exec_command, so asked here (#625)
-                            ha_transport.guard_ssh(node_ip, 'shutdown', cluster_id=getattr(self, 'id', None))
+                            ha_transport.guard_ssh(node_ip, 'shutdown')
                             channel = transport.open_session()
                             channel.get_pty()
                             channel.settimeout(10)
@@ -14656,7 +14608,7 @@ echo "AGENT_INSTALLED_OK"
                             task.add_output(f"Skipping reboot for node: {node_name}")
                             task.reboot_issued = False   # #715 — no reboot: RU must NOT wait for offline
 
-                    except (ha.GuardRefused, LeaseRefused):
+                    except ha.GuardRefused:
                         # nothing was sent: no reboot to wait for (#625), and no reboot alert
                         raise
                     except Exception as e:
@@ -15330,10 +15282,6 @@ echo "AGENT_INSTALLED_OK"
         if (not self.is_connected or '!' in (getattr(self.config, 'user', '') or '')
                 or not self._is_own_management_token(tid)
                 or (getattr(self, '_api_token', None) or '').split('=', 1)[0] != tid):
-            return None
-        # a new token is a write on the cluster
-        from pegaprox.core import federation as _fed
-        if _fed.enabled() and not _fed.worker_takes_writes_for(self.id):
             return None
         # MK Nov 2026 - a renewed token the row did not take is stored before anything else,
         # whatever holds the next renewal back (the alert says every few minutes), and a new
@@ -17384,8 +17332,6 @@ echo "AGENT_INSTALLED_OK"
                 try:
                     host = self.host
                     thaw_url = f"https://{host}:{self.api_port}/api2/json/nodes/{node}/qemu/{vmid}/agent/fsfreeze-thaw"
-                    # the thaw passes the federation's fence even when the lease ran out
-                    # meanwhile (federation.guard_exit, kind 'thaw')
                     self._create_session().post(thaw_url, timeout=30)
                     self.logger.info(f"FS thawed for {vm_type}/{vmid}")
                 except Exception as e:
@@ -22160,12 +22106,6 @@ echo "AGENT_INSTALLED_OK"
         """
         # standby instance: no migrations from here (defence in depth, see start_ha_monitor)
         if not ha.is_active():
-            return
-        # the worker lease check: a cluster enrolled in the federation is balanced only
-        # while this instance holds a live lease on it - every move the balancer makes
-        # is a write on the cluster. Nothing is asked while the federation is off
-        from pegaprox.core import federation as _fed
-        if _fed.enabled() and not _fed.worker_takes_writes_for(self.id):
             return
         try:
             self.logger.info("=" * 60)

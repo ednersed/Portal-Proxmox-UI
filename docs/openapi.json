@@ -35,18 +35,6 @@
         "name": "X-PegaProx-Peer",
         "description": "Only for the other members of a standby group: the instance id of the caller, with X-PegaProx-Peer-Ts, -Nonce and -Sig, an Ed25519 signature over method, path, body, time, nonce and the instance id of the receiver, under the key every other member holds since the pairing. A member paired before the keys sends <its instance id>:<its own secret> until it has published one."
       },
-      "federationPeer": {
-        "type": "apiKey",
-        "in": "header",
-        "name": "X-PegaProx-Peer",
-        "description": "Only for members of a federation: the instance id of the caller, with X-PegaProx-Peer-Ts, -Nonce and -Sig, an Ed25519 signature over method, path, body digest, time, nonce and the instance id of the receiver, over the federation's own signature domain, checked against the key the agreed member view holds. Every answer carries X-PegaProx-Fed-Answer, the signature of the member over the request nonce, the status and the body. A member the federation removed gets 410 FED_REMOVED, an HA standby answers 503 FED_STANDBY."
-      },
-      "federationRelay": {
-        "type": "apiKey",
-        "in": "header",
-        "name": "X-PegaProx-Relay",
-        "description": "Only for members of a federation (linked mode): a request one member relays for an account it homes. The envelope (method, path, query, the account) in this header, the body digest in X-PegaProx-Relay-Body and the peer headers, an Ed25519 signature under the relay domain. The answer is 200 with the inner status in X-PegaProx-Relay-Answer and its signature in X-PegaProx-Relay-Sig."
-      },
       "sessionId": {
         "type": "apiKey",
         "in": "header",
@@ -1039,7 +1027,7 @@
           }
         },
         "summary": "Admin: forget the identity provider subject an OIDC / Entra account is bound to.",
-        "description": "MK Nov 2026 - such an account signs in only for the subject stored with it (see\noidc_subject_refusal). After a move to another identity provider, or a provider that\nhands out new subject ids, the admin clears it here and the next sign-in through the\nprovider under exactly this name binds the account again.\n\nNot for an account keyed on its subject (a sign-in without a name made it): it is found\nby the stored sub alone, so it is deleted instead and the next sign-in makes it again.\nAn account keyed on the part before the @ of an address (releases that cut the name\nthere) is found by its sub too, and cannot be told from a provider username without\nan @: the admin is told in the confirmation to delete such an account instead.\n\nWith the federation on, a caller whose account is mirrored from another site resets\nno binding here (403 FED_MIRROR_ADMIN), and a mirrored account is reset at its home\n(409 FED_FOREIGN).",
+        "description": "MK Nov 2026 - such an account signs in only for the subject stored with it (see\noidc_subject_refusal). After a move to another identity provider, or a provider that\nhands out new subject ids, the admin clears it here and the next sign-in through the\nprovider under exactly this name binds the account again.\n\nNot for an account keyed on its subject (a sign-in without a name made it): it is found\nby the stored sub alone, so it is deleted instead and the next sign-in makes it again.\nAn account keyed on the part before the @ of an address (releases that cut the name\nthere) is found by its sub too, and cannot be told from a provider username without\nan @: the admin is told in the confirmation to delete such an account instead.",
         "parameters": [
           {
             "name": "username",
@@ -15236,7 +15224,7 @@
             "description": "Insufficient permissions"
           }
         },
-        "summary": "The same for one cluster, on its own cluster path: a dialog for another site's cluster asks it there through the federation's relay (core/federation_relay.py), which carries cluster paths only. MK Nov 2026",
+        "summary": "The same for one cluster, on its own cluster path. MK Nov 2026",
         "parameters": [
           {
             "name": "cluster_id",
@@ -41300,7 +41288,7 @@
           }
         },
         "summary": "Leave the group. Every member is told first if it answers. Wants user_password.",
-        "description": "A standby leaves on its own: the active drops it, and with the next sync so does\neverybody else. It becomes standalone and restarts, because from then on it acts on\nthe configuration it holds. An active leaves the group entirely: every member drops\nit and it becomes standalone; the standbys keep each other and wait for one of them\nto be promoted.\n\nIn a group that fails over automatically a member leaves through the leader, which\ntakes it out of the voter config first (left_through names it); without an answering\nleader that is 409 HA_AUTO_MODE, as it is on the leader itself (it hands its lead on\nfirst), on a member that holds a switch another instance started, and on one whose\nonly way out is Force leader (auto.way_out of the status, ha.unpair_refusal).\n\nAn active that still has standbys while the federation is switched on gets 409\nHA_FEDERATION: the standbys keep the group's federation identity, so the active would\nact as that member next to them. Remove (or unpair) the standbys first.",
+        "description": "A standby leaves on its own: the active drops it, and with the next sync so does\neverybody else. It becomes standalone and restarts, because from then on it acts on\nthe configuration it holds. An active leaves the group entirely: every member drops\nit and it becomes standalone; the standbys keep each other and wait for one of them\nto be promoted.\n\nIn a group that fails over automatically a member leaves through the leader, which\ntakes it out of the voter config first (left_through names it); without an answering\nleader that is 409 HA_AUTO_MODE, as it is on the leader itself (it hands its lead on\nfirst), on a member that holds a switch another instance started, and on one whose\nonly way out is Force leader (auto.way_out of the status, ha.unpair_refusal).",
         "requestBody": {
           "required": false,
           "content": {

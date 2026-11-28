@@ -294,34 +294,7 @@ def test_the_prune_stops_at_a_guest_whose_delete_still_runs(_lease, monkeypatch)
     assert errors[1:] == [f'{n}: not started, the delete of {names[1]} still runs' for n in names[2:]]
 
 
-# --- the federation's exit and the time a request takes ------------------------------------
-
-
-class _Fenced(_Pve):
-    """_Pve behind the federation's exit: the transport asks guard_exit before the DELETE
-    leaves, and the manager answers a refusal as a failed delete."""
-
-    def delete_snapshot(self, node, vmid, vm_type, name):
-        from pegaprox.core import federation
-        try:
-            federation.guard_exit(CID, f'DELETE /nodes/{node}/{vm_type}/{vmid}/snapshot/{name}')
-        except federation.LeaseRefused as e:
-            return {'success': False, 'error': str(e)}
-        return super().delete_snapshot(node, vmid, vm_type, name)
-
-
-def test_a_delete_the_federation_refuses_is_its_409_also_while_ha_is_off(api, admin, monkeypatch):
-    """The deletes run in workers of their own. Without the request's note of the refusal the
-    caller heard a 500 of the route instead of FED_NO_LEASE."""
-    from pegaprox.core import federation
-    monkeypatch.setattr(federation, 'enabled', lambda: True)
-    monkeypatch.setattr(federation, 'dr_enabled', lambda: True)
-    monkeypatch.setattr(federation, 'takes_writes_for', lambda cid: False)
-    assert ha.guard_on() is False
-    pve = api.set_manager(CID, _Fenced({100: ['s1'], 101: ['s1']}))
-    code, body = _bulk(admin, (100, 's1'), (101, 's1'))
-    assert pve.sent == []
-    assert code == 409 and body.get('code') == 'FED_NO_LEASE', (code, body)
+# --- the time a request takes ------------------------------------------------------------
 
 
 class _Virtual:

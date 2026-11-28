@@ -247,22 +247,6 @@ def test_every_other_pair_moves_as_before(api, seed, no_cleanup_thread, source, 
     assert len(dst.tokens) == 1 and len(src.started) == 1
 
 
-def test_the_remote_migrate_route_holds_a_target_version_it_is_given(api, seed):
-    """A move between two sites hands the source's route the target node's version, which
-    only the target's site can read."""
-    src, _dst = _two(api)
-    _versions(src, {'pve1': NEW}, local='pve1')
-    c = api.as_user(seed.user('root', role='admin'))
-    path = '/api/clusters/cluster_1/vms/pve1/qemu/100/remote-migrate'
-    body = {'target_endpoint': 'apitoken=PVEAPIToken=a@pve!t=s,host=10.0.0.5,fingerprint=AA',
-            'target_storage': 'fast', 'target_bridge': 'vmbr0', 'delete_source': False}
-    r = c.post(path, json=dict(body, target_tunnel=2))
-    assert r.status_code == 409 and r.get_json()['code'] == 'PVE_TUNNEL_TOO_OLD' and src.started == []
-    # one that takes it, and none given, as before
-    assert c.post(path, json=dict(body, target_tunnel=3)).status_code == 200
-    assert c.post(path, json=body).status_code == 200 and len(src.started) == 2
-
-
 # --- a cross-cluster replication run -----------------------------------------------------------
 
 class _Side(_Cluster):
