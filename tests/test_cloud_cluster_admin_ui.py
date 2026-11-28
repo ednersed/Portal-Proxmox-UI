@@ -82,7 +82,7 @@ def test_the_actions_go_with_their_gates_and_not_to_a_standby():
     assert 'rename: (c) => { setRenamingCluster(c); setRenameValue(' in admin
     assert 'del: (c) => handleDeleteCluster(c.id),' in admin
     readonly = block[block.index('if (haReadOnly) {'):]
-    assert "'startUpdate', 'clusterAdmin']" in readonly[:readonly.index('.forEach')]
+    assert "'startUpdate', 'clusterAdmin', 'hostAdmin']" in readonly[:readonly.index('.forEach')]
 
 
 def test_the_clusters_page_and_the_settings_page():

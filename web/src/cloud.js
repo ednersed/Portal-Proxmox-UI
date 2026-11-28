@@ -1159,7 +1159,7 @@
         }
 
         // ── nodes / hosts ──────────────────────────────────────────
-        function CloudNodes({ metrics, act, isAdmin, t }) {
+        function CloudNodes({ metrics, act, isAdmin, host, t }) {
             const map = (metrics && typeof metrics === 'object') ? metrics : {};
             const names = Object.keys(map).sort();
             return (
@@ -1187,7 +1187,18 @@
                                     { divider: true },
                                     { label: t('rebootNode') || 'Reboot', icon: 'RotateCw', danger: true, onClick: () => act.nodeAction(name, 'reboot') },
                                     { label: t('shutdownNode') || 'Shutdown', icon: 'Power', danger: true, onClick: () => act.nodeAction(name, 'shutdown') },
+                                    // LW Nov 2026 - as in Modern, a host in maintenance can be moved to another cluster or removed
+                                    ...(maint && host && host.move ? [{ divider: true },
+                                        { label: t('moveNodeToCluster') || 'Move to cluster', icon: 'ArrowRight', onClick: () => host.move(name) },
+                                        { label: t('removeNodeFromCluster') || 'Remove from cluster', icon: 'Trash', danger: true, onClick: () => host.remove(name) }] : []),
                                 ];
+                                // the guests of the host, each action as the user may (gone on a standby with the bundle)
+                                const guestItems = host && host.guests ? (host.guestActions || []).map(a => ({
+                                    label: t(a === 'startall' ? 'nodeGuestsStartAll' : a === 'stopall' ? 'nodeGuestsStopAll' : 'nodeGuestsMigrateAll'),
+                                    icon: a === 'startall' ? 'PlayCircle' : a === 'stopall' ? 'Power' : 'ArrowRight',
+                                    onClick: () => host.guests(name, a),
+                                })) : [];
+                                const menu = guestItems.length ? (nodeActions.length ? [...guestItems, { divider: true }, ...nodeActions] : guestItems) : nodeActions;
                                 return (
                                     <div className="cloud-card cloud-node-card" key={name}>
                                         <div className="cloud-node-head">
@@ -1195,7 +1206,7 @@
                                             <div className="cloud-node-head-right">
                                                 {maint ? <span className="cloud-chip cloud-chip-warn">Maintenance</span> : null}
                                                 <CloudConnChip connected={online} t={t} />
-                                                {isAdmin && <CloudActionMenu items={nodeActions} />}
+                                                {menu.length > 0 && <CloudActionMenu items={menu} />}
                                             </div>
                                         </div>
                                         <div className="cloud-node-meters">
@@ -2481,7 +2492,7 @@
                             : <div className="cloud-body"><div className="cloud-card"><CloudEmpty icon="Cloud" title={T('cloud.noClusters') || 'No clusters configured'} /></div></div>;
                         break;
                     case 'nodes':
-                        body = <CloudNodes metrics={clusterMetrics} act={act} isAdmin={isAdmin} t={T} />;
+                        body = <CloudNodes metrics={clusterMetrics} act={act} isAdmin={isAdmin} host={actions?.hostAdmin} t={T} />;
                         break;
                     case 'ha':
                         body = <div className="cloud-mounted"><CloudHaNodeNotes clusterId={cid} t={t} authFetch={authFetch} /><ProxmoxHaSection clusterId={cid} /></div>;
