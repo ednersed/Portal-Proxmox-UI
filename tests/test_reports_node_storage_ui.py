@@ -33,7 +33,8 @@ def _read(*parts):
 def _block():
     src = _read('web', 'src', 'dashboard.js')
     at = src.index("{t('storageOverview') || 'Node Storage'}")
-    return src[at:src.index('{/* CVE Scanner Sub-Tab */}', at)]
+    # the summary is drawn by renderReportSummary, which ends with its closing paren (Cloud, LW Nov 2026)
+    return src[at:src.index('\n            );\n', at)]
 
 
 def test_every_class_of_the_rows_is_in_the_static_tailwind_build():

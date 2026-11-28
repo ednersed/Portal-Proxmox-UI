@@ -400,12 +400,14 @@
         }
 
         // ── side nav (collapsible, grouped) ────────────────────────
-        function CloudSideNav({ active, onSelect, isAdmin, canAutoInstall, canChanges, collapsed, onToggle }) {
+        function CloudSideNav({ active, onSelect, isAdmin, canAutoInstall, canChanges, collapsed, onToggle, clusterCount = 0 }) {
             const { t } = useTranslation();
             const groups = [
                 { label: t('cloudNavDashboard'), items: [{ id: 'overview', label: t('overview'), icon: 'Grid' }] },
                 { label: t('cloudNavCompute'), items: [
                     { id: 'vms', label: t('virtualMachines'), icon: 'Server' },
+                    // LW Nov 2026 - every guest of every cluster in one table, as in Modern
+                    { id: 'allguests', label: t('allGuestsTitle'), icon: 'List' },
                 ] },
                 { label: t('storage'), items: [
                     { id: 'datastores', label: t('datastores'), icon: 'Database' },
@@ -418,10 +420,14 @@
                     { id: 'sdn', label: t('sdn'), icon: 'Globe' },
                     { id: 'firewall', label: t('firewall'), icon: 'Lock' },
                     { id: 'topology', label: t('topologyView'), icon: 'Share2' },
+                    // #612 - the EVPN vNets that span clusters, once there are two
+                    ...(clusterCount >= 2 ? [{ id: 'evpn', label: t('mcevpnTitle'), icon: 'Globe' }] : []),
                 ] },
                 { label: t('cloudNavDataProtection'), items: [
                     { id: 'backups', label: t('backups'), icon: 'Archive' },
                     { id: 'replication', label: t('replication'), icon: 'Copy' },
+                    // LW #430 - every replication job of every cluster, with CSV and PDF export
+                    { id: 'replicationoverview', label: t('cloudNavReplOverview'), icon: 'Activity' },
                     { id: 'pbs', label: t('backupServers'), icon: 'Server' },
                 ] },
                 { label: t('automation'), items: [
@@ -451,6 +457,8 @@
                 ] },
                 { label: t('cloudNavMonitoring'), items: [{ id: 'monitoring', label: t('cloudNavMonitoring'), icon: 'Activity' }] },
                 { label: t('reports'), items: [
+                    // LW Nov 2026 - the cluster report of Modern: gauges, history, top guests, export
+                    { id: 'clusterreport', label: t('reportSummary'), icon: 'BarChart' },
                     { id: 'apihealth', label: t('apiHealth'), icon: 'Activity' },
                     { id: 'cve', label: t('cveScanner'), icon: 'Shield' },
                 ] },
@@ -2201,7 +2209,7 @@
             );
         }
 
-        function CloudShell({ clusters, selectedCluster, setSelectedCluster, clusterResources, clusterMetrics, allClusterMetrics, clusterDatastores, clusterNetworks, clusterPools, tasks, knownNodes, actions, isAdmin, currentUser, t, authFetch, addToast, renderClusterSettings, onOpenSettings, onOpenProfile, onOpenApiReference, onLogout }) {
+        function CloudShell({ clusters, selectedCluster, setSelectedCluster, clusterResources, clusterMetrics, allClusterMetrics, clusterDatastores, clusterNetworks, clusterPools, tasks, knownNodes, actions, isAdmin, currentUser, t, authFetch, addToast, renderClusterSettings, onOpenSettings, onOpenProfile, onOpenApiReference, onLogout, navRef, renderBanners }) {
             const [section, setSection] = React.useState('overview');
             // the PBS view polls its server every 30 s: leaving the page closes it
             const pbsOpen = !!(actions && actions.pbs && actions.pbs.selected);
@@ -2209,6 +2217,7 @@
             // the automation pages of Modern: the dashboard loads their data while one is shown
             const AUTOMATION = { alertrules: 'alerts', tags: 'tags', affinity: 'affinity', hardening: 'hardening' };
             React.useEffect(() => { actions?.automation?.show?.(AUTOMATION[section] || null); }, [section]);
+            React.useEffect(() => { actions?.report?.show?.(section === 'clusterreport'); }, [section]);
             const [detailRes, setDetailRes] = React.useState(null);
             const [collapsed, setCollapsed] = React.useState(false);
             const [theme, setTheme] = React.useState(() => {
@@ -2315,6 +2324,10 @@
                 clustersettings: T('clusterSettings') || 'Cluster Settings',
                 datacenter: T('datacenter') || 'Datacenter',
                 alertrules: T('cloudNavAlertRules') || 'Alert rules',
+                clusterreport: T('reportSummary') || 'Summary',
+                allguests: T('allGuestsTitle') || 'All Guests',
+                replicationoverview: T('cloudNavReplOverview') || 'Replication overview',
+                evpn: T('mcevpnTitle') || 'Multi-Cluster EVPN',
                 tags: T('tagsLabels') || 'Tags',
                 affinity: T('affinityRules') || 'Affinity Rules',
                 hardening: T('hardenNode') || 'Harden PVE Node',
@@ -2404,6 +2417,12 @@
                     setBpWant({ cid: id, vmid: guest.vmid, type: guest.type });
                 },
             };
+            // LW Nov 2026 - the command palette and the keys of the dashboard lead to the pages here
+            React.useEffect(() => {
+                if (!navRef) return;
+                navRef.current = { go: selectSection, openGuest: bpNav.openGuest, toggleTheme: () => setTheme(th => th === 'light' ? 'dark' : 'light') };
+            });
+            React.useEffect(() => () => { if (navRef) navRef.current = null; }, []);
             const pveCluster = !!selectedCluster && (!selectedCluster.cluster_type || selectedCluster.cluster_type === 'proxmox');
             const toBlueprints = canBp && !haReadOnly && pveCluster ? () => selectSection('templates') : undefined;
 
@@ -2451,6 +2470,11 @@
                             ? <div className="cloud-mounted cloud-body" data-cloud-automation={AUTOMATION[section]}>{actions.automation.render(AUTOMATION[section])}</div>
                             : <div className="cloud-body"><div className="cloud-card"><CloudEmpty icon="Cloud" title={T('cloud.noClusters') || 'No clusters configured'} /></div></div>;
                         break;
+                    case 'clusterreport':
+                        body = cid && actions?.report
+                            ? <div className="cloud-mounted cloud-body" data-cloud-report>{actions.report.render()}</div>
+                            : <div className="cloud-body"><div className="cloud-card"><CloudEmpty icon="Cloud" title={T('cloud.noClusters') || 'No clusters configured'} /></div></div>;
+                        break;
                     case 'datacenter':
                         body = cid
                             ? <div className="cloud-mounted" data-cloud-datacenter><DatacenterTab key={cid} clusterId={cid} addToast={addToast} /></div>
@@ -2485,6 +2509,14 @@
                     case 'replication':
                         body = <CloudReplication clusterId={cid} t={T} />;
                         break;
+                    case 'allguests':
+                    case 'replicationoverview':
+                    case 'evpn': {
+                        const render = actions?.pages && { allguests: () => actions.pages.allGuests(bpNav.openGuest),
+                            replicationoverview: actions.pages.replication, evpn: actions.pages.evpn }[section];
+                        body = render ? <div className="cloud-mounted cloud-body" data-cloud-page={section}>{render()}</div> : null;
+                        break;
+                    }
                     case 'pbs':
                         body = <CloudPBS pbs={actions?.pbs} t={T} />;
                         break;
@@ -2566,7 +2598,7 @@
 
             return (
                 <div className="cloud-shell">
-                    <CloudSideNav active={section} onSelect={selectSection} isAdmin={!!isAdmin} canAutoInstall={canAutoInstall} canChanges={canChanges} collapsed={collapsed} onToggle={() => setCollapsed(c => !c)} />
+                    <CloudSideNav active={section} onSelect={selectSection} isAdmin={!!isAdmin} canAutoInstall={canAutoInstall} canChanges={canChanges} clusterCount={safeClusters.length} collapsed={collapsed} onToggle={() => setCollapsed(c => !c)} />
                     <div className="cloud-content">
                         <CloudTopbar
                             crumbs={crumbs}
@@ -2598,6 +2630,7 @@
                             onOpenSettings && onOpenSettings();
                             window.dispatchEvent(new CustomEvent('pegaprox-navigate-ha'));
                         }} />
+                        {renderBanners && renderBanners()}
                         <div className="cloud-content-scroll">
                             {body}
                             <CloudSponsorFooter t={T} />

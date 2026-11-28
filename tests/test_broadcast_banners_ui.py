@@ -60,7 +60,8 @@ def test_every_layout_mounts_the_bar(dash):
     main = dash[dash.index('function PegaProxDashboard('):]
     at = main.index('<BroadcastBanners />')
     # Modern and Corporate share the return after the cloud branch, above the password banner
-    assert main.index('if (isCloud) {') < at < main.index('<PasswordExpiryBanner onChangePassword=')
+    # (Cloud hands the password banner to its shell, before this return: the last one is Modern's)
+    assert main.index('if (isCloud) {') < at < main.rindex('<PasswordExpiryBanner onChangePassword=')
     shell = _function(_read('web', 'src', 'cloud.js'), 'CloudShell')
     assert shell.index('<CloudTopbar') < shell.index('<BroadcastBanners cloud />') < shell.index('<HaStandbyBanner cloud')
 

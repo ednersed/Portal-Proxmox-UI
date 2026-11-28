@@ -270,7 +270,8 @@ def test_the_banner_shows_on_a_standby_only(banner):
 
 def test_modern_and_corporate_render_it_next_to_the_password_banner(dash):
     main = dash[dash.index('function PegaProxDashboard('):]
-    at = main.index('<PasswordExpiryBanner onChangePassword={() => setShowProfile(true)} />')
+    # the last one: Cloud hands its own to the shell before this return
+    at = main.rindex('<PasswordExpiryBanner onChangePassword={() => setShowProfile(true)} />')
     assert main[at:at + 200].count('<HaStandbyBanner onOpenHa={openHaSettings} />') == 1
     # Modern and Corporate share this return; the cloud branch returns before it
     assert main.index('if (isCloud) {') < at
@@ -1305,8 +1306,11 @@ def test_the_dashboard_refuses_a_console_before_opening_it(dash, handler, first_
 
 
 # pbs opens the PBS view, which reads; its add is left out on a standby by the dashboard itself.
-# automation draws the pages of Modern, which hold back what acts on a standby themselves
-READ_HANDLERS = {'openConfig', 'openMetrics', 'configNode', 'openSettings', 'openProfile', 'refresh', 'pbs', 'automation'}
+# automation draws the pages of Modern, which hold back what acts on a standby themselves.
+# report draws the cluster report, which only reads and exports. pages draws the views over every cluster:
+# all guests holds back its actions on a standby itself, the EVPN view gets can(), which a standby limits
+READ_HANDLERS = {'openConfig', 'openMetrics', 'configNode', 'openSettings', 'openProfile', 'refresh', 'pbs', 'automation',
+                 'report', 'pages'}
 CONSOLE_HANDLERS = {'openConsole', 'openSpice', 'openLxcShell'}
 
 

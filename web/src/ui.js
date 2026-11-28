@@ -1811,22 +1811,21 @@
 
         // MK May 2026 — keyboard shortcuts overlay. Toggled with `?`.
         // Centralised list lives here so we don't grow stale documentation.
+        // LW Nov 2026 - what the keys of the dashboard do: [keys, keys on a Mac, text, text in Cloud, both
+        // pressed at once]. "/" focuses the search of the Modern header, which Cloud does not have
         const KEYBOARD_SHORTCUTS = [
-            { keys: ['Ctrl', 'K'], altKeys: ['⌘', 'K'], desc: 'Quick search / command palette' },
-            { keys: ['?'],                              desc: 'Toggle this help' },
-            { keys: ['Esc'],                            desc: 'Close modal / dropdown' },
-            { keys: ['/'],                              desc: 'Focus search input on current view' },
-            { keys: ['g', 'd'],                         desc: 'Go to Overview' },
-            { keys: ['g', 'r'],                         desc: 'Go to Resources' },
-            { keys: ['g', 's'],                         desc: 'Go to Datacenter' },
-            { keys: ['g', 'a'],                         desc: 'Go to Automation' },
-            { keys: ['g', 'p'],                         desc: 'Go to Reports' },
-            { keys: ['g', ','],                         desc: 'Open Settings' },
-            { keys: ['n'],                              desc: 'New VM (current cluster)' },
-            { keys: ['Shift', 'N'],                     desc: 'New container (current cluster)' },
-            { keys: ['r'],                              desc: 'Refresh active cluster' },
-            { keys: ['t'],                              desc: 'Toggle theme (light/dark)' },
-            { keys: ['Shift', '?'],                     desc: 'Show keyboard shortcuts' },
+            { keys: ['Ctrl', 'K'], altKeys: ['⌘', 'K'], desc: 'kbsPalette', combo: true },
+            { keys: ['?'],                              desc: 'kbsHelp' },
+            { keys: ['Esc'],                            desc: 'kbsClose' },
+            { keys: ['/'],                              desc: 'kbsFocusSearch', modernOnly: true },
+            { keys: ['g', 'd'],                         desc: 'kbsGoOverview' },
+            { keys: ['g', 'r'],                         desc: 'kbsGoResources', cloudDesc: 'kbsGoVms' },
+            { keys: ['g', 's'],                         desc: 'kbsGoDatacenter' },
+            { keys: ['g', 'a'],                         desc: 'kbsGoAutomation', cloudDesc: 'kbsGoAlertRules' },
+            { keys: ['g', 'p'],                         desc: 'kbsGoReports', cloudDesc: 'kbsGoSummary' },
+            { keys: ['g', ','],                         desc: 'kbsOpenSettings' },
+            { keys: ['r'],                              desc: 'kbsRefresh' },
+            { keys: ['t'],                              desc: 'kbsTheme' },
         ];
 
         // NS Nov 2026 - Escape for the big modals that hold their own dialogs (Settings,
@@ -1856,7 +1855,8 @@
             }, [isOpen]);
         }
 
-        function KeyboardShortcutsModal({ open, onClose }) {
+        function KeyboardShortcutsModal({ open, onClose, cloud = false }) {
+            const { t } = useTranslation();
             React.useEffect(() => {
                 if (!open) return;
                 const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); onClose(); } };
@@ -1875,16 +1875,16 @@
                         <div className="px-5 py-3 flex items-center justify-between" style={{ borderBottom: '1px solid var(--corp-border, #29414e)' }}>
                             <div className="flex items-center gap-2">
                                 <Icons.Keyboard className="w-5 h-5" style={{ color: 'var(--corp-accent, #0078a8)' }} />
-                                <h3 className="text-base font-semibold">Keyboard Shortcuts</h3>
+                                <h3 className="text-base font-semibold">{t('kbsTitle')}</h3>
                             </div>
                             <button onClick={onClose} className="opacity-60 hover:opacity-100 text-lg leading-none" aria-label="close">×</button>
                         </div>
                         <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-2 text-sm">
-                            {KEYBOARD_SHORTCUTS.map((sc, i) => {
+                            {KEYBOARD_SHORTCUTS.filter(sc => !(cloud && sc.modernOnly)).map((sc, i) => {
                                 const keys = isMac && sc.altKeys ? sc.altKeys : sc.keys;
                                 return (
                                     <div key={i} className="flex items-center justify-between gap-3 py-1.5">
-                                        <span className="opacity-85">{sc.desc}</span>
+                                        <span className="opacity-85">{t(cloud && sc.cloudDesc ? sc.cloudDesc : sc.desc)}</span>
                                         <span className="flex items-center gap-1 flex-shrink-0">
                                             {keys.map((k, idx) => (
                                                 <React.Fragment key={idx}>
@@ -1898,7 +1898,7 @@
                                                             textAlign: 'center',
                                                         }}
                                                     >{k}</kbd>
-                                                    {idx < keys.length - 1 && <span className="opacity-50 text-xs">then</span>}
+                                                    {idx < keys.length - 1 && <span className="opacity-50 text-xs">{sc.combo ? '+' : t('kbsThen')}</span>}
                                                 </React.Fragment>
                                             ))}
                                         </span>
@@ -1907,7 +1907,7 @@
                             })}
                         </div>
                         <div className="px-5 py-3 text-xs opacity-60" style={{ borderTop: '1px solid var(--corp-border, #29414e)' }}>
-                            Press <kbd className="px-1 rounded" style={{ background: 'var(--corp-surface-2, #29414e)', border: '1px solid var(--corp-border, #485764)' }}>Esc</kbd> to close
+                            {t('kbsEscBefore')}<kbd className="px-1 rounded" style={{ background: 'var(--corp-surface-2, #29414e)', border: '1px solid var(--corp-border, #485764)' }}>Esc</kbd>{t('kbsEscAfter')}
                         </div>
                     </div>
                 </div>
