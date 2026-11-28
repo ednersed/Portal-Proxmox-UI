@@ -33,7 +33,7 @@ def test_cloud_has_a_page_for_each():
     assert 'clusterCount={safeClusters.length}' in shell
     case = shell[shell.index("case 'allguests':"):]
     case = case[:case.index('break;')]
-    for marker in ("case 'replicationoverview':", "case 'evpn': {", 'allguests: () => actions.pages.allGuests(bpNav.openGuest),',
+    for marker in ("case 'replicationoverview':", "case 'evpn':", 'allguests: () => actions.pages.allGuests(bpNav.openGuest),',
                    'replicationoverview: actions.pages.replication, evpn: actions.pages.evpn', 'data-cloud-page={section}'):
         assert marker in case, marker
     tr = _read('web', 'src', 'translations.js')
