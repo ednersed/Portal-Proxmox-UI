@@ -62,7 +62,7 @@ def copies_ui(panel):
 
 @pytest.fixture(scope='module')
 def copies_banner(dash):
-    return _block(dash, 'function HaCopiesBanner(', '// Cluster Sidebar Item Component')
+    return _block(dash, 'function HaCopiesBanner(', '// LW Oct 2026 - the transfer network of a PVE cluster')
 
 
 # -- the panel ------------------------------------------------------------------------------------
@@ -208,10 +208,9 @@ def test_the_banner_line_is_for_admins_in_every_role(copies_banner):
     assert "{t('pgHaTab')}" in copies_banner
 
 
-def test_every_layout_renders_the_line_next_to_the_standby_banner(dash):
-    main = dash[dash.index('function PegaProxDashboard('):]
-    assert ('<HaStandbyBanner onOpenHa={openHaSettings} />\n'
-            '                    <HaCopiesBanner onOpenHa={openHaSettings} />') in main
+def test_the_layout_renders_the_line_next_to_the_standby_banner(dash):
+    # (the mounts of Modern's return went with Modern)
+    assert '<HaCopiesBanner onOpenHa={openHaSettings} />' not in dash
     shell = _function(_read('web', 'src', 'cloud.js'), 'CloudShell')
     at = shell.index('<HaCopiesBanner cloud onOpenHa={() => {')
     assert shell.index('<HaStandbyBanner cloud') < at < shell.index('<div className="cloud-content-scroll">')

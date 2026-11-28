@@ -3688,6 +3688,12 @@
         .cloud-icon-btn-danger:hover { color:#f4868a; }
         /* LW Nov 2026 - the docked task bar and the button that brings it back */
         .cloud-taskbar { flex:0 0 auto; }
+        .cloud-search-btn { display:inline-flex; align-items:center; gap:8px; height:32px; padding:0 8px 0 10px; min-width:180px; border-radius:var(--radius-md); border:1px solid var(--cloud-border-subtle); background:var(--cloud-surface-2); color:var(--cloud-text-muted); font-size:0.82rem; cursor:pointer; }
+        .cloud-search-btn:hover { color:var(--color-text); border-color:var(--cloud-accent); }
+        .cloud-search-btn svg { width:15px; height:15px; }
+        .cloud-search-btn-text { flex:1; text-align:left; }
+        .cloud-search-btn-kbd { font-family:var(--font-mono); font-size:0.7rem; padding:1px 5px; border-radius:4px; border:1px solid var(--cloud-border-subtle); }
+        @media (max-width: 900px) { .cloud-search-btn { min-width:0; } .cloud-search-btn-text, .cloud-search-btn-kbd { display:none; } }
         .cloud-taskbar-btn { position:relative; }
         .cloud-taskbar-count { position:absolute; top:-3px; right:-3px; min-width:16px; height:16px; padding:0 4px; border-radius:8px; background:var(--cloud-accent); color:#fff; font-size:10px; line-height:16px; font-weight:600; }
 
@@ -3730,6 +3736,32 @@
         .cloud-task-target { color:var(--cloud-text-secondary); font-family:var(--font-mono); }
         .cloud-task-node { color:var(--cloud-text-muted); }
         .cloud-task-time { margin-left:auto; color:var(--cloud-text-muted); white-space:nowrap; }
+        .cloud-task-dot.is-off { background:#6b7280; }
+        /* the optional columns of the guest list */
+        .cloud-colpick { position:relative; }
+        .cloud-colpick .cloud-btn.is-active { border-color:var(--cloud-accent); color:var(--cloud-accent); }
+        .cloud-colpick-menu { position:absolute; right:0; top:calc(100% + 4px); z-index:60; width:280px; }
+        .cloud-colpick-item { display:flex; align-items:flex-start; gap:8px; padding:8px 10px; border-radius:var(--radius-sm); cursor:pointer; font-size:0.84rem; color:var(--cloud-text-secondary); }
+        .cloud-colpick-item:hover { background:var(--cloud-surface-2); color:var(--color-text); }
+        .cloud-colpick-item input { margin-top:3px; }
+        .cloud-colpick-name { display:block; color:var(--color-text); }
+        .cloud-colpick-hint { display:block; font-size:0.75rem; color:var(--cloud-text-muted); }
+        .cloud-muted { color:var(--cloud-text-muted); }
+        .cloud-backup-pill { display:inline-flex; margin-left:8px; flex:0 0 auto; }
+        .cloud-agent { display:inline-flex; align-items:center; gap:6px; font-size:0.8rem; color:var(--cloud-text-muted); }
+        .cloud-agent.is-up { color:#2dd4a7; }
+        .cloud-io { font-family:var(--font-mono); font-size:0.75rem; color:var(--cloud-text-secondary); white-space:nowrap; }
+        /* favorites */
+        .cloud-fav-row { cursor:pointer; }
+        .cloud-fav-row:hover .cloud-fav-label { color:var(--cloud-accent); }
+        .cloud-fav-kind { display:inline-flex; color:var(--cloud-text-secondary); }
+        .cloud-fav-kind svg { width:16px; height:16px; }
+        .cloud-fav-label { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; color:var(--color-text); }
+        .cloud-fav-title { display:inline-flex; align-items:center; gap:6px; }
+        .cloud-fav-mark { display:inline-flex; align-items:center; margin-left:6px; }
+        .cloud-fav-title .cloud-fav-mark { margin-left:0; }
+        .cloud-fav-mark svg { width:14px; height:14px; }
+        .cloud-fav-mark svg, .cloud-fav-btn.is-on svg { fill:#facc15; stroke:#facc15; color:#facc15; }
 
         /* usage bars */
         .cloud-usage { display:flex; flex-direction:column; gap:5px; }

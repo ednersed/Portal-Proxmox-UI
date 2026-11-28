@@ -1,8 +1,10 @@
-"""The QDevice / QNetd and ESXi migration strings exist in every language.
+"""The QDevice / QNetd strings exist in every language.
 
 Every key added for the QDevice setup, the QNetd hosts, the ESXi review step and the ESXi
-bulk migration must occur exactly once per language block, and no value may carry an
-em-dash.
+bulk migration had to occur exactly once per language block, and no value may carry an
+em-dash. The setup, the hosts and both ESXi parts went with their routes and with Modern,
+which drew their entry points, and their strings with them: what is left are the alert rules
+of the QDevice and the QNetd.
 LW Oct 2026
 """
 import os
@@ -33,10 +35,9 @@ KEYS = _new_keys()
 
 
 def test_key_set_is_complete():
-    # the families added by the QDevice and ESXi packages, not a stray handful
-    assert len(KEYS) >= 240
-    for k in ('qdevSetup', 'qnetdAlertSummary', 'v2pReviewError', 'esxiBulkRuns', 'v2pNoNicsOnSource'):
-        assert k in KEYS
+    # the alert rules stay; the setup, the hosts and the ESXi migration are gone with their strings
+    assert {'qnetdAlertTitle', 'qnetdAlertSummary', 'qnetdAlertHelp'} <= set(KEYS)
+    assert not [k for k in KEYS if k.startswith(('qdevSetup', 'esxiBulk', 'v2p'))]
 
 
 @pytest.mark.parametrize('key', KEYS)

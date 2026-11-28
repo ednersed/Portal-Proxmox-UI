@@ -32,15 +32,6 @@
         // an answer that comes back for the account before; it is dropped
         const crSession = { who: null, gen: 0, resets: [] };
         function crSessionStore(reset) { crSession.resets.push(reset); }
-        function crSessionFor(user) {
-            const who = (user && user.username) || '';
-            if (crSession.who !== who) {
-                if (crSession.who !== null) crSession.resets.forEach(fn => { try { fn(); } catch (_) {} });
-                crSession.who = who;
-                crSession.gen++;
-            }
-            return crSession.gen;
-        }
 
         // focus back where a dialog was opened; when that control got disabled meanwhile (a check
         // that runs now) its nearest [data-cr-focus-home] takes it, not the page
@@ -54,42 +45,6 @@
             if (home) home.focus({ preventScroll: true });
         }
 
-
-        // LW Nov 2026 - numbers and dates of the redesign go by the UI language, not by the browser:
-        // a German browser must not put "17,4 Mrd." next to "7.1 TB" in an English page. crLocale()
-        // is the one place that turns a UI language into its BCP 47 tag, every toLocale*String and
-        // Intl formatter of the cr files is handed it. PegaProxDashboard tells the language it draws
-        // in (crUiLocale) before the views below it render, so a helper outside a component has it too
-        const CR_LOCALE_TAGS = { de: 'de', en: 'en', zh: 'zh-CN', pl: 'pl', fr: 'fr', es: 'es', pt: 'pt', ko: 'ko', it: 'it', ru: 'ru' };
-        const crUi = { lang: 'en' };
-        function crLocale(lang = crUi.lang) {
-            return CR_LOCALE_TAGS[lang] || 'en';
-        }
-        // fmtDate, fmtTime and fmtClock of constants.js in the UI language: the same parts and the
-        // same 12h/24h setting, only the locale is ours. crRead never throws, blocked site data included
-        const CR_DTF_PARTS = {
-            D: { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' },
-            T: { hour: '2-digit', minute: '2-digit', second: '2-digit' },
-            M: { hour: '2-digit', minute: '2-digit' },
-        };
-        const crDtfMade = {};
-        function crDtf(kind, d, opts) {
-            if (!d) return '';
-            const dt = d instanceof Date ? d : new Date(typeof d === 'number' && d < 1e12 ? d * 1000 : d);
-            if (isNaN(dt)) return '';
-            const loc = crLocale();
-            // a part given as undefined is left out, by Intl and by the key alike
-            const o = { ...CR_DTF_PARTS[kind], hour12: crRead('pegaprox-time-format') === '12h', ...(opts || {}) };
-            const key = `${loc}|${JSON.stringify(o)}`;
-            let f = crDtfMade[key];
-            if (!f) {
-                try { f = new Intl.DateTimeFormat(loc, o); }
-                catch (_) { f = new Intl.DateTimeFormat(loc); }
-                crDtfMade[key] = f;
-            }
-            return f.format(dt);
-        }
-        const crFmtTime = (d) => crDtf('T', d, null);
 
         // --- small building blocks ----------------------------------------------
 

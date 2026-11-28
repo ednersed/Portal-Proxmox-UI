@@ -56,7 +56,7 @@ def test_the_dashboard_hands_the_bar_to_the_shell():
 def test_the_shell_docks_it_and_the_top_bar_brings_it_back():
     cloud = _cloud()
     shell = cloud[cloud.index('function CloudShell('):]
-    assert 'navRef, renderBanners, taskBar }) {' in shell
+    assert 'navRef, renderBanners, taskBar, onOpenSearch, backupStatus }) {' in shell
     scroll = shell.index('<div className="cloud-content-scroll">')
     docked = shell.index('{taskBar && taskBar.shown && <div className="cloud-mounted cloud-taskbar" data-cloud-taskbar>{taskBar.render()}</div>}')
     assert scroll < docked

@@ -16,22 +16,18 @@ import re
 
 import pytest
 
-from test_ha_ui import CLUSTER, ESXI_READS, SSE_TOKEN, VM, VM_CONFIG, _App, _FakeServer, browser  # noqa: F401
+from test_ha_ui import CLUSTER, SSE_TOKEN, VM, VM_CONFIG, _App, _FakeServer, browser  # noqa: F401
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LANGS = ['en', 'ru']
 KEY_LINE = re.compile(r"^ {16}('?)([A-Za-z0-9_.]+)\1\s*:")
 
-# a sample of the backfilled keys from each of the four views
-ESXI_FORM = ['editEsxiServer', 'passwordUnchangedPlaceholder', 'connectionSuccessful', 'esxiNetworksTab',
-             'esxiTasksEventsTab', 'esxiSearchVms', 'esxiGuestOs', 'esxiNoVmsFound']
-ESXI_VM = ['backToVmList', 'vmInformation', 'guestTools', 'powerState', 'thinProvisioned',
-           'vmPoweredOnConfigWarning', 'hardwareOverviewReadOnly', 'noSnapshotsCreateHint']
+# a sample of the backfilled keys; the ESXi views went with ESXi, and their keys with them
 PBS_FORM = ['editPbsServer', 'pbsAuthMethodHint', 'apiTokenId', 'pbsSshOptionalTitle', 'pbsConnectionSuccessful']
 PBS_VIEW = ['pbsConnected', 'pbsHealthTooltip', 'pbsGarbageCollection', 'pbsKeepLast', 'pbsRestoreTestDesc',
             'pbsEncryptionKeyDesc', 'pbsJsonEnvelopeInstruction', 'pbsPrunePermanentWarning']
 GENERIC = ['apply', 'confirm', 'info', 'tenantAutoHint', 'nodeUiSuffix', 'nodeUiSuffixHint']
-SAMPLE = ESXI_FORM + ESXI_VM + PBS_FORM + PBS_VIEW + GENERIC
+SAMPLE = PBS_FORM + PBS_VIEW + GENERIC
 
 
 def _read(*parts):
@@ -154,7 +150,6 @@ WORDS = {
            'connectionSuccessful': '연결에 성공했습니다!', 'resources': '리소스',
            'configuration': '구성', 'apply': '적용'},
 }
-TEST_OK = {('POST', '/api/vmware/test-connection'): (200, {'success': True})}
 # the app, not the bundle's own script text
 TEXT_JS = '() => document.getElementById("root").textContent'
 
@@ -171,40 +166,6 @@ def open_app(browser):
     yield _open
     for app in apps:
         app.ctx.close()
-
-
-@pytest.mark.parametrize('lang', ['de', 'ko'])
-def test_runtime_the_esxi_views_speak_the_language(open_app, lang):
-    w = WORDS[lang]
-    app = open_app(layout='modern', language=lang, extra={**ESXI_READS, **SSE_TOKEN, **TEST_OK})
-    page = app.page
-    page.get_by_text('esx01').first.click()
-    page.get_by_text('legacy01').first.wait_for(timeout=8000)
-    for key in ('esxiNetworksTab', 'esxiTasksEventsTab'):
-        assert page.locator('button', has_text=w[key]).count() >= 1, key
-    assert page.locator(f'input[placeholder="{w["esxiSearchVms"]}"]').count() == 1
-    text = page.evaluate(TEXT_JS)
-    assert w['esxiGuestOs'] in text
-    for english in ('Tasks & Events', 'Search VMs...', 'Guest OS'):
-        assert english not in text, english
-
-    # the guest: its facts and the power badge
-    page.get_by_text('legacy01').first.click()
-    page.get_by_text(w['vmInformation']).first.wait_for(timeout=5000)
-    text = page.evaluate(TEXT_JS)
-    for key in ('powerState', 'poweredOn'):
-        assert w[key] in text, key
-    assert 'VM Information' not in text and 'Power State' not in text
-
-    # the server form: title, the kept password, the connection test
-    page.locator('[data-esxi-edit]').first.click()
-    dialog = page.locator('div.fixed', has_text=w['editEsxiServer']).last
-    dialog.wait_for(timeout=3000)
-    assert dialog.locator(f'input[placeholder="{w["passwordUnchangedPlaceholder"]}"]').count() == 1
-    dialog.locator('button', has_text=w['testConnection']).click()
-    dialog.get_by_text(w['connectionSuccessful']).wait_for(timeout=3000)
-    assert 'Edit ESXi Server' not in dialog.text_content()
-    assert not app.errors, app.errors
 
 
 @pytest.mark.parametrize('lang', ['de', 'ko'])

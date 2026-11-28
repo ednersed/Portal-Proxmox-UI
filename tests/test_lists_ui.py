@@ -483,12 +483,11 @@ def _src(name):
 
 
 def _new_code():
-    tables, modals, ui, dash = _src('tables.js'), _src('vm_modals.js'), _src('ui.js'), _src('dashboard.js')
-    parts = [tables[tables.index('// LW Oct 2026 - optional columns of the guest table'):tables.index('// Resource Table Component')]]
-    i = tables.index('// the optional columns, kept per user next to the sort')
-    parts.append(tables[i:tables.index('const [actionLoading, setActionLoading]', i)])
-    i = tables.index('const extraColText = {')
-    parts.append(tables[i:tables.index('return(', i)])
+    cloud, modals, ui, dash = _src('cloud.js'), _src('vm_modals.js'), _src('ui.js'), _src('dashboard.js')
+    # the optional columns went from Modern's table to the guest list of Cloud
+    parts = [cloud[cloud.index('// LW Nov 2026 - the optional columns of Modern'):cloud.index('function CloudInstanceList(')]]
+    i = cloud.index('// the agent of a running VM as the server')
+    parts.append(cloud[i:cloud.index('// label/value row + titled panel', i)])
     i = modals.index('// LW Oct 2026 - snapshots on local disks, read once')
     parts.append(modals[i:modals.index('// Fetch storages when target node changes', i)])
     i = modals.index('{snapVols.length > 0 &&')
@@ -502,7 +501,7 @@ def _new_code():
 
 def _keys():
     keys = set()
-    for name in ('tables.js', 'vm_modals.js'):
+    for name in ('cloud.js', 'vm_modals.js'):
         keys |= set(re.findall(r"'((?:listCol|migSnap)[A-Za-z]*)'", _src(name)))
     return keys
 
@@ -551,6 +550,21 @@ def test_every_icon_exists():
     for part in _new_code():
         used |= set(re.findall(r'Icons\.([A-Z][A-Za-z0-9]*)', part))
     assert used and used <= icons, sorted(used - icons)
+
+
+def test_the_cloud_list_carries_the_columns():
+    cloud = _src('cloud.js')
+    assert "const CLOUD_LIST_EXTRA_COLS = ['agent', 'diskio'];" in cloud
+    # kept per user in this browser, as Modern kept them
+    assert 'const key = `pegaprox-vmcols-${userName || \'_\'}`;' in cloud
+    # the rates take every frame of this cluster, two samples make a rate
+    assert "window.addEventListener('pegaprox-resources-frame', onFrame);" in cloud
+    assert 'return { up, rd, wr, read: (rd - prev.rd) / dt, write: (wr - prev.wr) / dt };' in cloud
+    lst = cloud[cloud.index('function CloudInstanceList('):]
+    assert '<CloudColumnPicker cols={extra.cols} toggle={extra.toggle} t={t} />' in lst
+    assert "{extra.showAgent && <SortTh k=\"agent\">{t('listColAgent')}</SortTh>}" in lst
+    assert "{extra.showIo && <td data-col=\"diskio\"><CloudIoCell r={r} smp={extra.io(r)} t={t} /></td>}" in lst
+    assert "if (k === 'diskio') { av = ioTotal(a); bv = ioTotal(b); }" in lst
 
 
 def test_the_bundle_carries_it():

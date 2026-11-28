@@ -167,7 +167,7 @@ def part(dash):
 def test_it_is_a_node_part_and_mounted_for_ha_config_only(dash, part):
     region = _block(dash, '// Node HA in the HA settings of a cluster (#625)', 'function PegaProxDashboard(')
     assert region.count('function HaNodeInterrupted(') == 1
-    modal = _block(dash, '{/* HA Split-Brain Prevention Settings Modal */}', '{/* Sponsor footer.')
+    modal = _block(dash, '{/* HA Split-Brain Prevention Settings Modal */}', '{haDisableReport && (')
     mount = _block(modal, '{haWrite && (\n', '/>')
     assert '<HaNodeInterrupted key={selectedCluster.id} t={t} clusterId={selectedCluster.id} status={haStatus}' in mount
     assert 'resources={clusterResources} authFetch={authFetch} addToast={addToast} onReload={reloadHaStatus}' in mount

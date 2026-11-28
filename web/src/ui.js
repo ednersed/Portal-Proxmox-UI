@@ -1811,18 +1811,16 @@
 
         // MK May 2026 — keyboard shortcuts overlay. Toggled with `?`.
         // Centralised list lives here so we don't grow stale documentation.
-        // LW Nov 2026 - what the keys of the dashboard do: [keys, keys on a Mac, text, text in Cloud, both
-        // pressed at once]. "/" focuses the search of the Modern header, which Cloud does not have
+        // LW Nov 2026 - what the keys of the dashboard do: [keys, keys on a Mac, text, both pressed at once]
         const KEYBOARD_SHORTCUTS = [
             { keys: ['Ctrl', 'K'], altKeys: ['⌘', 'K'], desc: 'kbsPalette', combo: true },
             { keys: ['?'],                              desc: 'kbsHelp' },
             { keys: ['Esc'],                            desc: 'kbsClose' },
-            { keys: ['/'],                              desc: 'kbsFocusSearch', modernOnly: true },
             { keys: ['g', 'd'],                         desc: 'kbsGoOverview' },
-            { keys: ['g', 'r'],                         desc: 'kbsGoResources', cloudDesc: 'kbsGoVms' },
+            { keys: ['g', 'r'],                         desc: 'kbsGoVms' },
             { keys: ['g', 's'],                         desc: 'kbsGoDatacenter' },
-            { keys: ['g', 'a'],                         desc: 'kbsGoAutomation', cloudDesc: 'kbsGoAlertRules' },
-            { keys: ['g', 'p'],                         desc: 'kbsGoReports', cloudDesc: 'kbsGoSummary' },
+            { keys: ['g', 'a'],                         desc: 'kbsGoAlertRules' },
+            { keys: ['g', 'p'],                         desc: 'kbsGoSummary' },
             { keys: ['g', ','],                         desc: 'kbsOpenSettings' },
             { keys: ['r'],                              desc: 'kbsRefresh' },
             { keys: ['t'],                              desc: 'kbsTheme' },
@@ -1855,7 +1853,7 @@
             }, [isOpen]);
         }
 
-        function KeyboardShortcutsModal({ open, onClose, cloud = false }) {
+        function KeyboardShortcutsModal({ open, onClose }) {
             const { t } = useTranslation();
             React.useEffect(() => {
                 if (!open) return;
@@ -1880,11 +1878,11 @@
                             <button onClick={onClose} className="opacity-60 hover:opacity-100 text-lg leading-none" aria-label="close">×</button>
                         </div>
                         <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-2 text-sm">
-                            {KEYBOARD_SHORTCUTS.filter(sc => !(cloud && sc.modernOnly)).map((sc, i) => {
+                            {KEYBOARD_SHORTCUTS.map((sc, i) => {
                                 const keys = isMac && sc.altKeys ? sc.altKeys : sc.keys;
                                 return (
                                     <div key={i} className="flex items-center justify-between gap-3 py-1.5">
-                                        <span className="opacity-85">{t(cloud && sc.cloudDesc ? sc.cloudDesc : sc.desc)}</span>
+                                        <span className="opacity-85">{t(sc.desc)}</span>
                                         <span className="flex items-center gap-1 flex-shrink-0">
                                             {keys.map((k, idx) => (
                                                 <React.Fragment key={idx}>
@@ -2305,6 +2303,10 @@
             window.PegaProxDownloadJson = downloadJson;
         } catch (_) {}
 
+
+
+
+        // LW May 2026 — at-a-glance number tile. Used on the overview header.
         // LW Oct 2026 - the guest inventory as CSV, of one cluster or (no clusterId) of every
         // cluster the user reaches. GET /inventory/guests leaves out each guest they may not see.
         // Headers stay English so a script reading the file does not break on the language.
@@ -2372,7 +2374,6 @@
             );
         }
 
-
         // LW May 2026 — at-a-glance number tile. Used on the overview header.
         function StatTile({ label, value, sub, color, icon: IconC, onClick }) {
             const clickable = !!onClick;
@@ -2405,6 +2406,8 @@
         // it failed, and a failed one is not kept. Kept per signed-in account: a logout does
         // not reload the page, and the next account may be one that sees less of the cluster
         const _clusterHealthReads = new Map();
+
+
         function readClusterHealth(clusterId, authFetch, apiUrl, who) {
             const key = `${apiUrl}|${clusterId}|${who || ''}`;
             const hit = _clusterHealthReads.get(key);
@@ -2420,7 +2423,6 @@
             _clusterHealthReads.set(key, { at: Date.now(), authFetch, promise });
             return promise;
         }
-
 
         function ClusterHealthModal({ data, onClose }) {
             React.useEffect(() => {

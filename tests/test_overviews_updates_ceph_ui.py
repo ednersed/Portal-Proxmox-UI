@@ -89,7 +89,7 @@ def test_placeholders_survive_translation():
 
 def test_no_em_dash_in_what_this_change_added():
     dash = _read('web', 'src', 'dashboard.js')
-    wiring = _block(dash, 'onOpenClusterTab={(cluster, tab, section) => {', 'onAutoInstall=')
+    wiring = _block(dash, 'onOpenClusterTab={(cluster, tab, section) => {', 'onOpenGuests=')
     for block in (_panels(), wiring, _block(_read('web', 'src', 'datacenter.js'), 'function DatacenterTab(', 'const [loading')):
         assert '\u2014' not in block and '\u2013' not in block, block[:120]
     tr = _read('web', 'src', 'translations.js')
@@ -134,18 +134,17 @@ def test_both_are_on_the_overview_and_open_their_place():
     assert body.count("<PendingUpdatesOverview clusters={clusters} onOpen={openIn('settings', 'updates')} />") == 1
     assert body.count("<CephOverview clusters={clusters} onOpen={openIn('datacenter', 'ceph')} />") == 1
     dash = _read('web', 'src', 'dashboard.js')
-    wiring = _block(dash, 'onOpenClusterTab={(cluster, tab, section) => {', 'onAutoInstall=')
-    assert "setDatacenterSection(tab === 'datacenter' ? section : null);" in wiring and 'setActiveTab(tab);' in wiring
-    assert '<div className="lg:col-span-2" data-update-manager>' in dash
-    assert 'initialSection={datacenterSection} onSectionShown={() => setDatacenterSection(null)}' in dash
-    dc = _read('web', 'src', 'datacenter.js')
-    assert "useState(initialSection || 'summary')" in dc
+    wiring = _block(dash, 'onOpenClusterTab={(cluster, tab, section) => {', 'onOpenGuests=')
+    # Cloud opens the page of the cluster: Ceph and the Update Manager have pages of their own
+    assert "pick(cluster); nav.go(section === 'ceph' ? 'ceph' : section === 'updates' ? 'updates' : tab);" in wiring
+    cloud = _read('web', 'src', 'cloud.js')
+    assert "case 'updates':\n                        body = <div className=\"cloud-mounted\"><UpdateManagerSection clusterId={cid}" in cloud
 
 
 def test_the_bundle_was_rebuilt():
     built = _read('web', 'index.html')
     for needle in ('function PendingUpdatesOverview(', 'function CephOverview(', '/updates-overview', '/ceph-overview',
-                   'data-updates-overview-row', 'data-ceph-overview-row', 'data-update-manager',
+                   'data-updates-overview-row', 'data-ceph-overview-row',
                    'allUpdatesEnterpriseNoSub', 'allCephPgsClean'):
         assert needle in built, needle
 

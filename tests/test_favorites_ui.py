@@ -1,27 +1,19 @@
-"""The favorite star in the global search dropdown of the dashboard.
+"""The favorites of the user in the Cloud layout.
 
-The route behind it is tested in tests/test_favorites.py. These read the source and the
-bundle, and the runtime tests at the end drive the built bundle in headless Chromium:
-the page around the search comes from the fake server of tests/test_ha_ui.py, the
-global search and the favorites are the real routes of the app, as the signed-in
-admin, against the test database. So what the page sends is what the server takes,
-and what the server answers is what lights the star. They skip where Playwright is
-not installed.
+The route behind them is tested in tests/test_favorites.py. Modern starred guests, hosts and
+clusters from its sidebar and the global search dropdown; both went with Modern, and so did
+the runtime tests that clicked the stars of that dropdown. Cloud has them now: a card on the
+overview that opens and unstars them, the star in the head of a guest, and an entry in the
+menus of a guest, a host and a cluster. These read the source and the bundle.
 
-Two things the page got wrong next to the server: a container row of the search says
-'ct', which the server refused and the star never knew, and a refused toggle said
-nothing at all.
+Two things the page got wrong next to the server, still held: a container row says 'ct',
+which the server refuses, and a refused toggle said nothing at all.
 LW
 """
-import json
 import os
 import re
 
 import pytest
-
-from pegaprox.api import search
-
-from test_ha_ui import BASE, _App, _FakeServer, browser  # noqa: F401 (browser is a fixture)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -36,26 +28,30 @@ def dash():
     return _read('web', 'src', 'dashboard.js')
 
 
+@pytest.fixture(scope='module')
+def cloud():
+    return _read('web', 'src', 'cloud.js')
+
+
 def _arrow(src, name):
     start = src.index(f'const {name} = ')
     return src[start:src.index('\n            };', start)]
 
 
-# -- source --------------------------------------------------------------------------------
+# -- the dashboard: the list and the toggle --------------------------------------------------
 
 def test_a_container_row_is_a_vm_favorite(dash):
     toggle = _arrow(dash, 'toggleFavorite')
     normalized = toggle.index("if (type === 'ct') type = 'vm';")
     # before the list is read and before the body is built
     assert normalized < toggle.index("favorites[type + 's']") < toggle.index(
-        'const body = { action, type, cluster_id: clusterId };')
-    assert "if (type === 'vm' || type === 'ct') {" in _arrow(dash, 'isFavorite')
+        "const body = { action: starred ? 'remove' : 'add', type, cluster_id: clusterId };")
 
 
-def test_a_vm_star_compares_the_id_as_text(dash):
-    """A standalone ESXi host lists its VMs by string ids, the server answers numbers:
-    both comparisons of a VM star go by the text of the id."""
-    assert dash.count('String(f.vmid) === String(vmid)') == 2
+def test_a_vm_star_compares_the_id_as_text(dash, cloud):
+    """The server answers numbers, a list may hold text: both sides go by the text of the id."""
+    assert "currentFavs.some(f => f.cluster_id === clusterId && String(f.vmid) === String(vmid))" in dash
+    assert "String(f.vmid) === String(r && r.vmid)" in cloud
     assert 'f.vmid === vmid' not in dash
 
 
@@ -71,11 +67,57 @@ def test_a_refused_toggle_says_why(dash):
     assert "addToast(await PegaProxApiErrors.message(response, t('actionFailed')), 'error');" in toggle
 
 
-def test_the_search_rows_still_hand_the_toggle_what_it_reads(dash):
-    """result.type is vm, ct or node; the toggle and the star read it as they are."""
-    assert ("toggleFavorite(result.type, result.cluster_id, result.vmid, result.type === 'vm' ? 'qemu' : 'lxc', "
-            "result.name);") in dash
-    assert "isFavorite(result.type, result.cluster_id, result.vmid, result.name)" in dash
+def test_they_load_with_the_user_and_reach_the_shell(dash):
+    assert "useEffect(() => { if (user) loadFavorites(); }, [user]);" in dash
+    # a standby lists them and stars nothing
+    assert "favorites: { list: favorites, toggle: haReadOnly ? undefined : toggleFavorite }," in dash
+
+
+# -- Cloud: the card, the star and the menus -------------------------------------------------
+
+def test_the_shell_reads_the_stars_and_toggles_only_when_handed_the_toggle(cloud):
+    shell = cloud[cloud.index('function CloudShell('):]
+    assert "can: typeof toggle === 'function'," in shell
+    assert "vm: (r) => toggle && toggle('vm', (r && r._clusterId) || cid, r.vmid, r.type === 'lxc' ? 'lxc' : 'qemu')," in shell
+    assert "node: (n, c) => toggle && toggle('node', c || cid, null, null, n)," in shell
+    assert "cluster: (c) => toggle && toggle('cluster', c)," in shell
+    assert 'fav: favApi,' in shell
+
+
+def test_the_overview_card_opens_and_unstars(cloud):
+    shell = cloud[cloud.index('function CloudShell('):]
+    card = shell[shell.index('const favCard = (() => {'):shell.index('})();', shell.index('const favCard = (() => {'))]
+    # what this user may still see; a starred container is left out, as the shell shows VMs only
+    assert "if (!c || f.type === 'lxc') return;" in card
+    assert "bpNav.openGuest(row.fav.cluster_id, { vmid: Number(row.fav.vmid), type: 'qemu' });" in card
+    assert "if (row.kind === 'node') { if (toCluster(row.fav.cluster_id)) selectSection('nodes'); return; }" in card
+    assert 'favorites={favCard}' in shell
+    fav = cloud[cloud.index('function CloudFavorites('):cloud.index('function CloudColumnPicker(')]
+    assert 'data-cloud-favorites' in fav and 'data-fav-row={row.key}' in fav
+    assert '{can && (' in fav and 'data-unstar={row.key}' in fav
+    dash = cloud[cloud.index('function CloudDashboard('):]
+    assert '{favorites && favorites.rows.length > 0 && <CloudFavorites {...favorites} t={t} />}' in dash
+
+
+def test_a_guest_a_host_and_a_cluster_carry_the_star(cloud):
+    items = cloud[cloud.index('function cloudVmActionItems('):]
+    assert ("act.fav && act.fav.can && { label: act.fav.isVm(r) ? t('favRemove') : t('favAdd'), icon: 'Star', "
+            "onClick: () => act.fav.vm(r) },") in items
+    detail = cloud[cloud.index('function CloudInstanceDetail('):]
+    assert '{act.fav && (act.fav.can || act.fav.isVm(r)) && (' in detail and 'data-cloud-fav-guest' in detail
+    nodes = cloud[cloud.index('function CloudNodes('):]
+    assert "act.fav && act.fav.can && { label: starred ? t('favRemove') : t('favAdd'), icon: 'Star', onClick: () => act.fav.node(name) }," in nodes
+    clusters = cloud[cloud.index('function CloudClusters('):]
+    assert "fav && fav.can && { label: fav.isCluster(c.id) ? t('favRemove') : t('favAdd'), icon: 'Star', onClick: () => fav.cluster(c.id) }," in clusters
+    assert 'fav={favApi}' in cloud
+
+
+def test_the_strings_and_the_style():
+    tr = _read('web', 'src', 'translations.js')
+    for key in ('favoritesGroup', 'favAdd', 'favRemove'):
+        assert len(re.findall(rf"^ +{key}: '[^']+',$", tr, re.M)) == 2, key
+    html = _read('web', 'index.html.original')
+    assert '.cloud-fav-mark svg, .cloud-fav-btn.is-on svg { fill:#facc15; stroke:#facc15; color:#facc15; }' in html
 
 
 def test_the_fallback_is_translated_everywhere():
@@ -84,151 +126,15 @@ def test_the_fallback_is_translated_everywhere():
     assert len(re.findall(r"^ +actionFailed: '[^']+',$", tr, re.M)) == 2
 
 
-def test_no_em_dash_in_the_new_lines(dash):
-    assert '\u2014' not in _arrow(dash, 'toggleFavorite')
-    assert '\u2014' not in _arrow(dash, 'isFavorite')
+def test_no_em_dash_in_the_new_lines(dash, cloud):
+    assert '—' not in _arrow(dash, 'toggleFavorite')
+    assert '—' not in cloud[cloud.index('function CloudFavorites('):cloud.index('function CloudColumnPicker(')]
 
 
 def test_the_bundle_was_rebuilt():
     """web/index.html is generated from web/src; a source-only change ships nothing."""
     bundle = _read('web', 'index.html')
-    for needle in ("if(type==='ct')type='vm';", "if(type==='vm'||type==='ct')",
-                   "if(nodeName&&type==='node')body.node=nodeName;",
-                   "addToast(await PegaProxApiErrors.message(response,t('actionFailed')),'error');"):
+    for needle in ("if(type==='ct')type='vm';", "if(nodeName&&type==='node')body.node=nodeName;",
+                   "addToast(await PegaProxApiErrors.message(response,t('actionFailed')),'error');",
+                   'data-cloud-favorites', 'data-cloud-fav-guest'):
         assert needle in bundle, needle
-
-
-# -- runtime: the built bundle against the real routes --------------------------------------
-
-REAL = ('/api/global/search', '/api/user/favorites')
-PLACEHOLDER = {'modern': 'Search all clusters...', 'corporate': 'Search in all inventories...'}
-VMS = [
-    {'vmid': 100, 'name': 'pp-web', 'node': 'pp-node1', 'type': 'qemu', 'status': 'running'},
-    {'vmid': 200, 'name': 'pp-ct', 'node': 'pp-node1', 'type': 'lxc', 'status': 'stopped'},
-]
-
-
-class _Server(_FakeServer):
-    """The page from the fake server, the search and the favorites from the app."""
-
-    def __init__(self, client, **kw):
-        super().__init__(role='standalone', **kw)
-        self.client = client
-
-    def handle(self, route):
-        req = route.request
-        path = re.sub(r'^https?://[^/]+', '', req.url)
-        bare = path.split('?')[0]
-        if not req.url.startswith(BASE) or bare not in REAL:
-            return super().handle(route)
-        self.calls.append((req.method, bare))
-        if req.method == 'GET':
-            r = self.client.get(path)
-        else:
-            raw = req.post_data or ''
-            self.bodies.setdefault(bare, []).append(json.loads(raw) if raw else {})
-            r = self.client.post(bare, data=raw, headers={'Content-Type': 'application/json'})
-        return route.fulfill(status=r.status_code, body=r.get_data(),
-                             headers={'Content-Type': 'application/json'})
-
-
-@pytest.fixture
-def real_app(browser, api, seed):  # noqa: F811
-    admin = seed.user('admin', role='admin')
-    m = api.make_fake_manager(cluster_id='c1', get_vm_resources=list(VMS))
-    m.is_connected = True
-    m.config.name = 'Cluster One'
-    m.nodes = {'pp-node1': {'status': 'online'}}
-    api.set_manager('c1', m)
-    apps = []
-
-    def _open(**kw):
-        app = _App(browser, _Server(api.as_user(admin), **kw))
-        apps.append(app)
-        return app
-    yield _open
-    for app in apps:
-        app.ctx.close()
-
-
-def _search(app, layout):
-    page = app.page
-    page.fill(f'input[placeholder="{PLACEHOLDER[layout]}"]', 'pp')
-    page.locator('.pp-search-results', has_text='pp-node1').wait_for(timeout=5000)
-
-
-def _row(app, name):
-    # by the name of the row: a VM row names its node as well
-    title = app.page.locator('span.font-medium', has_text=re.compile(f'^{re.escape(name)}$'))
-    return app.page.locator('.pp-search-results .divide-y > div', has=title)
-
-
-def _star(app, name):
-    return _row(app, name).locator('button[title="Toggle favorite"]')
-
-
-def _lit(app, name):
-    return 'fill-yellow-400' in (_star(app, name).locator('svg').get_attribute('class') or '')
-
-
-def _wait_lit(app, name, lit=True, seconds=4):
-    page = app.page
-    for _ in range(int(seconds * 10)):
-        if _lit(app, name) == lit:
-            return
-        page.wait_for_timeout(100)
-    raise AssertionError(f'the star of {name} is {"not " if lit else ""}lit')
-
-
-def _rows():
-    import pegaprox.core.db as dbmod
-    return sorted(tuple(r) for r in dbmod.get_db().conn.execute(
-        'SELECT username, kind, cluster_id, vmid, vm_type, vm_name, node FROM user_favorites'))
-
-
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_every_kind_of_row_stars_and_stays_starred(real_app, layout):
-    app = real_app(layout=layout)
-    _search(app, layout)
-    for name in ('pp-web', 'pp-ct', 'pp-node1'):
-        assert not _lit(app, name), name
-        _star(app, name).click()
-        _wait_lit(app, name)
-    assert _rows() == [
-        ('admin', 'node', 'c1', None, None, None, 'pp-node1'),
-        ('admin', 'vm', 'c1', 100, 'qemu', 'pp-web', ''),
-        ('admin', 'vm', 'c1', 200, 'lxc', 'pp-ct', ''),
-    ]
-    sent = app.server.bodies['/api/user/favorites']
-    assert sent == [
-        {'action': 'add', 'type': 'vm', 'cluster_id': 'c1', 'vmid': 100, 'vm_type': 'qemu'},
-        {'action': 'add', 'type': 'vm', 'cluster_id': 'c1', 'vmid': 200, 'vm_type': 'lxc'},
-        {'action': 'add', 'type': 'node', 'cluster_id': 'c1', 'vm_type': 'lxc', 'node': 'pp-node1'},
-    ]
-
-    # the container's star goes again: before the fix every click on it was another add
-    _star(app, 'pp-ct').click()
-    _wait_lit(app, 'pp-ct', lit=False)
-    assert sent[-1] == {'action': 'remove', 'type': 'vm', 'cluster_id': 'c1', 'vmid': 200, 'vm_type': 'lxc'}
-    assert [r[3] for r in _rows()] == [None, 100]
-
-    # a new page load reads them from the server
-    app.page.reload()
-    app.wait_for_app()
-    _search(app, layout)
-    assert (_lit(app, 'pp-web'), _lit(app, 'pp-ct'), _lit(app, 'pp-node1')) == (True, False, True)
-    assert ('GET', '/api/user/favorites') in app.server.calls
-    assert not app.errors, app.errors
-
-
-def test_runtime_a_refused_star_says_why_and_stays_dark(real_app, monkeypatch):
-    monkeypatch.setitem(search.FAVORITES_MAX, 'vm', 1)
-    app = real_app(layout='modern')
-    _search(app, 'modern')
-    _star(app, 'pp-web').click()
-    _wait_lit(app, 'pp-web')
-    _star(app, 'pp-ct').click()
-    app.see('At most 1 VMs can be favorites - remove one first')
-    assert not _lit(app, 'pp-ct')
-    assert [r[3] for r in _rows()] == [100]
-    assert not app.errors, app.errors

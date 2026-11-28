@@ -1084,26 +1084,6 @@ def _read(*parts):
         return fh.read()
 
 
-def test_modern_mounts_the_section():
-    dash = _read('web', 'src', 'dashboard.js')
-    mounts = [m.start() for m in re.finditer(r'<Blueprints\b', dash)]
-    assert len(mounts) == 1
-    head = dash[dash.rindex('{automationSubTab', 0, mounts[0]):mounts[0]]
-    assert "automationSubTab === 'templates' && selectedCluster?.id" in head
-    assert "canRead={holds('vm.create')} canWrite={siteCan('vm.create')} nav={mdBpNav} />" in dash[mounts[0]:]
-    # above the library
-    assert mounts[0] < dash.index('<TemplatesLibraryTab\n')
-    assert "{ id: 'templates', label: t('bpNavTab'), icon: Icons.Package }," in dash
-    # the ways there: the Resources button and Ctrl+K
-    btn = dash.index('data-bp-nav="resources"')
-    assert ("{siteCan('vm.create') && (!selectedCluster.cluster_type || selectedCluster.cluster_type === 'proxmox') && ("
-            in dash[btn - 400:btn])
-    assert "extraActions={can('vm.create') && " in dash
-    assert "if (c) mdBpNav.openBlueprints(c.id);" in dash
-    nav = dash[dash.index('const mdBpNav = '):dash.index('const crGlobalView = ')]
-    assert nav.startswith('const mdBpNav = {') and 'openGuest: (cid, guest) =>' in nav and 'nodesOf: (cid) =>' in nav
-
-
 def test_cloud_mounts_the_section_above_the_library_and_names_the_page():
     cloud = _read('web', 'src', 'cloud.js')
     mounts = [m.start() for m in re.finditer(r'<Blueprints\b', cloud)]

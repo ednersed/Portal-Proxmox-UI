@@ -11,10 +11,10 @@ from test_ha_ui import _read
 
 def test_the_dashboard_hands_over_both():
     dash = _read('web', 'src', 'dashboard.js')
-    start = dash.index('            if (isCloud) {')
+    start = dash.index('            const cloudActions = {')
     pages = dash[start:]
     pages = pages[pages.index('pages: {'):]
-    pages = pages[:pages.index('\n                    },')]
+    pages = pages[:pages.index('\n                },')]
     assert '<WorldMapView clusters={allClusters} fetchClusters={fetchClusters}' in pages
     assert 'resourceMap: () => selectedCluster ? (' in pages and '<TopologyView' in pages
     assert 'pbsServers={pbsServers}' in pages

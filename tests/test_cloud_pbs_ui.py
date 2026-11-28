@@ -11,6 +11,12 @@ dashboard polls. Adding a server is for admins on the active instance (#625). LW
 from test_ha_ui import _read
 
 
+def _shell_block(dash):
+    """From the bundle handed to the Cloud shell to the end of the return that mounts it."""
+    start = dash.index('            const cloudActions = {')
+    return dash[start:dash.index('\n            );\n', dash.index('\n            return (\n', start))]
+
+
 def _dash():
     return _read('web', 'src', 'dashboard.js')
 
@@ -19,17 +25,14 @@ def _cloud():
     return _read('web', 'src', 'cloud.js')
 
 
-def test_the_helpers_sit_before_the_cloud_shell_and_both_layouts_call_them():
+def test_the_helpers_sit_before_the_bundle_of_the_cloud_shell():
     dash = _dash()
-    cloud_at = dash.index('            if (isCloud) {')
+    cloud_at = dash.index('            const cloudActions = {')
     view = dash.index('const renderPbsView = () => (')
     dialogs = dash.index('const renderPbsDialogs = () => (')
     assert view < dialogs < cloud_at
-    block = dash[cloud_at:dash.index('\n            }\n', cloud_at)]
+    block = _shell_block(dash)
     assert 'renderView: renderPbsView,' in block and '{renderPbsDialogs()}' in block
-    modern = dash[dash.index('\n            }\n', cloud_at):]
-    assert ') : selectedPBS ? (\n                                    renderPbsView()\n' in modern
-    assert modern.count('{renderPbsDialogs()}') == 1
     for marker in ('{/* LW: Feb 2026 - add/edit PBS server modal */}', '<EncryptionKeyModal', '<VerifyScheduleModal',
                    '<BackupRestoreWizard', '<BackupProgressPane'):
         assert dash.count(marker) == 1, marker
@@ -43,8 +46,8 @@ def test_the_helpers_sit_before_the_cloud_shell_and_both_layouts_call_them():
 
 def test_the_bundle_hands_over_the_list_the_view_and_a_gated_add():
     dash = _dash()
-    block = dash[dash.index('                    pbs: {'):]
-    block = block[:block.index('\n                    },')]
+    block = dash[dash.index('                pbs: {'):]
+    block = block[:block.index('\n                },')]
     assert 'servers: pbsServers,' in block and 'selected: selectedPBS,' in block
     assert 'refresh: fetchPBSServers,' in block
     assert "open: (p) => { setSelectedPBS(p); setPbsActiveTab('dashboard'); setPbsSelectedStore(null); }," in block

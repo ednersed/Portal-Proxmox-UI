@@ -1,15 +1,16 @@
-"""MAC addresses, IPs and notes in the command palette (Ctrl+K) and the header search.
+"""MAC addresses, IPs and notes in the command palette (Ctrl+K).
 
 The palette searched the loaded resources of the open cluster: names, ids, nodes.
 MAC addresses and notes are not in there, so it asks /api/global/search once the
 typing pauses and lists the guests the server found by MAC, IP or notes, with the
-field and the value that matched. The header search shows the same.
+field and the value that matched. The header search of Modern showed the same; it went
+with Modern, and the search button of the Cloud top bar opens the palette.
 
 The source checks read web/src and the bundle. The runtime tests drive the built
 bundle in headless Chromium: the page around it from the fake server of
 tests/test_ha_ui.py, the search from the real route of the app, as the signed-in
-user, against an index seeded with guest configs. The palette exists in Modern and
-Corporate; the Cloud shell has none. They skip where Playwright is not installed.
+user, against an index seeded with guest configs. They skip where Playwright is not
+installed.
 LW Oct 2026
 """
 import os
@@ -66,8 +67,9 @@ def test_the_dashboard_hands_the_palette_the_fetch_and_the_jump(dash):
     mount = dash[dash.index('<CommandPalette'):]
     mount = mount[:mount.index('/>')]
     assert 'authFetch={authFetch}' in mount
-    # Modern jumps to the hit; Cloud opens the guest on its VMs page (test_cloud_shell_windows_ui)
-    assert 'setShowCommandPalette(false);\n                            if (!cloud) { navigateToResult(hit); return; }' in mount
+    # Cloud opens the guest on its VMs page (test_cloud_shell_windows_ui)
+    assert "onPickHit={(hit) => {\n                            close();" in mount
+    assert "if (hit.vmid != null) cloud.openGuest(hit.cluster_id, {" in mount
 
 
 @pytest.mark.parametrize('lang', LANGS)
@@ -84,8 +86,6 @@ def test_every_new_key_is_used(dash):
 
 
 def test_no_em_dash_in_the_new_code(palette, dash):
-    header = dash[dash.index('{/* LW Oct 2026 - a hit by MAC, notes'):]
-    header = header[:header.index('</span>')]
     new_strings = [line for block in _blocks().values() for line in block.splitlines()
                    if any(f' {k}: ' in line for k in KEYS)]
     def part(start, end):
@@ -98,7 +98,7 @@ def test_no_em_dash_in_the_new_code(palette, dash):
         part('{r.match && (', '<span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded"\n'),
         part('{remoteLoading ? (', '<span className="ml-auto">'),
     ]
-    for text in new_code + [header] + new_strings:
+    for text in new_code + new_strings:
         assert '\u2014' not in text
 
 
@@ -107,10 +107,8 @@ def test_every_class_is_in_the_static_tailwind_build(palette, dash):
     have = {m.group(1).replace('\\', '') for m in re.finditer(r'\.((?:\\.|[A-Za-z0-9_-])+)', css)}
     chip = palette[palette.index('{r.match && ('):]
     chip = chip[:chip.index('</div>\n                                            )}')]
-    header = dash[dash.index('{/* LW Oct 2026 - a hit by MAC, notes'):]
-    header = header[:header.index('</span>')]
     names = set()
-    for block in (chip, header):
+    for block in (chip,):
         for m in re.finditer(r'className=(?:"([^"]*)"|\{`([^`]*)`\})', block):
             txt = re.sub(r'\$\{[^}]*\}', ' ', m.group(1) if m.group(1) is not None else m.group(2))
             names.update(n for n in txt.split() if re.match(r'^[a-z]', n))
@@ -127,7 +125,7 @@ def test_the_icons_exist(palette):
 
 def test_the_bundle_was_rebuilt():
     bundle = _read('web', 'index.html')
-    for needle in ('SEARCH_INDEX_FIELDS', 'function searchMatchLabel(', 'data-cmdpal-match', 'data-search-match',
+    for needle in ('SEARCH_INDEX_FIELDS', 'function searchMatchLabel(', 'data-cmdpal-match',
                    '/global/search?q=${encodeURIComponent(q)}&type=all', 'onPickHit'):
         assert needle in bundle, needle
     for key in KEYS:

@@ -17,8 +17,8 @@ SRC = 'web/src/'
 # every surface that must carry the short notice, and the file it lives in
 SURFACES = [
     ('auth.js', 3),        # login screen + setup wizard (form and done states)
-    ('dashboard.js', 4),   # 2FA gate, console window, sidebar, footer (the layout picker is gone)
-    ('cloud.js', 2),       # cloud nav + cloud footer
+    ('dashboard.js', 2),   # 2FA gate, console window (the sidebar and footer of Modern went with it)
+    ('cloud.js', 2),       # cloud nav + cloud footer, the sidebar and the page footer of the one layout
 ]
 
 
@@ -143,21 +143,23 @@ def test_the_page_footer_and_the_notice_stay_coupled():
     IS actionable is that the footer carries an Appropriate Legal Notice, so deleting the
     footer deletes that too. That only holds while the two live in the same element: move
     the notice out and stripping the footer becomes a clean, lawful edit."""
-    dash = open(SRC + 'dashboard.js', encoding='utf-8').read()
-    start = dash.index('<footer className="border-t border-proxmox-border')
-    end = dash.index('</footer>', start)
-    footer = dash[start:end]
+    cloud = open(SRC + 'cloud.js', encoding='utf-8').read()
+    start = cloud.index('<footer className="cloud-sponsors"')
+    end = cloud.index('</footer>', start)
+    footer = cloud[start:end]
 
     assert '<LegalNotice' in footer, 'the notice left the footer — the coupling is gone'
 
 
 def test_the_footer_is_not_rendered_conditionally():
     """A footer behind a flag is a footer someone can turn off without editing anything."""
-    dash = open(SRC + 'dashboard.js', encoding='utf-8').read()
-    before = dash[:dash.index('<footer className="border-t border-proxmox-border')]
-
-    assert before.rstrip().endswith('*/}'), \
-        'something now gates the footer; it used to render unconditionally'
+    cloud = open(SRC + 'cloud.js', encoding='utf-8').read()
+    footer = cloud[cloud.index('function CloudSponsorFooter('):]
+    assert footer[footer.index('return ('):].lstrip('return (').lstrip().startswith('<footer'), \
+        'something now gates the footer inside it; it used to render unconditionally'
+    # and the shell draws it under every page, after the body, behind no flag
+    shell = cloud[cloud.index('function CloudShell('):]
+    assert '{body}\n                            <CloudSponsorFooter t={T} />' in shell
 
 
 def test_the_shipped_bundle_carries_it():
