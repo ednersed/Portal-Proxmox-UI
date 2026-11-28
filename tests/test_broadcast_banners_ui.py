@@ -56,12 +56,9 @@ def test_the_text_goes_in_as_text(bar, editor):
     assert '>{b.text}</div>' in editor
 
 
-def test_every_layout_mounts_the_bar(dash):
-    main = dash[dash.index('function PegaProxDashboard('):]
-    at = main.index('<BroadcastBanners />')
-    # Modern and Corporate share the return after the cloud branch, above the password banner
-    # (Cloud hands the password banner to its shell, before this return: the last one is Modern's)
-    assert main.index('if (isCloud) {') < at < main.rindex('<PasswordExpiryBanner onChangePassword=')
+def test_the_layout_mounts_the_bar(dash):
+    # the mount of Modern's return went with Modern; the Cloud shell draws it under its top bar
+    assert '<BroadcastBanners />' not in dash
     shell = _function(_read('web', 'src', 'cloud.js'), 'CloudShell')
     assert shell.index('<CloudTopbar') < shell.index('<BroadcastBanners cloud />') < shell.index('<HaStandbyBanner cloud')
 

@@ -9,13 +9,19 @@ it as they do for the reports tab of Modern. The page only reads and exports. LW
 from test_ha_ui import _read
 
 
+def _shell_block(dash):
+    """From the bundle handed to the Cloud shell to the end of the return that mounts it."""
+    start = dash.index('            const cloudActions = {')
+    return dash[start:dash.index('\n            );\n', dash.index('\n            return (\n', start))]
+
+
 def _dash():
     return _read('web', 'src', 'dashboard.js')
 
 
-def test_the_helper_sits_before_the_cloud_shell_and_both_layouts_call_it():
+def test_the_helper_sits_before_the_bundle_of_the_cloud_shell():
     dash = _dash()
-    cloud_at = dash.index('            if (isCloud) {')
+    cloud_at = dash.index('            const cloudActions = {')
     helper = dash.index('const renderReportSummary = () => (')
     assert helper < cloud_at
     body = dash[helper:dash.index('\n            );\n', helper)]
@@ -23,17 +29,15 @@ def test_the_helper_sits_before_the_cloud_shell_and_both_layouts_call_it():
                    'onClick={() => setReportPeriod(p)}', "loadTopVms('memory')"):
         assert marker in body, marker
     assert dash.count('id="report-summary-content"') == 1
-    block = dash[cloud_at:dash.index('\n            }\n', cloud_at)]
+    block = _shell_block(dash)
     assert 'report: { show: setCloudReport, render: renderReportSummary },' in block
-    modern = dash[dash.index('\n            }\n', cloud_at):]
-    assert "{reportSubTab === 'summary' && renderReportSummary()}" in modern
 
 
 def test_the_loads_run_for_the_cloud_page():
     dash = _dash()
     assert 'const [cloudReport, setCloudReport] = useState(false);' in dash
-    load = dash[dash.index("if ((activeTab === 'reports' || cloudReport) && selectedCluster?.id) {"):]
-    load = load[:load.index('}, [activeTab, cloudReport, reportPeriod, selectedCluster?.id]);')]
+    load = dash[dash.index("if (cloudReport && selectedCluster?.id) {"):]
+    load = load[:load.index('}, [cloudReport, reportPeriod, selectedCluster?.id]);')]
     for call in ('loadReportSummary(reportPeriod, selectedCluster.id);', "loadTopVms('cpu', 10, selectedCluster.id);",
                  "loadTopVms('memory', 10, selectedCluster.id);"):
         assert call in load, call

@@ -81,6 +81,30 @@
 
         // status -> filled-chip palette (text + tinted bg + border). rgba literals so the
         // tint reads right on both the dark and light cloud themes. -- MK
+        // LW Nov 2026 - "Open in Proxmox" of Modern: the object in the PVE web UI of a node of its
+        // cluster, by <node>.<suffix> when the cluster has a node FQDN suffix (#689)
+        function cloudProxmoxHost(target) {
+            const candidates = [target.node_ip, target.host, target.current_host, target.management_ip,
+                target.ip_address, target.ip, target.hostname, target.node || target.name];
+            const match = candidates.find(v => typeof v === 'string' && v.trim());
+            return match ? match.trim() : null;
+        }
+        function cloudProxmoxUrl(target) {
+            const t = target || {};
+            const nodeName = t.kind === 'node' ? t.name : t.node;
+            const suffix = (t.node_ui_suffix || '').trim().replace(/^\.+/, '');
+            let host = suffix && nodeName ? `${nodeName}.${suffix}` : cloudProxmoxHost(t);
+            if (!host) return null;
+            // IPv6 needs brackets in a URL
+            if (host.includes(':') && !host.startsWith('[')) host = `[${host}]`;
+            if (t.kind === 'node') {
+                if (!nodeName) return null;
+                return `https://${host}:8006/#v1:0:=${encodeURIComponent(`node/${nodeName}`)}:4:::::::`;
+            }
+            if (t.vmid == null || t.vmid === '') return null;
+            return `https://${host}:8006/#v1:0:=${encodeURIComponent(`${t.type === 'lxc' ? 'lxc' : 'qemu'}/${t.vmid}`)}:4:::::::`;
+        }
+
         function cloudStatusMeta(status) {
             switch (status) {
                 case 'running':   return { label: 'Running',   color: '#1bbf8a', bg: 'rgba(45,212,167,0.16)',  border: 'rgba(45,212,167,0.42)' };
@@ -381,6 +405,8 @@
                 has('openLxcShell') && isCt && { label: t('shell') || 'Shell', icon: 'Terminal', onClick: () => act.openLxcShell(r) },
                 has('snapshot') && { label: t('snapshots') || 'Snapshot', icon: 'Camera', onClick: () => act.snapshot(r) },
                 { label: t('metrics') || 'Metrics', icon: 'BarChart', onClick: () => act.openMetrics(r) },
+                act.proxmoxUrl && act.proxmoxUrl(r) && { label: t('openInProxmox'), icon: 'ExternalLink', onClick: () => window.open(act.proxmoxUrl(r), '_blank', 'noopener,noreferrer') },
+                act.fav && act.fav.can && { label: act.fav.isVm(r) ? t('favRemove') : t('favAdd'), icon: 'Star', onClick: () => act.fav.vm(r) },
                 { divider: true },
                 { label: t('edit') || 'Edit / Hardware', icon: 'Cog', onClick: () => act.openConfig(r) },
                 has('migrate') && { label: t('migrate') || 'Migrate', icon: 'Send', onClick: () => act.migrate(r) },
@@ -400,10 +426,14 @@
         }
 
         // ── side nav (collapsible, grouped) ────────────────────────
-        function CloudSideNav({ active, onSelect, isAdmin, canAutoInstall, canChanges, collapsed, onToggle, clusterCount = 0 }) {
+        function CloudSideNav({ active, onSelect, isAdmin, canChanges, collapsed, onToggle, clusterCount = 0 }) {
             const { t } = useTranslation();
             const groups = [
-                { label: t('cloudNavDashboard'), items: [{ id: 'overview', label: t('overview'), icon: 'Grid' }] },
+                { label: t('cloudNavDashboard'), items: [
+                    { id: 'overview', label: t('overview'), icon: 'Grid' },
+                    // LW Nov 2026 - every cluster at once, or one group of them (Modern without a selected cluster)
+                    { id: 'allclusters', label: t('cloudNavAllClusters'), icon: 'Layers' },
+                ] },
                 { label: t('cloudNavCompute'), items: [
                     { id: 'vms', label: t('virtualMachines'), icon: 'Server' },
                     // LW Nov 2026 - every guest of every cluster in one table, as in Modern
@@ -435,6 +465,7 @@
                 { label: t('automation'), items: [
                     { id: 'schedules', label: t('schedules'), icon: 'Clock' },
                     { id: 'scripts', label: t('cloudNavScripts'), icon: 'Terminal' },
+                    { id: 'snapshots', label: t('cloudNavSnapshots'), icon: 'Camera' },
                     { id: 'snapshotpolicies', label: t('cloudNavSnapshotPolicies'), icon: 'Camera' },
                     // LW Nov 2026 (#1220) - the blueprints sit above the library there
                     { id: 'templates', label: t('bpNavTab'), icon: 'Copy' },
@@ -531,7 +562,7 @@
         }
 
         // ── top bar (masthead) ─────────────────────────────────────
-        function CloudTopbar({ crumbs, clusters, selectedCluster, setSelectedCluster, theme, onToggleTheme, onRefresh, onOpenSettings, onOpenProfile, onOpenApiReference, onLogout, isAdmin, currentUser, taskBar, t }) {
+        function CloudTopbar({ crumbs, clusters, selectedCluster, setSelectedCluster, theme, onToggleTheme, onRefresh, onOpenSettings, onOpenProfile, onOpenApiReference, onLogout, isAdmin, currentUser, taskBar, onOpenSearch, t }) {
             const safe = Array.isArray(clusters) ? clusters : [];
             const selId = selectedCluster && (selectedCluster.id != null ? selectedCluster.id : selectedCluster.name);
             const onChange = (e) => {
@@ -562,6 +593,14 @@
                         ))}
                     </div>
                     <div className="cloud-topbar-actions">
+                        {/* LW Nov 2026 - the search field of Modern's header: it opens the command palette */}
+                        {onOpenSearch && (
+                            <button type="button" className="cloud-search-btn" onClick={onOpenSearch} data-cloud-open-search title={t('searchAllClusters')}>
+                                <Icons.Search />
+                                <span className="cloud-search-btn-text">{t('search')}</span>
+                                <kbd className="cloud-search-btn-kbd">Ctrl K</kbd>
+                            </button>
+                        )}
                         {safe.length > 0 && (
                             <div className="cloud-cluster-pick">
                                 <Icons.Cloud />
@@ -602,7 +641,7 @@
         }
 
         // ── overview / dashboard ───────────────────────────────────
-        function CloudDashboard({ clusters, resources, metrics, dcStatus, tasks, onNav, t }) {
+        function CloudDashboard({ clusters, resources, metrics, dcStatus, tasks, onNav, extras, favorites, t }) {
             const safeClusters = Array.isArray(clusters) ? clusters : [];
             const safeRes = Array.isArray(resources) ? resources : [];
             const vms = safeRes.filter(r => r && r.type === 'qemu');
@@ -654,6 +693,8 @@
                         ))}
                     </div>
 
+                    {favorites && favorites.rows.length > 0 && <CloudFavorites {...favorites} t={t} />}
+
                     <div className="cloud-dash-grid">
                         <div className="cloud-card cloud-util-card">
                             <CloudSectionTitle>{t('cloud.utilization') || 'Cluster utilization'}</CloudSectionTitle>
@@ -699,12 +740,155 @@
                             </div>
                         )}
                     </div>
+                    {extras && <div className="cloud-mounted" data-cloud-overview-extras>{extras}</div>}
+                </div>
+            );
+        }
+
+        // LW Nov 2026 - the favorites group of Modern's sidebar as a card of the overview: the
+        // starred clusters, hosts and guests open where the palette leads, the star unstars
+        function CloudFavorites({ rows, open, unstar, can, t }) {
+            const kindIcon = (row) => row.kind === 'cluster' ? <Icons.Cloud /> : row.kind === 'node' ? <Icons.Cpu /> : <Icons.Server />;
+            const onKey = (row) => (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(row); } };
+            return (
+                <div className="cloud-card" data-cloud-favorites>
+                    <CloudSectionTitle right={<span className="cloud-count-chip">{rows.length}</span>}>
+                        <span className="cloud-fav-title"><span className="cloud-fav-mark"><Icons.Star /></span>{t('favoritesGroup')}</span>
+                    </CloudSectionTitle>
+                    <div className="cloud-tasklist">
+                        {rows.map(row => (
+                            <div key={row.key} className="cloud-task-row cloud-fav-row" role="button" tabIndex={0} data-fav-row={row.key}
+                                onClick={() => open(row)} onKeyDown={onKey(row)}>
+                                <span className="cloud-fav-kind">{kindIcon(row)}</span>
+                                <span className="cloud-fav-label">{row.label}</span>
+                                {row.running != null && <span className={'cloud-task-dot ' + (row.running ? 'is-ok' : 'is-off')} />}
+                                {row.sub && <span className="cloud-task-node">{row.sub}</span>}
+                                {can && (
+                                    <button type="button" className="cloud-icon-btn cloud-fav-btn is-on" title={t('favRemove')} data-unstar={row.key}
+                                        onClick={(e) => { e.stopPropagation(); unstar(row); }}><Icons.Star /></button>
+                                )}
+                            </div>
+                        ))}
+                    </div>
                 </div>
             );
         }
 
         // ── instances list (VMs / Containers) ──────────────────────
-        function CloudInstanceList({ rows, kind, clusterId, act, onOpen, onCreate, onBlueprints, t }) {
+        // LW Nov 2026 - the optional columns of Modern's guest table, in this order. Both come from
+        // what the list already carries, no call per guest: the agent from the server's agent
+        // sweep, the throughput from PVE's read/write counters
+        const CLOUD_LIST_EXTRA_COLS = ['agent', 'diskio'];
+
+        // the counters are bytes since the guest started, and uptime comes from the same
+        // pvestatd sample, so two samples give bytes per second whatever the refresh rhythm
+        function cloudIoSample(prev, r) {
+            const up = Number(r.uptime), rd = Number(r.diskread), wr = Number(r.diskwrite);
+            if (!(up > 0) || !isFinite(rd) || !isFinite(wr)) return null;
+            const fresh = { up, rd, wr, read: null, write: null };
+            if (!prev) return fresh;
+            if (up === prev.up) return prev;
+            // a read that arrives late is a little older, a restart starts over
+            if (up < prev.up) return prev.up - up <= 30 ? prev : fresh;
+            if (rd < prev.rd || wr < prev.wr) return fresh;
+            const dt = up - prev.up;
+            return { up, rd, wr, read: (rd - prev.rd) / dt, write: (wr - prev.wr) / dt };
+        }
+
+        function cloudIoRate(bps) {
+            if (bps < 1024) return `${Math.round(bps)} B/s`;
+            const units = ['KB/s', 'MB/s', 'GB/s'];
+            let v = bps, i = -1;
+            do { v /= 1024; i++; } while (v >= 1024 && i < units.length - 1);
+            return `${v.toFixed(v < 10 ? 1 : 0)} ${units[i]}`;
+        }
+
+        // the extra columns: picked per user in this browser, with the disk rates from two samples
+        function useCloudListColumns(userName, clusterId, rows) {
+            const key = `pegaprox-vmcols-${userName || '_'}`;
+            const [cols, setCols] = React.useState(() => {
+                try {
+                    const v = JSON.parse(localStorage.getItem(key) || '[]');
+                    return Array.isArray(v) ? CLOUD_LIST_EXTRA_COLS.filter(k => v.includes(k)) : [];
+                } catch (e) { return []; }
+            });
+            const toggle = (k) => {
+                const next = CLOUD_LIST_EXTRA_COLS.filter(c => (c === k) !== cols.includes(c));
+                setCols(next);
+                try { localStorage.setItem(key, JSON.stringify(next)); } catch (e) {}
+            };
+            const showIo = cols.includes('diskio');
+            const ioRef = React.useRef(new Map());
+            const fedRef = React.useRef(null);
+            const [tick, setTick] = React.useState(0);
+            // true when a rate moved; a frame with the same pvestatd sample changes nothing
+            const feed = (list) => {
+                const seen = ioRef.current, next = new Map();
+                let moved = false;
+                list.forEach(r => {
+                    if (!r || r.status !== 'running') return;
+                    const prev = seen.get(`${clusterId}:${r.vmid}`);
+                    const smp = cloudIoSample(prev, r);
+                    if (smp) next.set(`${clusterId}:${r.vmid}`, smp);
+                    if (smp !== prev) moved = true;
+                });
+                ioRef.current = next;
+                return moved || next.size !== seen.size;
+            };
+            // the list keeps its array while names, status and load stay put, so the rates
+            // also take every frame the dashboard receives for this cluster
+            React.useEffect(() => {
+                if (!showIo) return undefined;
+                const onFrame = (e) => {
+                    const d = (e && e.detail) || {};
+                    if (d.cluster_id !== clusterId || !Array.isArray(d.rows)) return;
+                    if (feed(d.rows)) setTick(n => n + 1);
+                };
+                window.addEventListener('pegaprox-resources-frame', onFrame);
+                return () => window.removeEventListener('pegaprox-resources-frame', onFrame);
+            }, [showIo, clusterId]);
+            const rates = React.useMemo(() => {
+                if (!showIo) { ioRef.current = new Map(); fedRef.current = null; return null; }
+                if (fedRef.current !== rows) { fedRef.current = rows; feed(rows); }
+                return new Map(ioRef.current);
+            }, [rows, showIo, tick]);
+            const io = (r) => (rates && r && r.status === 'running' ? rates.get(`${clusterId}:${r.vmid}`) : null) || null;
+            return { cols, toggle, showAgent: cols.includes('agent'), showIo, io };
+        }
+
+        function CloudColumnPicker({ cols, toggle, t }) {
+            const [open, setOpen] = React.useState(false);
+            const ref = React.useRef(null);
+            // a click anywhere else or Escape closes it
+            React.useEffect(() => {
+                if (!open) return undefined;
+                const away = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+                const esc = (e) => { if (e.key === 'Escape') setOpen(false); };
+                document.addEventListener('mousedown', away);
+                document.addEventListener('keydown', esc);
+                return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc); };
+            }, [open]);
+            const text = { agent: [t('listColAgent'), t('listColAgentHint')], diskio: [t('listColDiskIo'), t('listColDiskIoHint')] };
+            return (
+                <div className="cloud-colpick" ref={ref}>
+                    <button type="button" className={'cloud-btn cloud-btn-sm' + (cols.length ? ' is-active' : '')} onClick={() => setOpen(v => !v)} data-col-picker title={t('listColumns')}>
+                        <Icons.Settings /> {t('listColumns')}
+                    </button>
+                    {open && (
+                        <div className="cloud-menu cloud-colpick-menu" data-col-menu>
+                            {CLOUD_LIST_EXTRA_COLS.map(k => (
+                                <label key={k} className="cloud-colpick-item" data-col-toggle={k}>
+                                    <input type="checkbox" checked={cols.includes(k)} onChange={() => toggle(k)} />
+                                    <span><span className="cloud-colpick-name">{text[k][0]}</span><span className="cloud-colpick-hint">{text[k][1]}</span></span>
+                                </label>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        function CloudInstanceList({ rows, kind, clusterId, act, onOpen, onCreate, onBlueprints, userName, exportCsv, backupStatus, t }) {
             const safe = Array.isArray(rows) ? rows : [];
             const [query, setQuery] = React.useState('');
             const [statusFilter, setStatusFilter] = React.useState('all');
@@ -719,6 +903,9 @@
             const title = kind === 'lxc' ? (t('cloud.containers') || 'Containers') : (t('cloud.vms') || 'Virtual Machines');
             const RowIcon = kind === 'lxc' ? (Icons.Box || Icons.Container) : Icons.Server;
 
+            const extra = useCloudListColumns(userName, clusterId, safe);
+            const agentRank = (r) => r.agent_running === true ? 2 : r.agent_running === false ? 1 : 0;
+            const ioTotal = (r) => { const smp = extra.io(r); return smp && smp.read !== null ? smp.read + smp.write : -1; };
             const q = query.trim().toLowerCase();
             let view = safe.filter(r => r && (statusFilter === 'all' || (statusFilter === 'running' ? r.status === 'running' : r.status !== 'running')));
             if (q) view = view.filter(r => (r.name || '').toLowerCase().includes(q) || String(r.vmid != null ? r.vmid : '').includes(q) || (r.node || '').toLowerCase().includes(q));
@@ -726,6 +913,8 @@
                 const k = sort.key; let av = a[k], bv = b[k];
                 if (k === 'cpu') { av = cloudCpuPct(a); bv = cloudCpuPct(b); }
                 if (k === 'mem') { av = cloudMemPct(a); bv = cloudMemPct(b); }
+                if (k === 'agent') { av = agentRank(a); bv = agentRank(b); }
+                if (k === 'diskio') { av = ioTotal(a); bv = ioTotal(b); }
                 if (typeof av === 'string') { av = av.toLowerCase(); bv = (bv || '').toLowerCase(); }
                 if (av == null) av = 0; if (bv == null) bv = 0;
                 const r = av < bv ? -1 : av > bv ? 1 : 0;
@@ -771,6 +960,7 @@
             return (
                 <div className="cloud-body">
                     <CloudPageHeader title={title} sub={`${safe.length} ${kind === 'lxc' ? (t('cloud.containersUnit') || 'containers') : (t('cloud.vmsUnit') || 'virtual machines')}`}>
+                        {exportCsv}
                         {/* LW Nov 2026 (#1220) - to the blueprints of this cluster */}
                         {onBlueprints && kind !== 'lxc' && (
                             <button type="button" className="cloud-btn" onClick={onBlueprints} data-bp-nav="cloud-vms">
@@ -818,6 +1008,7 @@
                                 )}
                             </div>
                             <div className="cloud-toolbar-right">
+                                <CloudColumnPicker cols={extra.cols} toggle={extra.toggle} t={t} />
                                 <CloudSearch value={query} onChange={(v) => { setQuery(v); setPage(0); }} placeholder={t('cloud.searchGuests') || 'Search name, ID, host…'} />
                             </div>
                         </div>
@@ -863,6 +1054,8 @@
                                             <SortTh k="node">{t('cloud.colNode') || 'Host'}</SortTh>
                                             <SortTh k="cpu">{t('cloud.colCpu') || 'CPU'}</SortTh>
                                             <SortTh k="mem">{t('cloud.colRam') || 'RAM'}</SortTh>
+                                            {extra.showAgent && <SortTh k="agent">{t('listColAgent')}</SortTh>}
+                                            {extra.showIo && <SortTh k="diskio">{t('listColDiskIo')}</SortTh>}
                                             <th className="cloud-th-actions"></th>
                                         </tr>
                                     </thead>
@@ -881,6 +1074,7 @@
                                                         <span className="cloud-table-name">
                                                             <span className="cloud-table-name-icon"><RowIcon /></span>
                                                             <span className="cloud-table-name-text">{r.name || ('guest-' + id)}</span>
+                                                            <CloudBackupPill status={backupStatus && backupStatus[r.vmid]} />
                                                         </span>
                                                     </td>
                                                     <td className="cloud-table-mono">{r.vmid != null ? r.vmid : '—'}</td>
@@ -888,6 +1082,8 @@
                                                     <td>{r.node || '—'}</td>
                                                     <td><CloudMiniMeter pct={cloudCpuPct(r)} color="var(--cloud-accent)" /></td>
                                                     <td><CloudMiniMeter pct={cloudMemPct(r)} color="#a855f7" /></td>
+                                                    {extra.showAgent && <td data-col="agent"><CloudAgentCell r={r} t={t} /></td>}
+                                                    {extra.showIo && <td data-col="diskio"><CloudIoCell r={r} smp={extra.io(r)} t={t} /></td>}
                                                     <td className="cloud-td-actions" onClick={(e) => e.stopPropagation()}>
                                                         <CloudActionMenu items={cloudVmActionItems(r, act, t)} />
                                                     </td>
@@ -906,6 +1102,47 @@
             );
         }
 
+        // NS May 2026 - the backup status pill of Modern's guest list (ui.js), from the backup
+        // status the dashboard reads with every list of the cluster
+        function CloudBackupPill({ status }) {
+            if (!status || !window.PegaProxBackupStatusPill) return null;
+            return (
+                <span className="cloud-backup-pill" data-backup-status={status.status}>
+                    {React.createElement(window.PegaProxBackupStatusPill, {
+                        status: status.status,
+                        lastAgeHours: status.last_backup_age_hours,
+                        encrypted: status.encrypted,
+                        verifyAgeHours: status.last_verify_age_hours,
+                        count30d: status.count_30d,
+                    })}
+                </span>
+            );
+        }
+
+        // the agent of a running VM as the server's sweep last saw it, a dash before that
+        function CloudAgentCell({ r, t }) {
+            if (r.type !== 'qemu' || r.status !== 'running' || typeof r.agent_running !== 'boolean') {
+                return <span className="cloud-muted" data-agent="none" title={r.type === 'qemu' && r.status === 'running' ? t('listColAgentUnknown') : undefined}>-</span>;
+            }
+            return (
+                <span className={'cloud-agent' + (r.agent_running ? ' is-up' : '')} data-agent={r.agent_running ? 'up' : 'down'}>
+                    <span className={'cloud-task-dot ' + (r.agent_running ? 'is-ok' : 'is-off')} />{r.agent_running ? t('yes') : t('no')}
+                </span>
+            );
+        }
+
+        function CloudIoCell({ r, smp, t }) {
+            if (!smp || smp.read === null) {
+                return <span className="cloud-muted" data-io="none" title={r.status === 'running' ? t('listColDiskIoWait') : undefined}>-</span>;
+            }
+            return (
+                <div className="cloud-io" data-io="rate" data-io-read={Math.round(smp.read)} data-io-write={Math.round(smp.write)}>
+                    <div>{t('listColRead')} {cloudIoRate(smp.read)}</div>
+                    <div>{t('listColWrite')} {cloudIoRate(smp.write)}</div>
+                </div>
+            );
+        }
+
         // label/value row + titled panel — module-level so they don't remount each render
         function CloudKVRow({ label, value }) {
             return <div className="cloud-kv-row"><span className="cloud-kv-key">{label}</span><span className="cloud-kv-val">{(value === 0 || value) ? value : '—'}</span></div>;
@@ -915,7 +1152,7 @@
         }
 
         // ── instance detail (full view with tabs) ──────────────────
-        function CloudInstanceDetail({ resource, act, onBack, t }) {
+        function CloudInstanceDetail({ resource, act, onBack, renderTimeline, backup, t }) {
             const [tab, setTab] = React.useState('info');
             React.useEffect(() => { setTab('info'); }, [resource && resource.vmid, resource && resource._clusterId]);
             if (!resource) return null;
@@ -932,7 +1169,9 @@
                 { id: 'info', label: t('cloud.tabInfo') || 'Info' },
                 { id: 'capacity', label: t('cloud.tabCapacity') || 'Capacity' },
                 { id: 'network', label: t('cloud.tabNetwork') || 'Network' },
-            ];
+                // LW Nov 2026 - the timeline of this guest and its host, as Modern's guest panel had it
+                renderTimeline && { id: 'timeline', label: t('tlTab') },
+            ].filter(Boolean);
 
             // primary action buttons in the bar (contextual) + full kebab
             const primary = !act.has('vmAction') ? [] : running
@@ -955,6 +1194,10 @@
                             </div>
                         </div>
                         <div className="cloud-detail-actions">
+                            {act.fav && (act.fav.can || act.fav.isVm(r)) && (
+                                <button type="button" className={'cloud-icon-btn cloud-fav-btn' + (act.fav.isVm(r) ? ' is-on' : '')} data-cloud-fav-guest
+                                    title={act.fav.isVm(r) ? t('favRemove') : t('favAdd')} disabled={!act.fav.can} onClick={() => act.fav.vm(r)}><Icons.Star /></button>
+                            )}
                             {primary.map((b, i) => (
                                 <button type="button" key={i} className={'cloud-btn' + (b.primary ? ' cloud-btn-primary' : '')} onClick={b.onClick}>
                                     {React.createElement(Icons[b.icon] || Icons.Box)} {b.label}
@@ -986,6 +1229,7 @@
                                 <CloudKVRow label={t('cloud.colStatus') || 'Status'} value={<CloudStatusChip status={r.status} />} />
                                 <CloudKVRow label={t('cloud.colNode') || 'Host'} value={r.node} />
                                 <CloudKVRow label={t('cloud.uptime') || 'Uptime'} value={cloudFmtUptime(r.uptime)} />
+                                {backup && <CloudKVRow label={t('backup') || 'Backup'} value={<CloudBackupPill status={backup} />} />}
                                 {r.pool && <CloudKVRow label={t('cloud.pool') || 'Pool'} value={r.pool} />}
                                 {r.template ? <CloudKVRow label={t('cloud.template') || 'Template'} value="Yes" /> : null}
                             </CloudKVPanel>
@@ -1031,6 +1275,10 @@
                             )}
                             <button type="button" className="cloud-btn" onClick={() => act.openMetrics(r)} style={{ marginTop: 'var(--space-md)' }}><Icons.BarChart /> {t('cloud.openMetrics') || 'Open detailed metrics'}</button>
                         </div>
+                    )}
+
+                    {tab === 'timeline' && renderTimeline && (
+                        <div className="cloud-card cloud-mounted" data-vm-timeline>{renderTimeline(r)}</div>
                     )}
 
                     {tab === 'network' && (
@@ -1106,14 +1354,21 @@
         // LW Nov 2026 - what the cluster list of Modern offered: add, rename, re-configure, check the
         // connection, group and delete. The dashboard hands over only what this user may do here, a
         // standby none of it (#625)
-        function CloudClusters({ clusters, resources, allClusterMetrics, admin, onOpenSettings, t }) {
+        function CloudClusters({ clusters, resources, allClusterMetrics, admin, onOpenSettings, fav, t }) {
             const safe = Array.isArray(clusters) ? clusters : [];
+            // #625 - an empty list on a standby is empty until the next sync, or for good while its live view is off
+            const { ha, haStandby, haServing } = useAuth();
+            const emptyTitle = haStandby
+                ? (ha && ha.live_view === false ? t('pgHaNoClustersLiveOff') : haServing ? t('pgHaNoClustersServing') : t('pgHaNoClustersHere'))
+                : (t('cloud.noClusters') || 'No clusters configured');
             const res = Array.isArray(resources) ? resources : [];
             const a = admin || {};
             const addBtn = a.add && (
                 <button type="button" className="cloud-btn cloud-btn-primary" onClick={a.add} data-cloud-add-cluster><Icons.Plus /> {t('addCluster')}</button>
             );
             const menuOf = (c) => [
+                fav && fav.can && { label: fav.isCluster(c.id) ? t('favRemove') : t('favAdd'), icon: 'Star', onClick: () => fav.cluster(c.id) },
+                fav && fav.can && { divider: true },
                 onOpenSettings && { label: t('clusterSettings'), icon: 'Settings', onClick: () => onOpenSettings(c) },
                 a.rename && { label: t('renameCluster'), icon: 'Edit', onClick: () => a.rename(c) },
                 a.reconfigure && { label: t('reconfigureCluster'), icon: 'Wrench', onClick: () => a.reconfigure(c) },
@@ -1121,14 +1376,14 @@
                 a.assignGroup && { label: t('assignToGroup'), icon: 'FolderInput', onClick: () => a.assignGroup(c) },
                 a.del && { divider: true },
                 a.del && { label: t('delete'), icon: 'Trash', danger: true, onClick: () => a.del(c) },
-            ].filter(Boolean);
+            ].filter(Boolean).filter((it, i, arr) => !it.divider || (i > 0 && i < arr.length - 1 && !arr[i - 1].divider));
             return (
                 <div className="cloud-body">
                     <CloudPageHeader title={t('cloud.clustersTitle') || 'Clusters'} sub={`${safe.filter(c => c.connected).length} / ${safe.length} ${t('cloud.online') || 'online'}`}>
                         {a.groups && <button type="button" className="cloud-btn" onClick={a.groups} data-cloud-cluster-groups><Icons.FolderPlus /> {t('manageGroups')}</button>}
                         {addBtn}
                     </CloudPageHeader>
-                    {safe.length === 0 ? <div className="cloud-card"><CloudEmpty icon="Cloud" title={t('cloud.noClusters') || 'No clusters configured'} action={addBtn} /></div> : (
+                    {safe.length === 0 ? <div className="cloud-card"><CloudEmpty icon="Cloud" title={emptyTitle} action={addBtn} /></div> : (
                         <div className="cloud-card-grid">
                             {safe.map(c => {
                                 const cid = c && (c.id != null ? c.id : c.name);
@@ -1140,7 +1395,7 @@
                                 return (
                                     <div className="cloud-card cloud-cluster-card" key={String(cid)}>
                                         <div className="cloud-cluster-head">
-                                            <span className="cloud-cluster-name"><Icons.Cloud /> {(c && (c.display_name || c.name)) || 'cluster'}</span>
+                                            <span className="cloud-cluster-name"><Icons.Cloud /> {(c && (c.display_name || c.name)) || 'cluster'}{fav && fav.isCluster(cid) && <span className="cloud-fav-mark" title={t('favoritesGroup')}><Icons.Star /></span>}</span>
                                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                                                 <CloudConnChip connected={!!(c && c.connected)} t={t} />
                                                 {menuOf(c).length > 0 && <CloudActionMenu items={menuOf(c)} label={t('cloud.actions') || 'Actions'} />}
@@ -1209,11 +1464,19 @@
                                     icon: a === 'startall' ? 'PlayCircle' : a === 'stopall' ? 'Power' : 'ArrowRight',
                                     onClick: () => host.guests(name, a),
                                 })) : [];
-                                const menu = guestItems.length ? (nodeActions.length ? [...guestItems, { divider: true }, ...nodeActions] : guestItems) : nodeActions;
+                                const menu0 = guestItems.length ? (nodeActions.length ? [...guestItems, { divider: true }, ...nodeActions] : guestItems) : nodeActions;
+                                // LW Nov 2026 - the star and the PVE link of Modern's host card
+                                const pveUrl = act.proxmoxNodeUrl && act.proxmoxNodeUrl(name, m);
+                                const starred = !!(act.fav && act.fav.isNode(name));
+                                const own = [
+                                    pveUrl && { label: t('openInProxmox'), icon: 'ExternalLink', onClick: () => window.open(pveUrl, '_blank', 'noopener,noreferrer') },
+                                    act.fav && act.fav.can && { label: starred ? t('favRemove') : t('favAdd'), icon: 'Star', onClick: () => act.fav.node(name) },
+                                ].filter(Boolean);
+                                const menu = own.length && menu0.length ? [...own, { divider: true }, ...menu0] : own.length ? own : menu0;
                                 return (
                                     <div className="cloud-card cloud-node-card" key={name}>
                                         <div className="cloud-node-head">
-                                            <span className="cloud-node-name"><Icons.Cpu /> {name}</span>
+                                            <span className="cloud-node-name"><Icons.Cpu /> {name}{starred && <span className="cloud-fav-mark" title={t('favoritesGroup')}><Icons.Star /></span>}</span>
                                             <div className="cloud-node-head-right">
                                                 {maint ? <span className="cloud-chip cloud-chip-warn">Maintenance</span> : null}
                                                 <CloudConnChip connected={online} t={t} />
@@ -2212,7 +2475,9 @@
                                 const pkgs = nodeVulns(n);
                                 return (
                                     <div className="cloud-card cloud-table-card" key={n.node || i}>
-                                        {cloudHead({ icon: <Icons.Cpu />, title: n.node || ('node ' + i), count: pkgs.length })}
+                                        {/* LW Oct 2026 - the scan time in browser time, on the user's 12h/24h setting, as Modern showed it */}
+                                        {cloudHead({ icon: <Icons.Cpu />, title: n.node || ('node ' + i), count: pkgs.length,
+                                            right: n.timestamp ? <span className="cloud-cell-muted" data-cve-scanned>{t('scannedAt') || 'Scanned at'}: {fmtTime(n.timestamp)}</span> : null })}
                                         {n.error ? <div className="cloud-empty" style={{ padding: 14 }}>{n.error}</div> : (pkgs.length ? <div className="cloud-table-scroll"><table className="cloud-table">
                                             <thead><tr><th>{t('cloud.colPackage') || 'Package'}</th><th>{t('cloud.colInstalled') || 'Installed'}</th><th>CVE</th><th>{t('cloud.colSeverity') || 'Severity'}</th></tr></thead>
                                             <tbody>{pkgs.slice(0, 200).map((p, j) => { const level = p.severity || p.urgency; const sev = String(level || '').toLowerCase(); return (<tr className="cloud-table-row cloud-table-row-static" key={j}>
@@ -2231,8 +2496,9 @@
             );
         }
 
-        function CloudShell({ clusters, selectedCluster, setSelectedCluster, clusterResources, clusterMetrics, allClusterMetrics, clusterDatastores, clusterNetworks, clusterPools, tasks, knownNodes, actions, isAdmin, currentUser, t, authFetch, addToast, renderClusterSettings, onOpenSettings, onOpenProfile, onOpenApiReference, onLogout, navRef, renderBanners, taskBar }) {
+        function CloudShell({ clusters, selectedCluster, setSelectedCluster, clusterResources, clusterMetrics, allClusterMetrics, clusterDatastores, clusterNetworks, clusterPools, tasks, knownNodes, actions, isAdmin, currentUser, t, authFetch, addToast, renderClusterSettings, onOpenSettings, onOpenProfile, onOpenApiReference, onLogout, navRef, renderBanners, taskBar, onOpenSearch, backupStatus }) {
             const [section, setSection] = React.useState('overview');
+            const [groupPick, setGroupPick] = React.useState(null);  // the group the all-clusters page shows, or every cluster
             // the PBS view polls its server every 30 s: leaving the page closes it
             const pbsOpen = !!(actions && actions.pbs && actions.pbs.selected);
             React.useEffect(() => { if (section !== 'pbs' && pbsOpen) actions.pbs.close(); }, [section, pbsOpen]);
@@ -2271,11 +2537,7 @@
             const safeClusters = Array.isArray(clusters) ? clusters : [];
             // Portal Proxmox UI manages virtual machines only: containers never reach the shell
             const safeResources = Array.isArray(clusterResources) ? clusterResources.filter(r => r && r.type !== 'lxc') : [];
-            // server-computed, already false for tenant/cluster-confined users; a standby
-            // installs nothing (#625), like the sidebar entry in the other two layouts. Not
-            // even a forwarding one: the answer URL it would show is this instance's own.
-            const { ha, haStandby, haConsolesElsewhere, haReadOnly } = useAuth();
-            const canAutoInstall = !!(currentUser && currentUser.autoinstall_access) && !haStandby;
+            const { ha, haConsolesElsewhere, haReadOnly } = useAuth();
             const holdsPerm = (perm) => !!isAdmin || (Array.isArray(currentUser && currentUser.permissions) && currentUser.permissions.includes(perm));
             const canChanges = holdsPerm('changes.view');
             // LW Nov 2026 (#1220) - the blueprints (blueprints.js) read with vm.create, a standby lists them and changes nothing
@@ -2292,7 +2554,26 @@
 
             // stamp _clusterId before any action so cross-cluster handlers resolve correctly
             const cid = selectedCluster && selectedCluster.id;
+            // the snapshot overview reads the list of the cluster shown when it opens, and again on a switch
+            const readSnapshots = actions?.pages?.readSnapshots;
+            React.useEffect(() => { if (section === 'snapshots' && cid && readSnapshots) readSnapshots(cid); }, [section, cid]);
             const stamp = (r) => ({ ...r, _clusterId: (r && r._clusterId) || cid });
+            // LW Nov 2026 - the favorites of Modern: starred clusters, hosts and guests of this user
+            const favs = actions && actions.favorites;
+            const favApi = React.useMemo(() => {
+                const list = (favs && favs.list) || {};
+                const toggle = favs && favs.toggle;
+                return {
+                    list,
+                    can: typeof toggle === 'function',
+                    isVm: (r) => (list.vms || []).some(f => f.cluster_id === ((r && r._clusterId) || cid) && String(f.vmid) === String(r && r.vmid)),
+                    isNode: (n, c) => (list.nodes || []).some(f => f.cluster_id === (c || cid) && f.node === n),
+                    isCluster: (c) => (list.clusters || []).includes(c),
+                    vm: (r) => toggle && toggle('vm', (r && r._clusterId) || cid, r.vmid, r.type === 'lxc' ? 'lxc' : 'qemu'),
+                    node: (n, c) => toggle && toggle('node', c || cid, null, null, n),
+                    cluster: (c) => toggle && toggle('cluster', c),
+                };
+            }, [favs && favs.list, favs && favs.toggle, cid]);
             const act = React.useMemo(() => ({
                 vmAction: (r, a) => actions?.vmAction?.(stamp(r), a),
                 forceStop: (r) => actions?.forceStop?.(stamp(r)),
@@ -2316,10 +2597,14 @@
                 multiCluster: safeClusters.length > 1,   // gate the cross-cluster migrate item
                 // what the dashboard handed over; a standby leaves out everything that acts (#625)
                 has: (k) => typeof actions?.[k] === 'function',
+                // the stars of the user: what is starred, and the toggle unless a standby
+                fav: favApi,
+                proxmoxNodeUrl: (name, m) => cloudProxmoxUrl({ ...(m || {}), kind: 'node', name, node_ui_suffix: selectedCluster && selectedCluster.node_ui_suffix }),
+                proxmoxUrl: (r) => cloudProxmoxUrl({ ...r, node_ip: selectedCluster && (selectedCluster.current_host || selectedCluster.host), node_ui_suffix: selectedCluster && selectedCluster.node_ui_suffix }),
                 // a standby leaves out the consoles too, forwarding or not, unless it serves
                 // users; this opens the guest's console on the active in their place
                 consoleOnActive: haConsolesElsewhere ? (r) => haOpenOnActive(ha && ha.peer_url, haConsoleSearch(stamp(r))) : null,
-            }), [actions, cid, safeClusters.length, haConsolesElsewhere, ha && ha.peer_url]);
+            }), [actions, cid, safeClusters.length, haConsolesElsewhere, ha && ha.peer_url, favApi, selectedCluster]);
 
             const vms = safeResources.filter(r => r && r.type === 'qemu');
             const cts = safeResources.filter(r => r && r.type === 'lxc');
@@ -2337,8 +2622,6 @@
             const sectionLabels = {
                 overview: T('cloud.overview') || 'Overview',
                 vms: T('cloud.vms') || 'Virtual Machines',
-                containers: T('cloud.containers') || 'Containers',
-                apps: T('ociTabLabel') || 'App Containers',
                 datastores: T('cloud.datastores') || 'Datastores',
                 pools: T('cloud.pools') || 'Resource Pools',
                 networks: T('cloud.networks') || 'Networks',
@@ -2348,6 +2631,8 @@
                 alertrules: T('cloudNavAlertRules') || 'Alert rules',
                 clusterreport: T('reportSummary') || 'Summary',
                 allguests: T('allGuestsTitle') || 'All Guests',
+                allclusters: T('cloudNavAllClusters') || 'All clusters',
+                snapshots: T('cloudNavSnapshots') || 'Snapshot overview',
                 replicationoverview: T('cloudNavReplOverview') || 'Replication overview',
                 evpn: T('mcevpnTitle') || 'Multi-Cluster EVPN',
                 worldmap: T('worldMap') || 'World Map',
@@ -2365,23 +2650,15 @@
                 backups: T('cloud.backups') || 'Backups',
                 replication: T('cloud.replication') || 'Replication',
                 pbs: T('cloud.pbs') || 'Backup Servers',
-                siterecovery: T('cloud.siteRecovery') || 'Site Recovery',
                 monitoring: T('cloud.monitoring') || 'Monitoring',
                 topology: T('topology') || 'Topology',
                 compliance: T('compliance') || 'Compliance',
                 snapshotpolicies: T('snapshotPolicies') || 'Snapshot Policies',
                 templates: T('bpNavTab') || 'Blueprints & Templates',
-                insights: T('insights') || 'Insights',
-                costs: T('costDashboard') || 'Costs',
-                power: T('powerTitle') || 'Power & Carbon',
-                whatif: T('whatifTitle') || 'What-if',
                 apihealth: T('apiHealth') || 'API Health',
-                drift: T('configDrift') || 'Config Drift',
                 siem: T('siem') || 'SIEM',
                 alerts: T('alertChannels') || 'Alert Channels',
                 updates: T('updateManager') || 'Update Manager',
-                autoinstall: T('autoInstall') || 'Automated Installations',
-                plugins: T('plugins') || 'Plugins',
                 scripts: T('customScripts') || 'Scripts',
                 schedules: T('scheduledActions') || 'Schedules',
                 cve: T('cveScanner') || 'CVE Scanner',
@@ -2447,23 +2724,76 @@
                 navRef.current = { go: selectSection, openGuest: bpNav.openGuest, toggleTheme: () => setTheme(th => th === 'light' ? 'dark' : 'light') };
             });
             React.useEffect(() => () => { if (navRef) navRef.current = null; }, []);
+            // the rows of the favorites card: what this user may still see, the live state where this cluster has it
+            const favCard = (() => {
+                const list = favApi.list;
+                const byId = new Map(safeClusters.map(c => [c.id, c]));
+                const label = (c) => c.display_name || c.name || c.id;
+                const rows = [];
+                (list.clusters || []).forEach(id => { const c = byId.get(id); if (c) rows.push({ key: `c:${id}`, kind: 'cluster', fav: id, label: label(c), sub: '' }); });
+                (list.nodes || []).forEach(f => { const c = byId.get(f.cluster_id); if (c) rows.push({ key: `n:${f.cluster_id}:${f.node}`, kind: 'node', fav: f, label: f.node, sub: label(c) }); });
+                // Portal Proxmox UI shows virtual machines only: a starred container is left out
+                (list.vms || []).forEach(f => {
+                    const c = byId.get(f.cluster_id);
+                    if (!c || f.type === 'lxc') return;
+                    const live = f.cluster_id === cid ? safeResources.find(r => r && String(r.vmid) === String(f.vmid)) : null;
+                    rows.push({ key: `v:${f.cluster_id}:${f.vmid}`, kind: 'vm', fav: f, sub: label(c),
+                        label: (live && live.name) || f.name || `VM ${f.vmid}`, running: live ? live.status === 'running' : null });
+                });
+                const toCluster = (id) => { const c = byId.get(id); if (c && c.id !== cid) setSelectedCluster(c); return c; };
+                const open = (row) => {
+                    if (row.kind === 'cluster') { if (toCluster(row.fav)) selectSection('overview'); return; }
+                    if (row.kind === 'node') { if (toCluster(row.fav.cluster_id)) selectSection('nodes'); return; }
+                    bpNav.openGuest(row.fav.cluster_id, { vmid: Number(row.fav.vmid), type: 'qemu' });
+                };
+                const unstar = (row) => row.kind === 'cluster' ? favApi.cluster(row.fav)
+                    : row.kind === 'node' ? favApi.node(row.fav.node, row.fav.cluster_id)
+                    : favApi.vm({ vmid: row.fav.vmid, type: 'qemu', _clusterId: row.fav.cluster_id });
+                return { rows, open, unstar, can: favApi.can };
+            })();
             const pveCluster = !!selectedCluster && (!selectedCluster.cluster_type || selectedCluster.cluster_type === 'proxmox');
             const toBlueprints = canBp && !haReadOnly && pveCluster ? () => selectSection('templates') : undefined;
 
             // detail crumb when open
             const crumbs = ['Portal Proxmox', sectionLabels[section] || 'Overview'];
-            if (detailRes && (section === 'vms' || section === 'containers')) crumbs.push(detailRes.name || ('#' + detailRes.vmid));
+            if (detailRes && section === 'vms') crumbs.push(detailRes.name || ('#' + detailRes.vmid));
 
             let body;
-            if (detailRes && (section === 'vms' || section === 'containers')) {
-                body = <CloudInstanceDetail resource={stamp(detailRes)} act={act} onBack={() => setDetailRes(null)} t={T} />;
+            if (detailRes && section === 'vms') {
+                body = <CloudInstanceDetail resource={stamp(detailRes)} act={act} onBack={() => setDetailRes(null)} t={T}
+                    backup={backupStatus && (!detailRes._clusterId || detailRes._clusterId === cid) ? backupStatus[detailRes.vmid] : null}
+                    renderTimeline={(r) => <TimelineView key={`${r._clusterId}:${r.vmid}`} clusterId={r._clusterId} vmid={r.vmid} authFetch={authFetch} t={t} compact />} />;
             } else {
                 switch (section) {
                     case 'overview':
-                        body = <CloudDashboard clusters={safeClusters} resources={safeResources} metrics={clusterMetrics} dcStatus={dcStatus} tasks={tasks} onNav={selectSection} t={T} />;
+                        body = <CloudDashboard clusters={safeClusters} resources={safeResources} metrics={clusterMetrics} dcStatus={dcStatus} tasks={tasks} onNav={selectSection}
+                            extras={actions?.pages?.overviewExtras ? actions.pages.overviewExtras() : null} favorites={favCard} t={T} />;
                         break;
+                    case 'allclusters': {
+                        const groups = (actions?.pages?.groups || []).filter(g => g && g.id);
+                        const nav = { go: selectSection, openGuest: bpNav.openGuest };
+                        body = actions?.pages?.allClusters ? (
+                            <div className="cloud-body" data-cloud-page="allclusters">
+                                {groups.length > 0 && (
+                                    <div className="cloud-segment" role="tablist" data-cloud-group-pick style={{ marginBottom: 16, alignSelf: 'flex-start' }}>
+                                        <button type="button" role="tab" aria-selected={!groupPick} className={'cloud-segment-btn' + (!groupPick ? ' is-active' : '')} onClick={() => setGroupPick(null)}>{T('cloudAllClustersEvery')}</button>
+                                        {groups.map(g => (
+                                            <button type="button" role="tab" key={g.id} aria-selected={groupPick === g.id} className={'cloud-segment-btn' + (groupPick === g.id ? ' is-active' : '')} onClick={() => setGroupPick(g.id)}>{g.name}</button>
+                                        ))}
+                                    </div>
+                                )}
+                                <div className="cloud-mounted">{actions.pages.allClusters(nav, groups.some(g => g.id === groupPick) ? groupPick : null)}</div>
+                            </div>
+                        ) : null;
+                        break;
+                    }
                     case 'vms':
-                        body = <CloudInstanceList rows={vms} kind="qemu" clusterId={cid} act={act} onOpen={openDetail} onCreate={act.createVm} onBlueprints={toBlueprints} t={T} />;
+                        body = <CloudInstanceList rows={vms} kind="qemu" clusterId={cid} act={act} onOpen={openDetail} onCreate={act.createVm} onBlueprints={toBlueprints}
+                            userName={currentUser && currentUser.username} backupStatus={backupStatus} t={T}
+                            // LW Nov 2026 - quick CSV export of the current VM list, with the inventory of each guest (ui.js), as Modern had it
+                            exportCsv={cid ? <InventoryCsvButton clusterId={cid} clusters={safeClusters} addToast={addToast} className="cloud-btn"
+                                fileName={`pegaprox-${(selectedCluster && selectedCluster.name) || 'cluster'}-vms-${new Date().toISOString().slice(0, 10)}.csv`}
+                                label={T('exportCsv') || 'Export CSV'} /> : null} />;
                         break;
                     case 'datastores':
                         body = <CloudDatastores datastores={clusterDatastores} t={T} />;
@@ -2476,7 +2806,7 @@
                         break;
                     case 'clusters':
                         body = <CloudClusters clusters={safeClusters} resources={safeResources} allClusterMetrics={allClusterMetrics} admin={actions?.clusterAdmin}
-                            onOpenSettings={renderClusterSettings ? (c) => { setSelectedCluster(c); selectSection('clustersettings'); } : undefined} t={T} />;
+                            onOpenSettings={renderClusterSettings ? (c) => { setSelectedCluster(c); selectSection('clustersettings'); } : undefined} fav={favApi} t={T} />;
                         break;
                     case 'clustersettings':
                         // LW Nov 2026 - the settings tab of Modern: balancing, excluded guests, HA, token, SMBIOS
@@ -2537,9 +2867,10 @@
                     case 'replicationoverview':
                     case 'evpn':
                     case 'worldmap':
+                    case 'snapshots':
                     case 'resourcemap': {
                         const render = actions?.pages && { allguests: () => actions.pages.allGuests(bpNav.openGuest),
-                            replicationoverview: actions.pages.replication, evpn: actions.pages.evpn,
+                            replicationoverview: actions.pages.replication, evpn: actions.pages.evpn, snapshots: actions.pages.snapshots,
                             worldmap: () => actions.pages.worldMap((c) => { setSelectedCluster(c); selectSection('overview'); }),
                             resourcemap: actions.pages.resourceMap }[section];
                         body = render ? <div className="cloud-mounted cloud-body" data-cloud-page={section}>{render()}</div> : null;
@@ -2626,7 +2957,7 @@
 
             return (
                 <div className="cloud-shell">
-                    <CloudSideNav active={section} onSelect={selectSection} isAdmin={!!isAdmin} canAutoInstall={canAutoInstall} canChanges={canChanges} clusterCount={safeClusters.length} collapsed={collapsed} onToggle={() => setCollapsed(c => !c)} />
+                    <CloudSideNav active={section} onSelect={selectSection} isAdmin={!!isAdmin} canChanges={canChanges} clusterCount={safeClusters.length} collapsed={collapsed} onToggle={() => setCollapsed(c => !c)} />
                     <div className="cloud-content">
                         <CloudTopbar
                             crumbs={crumbs}
@@ -2643,6 +2974,7 @@
                             isAdmin={isAdmin}
                             currentUser={currentUser}
                             taskBar={taskBar}
+                            onOpenSearch={onOpenSearch}
                             t={T}
                         />
                         <BroadcastBanners cloud />

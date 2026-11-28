@@ -6,7 +6,7 @@
         const CR_DS_AUTOSYNC_WAIT = 15 * 60 * 1000;
 
         // Datastore Tab Component - with Storage Clusters for balancing
-        function DatastoreTab({ clusterId, addToast, initialStorage, initialNode, initialPick, sharedDatastoreData }) {
+        function DatastoreTab({ clusterId, addToast, sharedDatastoreData }) {
             const { t } = useTranslation();
             const { getAuthHeaders, isAdmin, user, haReadOnly } = useAuth();
             // #644: gate the storage action bar on the same fine-grained perms the API
@@ -359,41 +359,6 @@
                     }
                 }
             }, [sharedDatastoreData]);
-
-            // LW: Mar 2026 - auto-select storage from sidebar click
-            // initialNode disambiguates when multiple nodes have same storage name (e.g. "local")
-            // A pick is applied once, as soon as the list has it: every 15 s refresh of the list
-            // applied it again, over a storage picked here in the tab. initialPick is the sidebar's
-            // selection, a new one per click, so the same storage clicked again opens.
-            const pendingPickRef = useRef(null);
-            useEffect(() => {
-                pendingPickRef.current = initialStorage ? { storage: initialStorage, node: initialNode || null } : null;
-            }, [initialStorage, initialNode, initialPick]);
-            useEffect(() => {
-                const pick = pendingPickRef.current;
-                if (!pick || !initialLoadDone.current) return;
-                const open = (node) => { pendingPickRef.current = null; loadStorageContent(pick.storage, node); };
-                // if node is specified, go directly to that node's storage
-                if (pick.node) {
-                    const nodeStores = datastores.local?.[pick.node];
-                    if (nodeStores?.some(s => s.storage === pick.storage)) {
-                        open(pick.node);
-                        return;
-                    }
-                }
-                // fallback: check shared first, then scan local
-                const found = datastores.shared?.find(s => s.storage === pick.storage);
-                if (found) {
-                    open(null);
-                } else {
-                    for (const [node, stores] of Object.entries(datastores.local || {})) {
-                        if (stores.some(s => s.storage === pick.storage)) {
-                            open(node);
-                            return;
-                        }
-                    }
-                }
-            }, [initialStorage, initialNode, initialPick, datastores]);
 
             const fetchDatastores = async () => {
                 // prevent concurrent fetches

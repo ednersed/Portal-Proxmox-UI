@@ -59,7 +59,7 @@ def panel(modal):
 @pytest.fixture(scope='module')
 def banner(dash):
     start = dash.index('function HaStandbyBanner(')
-    return dash[start:dash.index('function ClusterSidebarItem(', start)]
+    return dash[start:dash.index('function xferNetValid(', start)]
 
 
 def _function(src, name):
@@ -266,19 +266,6 @@ def test_the_banner_shows_on_a_standby_only(banner):
     assert ".replace('{url}', () => ha.peer_url || '-')" in banner
     # the HA tab button is for admins
     assert 'const button = isAdmin && onOpenHa && (' in banner
-
-
-def test_modern_and_corporate_render_it_next_to_the_password_banner(dash):
-    main = dash[dash.index('function PegaProxDashboard('):]
-    # the last one: Cloud hands its own to the shell before this return
-    at = main.rindex('<PasswordExpiryBanner onChangePassword={() => setShowProfile(true)} />')
-    assert main[at:at + 200].count('<HaStandbyBanner onOpenHa={openHaSettings} />') == 1
-    # Modern and Corporate share this return; the cloud branch returns before it
-    assert main.index('if (isCloud) {') < at
-    opener = main[main.index('const openHaSettings = () => {'):]
-    opener = opener[:opener.index('};')]
-    assert 'setShowSettings(true);' in opener
-    assert "new CustomEvent('pegaprox-navigate-ha')" in opener
 
 
 def test_cloud_renders_it_in_the_shell(cloud):
@@ -1162,24 +1149,15 @@ def test_a_standby_says_why_its_cluster_list_is_empty():
     """(#625 live test) An empty list on a standby used to say "No clusters configured"
     and offer Add First Cluster and the automated install, both refused there. In v2 it
     is empty until the next sync, or for good while its live view is off, and it says
-    which. Sidebar card and the overview."""
+    which. The Clusters page of Cloud; the add button is not handed over on a standby."""
+    cloud = _read('web', 'src', 'cloud.js')
+    page = cloud[cloud.index('function CloudClusters('):cloud.index('function CloudNodes(')]
+    assert 'const { ha, haStandby, haServing } = useAuth();' in page
+    assert ("? (ha && ha.live_view === false ? t('pgHaNoClustersLiveOff') : haServing ? t('pgHaNoClustersServing') "
+            ": t('pgHaNoClustersHere'))") in page
+    assert '<CloudEmpty icon="Cloud" title={emptyTitle} action={addBtn} />' in page
     dash = _read('web', 'src', 'dashboard.js')
-    card = dash[dash.index("{t('noClusterSelected')}") - 400:dash.index("{t('noClusterSelected')}")]
-    assert "haStandby ? (" in card
-    assert ("{ha.live_view === false ? t('pgHaNoClustersLiveOff') : haServing ? t('pgHaNoClustersServing') "
-            ": t('pgHaNoClustersHere')}") in card
-    assert dash.count('{canAutoInstall && !haStandby && (') == 2   # the card and the sidebar entry
-
-    vm = _read('web', 'src', 'vm_modals.js')
-    start = vm.index('function AllClustersOverview(')
-    body = vm[start:vm.index('function GroupSettingsModal(', start)]
-    assert "const haStandby = haInfo.role === 'standby';" in body
-    assert ("const haNoClusters = haInfo.live_view === false ? t('pgHaNoClustersLiveOff')\n"
-            "                : haInfo.serving === true ? t('pgHaNoClustersServing') : t('pgHaNoClustersHere');") in body
-    # t has to exist before the text is picked
-    assert body.index('const { t } = useTranslation();') < body.index('const haNoClusters =')
-    assert body.count('{haStandby ? haNoClusters : (') == 1
-    assert body.count('{onAutoInstall && !haStandby && (') == 1
+    assert "'startUpdate', 'clusterAdmin', 'hostAdmin']" in dash
 
 
 # -- v2: a live standby is a read-only view (#625) --------------------------------------------
@@ -1308,17 +1286,18 @@ def test_the_dashboard_refuses_a_console_before_opening_it(dash, handler, first_
 # pbs opens the PBS view, which reads; its add is left out on a standby by the dashboard itself.
 # automation draws the pages of Modern, which hold back what acts on a standby themselves.
 # report draws the cluster report, which only reads and exports. pages draws the views over every cluster:
-# all guests holds back its actions on a standby itself, the EVPN view gets can(), which a standby limits
+# all guests holds back its actions on a standby itself, the EVPN view gets can(), which a standby limits.
+# favorites lists the stars of the user; its toggle is left out on a standby by the dashboard itself
 READ_HANDLERS = {'openConfig', 'openMetrics', 'configNode', 'openSettings', 'openProfile', 'refresh', 'pbs', 'automation',
-                 'report', 'pages'}
+                 'report', 'pages', 'favorites'}
 CONSOLE_HANDLERS = {'openConsole', 'openSpice', 'openLxcShell'}
 
 
 def test_a_standby_hands_the_cloud_shell_nothing_that_acts(dash):
     """A new handler in the bundle has to be sorted: read, or dropped on a standby."""
     start = dash.index('const cloudActions = {')
-    bundle = dash[start:dash.index('\n                };', start)]
-    keys = set(re.findall(r'^ {20}(\w+):', bundle, re.M))
+    bundle = dash[start:dash.index('\n            };', start)]
+    keys = set(re.findall(r'^ {16}(\w+):', bundle, re.M))
     assert {'vmAction', 'openConsole', 'refresh'} <= keys
     # consoles go on every standby that does not serve users, what acts only on one that
     # does not forward
@@ -1338,8 +1317,9 @@ def test_cloud_offers_only_what_it_was_handed(cloud):
     for line in items.splitlines():
         if 'onClick: () => act.' not in line or 'act.openMetrics(' in line or 'act.openConfig(' in line:
             continue
-        # the console link is there only when the shell hands it over, on a standby
-        assert re.match(r'\s+(power && |has\(\'|act\.consoleOnActive && )', line), line
+        # the console link is there only when the shell hands it over, on a standby; the star
+        # only with the toggle, which a standby does not hand over
+        assert re.match(r'\s+(power && |has\(\'|act\.consoleOnActive && |act\.fav && act\.fav\.can && )', line), line
     # no divider left at an end or doubled once entries are gone
     assert 'while (out.length && out[out.length - 1].divider) out.pop();' in items
     assert "const primary = !act.has('vmAction') ? [] : running" in cloud
@@ -1399,32 +1379,6 @@ def test_the_node_modal_has_no_shell_and_locks_what_changes_on_a_standby():
         assert locked('disks', needle), needle
     assert locked('subscription', 'value={data.newLicenseKey')
     assert locked('subscription', "{t('activateLicense')}")
-
-
-@pytest.mark.parametrize('name,component', [
-    ('tables.js', 'function ResourceTable('),
-    ('vm_modals.js', 'function VmDetailPanel('),
-])
-def test_the_action_surfaces_read_the_flag(name, component):
-    src = _read('web', 'src', name)
-    body = src[src.index(component):]
-    nxt = re.search(r'\n        function \w+\(', body[10:])
-    body = body[:10 + nxt.start()] if nxt else body
-    head = body[:body.index('const acts = !haReadOnly;') + 40]
-    assert re.search(r'const \{[^}]*\bhaReadOnly\b[^}]*\} = useAuth\(\);', head)
-    assert body.count('acts &&') + body.count('!acts ?') + body.count('consoles &&') >= 5
-
-
-def test_the_sidebar_leaves_cluster_changes_to_the_active(dash):
-    heading = dash[dash.index("<h2 className=\"text-sm font-semibold text-gray-400 uppercase tracking-wider\">{t('clusters')}</h2>"):]
-    heading = heading[:heading.index('{allClusters.length === 0 ? (')]
-    assert '{isAdmin && !haReadOnly && (' in heading
-    item = _block(dash, 'function ClusterSidebarItem(', 'function TopologyView(')
-    assert 'const { haReadOnly } = useAuth();' in item
-    actions = item[item.index('{!haReadOnly && ('):]
-    assert actions.index('<div className="flex gap-0.5 flex-shrink-0">') < actions.index('handleDeleteCluster(cluster.id)')
-    create = _block(dash, '{/* Create VM/CT Buttons', 'quick CSV export of the current VM list')
-    assert '{!haReadOnly && (<>' in create and "setShowCreateVm('qemu')" in create
 
 
 def test_the_panel_speaks_the_v2_contract(panel):
@@ -1763,15 +1717,6 @@ def test_the_node_handlers_refuse_on_a_standby(dash):
         assert later and body.index(guard) < min(later), head
 
 
-def test_the_node_cards_show_but_do_not_change_on_a_standby():
-    src = _read('web', 'src', 'tables.js')
-    card = _function(src, 'NodeCard')
-    assert 'const { getAuthHeaders, haReadOnly } = useAuth();' in card
-    assert '{!haReadOnly && !isInMaintenance && !isUpdating && (' in card
-    assert "{!haReadOnly && (maintenanceTask?.status === 'completed' ||" in card
-    assert "{!haReadOnly && (updateTask.status === 'completed' || updateTask.status === 'failed') && (" in card
-
-
 def test_no_efficient_snapshot_refresh_from_a_standby():
     """GET ?refresh=true runs lvs and maybe lvextend on the node and writes the table."""
     cfg = _read('web', 'src', 'vm_config.js')
@@ -1812,48 +1757,15 @@ def _guarded_before(body, *later):
     assert first and body.index(GUARD) < min(first), body[:120]
 
 
-def test_esxi_pbs_and_the_add_buttons_stay_on_the_active(dash):
+def test_pbs_and_the_add_buttons_stay_on_the_active(dash):
     """verify:frontend:4"""
     # a forwarding standby adds through the active, so these follow the read-only flag
-    add = dash.index('onClick={() => setShowAddDropdown(!showAddDropdown)}')     # header Add Cluster
-    assert '{isAdmin && !haReadOnly && (' in dash[add - 200:add]
-    assert '{pbsServers.length === 0 && isAdmin && !haReadOnly && (' in dash
-    assert '{vmwareServers.length === 0 && isAdmin && !haReadOnly && (' in dash
-    for opener in ('<button onClick={() => setShowAddPBS(true)} className="p-1',
-                   "<button onClick={() => { setEditingVMware(null); setVmwareForm({ name: '', host: '', port: 443, "
-                   "username: 'root', password: '', ssl_verify: false, notes: '' }); setShowAddVMware(true); }} className=\"p-1"):
-        at = dash.index(opener)
-        assert '{isAdmin && !haReadOnly && (' in dash[at - 120:at], opener
-    # PBS edit/delete, encryption key and auto-verify; ESXi re-configure/delete
+    view = _block(dash, 'const renderPbsView = () => (', 'const renderPbsDialogs = () => (')
     for opener in ('<button onClick={() => { setEditingPBS(selectedPBS);', '<button onClick={() => setShowEncryptionKeyModal(true)}',
-                   '<button onClick={() => setShowVerifyScheduleModal(true)}',
-                   '<button onClick={() => openVmwareEdit(selectedVMware)} title='):
-        at = dash.index(opener)
-        assert '{isAdmin && !haReadOnly && (' in dash[at - 220:at], opener
-    # the way to the settings of an ESXi server that refuses its password, too (#1142)
-    at = dash.index('<button onClick={() => openVmwareEdit(selectedVMware)} data-esxi-error-edit')
-    assert "{vmwareError?.code === 'UPSTREAM_AUTH' && isAdmin && !haReadOnly && (" in dash[at - 160:at]
-    for head in ('const vmwarePowerAction = async (vmId, action) => {',
-                 'const vmwareSnapshotAction = async (vmId, action, data = {}) => {',
-                 'const toggleVMwareDRS = async (vmwId, clusterId, enabled, automation) => {',
-                 'const toggleVMwareHA = async (vmwId, clusterId, enabled) => {',
-                 'const handleDeleteVMware = async (vmwId) => {'):
-        _guarded_before(_block(dash, head, '\n            };'), 'confirm(', 'authFetch(', 'setVmwareActionLoading(')
-    # every power button, list and detail, and the HA/DRS switches sit behind the flag
-    for call in ("onClick={() => vmwarePowerAction(vm.vm || vm.vm_id || vm.id, 'start')}",
-                 "onClick={() => vmwarePowerAction(vmwareSelectedVm, 'start')}",
-                 'onClick={() => toggleVMwareDRS(selectedVMware.id, cl.cluster, !cl.drs_enabled)}',
-                 'onClick={() => toggleVMwareHA(selectedVMware.id, cl.cluster, !cl.ha_enabled)}',
-                 "onClick={() => { setVmwareRenameName(vm.name || ''); setShowVmwareRename(true); }} className=\"w-full flex",
-                 'onClick={() => fetchMigrationPlan(vmwareSelectedVm)} disabled={vmwareMigrateLoading} className="w-full py-2.5',
-                 "onClick={() => vmwareSnapshotAction(vmwareSelectedVm, 'delete'"):
-        at = dash.index(call)
-        # the DRS switch sits after its automation select, inside the same gate
-        assert '!haReadOnly && ' in dash[at - (1800 if 'DRS' in call else 700):at], call
-    assert "{vmwareVmTab === 'settings' && (() => {" in dash
-    settings = dash[dash.index("{vmwareVmTab === 'settings' && (() => {"):dash.index("{vmwareVmTab === 'config' && (")]
-    assert "<fieldset disabled={haReadOnly} className=\"space-y-4 min-w-0\" data-ha-locked={haReadOnly ? '' : undefined}>" in settings
-    assert settings.index('{!haReadOnly && (') < settings.index('onClick={() => handleVmwareConfigSave(vmwareSelectedVm)}')
+                   '<button onClick={() => setShowVerifyScheduleModal(true)}'):
+        at = view.index(opener)
+        assert '{isAdmin && !haReadOnly && (' in view[at - 220:at], opener
+    assert 'add: isAdmin && !haReadOnly ? () => { setEditingPBS(null); setShowAddPBS(true); } : undefined,' in dash
 
 
 def test_the_toast_for_a_repeated_error_gets_its_own_lifetime(dash):
@@ -2015,17 +1927,10 @@ def test_no_permission_copy_ignores_the_standby():
             if any(h in stmt for h in helpers.get(name, [])):
                 continue
             assert 'haReadOnly' in stmt, (name, stmt.strip()[:160])
-    assert seen >= 6
+    assert seen >= 4
     dash = _read('web', 'src', 'dashboard.js')
-    sr = _block(dash, 'function SiteRecoveryTab(', 'const [plans, setPlans]')
-    assert 'const { haReadOnly } = useAuth();' in sr
-    assert "const canManage = !haReadOnly && !!user?.permissions?.includes('site_recovery.manage');" in sr
-    assert "const canFailover = !haReadOnly && !!user?.permissions?.includes('site_recovery.failover');" in sr
     assert "canAdminSettings={can('admin.settings')}" in dash
     assert "canManage={can('sdn.manage') && can('admin.settings')}" in dash
-    # a plan's mappings and settings save only for who may manage it
-    assert '{canManage && <div className="flex justify-end"><button onClick={saveMappings}' in dash
-    assert '{canManage && <div className="flex justify-end"><button onClick={saveSettings}' in dash
 
 
 def test_the_vm_configuration_locks_on_a_standby():
@@ -2064,33 +1969,7 @@ def test_the_update_check_does_not_run_from_a_standby():
     assert "json.code === 'HA_STANDBY' ? (haServing ? t('pgHaServingRefused') : t('pgHaStandbyRefused'))" in comp
 
 
-def test_closing_an_esxi_vm_never_toasts(dash):
-    """verify:frontend:0 - the unwatch on close goes out quiet; the watch itself is left as is."""
-    effect = dash[dash.index('// Watch VM detail via SSE'):]
-    effect = effect[:effect.index('}, [selectedVMware?.id, vmwareSelectedVm]);')]
-    assert 'quiet' not in effect[effect.index("method: 'POST'"):effect.index('watchVm();')]
-    assert "method: 'DELETE',\n                            quiet: true" in effect[effect.index('// Unwatch'):]
-
-
-def test_compliance_stays_a_reading_tab_on_a_standby(dash):
-    """info: the tab only reads, so on a standby it stays for whoever reads it on the active;
-    its acting buttons still ask the flag."""
-    assert ('const holds = (permission) => isAdmin || (Array.isArray(user?.permissions) '
-            '&& user.permissions.includes(permission));') in dash
-    assert ("if (tab.id === 'compliance') return holds('admin.audit') || holds('node.maintenance') "
-            "|| holds('changes.view');") in dash
-    # holds() decides this tab (and the sub tabs of it, with the change plans' request button)
-    # and whether the template sub tab reads the blueprints (#1220; writing them asks can()).
-    # The console entries and the audit feed it decided were Corporate's, removed with it
-    assert len(re.findall(r'\bholds\(', dash)) == 8
-    drift = _function(dash, 'DriftTab')
-    assert 'const canAct = isAdmin && !haReadOnly;' in drift and '{isAdmin && (' not in drift
-
-
-@pytest.mark.parametrize('component,flag', [('PowerCarbonTab', 'haReadOnly'), ('CostDashboardTab', 'haReadOnly'),
-                                            ('DriftTab', 'haReadOnly'), ('TemplatesLibraryTab', 'haReadOnly'),
-                                            # its one button writes this instance's own metrics (v3)
-                                            ('InsightsTab', 'haStandby')])
+@pytest.mark.parametrize('component,flag', [('TemplatesLibraryTab', 'haReadOnly')])
 def test_the_admin_buttons_of_the_report_tabs_follow_the_flag(dash, component, flag):
     body = _function(dash, component)
     assert re.search(r'const \{ [^}]*\b%s\b[^}]*\} = useAuth\(\);' % flag, body)
@@ -2100,35 +1979,23 @@ def test_the_admin_buttons_of_the_report_tabs_follow_the_flag(dash, component, f
 
 
 def test_automation_reports_and_settings_leave_acting_to_the_active(dash):
-    """info: the acting controls haReadOnly reaches cheaply."""
-    auto = dash[dash.index("{automationSubTab === 'schedules' && ("):dash.index("{automationSubTab === 'snapshots' && (")]
-    # the alerts and affinity sub-tabs are drawn by the helper Cloud calls as well
-    auto += dash[dash.index('const renderAutomation = (sub) => ('):dash.index('const renderAutomationDialogs = () => (')]
-    for opener in ("onClick={() => { setEditingSchedule(null); setShowScheduleModal(true); }}",
-                   "setEditingAlert(null);  // #618", "onClick={() => setShowAffinityModal(true)}",
-                   "onClick={() => { setEditingScript(null); setShowScriptModal(true); }}",
-                   "onClick={() => setShowScriptRunModal(script)}", "onClick={() => deleteClusterAffinityRule(rule.id)}",
-                   "onClick={() => { setEditingSchedule(schedule); setShowScheduleModal(true); }}",
-                   "onClick={() => openEditAlert(alert)}", "onClick={() => { setEditingScript(script); setShowScriptModal(true); }}"):
+    """info: the acting controls haReadOnly reaches cheaply. The alerts and affinity rules are
+    drawn by the helper Cloud calls; schedules and scripts are Cloud pages with gates of their own."""
+    auto = dash[dash.index('const renderAutomation = (sub) => ('):dash.index('const renderAutomationDialogs = () => (')]
+    for opener in ("setEditingAlert(null);  // #618", "onClick={() => setShowAffinityModal(true)}",
+                   "onClick={() => deleteClusterAffinityRule(rule.id)}", "onClick={() => openEditAlert(alert)}"):
         at = auto.index(opener)
         assert '{!haReadOnly && (' in auto[max(0, at - 260):at], opener
-    for toggle in ('onClick={() => toggleScheduleEnabled(schedule.id, !schedule.enabled)}\n',
-                   'onClick={() => toggleAlertEnabled(alert.id, !alert.enabled)}\n'):
-        assert auto[auto.index(toggle) + len(toggle):].lstrip().startswith('disabled={haReadOnly}'), toggle
+    toggle = 'onClick={() => toggleAlertEnabled(alert.id, !alert.enabled)}\n'
+    assert auto[auto.index(toggle) + len(toggle):].lstrip().startswith('disabled={haReadOnly}'), toggle
     # a fired alert is acked through the active like any change (v6)
-    assert '{!a.acked_at && !haReadOnly && (' in auto
-    # the scripts' Refresh reads
-    at = auto.index('onClick={() => loadCustomScripts(')
-    assert '{!haReadOnly' not in auto[at - 200:at]
-    for head in ('const handleBalanceNow = async () => {', 'const startXhmMigration = async () => {',
-                 'const installDebsecan = async (clusterId = null) => {', 'const applyHardening = () => {',
-                 'const rollbackHardening = async () => {', 'const runCveScan = async (clusterId = null) => {'):
+    assert '{!a.acked_at && !haReadOnly && (' in dash
+    for head in ('const handleBalanceNow = async () => {', 'const applyHardening = () => {',
+                 'const rollbackHardening = async () => {'):
         _guarded_before(_block(dash, head, '\n            };'), 'authFetch(', 'setHardenConfirm(', 'setCveScanLoading(')
-    for button in ('onClick={handleBalanceNow}', 'onClick={() => runCveScan()}', 'onClick={() => installDebsecan()}',
-                   'onClick={applyHardening}'):
+    for button in ('onClick={handleBalanceNow}', 'onClick={applyHardening}'):
         at = dash.index(button)
         assert '{!haReadOnly && (' in dash[at - 200:at], button
-    assert '{!haReadOnly && <button onClick={startXhmMigration}' in dash
 
 
 def test_the_cloud_pages_change_nothing_from_a_standby(cloud):
@@ -2943,13 +2810,10 @@ def test_a_shown_code_goes_once_the_server_stops_reporting_it(panel):
 
 def test_cloud_renders_the_toasts_too(dash):
     main = dash[dash.index('function PegaProxDashboard('):]
-    cloud_at = main.index('if (isCloud) {')
-    main_return = main.index("style={{ overflowX: 'clip' }}")
-    assert main.index('const toastPortal = ReactDOM.createPortal(') < cloud_at
-    assert cloud_at < main.index('{toastPortal}', cloud_at) < main_return
-    assert main.index('{toastPortal}', main_return) > main_return
-    # built once, so the two layouts cannot drift apart
-    assert main.count('toasts.map(') == 1
+    built = main.index('const toastPortal = ReactDOM.createPortal(')
+    assert built < main.index('{toastPortal}', built)
+    # built once and drawn once, next to the shell
+    assert main.count('toasts.map(') == 1 and main.count('{toastPortal}') == 1
 
 
 def _wait_for_toast(page, text, seconds=4):
@@ -3286,36 +3150,9 @@ def test_the_link_opens_the_same_view_on_the_active():
 CONSOLE_OPENERS = ('{consoles && ', '{acts && ', '{!acts ? ', '{consoleShot ? (', '{!consoles && ')
 
 
-@pytest.mark.parametrize('name,component,links', [
-    ('tables.js', 'ResourceTable', 2),
-    ('vm_modals.js', 'VmDetailPanel', 1),
-])
-def test_every_console_button_asks_the_standby_flag(name, component, links):
-    """Forwarding brings the actions back, not the consoles: each console and SPICE button
-    sits behind consoles (= !haConsolesElsewhere, only a serving member opens them), and each
-    place shows the link instead."""
-    body = _function(_read('web', 'src', name), component)
-    assert 'const consoles = !haConsolesElsewhere;' in body
-    assert re.search(r'const \{[^}]*\bhaConsolesElsewhere\b[^}]*\} = useAuth\(\);', body)
-    calls = list(re.finditer(r'=> (onOpenConsole|onOpenSpice)\(', body))
-    assert len(calls) >= 2, component
-    for m in calls:
-        near = max(CONSOLE_OPENERS, key=lambda o: body.rfind(o, 0, m.start()))
-        assert near in ('{consoles && ', '{consoleShot ? ('), (component, body[m.start() - 240:m.start()])
-    assert body.count('<HaOnActiveLink vm=') == links
-    for m in re.finditer(r'<HaOnActiveLink vm=', body):
-        near = max(CONSOLE_OPENERS, key=lambda o: body.rfind(o, 0, m.start()))
-        assert near == '{!consoles && ', (component, body[m.start() - 240:m.start()])
-
-
 def test_the_dashboard_sends_every_console_to_the_active(dash):
-    # (the context menu that also led to the active was Corporate's and went with it)
-    # the ESXi console: its button and handler on every standby, the link in its place
-    vmrc = _block(dash, 'const openVmwareConsole = async (vmId) => {', '\n            };')
-    assert vmrc.index("if (haConsolesElsewhere) { haRefusedRef.current?.(false, 'console'); return; }") < vmrc.index('authFetch(')
-    assert '{isOn && !haConsolesElsewhere && (\n' in dash
-    at = dash.index('{isOn && haConsolesElsewhere && (')
-    assert '<HaOnActiveLink iconOnly' in dash[at:at + 200]
+    # (the context menu that also led to the active was Corporate's, the ESXi console Modern's;
+    # both went with their layouts)
     # the GETs that act on the node stay off every standby: they are not forwarded
     cfg = _read('web', 'src', 'vm_config.js')
     assert "efficient-snapshots${haReadOnly" not in cfg
@@ -3989,14 +3826,10 @@ def test_the_link_stands_in_for_a_console_only_where_none_opens():
 
 # the console surfaces and the flag each asks, by file
 CONSOLE_GATES = [
-    ('dashboard.js', "if (haConsolesElsewhere) { haRefusedRef.current?.(false, 'console'); return; }", 3),
-    ('dashboard.js', '{isOn && !haConsolesElsewhere && (', 1),
-    ('dashboard.js', '{isOn && haConsolesElsewhere && (', 1),
+    ('dashboard.js', "if (haConsolesElsewhere) { haRefusedRef.current?.(false, 'console'); return; }", 2),
     ('dashboard.js', '}, [consoleKey, haConsolesElsewhere]);', 1),
     ('node_modals.js', "{activeTab === 'shell' && haConsolesElsewhere && <HaConsoleOnActive />}", 1),
     ('node_modals.js', "{activeTab === 'shell' && !haConsolesElsewhere && (", 1),
-    ('tables.js', 'const consoles = !haConsolesElsewhere;', 1),
-    ('vm_modals.js', 'const consoles = !haConsolesElsewhere;', 1),
     ('cloud.js', 'consoleOnActive: haConsolesElsewhere ? (r) => haOpenOnActive(', 1),
 ]
 
@@ -4027,8 +3860,6 @@ def test_no_console_surface_asks_the_standby_flag_any_more():
 
 # the per-instance rows that are forwarded now: they follow haReadOnly again (v6)
 FORWARDED_GATES = [
-    ('dashboard.js', 'onClick={e => { e.stopPropagation(); ack(ev.id, ', "{canAct && ev.status === 'open' && (", 800),
-    ('dashboard.js', 'onClick={clearInbox}', '{items.length > 0 && !haReadOnly && (', 300),
     ('dashboard.js', 'onClick={() => ackAlert(a.id)}', '{!a.acked_at && !haReadOnly && (', 300),
 ]
 
@@ -4043,9 +3874,6 @@ def test_the_forwarded_acknowledgements_follow_the_read_only_flag(name, anchor, 
         gate_at = src.rfind(gate, 0, at)
         assert gate_at >= 0 and at - gate_at < reach, (anchor, at - gate_at, src[max(0, at - 300):at])
         assert '!haStandby' not in src[gate_at:at], anchor
-    dash = _read('web', 'src', 'dashboard.js')
-    assert 'const canAct = isAdmin && !haReadOnly;' in _function(dash, 'DriftTab')
-    assert 'const { haReadOnly } = useAuth();' in _function(dash, 'PushBellButton')
 
 
 def test_the_banner_names_the_leader_on_a_serving_member(banner):
@@ -4379,7 +4207,6 @@ def test_runtime_a_serving_member_still_saves_its_settings_on_the_leader(open_ap
     assert not app.errors, app.errors
 
 
-
 # -- review of the serving members: consoles with the leader away, its lists, the rebuild, words --
 #
 # A member that serves users opens consoles with its leader away too, so a console entry asks
@@ -4425,18 +4252,9 @@ def test_the_leader_only_lists_say_when_the_leader_is_away(ctx, dash):
     helper = _block(ctx, 'async function haLeaderAway(res) {', '\n        }')
     assert "if (!res || res.status !== 503) return false;" in helper
     assert "return !!body && body.code === 'HA_ACTIVE_UNREACHABLE';" in helper
-    drift = _function(dash, 'DriftTab')
-    assert 'const away = (await haLeaderAway(sr)) || (await haLeaderAway(er));' in drift
-    assert 'if (away) { setStatus(null); setEvents([]); setPolicy([]); return; }' in drift
-    assert '}, [clusterId, filter, kindFilter, catFilter, haReadOnly]);' in drift
-    assert drift.index('{leaderAway ? (') < drift.index('events.length === 0 ? (')
-    bell = _function(dash, 'PushBellButton')
-    assert 'const away = await haLeaderAway(r);' in bell
-    assert 'if (away) { setItems([]); setUnread(0); return; }' in bell
-    assert '{items.length === 0 && !leaderAway && (' in bell
     alerts = _block(dash, 'const loadActiveAlerts = async (clusterId, force) => {', 'const ackAlert = ')
     assert 'setActiveAlertsAway(await haLeaderAway(r));' in alerts
-    for where in ('drift', 'inbox', 'alerts'):
+    for where in ('alerts',):
         at = dash.index(f'data-ha-leader-away="{where}"')
         assert "{t('pgHaLeaderAwayView')}" in dash[at:at + 400], where
 

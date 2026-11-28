@@ -1,4 +1,4 @@
-"""The classic Storage Balancing tab and the Datastore tab's sidebar pick, in the browser.
+"""The classic Storage Balancing tab and the Datastore tab, in the browser.
 
   * a status that could not be read (refused, failed, the wrong shape, or a group whose members
     could not be compared) is said to be so, never "Balanced"; the answer for a group picked
@@ -14,8 +14,8 @@
     there is none; a storage whose content could not be read shows that, not the content of
     the storage picked before
   * the Auto-Balance Active box is shown only for a group that is enabled
-  * a storage picked in the sidebar opens at once, and the 15 s refresh neither undoes a storage
-    picked in the tab nor the sub tab
+  * the 15 s refresh neither undoes a storage picked in the tab nor the sub tab (the pick from
+    Modern's sidebar went with Modern)
 
 Source checks read web/src and the bundle; the runtime tests drive the built bundle in headless
 Chromium (and Firefox for the new boxes) against the fake server of tests/test_ha_ui.py. They skip
@@ -53,7 +53,7 @@ def _between(src, start, end):
 def _blocks():
     storage = _read('web', 'src', 'storage.js')
     return [
-        _between(storage, 'the cluster effect runs before the shared data effect', '}, [initialStorage, initialNode, initialPick, datastores]);'),
+        _between(storage, 'the cluster effect runs before the shared data effect', '}, [sharedDatastoreData]);'),
         _between(storage, '// a refused, failed or empty status read', 'const createStorageCluster'),
         _between(storage, '// The switches and sliders showed', 'const deleteStorageCluster'),
         _between(storage, 'const addStorageToCluster', 'const handleDelete'),
@@ -140,15 +140,10 @@ def test_every_class_is_in_the_static_tailwind_build():
     assert not missing, f'not in static/css/tailwind.min.css: {missing}'
 
 
-def test_the_sidebar_hands_its_selection_to_the_tab():
-    dash = _read('web', 'src', 'dashboard.js')
-    assert 'initialPick={selectedSidebarDatastore}' in dash
-
-
 def test_the_bundle_was_rebuilt():
     built = _read('web', 'index.html')
-    for needle in ('sbStatusUnreadable', 'sbCannotJudgeHint', 'data-sb-status', 'data-sb-blocked', 'pendingPickRef',
-                   'initialPick', 'storageToleranceDesc', 'data-sb-member', 'sbMemberUnavailable', 'settingState',
+    for needle in ('sbStatusUnreadable', 'sbCannotJudgeHint', 'data-sb-status', 'data-sb-blocked',
+                   'storageToleranceDesc', 'data-sb-member', 'sbMemberUnavailable', 'settingState',
                    'storageContentUnreadable', 'data-sb-read-error', 'data-content-error'):
         assert needle in built, needle
 
@@ -655,16 +650,6 @@ def _refresh(app, page):
     page.clock.run_for(16000)
     page.wait_for_timeout(800)
     assert len([c for c in app.server.calls if c == ('GET', '/api/clusters/c1/datastores')]) > reads, 'no refresh ran'
-
-
-def test_runtime_a_sidebar_pick_opens_at_once(open_app):
-    app = open_app(layout='corporate', clock=True)
-    page = _sidebar_datastores(app)
-    page.locator('.corp-tree-child', has_text='ceph-a').first.click()
-    # without waiting for the 15 s refresh
-    page.wait_for_timeout(1500)
-    assert _shown(page) == 'ceph-a'
-    assert not app.errors, app.errors
 
 
 def test_runtime_a_refresh_keeps_the_storage_picked_in_the_tab(open_app):

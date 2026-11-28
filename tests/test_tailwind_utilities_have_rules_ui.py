@@ -71,14 +71,14 @@ def _without_rule(found):
 
 def test_every_spacing_size_and_grid_utility_has_a_rule():
     found = _used(SCALE)
-    assert {'w-80', 'max-h-72', 'sm:grid-cols-2', 'lg:grid-cols-6'} <= set(found)
+    assert {'w-64', 'max-h-72', 'sm:grid-cols-2', 'lg:grid-cols-6'} <= set(found)
     assert not _without_rule(found), _without_rule(found)
 
 
 def test_every_colour_utility_has_a_rule():
     found = _used(COLOUR)
     assert {'text-amber-300', 'bg-red-500/15', 'hover:bg-red-500/25', 'bg-proxmox-orange/80',
-            'hover:file:bg-proxmox-orange/30', 'divide-proxmox-border/40'} <= set(found)
+            'hover:file:bg-proxmox-orange/30', 'divide-proxmox-border/50'} <= set(found)
     assert not _without_rule(found), _without_rule(found)
 
 

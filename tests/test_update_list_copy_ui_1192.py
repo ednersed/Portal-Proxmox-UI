@@ -160,9 +160,9 @@ def test_the_copy_reads_nothing_from_the_server():
     assert 'fetch(' not in text and 'authFetch' not in text
 
 
-def test_both_mounts_name_the_cluster():
-    assert ('<UpdateManagerSection key={selectedCluster.id} clusterId={selectedCluster.id} '
-            'clusterName={selectedCluster.display_name || selectedCluster.name}') in _read('web', 'src', 'dashboard.js')
+def test_the_mount_names_the_cluster():
+    # the Cloud page is the only mount left; the one in the settings of Modern went with Modern
+    assert '<UpdateManagerSection' not in _read('web', 'src', 'dashboard.js')
     assert ('<UpdateManagerSection clusterId={cid} clusterName={selectedCluster && '
             '(selectedCluster.display_name || selectedCluster.name)}') in _read('web', 'src', 'cloud.js')
 

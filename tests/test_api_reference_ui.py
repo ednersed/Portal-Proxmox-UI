@@ -111,13 +111,10 @@ def test_the_reference_only_reads(block):
         assert other not in block, other
 
 
-def test_every_layout_has_the_entry():
+def test_the_user_menu_has_the_entry():
+    # (the user menu of Modern's header went with Modern; Cloud's lists it for every role)
     dash = _read('web', 'src', 'dashboard.js')
-    menu = dash[dash.index('{showUserMenu && ('):dash.index("{t('logout')}")]
-    # Modern and Corporate render the same menu, for every role
-    assert "setShowApiReference(true)" in menu and "{t('apiRefTitle')}" in menu
-    assert '{isAdmin && (' not in menu[menu.index('setShowApiReference(true)') - 400:menu.index('setShowApiReference(true)')]
-    assert dash.count('<ApiReferenceModal onClose={() => setShowApiReference(false)} />') == 2
+    assert dash.count('<ApiReferenceModal onClose={() => setShowApiReference(false)} />') == 1
     assert 'onOpenApiReference={() => setShowApiReference(true)}' in dash
     cloud = _read('web', 'src', 'cloud.js')
     assert "label: t('apiRefTitle'), icon: 'Book', onClick: onOpenApiReference" in cloud
@@ -127,7 +124,7 @@ def test_every_layout_has_the_entry():
 def test_the_bundle_was_rebuilt():
     bundle = _read('web', 'index.html')
     for needle in ('function ApiReferenceModal(', 'function apiRefOperations(', '/pegaprox/openapi.json',
-                   'onOpenApiReference', 'data-user-menu'):
+                   'onOpenApiReference'):
         assert needle in bundle, needle
     for key in _all_used():
         assert key in bundle, key

@@ -2,7 +2,8 @@
 
 The server sent naive server-local ISO strings and a browser in another zone read
 them as its own time, so the report charts, the CVE scan times and the syslog list
-were off by the difference between the zones. The server now sends the offset
+were off by the difference between the zones. The syslog list and the drift scan went with
+their backends; the CVE scan times are on the CVE page of Cloud. The server now sends the offset
 (test_report_times_carry_their_offset.py) and the page renders the instant through
 the shared formatters of constants.js, which also keep the 12h/24h setting the chart
 axes ignored.
@@ -24,7 +25,7 @@ import pytest
 import metrics_history_fixture as mhf
 
 from test_ha_ui import CLUSTER, LANGS, SSE_TOKEN, VM, _App, _FakeServer, browser  # noqa: F401
-from test_report_times_carry_their_offset import OFFSET, SERVER_TZ, server_tz, syslog_db  # noqa: F401
+from test_report_times_carry_their_offset import OFFSET, SERVER_TZ, server_tz  # noqa: F401
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BROWSER_TZ = 'America/New_York'
@@ -48,11 +49,6 @@ def _fmt_clock():
     return _between(_read('web', 'src', 'constants.js'), '// LW Oct 2026 - hour and minute', '// NS: timezone list')
 
 
-def _drift_scan():
-    src = _read('web', 'src', 'dashboard.js')
-    return _between(src[src.index('function DriftTab('):], 'const scan = async', 'const setBaseline')
-
-
 # --- source ---------------------------------------------------------------------------------
 
 def test_the_chart_axis_goes_through_the_shared_formatter():
@@ -69,43 +65,24 @@ def test_the_formatter_keeps_the_time_setting_and_the_cache():
     assert "kind === 'M'" in consts and "{ hour: '2-digit', minute: '2-digit', hour12: h12 }" in consts
 
 
-def test_the_cve_and_syslog_times_use_it_too():
-    dash = _read('web', 'src', 'dashboard.js')
-    assert "{t('scannedAt') || 'Scanned at'}: {fmtTime(node.timestamp)}" in dash
-    assert "fmtClock(event.timestamp, { month: 'short', day: '2-digit', second: '2-digit' })" in dash
-    assert 'new Date(event.timestamp).toLocaleString' not in dash
-    assert 'new Date(node.timestamp).toLocaleTimeString' not in dash
+def test_the_cve_times_use_it_too():
+    cloud = _read('web', 'src', 'cloud.js')
+    cve = cloud[cloud.index('function CloudCVE('):cloud.index('function CloudShell(')]
+    assert "{t('scannedAt') || 'Scanned at'}: {fmtTime(n.timestamp)}" in cve
+    assert 'toLocaleString' not in cve and 'toLocaleTimeString' not in cve
 
 
-def _lang_blocks():
-    src = _read('web', 'src', 'translations.js')
-    starts = [(m.start(), m.group(1)) for m in re.finditer(r'^ {12}([a-z]{2}): \{', src, re.M)]
-    return {lang: src[a:(starts[i + 1][0] if i + 1 < len(starts) else len(src))]
-            for i, (a, lang) in enumerate(starts)}
 
-
-def test_the_drift_word_is_in_every_language_once():
-    blocks = _lang_blocks()
-    assert set(LANGS) <= set(blocks)
-    for lang in LANGS:
-        found = re.findall(r"^\s*driftNotRead: '((?:[^'\\]|\\.)+)',$", blocks[lang], re.M)
-        assert len(found) == 1, (lang, found)
-    assert "t('driftNotRead')" in _drift_scan()
 
 
 def test_no_em_dash_in_what_this_change_added():
-    toast = _drift_scan()
-    toast = toast[toast.index('// LW Oct 2026'):]
-    words = [line for line in _read('web', 'src', 'translations.js').split('\n') if 'driftNotRead:' in line]
-    for block in [_fmt_clock(), _line_chart(), toast] + words:
+    for block in [_fmt_clock(), _line_chart()]:
         assert '\u2014' not in block and '\u2013' not in block, block[:200]
 
 
 def test_the_bundle_was_rebuilt():
     html = _read('web', 'index.html')
-    for compiled in ('function fmtClock(d,opts)', 'rawLabels.push(fmtClock(d))', 'fmtTime(node.timestamp)',
-                     "fmtClock(event.timestamp,{month:'short',day:'2-digit',second:'2-digit'})",
-                     "t('driftNotRead')||'Not read this time, baselines kept'"):
+    for compiled in ('function fmtClock(d,opts)', 'rawLabels.push(fmtClock(d))', 'fmtTime(n.timestamp)'):
         assert compiled in html, compiled
 
 
@@ -252,27 +229,4 @@ def test_runtime_a_cve_scan_says_its_time_in_browser_time(open_app, server_tz, a
     scanned = datetime.fromisoformat(body['scanned_at'])
     footer = page.evaluate(ORACLE_JS, [int(scanned.timestamp() * 1000), DATE_TIME])
     page.get_by_text(f'Scanned at {footer}').first.wait_for(timeout=3000)
-    assert not app.errors, app.errors
-
-
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_syslog_row_reads_in_browser_time(open_app, api, seed, syslog_db, layout):  # noqa: F811
-    admin, _ = _admin(api, seed)
-    body = admin.get('/api/syslog/events').get_json()
-    assert len(body['items']) == 1, body
-    app = open_app(layout, {('GET', '/api/syslog/events'): (200, body)})
-    page = app.page
-    if layout == 'corporate':
-        page.locator('.corp-tree-item', has_text='Testi').first.click()
-    else:
-        page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Resources').first.click()
-    page.locator('button', has_text=re.compile(r'^\s*Syslog\s*$')).first.click()
-    page.get_by_text('hello').first.wait_for(timeout=8000)
-
-    want = page.evaluate(ORACLE_JS, [_epoch_ms(syslog_db), {'month': 'short', 'day': '2-digit', 'hour': '2-digit',
-                                                            'minute': '2-digit', 'second': '2-digit', 'hour12': False}])
-    assert want.endswith(_in_browser_tz(syslog_db).strftime(':%M:%S')), want
-    cell = page.locator('tr', has_text='hello').first.locator('td').first.inner_text()
-    assert cell.replace('\u202f', ' ').replace('\xa0', ' ').strip() == want
     assert not app.errors, app.errors

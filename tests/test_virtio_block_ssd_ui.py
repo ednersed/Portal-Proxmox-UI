@@ -6,7 +6,8 @@ for the main disk and each additional one, and so did the migration dialog. In t
 settings Add Disk and Reattach counted VirtIO Block among the buses with SSD emulation, and
 a bus change to VirtIO Block kept ssd=1 in the drive. Now the box is left out for VirtIO
 Block and a ticked one is cleared when the bus changes to it, so nothing stale is sent. Add
-Disk, Reattach and the bus change keep IDE without it, as before. Corporate Redesigned's own
+Disk, Reattach and the bus change keep IDE without it, as before. The ESXi migration dialog
+went with Modern and the ESXi support of the fork, and its test with it. Corporate Redesigned's own
 disk card goes by CR_VC_BUS_OPTS and has its own tests.
 
 The runtime tests drive the built bundle in headless Chromium against the fake server of
@@ -85,15 +86,6 @@ def test_the_create_wizard_leaves_the_box_out_for_virtio_block():
     presets = _between(src, 'const VM_PRESETS = [', '];')
     virtio = [ln for ln in presets.splitlines() if "disk_type: 'virtio'" in ln]
     assert virtio and all('disk_ssd: false' in ln for ln in virtio), virtio
-
-
-def test_the_migration_dialog_leaves_the_box_out_for_virtio_block():
-    src = _read('web', 'src', 'dashboard.js')
-    assert re.search(r"\{vmwareMigrateForm\.disk_bus !== 'virtio' && \(\s*<label[^>]*>\s*"
-                     r"<input type=\"checkbox\" checked=\{vmwareMigrateForm\.disk_ssd\}", src)
-    assert ("<select value={vmwareMigrateForm.disk_bus} onChange={e => setVmwareMigrateForm(f => "
-            "({...f, disk_bus: e.target.value, disk_ssd: e.target.value === 'virtio' ? false : f.disk_ssd}))}") in src
-    assert len(re.findall(r'checked=\{vmwareMigrateForm\.disk_ssd\}', src)) == 1
 
 
 # -- runtime -----------------------------------------------------------------------------------

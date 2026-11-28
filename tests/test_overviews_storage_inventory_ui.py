@@ -54,8 +54,9 @@ def _export():
 def _mounts():
     vm = _read('web', 'src', 'vm_modals.js')
     body = _block(vm, 'function AllClustersOverview(', 'function GroupSettingsModal(')
-    dash = _read('web', 'src', 'dashboard.js')
-    button = _block(dash, 'quick CSV export of the current VM list', '/* Snapshot Overview Sub-Tab')
+    # the export of the VM list of a cluster, on the VMs page of Cloud as on Modern's list
+    cloud = _read('web', 'src', 'cloud.js')
+    button = _block(cloud, 'quick CSV export of the current VM list', ': null} />;')
     return body, button
 
 
@@ -131,7 +132,7 @@ def test_both_are_on_the_overview():
     assert body.count('<StorageOverview clusters={clusters} />') == 1
     assert body.count("<InventoryCsvButton clusters={clusters} addToast={addToast} label={t('inventoryCsv')}") == 1
     # the cluster's own export goes to the same route for its cluster
-    assert '<InventoryCsvButton' in button and 'clusterId={selectedCluster.id}' in button
+    assert '<InventoryCsvButton' in button and 'clusterId={cid}' in button
     assert 'addToast={addToast}' in _block(_read('web', 'src', 'dashboard.js'), '<AllClustersOverview', '/>')
 
 

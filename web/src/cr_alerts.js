@@ -12,15 +12,6 @@
         // Mounted only by the Dashboard in the variant.
         // ═══════════════════════════════════════════════════════════
 
-        const CR_AL = {
-            stale: 75000,           // a datacenter status older than two polls of 30 s (and some) is not current
-            unreadAfter: 45000,     // a cluster without any status this long after the strip came up says so
-            incidentsEvery: 60000,  // the selected cluster's active alerts, read again at most this often
-            names: 3,               // names spelled out in a line before "and n more"
-            detailNames: 50,        // ... and in the list below it
-            keep: 600000,           // a dismissal is forgotten once its condition was gone this long
-            liveAfter: 4000,        // the stream is called down after this long, as the classic banner did
-        };
 
 
         // LW Nov 2026 - the strip, the Datacenter page and Automation > Alerts read the active alerts of a
@@ -33,39 +24,5 @@
         crSessionStore(() => { crAlStore.by = {}; crAlStore.wait = {}; crAlStore.gen++; });
 
 
-        // what the store holds for cid, as a view may take it: an answer that was already older than
-        // CR_AL.incidentsEvery when the view came to this cluster is not taken (the view reads instead,
-        // as it did on its own); anything read later is. Draws again when the store gets a new one for cid
-        function crUseAlertsStore(cid) {
-            const { user } = useAuth();
-            crSessionFor(user);
-            const pick = useRef({ cid: null, since: 0 });
-            if (pick.current.cid !== cid) pick.current = { cid, since: Date.now() };
-            const [, bump] = useState(0);
-            const drawn = useRef(null);
-            const held = cid ? crAlStore.by[cid] || null : null;
-            const e = held && held.at >= pick.current.since - CR_AL.incidentsEvery ? held : null;
-            drawn.current = held;
-            useEffect(() => {
-                if (!cid) return undefined;
-                const fn = (id) => { if (id === cid) bump(n => n + 1); };
-                crAlStore.subs.add(fn);
-                // an answer that came between the draw and this subscription
-                if ((crAlStore.by[cid] || null) !== drawn.current) bump(n => n + 1);
-                return () => { crAlStore.subs.delete(fn); };
-            }, [cid]);
-            return e;
-        }
 
 
-        // ... as Automation > Alerts reads it: the leader away, else the rows of an answer with the list.
-        // LW Nov 2026 - a failed or refused read (a 200 with an error included) is unread, with its
-        // code, as the strip reads it: never "none firing"
-        function crAlAutomationView(e) {
-            const r = e.res;
-            const ok = r.state === 'ok' && r.body && Array.isArray(r.body.active_alerts);
-            return { away: r.state === 'away', rows: ok ? r.body.active_alerts : [],
-                     unread: ok || r.state === 'away' ? null : { code: r.code || 0, state: r.state,
-                         // the route's own failure is a 200 with error, say that text rather than the status
-                         error: (r.body && typeof r.body.error === 'string' && r.body.error) || '' } };
-        }

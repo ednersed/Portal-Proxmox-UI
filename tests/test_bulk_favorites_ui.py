@@ -66,8 +66,9 @@ def _used_keys():
 
 def test_the_new_strings_are_their_own_keys():
     keys = _used_keys()
-    # nodeGuestsParallel went with #952: migrating a node's guests asks the bulk run's question
-    assert len(keys) == 40, keys
+    # nodeGuestsParallel went with #952: migrating a node's guests asks the bulk run's question.
+    # nodeGuestsMenu went with Modern's node card: Cloud lists the guest actions in the host menu
+    assert len(keys) == 39, keys
     assert {'favoritesGroup', 'favAdd', 'favRemove', 'nodeGuestsTitleMigrate', 'guestBulkSummary'} <= set(keys)
 
 
@@ -94,9 +95,11 @@ def test_the_austrian_flag_stays_on_german():
 
 def _new_code(modals, tables, dash):
     parts = [modals[modals.index('const GUEST_BULK_PARALLEL'):modals.index('// Cross-Cluster Migration Modal')]]
-    parts.append(tables[tables.index('const openBulk = (action)'):tables.index("const canStar = acts && !!onToggleFavorite;")])
-    parts.append(dash[dash.index('const openFavorite = (kind, f)'):dash.index('// LW: Feb 2026 - corporate inline inventory tree')])
-    parts.append(dash[dash.index('const favoriteGuestLive = useMemo'):dash.index('const [cloudBulk, setCloudBulk]')])
+    # the bulk bar of Modern's table and its sidebar group went with Modern; Cloud has the
+    # favorites card of the overview and the toggle of the dashboard
+    cloud = _read('web', 'src', 'cloud.js')
+    parts.append(cloud[cloud.index('function CloudFavorites('):cloud.index('function CloudColumnPicker(')])
+    parts.append(dash[dash.index('const toggleFavorite = async'):dash.index('const cloudActions = {')])
     return parts
 
 
@@ -143,7 +146,7 @@ def test_the_bulk_dialog_uses_the_per_guest_routes(modals):
 def test_the_bundle_was_rebuilt():
     bundle = _read('web', 'index.html')
     for needle in ('function GuestBulkActionModal(', 'function NodeGuestsModal(', 'guest-bulk-modal',
-                   'sidebar-favorites', 'node-guests-run', '/guests/${action}'):
+                   'data-cloud-favorites', 'node-guests-run', '/guests/${action}'):
         assert needle in bundle, needle
     for key in _used_keys():
         assert key in bundle, key

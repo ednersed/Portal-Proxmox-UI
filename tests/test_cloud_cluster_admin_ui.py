@@ -3,11 +3,11 @@
 Portal Proxmox UI renders the Cloud layout only. Adding, renaming, re-configuring, checking,
 grouping and deleting clusters, and the settings tab of a cluster (balancing, excluded guests,
 HA with its split-brain dialog, API token, transfer network, SMBIOS), were in Modern alone.
-The dashboard now draws them through two helpers, renderClusterSettings and
-renderClusterDialogs, which Modern and Cloud both call: the Clusters page of Cloud has the add
+The dashboard draws them through two helpers, renderClusterSettings and
+renderClusterDialogs, which the Cloud shell calls: the Clusters page of Cloud has the add
 button, the groups and a menu on each card, and a Cluster Settings page shows the settings of
 the selected cluster without the Update Manager and Proxmox HA, which have pages of their own
-there. A standby gets none of the actions (#625). The dialog adds Proxmox VE clusters and PBS
+there. Modern is gone, so the helper takes no layout flag and those two blocks went with it. A standby gets none of the actions (#625). The dialog adds Proxmox VE clusters and PBS
 only: XCP-ng and ESXi are gone from the server, and Exit Cloud led to a layout that is not
 drawn any more. LW
 """
@@ -25,22 +25,19 @@ def _cloud():
 
 
 def _cloud_block(dash):
-    start = dash.index('            if (isCloud) {')
-    return dash[start:dash.index('\n            }\n', start)]
+    start = dash.index('            const cloudActions = {')
+    return dash[start:dash.index('\n            );\n', dash.index('\n            return (\n', start))]
 
 
-def test_the_helpers_are_defined_before_the_cloud_shell_and_used_by_both_layouts():
+def test_the_helpers_are_defined_before_the_bundle_of_the_cloud_shell():
     dash = _dash()
-    cloud_at = dash.index('            if (isCloud) {')
-    settings = dash.index('const renderClusterSettings = (cloud) => (')
+    cloud_at = dash.index('            const cloudActions = {')
+    settings = dash.index('const renderClusterSettings = () => (')
     dialogs = dash.index('const renderClusterDialogs = () => (')
     assert settings < dialogs < cloud_at
     block = _cloud_block(dash)
-    assert 'renderClusterSettings={() => renderClusterSettings(true)}' in block
+    assert 'renderClusterSettings={renderClusterSettings}' in block
     assert '{renderClusterDialogs()}' in block
-    modern = dash[dash.index('\n            }\n', cloud_at):]
-    assert '{renderClusterSettings(false)}' in modern
-    assert modern.count('{renderClusterDialogs()}') == 1
     # each dialog is drawn once, inside the helper
     for marker in ('<AddClusterModal', '{/* Group Manager Modal */}', '{/* Assign Group Modal */}',
                    '<ConnectionCheckModal cluster={connCheckCluster}', '{renamingCluster && (',
@@ -53,20 +50,13 @@ def test_the_helpers_are_defined_before_the_cloud_shell_and_used_by_both_layouts
 
 def test_cloud_leaves_out_what_has_a_page_of_its_own():
     dash = _dash()
-    start = dash.index('const renderClusterSettings = (cloud) => (')
+    start = dash.index('const renderClusterSettings = () => (')
     body = dash[start:dash.index('const renderClusterDialogs', start)]
-    lines, skipped = body.split('\n'), []
-    for i, line in enumerate(lines):
-        if line.strip() == '{!cloud && (':
-            pad = line[:len(line) - len(line.lstrip())]
-            end = lines.index(pad + ')}', i)
-            skipped.append('\n'.join(lines[i:end + 1]))
-    assert len(skipped) == 2
-    assert 'data-update-manager' in skipped[1] and '<UpdateManagerSection' in skipped[1]
-    assert "{t('proxmoxNativeHa')}" in skipped[0] and '<ProxmoxHaSection clusterId={selectedCluster.id} />' in skipped[0]
-    for part in skipped:
-        assert 'Balanc' not in part and 'Smbios' not in part
-    # the balancing, the history and SMBIOS are drawn in both
+    # the Update Manager and Proxmox HA have pages of their own in Cloud
+    assert '{!cloud' not in body and 'cloud &&' not in body
+    assert 'data-update-manager' not in body and '<UpdateManagerSection' not in body
+    assert "{t('proxmoxNativeHa')}" not in body and '<ProxmoxHaSection' not in body
+    # the balancing, the history and SMBIOS are drawn
     for marker in ("{t('balancingConfig')}", '<ExcludedVMsList', '<BalancerHistory', '<SmbiosAutoConfigSection',
                    'onClick={handleBalanceNow}', 'setShowHaSettings(true)'):
         assert marker in body, marker
@@ -76,7 +66,7 @@ def test_cloud_leaves_out_what_has_a_page_of_its_own():
 
 def test_the_actions_go_with_their_gates_and_not_to_a_standby():
     block = _cloud_block(_dash())
-    admin = block[block.index('clusterAdmin: {'):block.index('\n                    },', block.index('clusterAdmin: {'))]
+    admin = block[block.index('clusterAdmin: {'):block.index('\n                },', block.index('clusterAdmin: {'))]
     for name in ('add', 'reconfigure', 'check', 'assignGroup', 'groups'):
         assert re.search(rf'\n\s+{name}: isAdmin \? ', admin), name
     assert 'rename: (c) => { setRenamingCluster(c); setRenameValue(' in admin

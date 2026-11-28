@@ -1,9 +1,10 @@
-"""The search expressions in the UI: the header search, the command palette and the text
-filter of the All Guests table.
+"""The search expressions in the UI: the command palette and the text filter of the All
+Guests table.
 
-Each search box has a '?' with examples to click into it, shows where the server stopped
-reading a query it cannot read, and the tag pills of the header search complete the term
-at the end of the query, after AND or OR as well. The palette lists every guest the
+Each search box has a '?' with examples to click into it and shows where the server stopped
+reading a query it cannot read. The header search of Modern, with its tag pills that
+completed the term at the end of the query, went with Modern; the search button of the
+Cloud top bar opens the palette. The palette lists every guest the
 server found for an expression, not only the hits by MAC, IP or notes.
 
 The source checks read web/src and the bundle. The runtime tests drive the built bundle
@@ -83,8 +84,6 @@ def test_no_em_dash_and_every_class_is_in_the_static_build():
     dash = _read('web', 'src', 'dashboard.js')
     blocks = [_helpers(),
               dash[dash.index('{remote.error && remote.q === query.trim()'):dash.index('<div className="flex-1 overflow-y-auto"')],
-              dash[dash.index('{/* above the click-away layer'):dash.index('{globalSearchLoading ? (')],
-              dash[dash.index('{globalSearchResults.syntaxError && ('):dash.index('{/* MK: clickable tag pills')],
               tables[tables.index('{syntaxError && <div'):tables.index('{!data && !syntaxError')]]
     names = set()
     for block in blocks:
@@ -98,11 +97,11 @@ def test_no_em_dash_and_every_class_is_in_the_static_build():
 
 def test_the_three_boxes_carry_the_help_and_the_bundle_was_rebuilt():
     dash, tables = _read('web', 'src', 'dashboard.js'), _read('web', 'src', 'tables.js')
-    assert dash.count('<SearchSyntaxHelp ') == 2 and tables.count('<SearchSyntaxHelp ') == 1
+    assert dash.count('<SearchSyntaxHelp ') == 1 and tables.count('<SearchSyntaxHelp ') == 1
     bundle = _read('web', 'index.html')
-    for needle in ('function SearchSyntaxHelp(', 'function searchSyntaxMessage(', 'function searchWithTag(',
-                   'data-search-syntax-help', 'data-cmdpal-syntax-error', 'data-search-syntax-error',
-                   'data-all-guests-syntax-error', 'data-search-tag-pill') + tuple(KEYS):
+    for needle in ('function SearchSyntaxHelp(', 'function searchSyntaxMessage(',
+                   'data-search-syntax-help', 'data-cmdpal-syntax-error',
+                   'data-all-guests-syntax-error') + tuple(KEYS):
         assert needle in bundle, needle
 
 

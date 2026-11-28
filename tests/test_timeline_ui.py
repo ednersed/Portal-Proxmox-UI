@@ -4,7 +4,8 @@ One list from GET /api/timeline, newest first, filtered by kind, severity and ti
 the server, a page at a time, worded in the reader's language from what the server stored.
 What happened shortly before an alert, a failed task, a node going offline or a failed
 backup opens under it and says it is correlation, not cause. A guest or node in a row opens
-its own view. Modern, Corporate and the cloud layout; a standby shows it as well (it only
+its own view. A page of the Cloud layout, a tab of the host dialog and of the guest in Cloud
+(Modern's cluster tab and guest panel went with Modern); a standby shows it as well (it only
 reads), and says so when the leader that keeps the rows does not answer.
 Runtime tests drive the built bundle in headless Chromium against the fake server of
 tests/test_ha_ui.py; they skip where Playwright is not installed.
@@ -45,7 +46,7 @@ def _read(*parts):
 def _component():
     src = _read('web', 'src', 'dashboard.js')
     start = src.index('// LW Oct 2026 - the flight recorder: what happened on a cluster')
-    return src[start:src.index('// MK May 2026', start)]
+    return src[start:src.index('// NS May 2026', start)]
 
 
 def _between(src, start, end):
@@ -54,16 +55,13 @@ def _between(src, start, end):
 
 
 def _mounts():
-    dash = _read('web', 'src', 'dashboard.js')
     nodes = _read('web', 'src', 'node_modals.js')
-    vms = _read('web', 'src', 'vm_modals.js')
     cloud = _read('web', 'src', 'cloud.js')
     return [
-        _between(dash, "{ id: 'timeline', labelKey: 'tlTab'", '\n'),
-        _between(dash, '{/* LW Oct 2026 - the flight recorder of the cluster */}', "{activeTab === 'compliance' && ("),
         _between(nodes, "{ id: 'timeline', label: t('tlTab')", '\n'),
         _between(nodes, "{activeTab === 'timeline' && (", "{activeTab === 'subscription' && ("),
-        _between(vms, '{/* Timeline of this guest and its host */}', '{/* Tags */}'),
+        _between(cloud, "renderTimeline && { id: 'timeline', label: t('tlTab') },", '\n'),
+        _between(cloud, "{tab === 'timeline' && renderTimeline && (", "{tab === 'network' && ("),
         _between(cloud, "// LW Oct 2026 - the flight recorder of the selected cluster", '] },'),
         _between(cloud, "case 'timeline':", 'break;'),
     ]

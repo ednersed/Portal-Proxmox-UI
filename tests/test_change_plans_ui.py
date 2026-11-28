@@ -28,7 +28,8 @@ def test_every_key_the_view_uses_is_in_all_ten_languages():
     start = dash.index('const CHG_KINDS')
     block = dash[start:dash.index('// LW Oct 2026 - the flight recorder', start)]
     used = set(re.findall(r"'(chg[A-Za-z_]+)'", block)) | set(re.findall(r"t\('(chg[A-Za-z_]+)'\)", block))
-    used |= {'chgBlockedOwn_plan', 'chgBlockedOut_of_scope', 'driftPlanned', 'driftPlannedCount', 'chgTab'}
+    # driftPlanned and driftPlannedCount went with the Drift view of Modern
+    used |= {'chgBlockedOwn_plan', 'chgBlockedOut_of_scope', 'chgTab'}
     used |= {'chgSt' + s for s in ('Draft', 'Submitted', 'Approved', 'Rejected', 'Cancelled', 'Done', 'Expired')}
     used.discard('chgBlocked')   # the stem of the two keys named above
     assert len(used) >= 45, sorted(used)
@@ -42,7 +43,7 @@ def test_the_new_text_has_no_dash():
     block = src[start:src.index('// LW Oct 2026 - the flight recorder', start)]
     assert '\u2014' not in block and '\u2013' not in block
     tr = _read('web', 'src', 'translations.js')
-    assert not [l for l in tr.splitlines() if re.match(r'\s*(chg[A-Za-z_]+|driftPlanned[A-Za-z]*):', l) and '\u2014' in l]
+    assert not [l for l in tr.splitlines() if re.match(r'\s*chg[A-Za-z_]+:', l) and '\u2014' in l]
 
 
 # --- a small change-plan API ------------------------------------------------------------------

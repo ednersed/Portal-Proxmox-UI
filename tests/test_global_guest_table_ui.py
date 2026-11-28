@@ -1,4 +1,7 @@
-"""All Guests: the guest table of every cluster, in Modern and Corporate.
+"""All Guests: the guest table of every cluster, a page of the Cloud layout.
+
+Modern opened it from its sidebar, with a hint under the entry (allGuestsHint went with it);
+Cloud opens it from its side navigation and from the overview of all clusters.
 
 The source checks read web/src and the bundle. The runtime tests drive the built bundle in
 headless Chromium: the page around it comes from the fake server of tests/test_ha_ui.py,
@@ -22,7 +25,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOTS = os.environ.get('PEGAPROX_UI_SHOTS', '')
 GiB = 1024 ** 3
 
-KEYS = ['allGuestsTitle', 'allGuestsDesc', 'allGuestsHint', 'allGuestsSearch', 'allGuestsAnyCluster',
+KEYS = ['allGuestsTitle', 'allGuestsDesc', 'allGuestsSearch', 'allGuestsAnyCluster',
         'allGuestsAnyStatus', 'allGuestsAnyType', 'allGuestsOther', 'allGuestsTemplates', 'allGuestsNoPermission',
         'allGuestsLeftOut', 'allGuestsOneCluster', 'allGuestsEmpty', 'allGuestsNoMatch', 'allGuestsFailed',
         'allGuestsRange', 'allGuestsPrevPage', 'allGuestsNextPage', 'allGuestsNotListed', 'allGuestsOffline',
@@ -40,9 +43,10 @@ def _view():
 
 
 def _sidebar():
-    dash = _read('web', 'src', 'dashboard.js')
-    start = dash.index('{/* LW Oct 2026 - All Guests, one table')
-    return dash[start:dash.index('</button>', start)]
+    # the entry of the Cloud side navigation and the page it opens
+    cloud = _read('web', 'src', 'cloud.js')
+    start = cloud.index("case 'allguests':")
+    return cloud[cloud.index("{ id: 'allguests'"):].split('\n')[0] + cloud[start:cloud.index('break;', start)]
 
 
 def _links():
@@ -61,7 +65,7 @@ def test_every_new_key_is_in_every_language_once(lang):
 
 
 def test_every_new_key_is_used_and_nothing_uses_a_missing_one():
-    src = ''.join(_read('web', 'src', n) for n in ('tables.js', 'dashboard.js', 'vm_modals.js'))
+    src = ''.join(_read('web', 'src', n) for n in ('tables.js', 'dashboard.js', 'vm_modals.js', 'cloud.js'))
     used = set(re.findall(r"t\('(allGuests[A-Za-z]*)'\)", src))
     assert used == set(KEYS), (sorted(used - set(KEYS)), sorted(set(KEYS) - used))
 
@@ -127,18 +131,18 @@ def test_a_standby_gets_no_selection_and_no_action():
     assert view.count('{acts && <th') == 1 and view.count('{acts && <td') == 1
 
 
-def test_the_sidebar_has_an_entry_and_the_overview_links_to_it():
-    # (the entry of the Corporate Redesigned icon rail went with Corporate)
+def test_the_side_navigation_has_an_entry_and_the_overview_links_to_it():
+    # (the entries of Modern's sidebar and the Corporate icon rail went with them)
     dash = _read('web', 'src', 'dashboard.js')
-    assert 'onClick={openGuests}' in _sidebar() and 'data-sidebar-guests' in _sidebar()
-    assert dash.index(') : sidebarGuests ? (') < dash.index('<AllClustersOverview')
-    assert 'onOpenGuests={openGuests}' in dash
+    assert "{ id: 'allguests', label: t('allGuestsTitle'), icon: 'List' }," in _sidebar()
+    assert 'actions.pages.allGuests(bpNav.openGuest)' in _sidebar()
+    assert "onOpenGuests={() => nav.go('allguests')} />" in dash
     assert _links().count('onClick={onOpenGuests}') == 1
 
 
 def test_the_bundle_was_rebuilt():
     built = _read('web', 'index.html')
-    for needle in ('function AllGuestsView(', '/inventory/guests/page?', 'data-all-guests-row', 'data-sidebar-guests',
+    for needle in ('function AllGuestsView(', '/inventory/guests/page?', 'data-all-guests-row',
                    'allGuestsNoPermission', 'pegaprox-all-guests-size'):
         assert needle in built, needle
 

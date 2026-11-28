@@ -326,7 +326,7 @@ def panel(modal):
 def leader_banner():
     dash = _read('web', 'src', 'dashboard.js')
     return _block(dash, '// LW Oct 2026 (#625) - a group that fails over automatically tells every signed-in user',
-                  '// Cluster Sidebar Item Component')
+                  '// LW Oct 2026 - the transfer network of a PVE cluster')
 
 
 def test_the_parts_exist_once(modal, ours):
@@ -438,11 +438,8 @@ def test_the_banner_shows_in_an_automatic_group_only(leader_banner):
     assert leader_banner.count('close: true') == 1
 
 
-def test_every_layout_mounts_the_banner_and_every_role_polls_it():
-    dash = _read('web', 'src', 'dashboard.js')
-    main = dash[dash.index('function PegaProxDashboard('):]
-    at = main.index('<HaCopiesBanner onOpenHa={openHaSettings} />')
-    assert main[at:at + 120].count('<HaLeaderBanner onOpenHa={openHaSettings} />') == 1
+def test_the_layout_mounts_the_banner_and_every_role_polls_it():
+    # (the mount of Modern's return went with Modern)
     shell = _read('web', 'src', 'cloud.js')
     assert shell.count('<HaLeaderBanner cloud onOpenHa={() => {') == 1
     ctx = _read('web', 'src', 'contexts.js')

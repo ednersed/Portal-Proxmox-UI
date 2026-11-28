@@ -13,10 +13,10 @@ from test_ha_ui import _read
 
 def test_the_dashboard_hands_over_the_three_views():
     dash = _read('web', 'src', 'dashboard.js')
-    start = dash.index('            if (isCloud) {')
-    block = dash[start:dash.index('\n            }\n', start)]
+    start = dash.index('            const cloudActions = {')
+    block = dash[start:dash.index('\n            );\n', dash.index('\n            return (\n', start))]
     pages = block[block.index('pages: {'):]
-    pages = pages[:pages.index('\n                    },')]
+    pages = pages[:pages.index('\n                },')]
     assert 'onOpenGuest={(cluster, guest) => openGuest(cluster.id, guest)}' in pages
     assert 'onBulkMigrate={handleBulkMigrate}' in pages
     assert 'replication: () => <ReplicationOverviewTab clusters={clusters} authFetch={authFetch} addToast={addToast} t={t} />,' in pages
