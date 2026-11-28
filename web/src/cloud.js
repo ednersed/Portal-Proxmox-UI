@@ -435,6 +435,9 @@
                 { label: t('cloudNavInfrastructure'), items: [
                     { id: 'clusters', label: t('cloudNavClusters'), icon: 'Cloud' },
                     { id: 'clustersettings', label: t('clusterSettings'), icon: 'Scale' },
+                    // LW Nov 2026 - the datacenter of Modern, whole: options, storage, SDN, backup jobs,
+                    // replication, HA, CPU compatibility, firewall, subscriptions, Ceph, metric servers
+                    { id: 'datacenter', label: t('datacenter'), icon: 'Building' },
                     { id: 'nodes', label: t('hosts'), icon: 'Cpu' },
                     // LW Oct 2026 - directory, PCI and USB mappings of the selected cluster
                     { id: 'mappings', label: t('rmTitle'), icon: 'Link' },
@@ -2302,6 +2305,7 @@
                 networks: T('cloud.networks') || 'Networks',
                 clusters: T('cloud.clustersTitle') || 'Clusters',
                 clustersettings: T('clusterSettings') || 'Cluster Settings',
+                datacenter: T('datacenter') || 'Datacenter',
                 nodes: T('cloud.hosts') || 'Hosts',
                 mappings: T('rmTitle') || 'Resource Mappings',
                 ha: T('cloud.ha') || 'High Availability',
@@ -2427,6 +2431,11 @@
                             </div>
                         ) : <div className="cloud-body"><div className="cloud-card"><CloudEmpty icon="Cloud" title={T('cloud.noClusters') || 'No clusters configured'} /></div></div>;
                         break;
+                    case 'datacenter':
+                        body = cid
+                            ? <div className="cloud-mounted" data-cloud-datacenter><DatacenterTab key={cid} clusterId={cid} addToast={addToast} /></div>
+                            : <div className="cloud-body"><div className="cloud-card"><CloudEmpty icon="Cloud" title={T('cloud.noClusters') || 'No clusters configured'} /></div></div>;
+                        break;
                     case 'nodes':
                         body = <CloudNodes metrics={clusterMetrics} act={act} isAdmin={isAdmin} t={T} />;
                         break;
@@ -2443,10 +2452,8 @@
                         body = <CloudCeph clusterId={cid} t={T} />;
                         break;
                     case 'sdn':
-                        // NOTE: Corporate's SDN CRUD lives inside the monolithic DatacenterTab
-                        // hub (Cluster/Storage/SDN/Backup/…), which would duplicate the flat
-                        // cloud nav + mislabel under "SDN". Keep the scoped cloud view for now;
-                        // a cloud-native scoped SDN CRUD is a follow-up. -- NS
+                        // zones and VNets; the whole SDN of the cluster (subnets, controllers, IPAM,
+                        // DNS) is the SDN section of the Datacenter page
                         body = <CloudSDN clusterId={cid} t={T} />;
                         break;
                     case 'firewall':

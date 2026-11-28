@@ -2010,7 +2010,7 @@
                                     <button
                                         key={section.id}
                                         onClick={() => setActiveSection(section.id)}
-                                        className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm transition-all ${
+                                        className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-left transition-all ${
                                             activeSection === section.id
                                                 ? 'bg-proxmox-orange text-white'
                                                 : 'text-gray-400 hover:bg-proxmox-dark hover:text-white'
