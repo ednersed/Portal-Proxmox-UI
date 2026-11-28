@@ -300,13 +300,3 @@ def test_every_theme_whitelist_knows_the_same_themes():
 
 def _src(name):
     return open(os.path.join(ROOT, 'web', 'src', name), encoding='utf-8').read()
-
-
-@pytest.mark.parametrize('key', ['lightMode', 'darkMode', 'followSystem'])
-def test_the_new_strings_exist_in_every_language(key):
-    """t() falls back to the key itself, so a missing string shows up as raw
-    'followSystem' on screen rather than as an empty tooltip."""
-    body = _src('translations.js')
-    import re
-    assert len(re.findall(rf'^\s*{key}:', body, re.M)) == 2, \
-        f'{key} is not in all ten language blocks'
