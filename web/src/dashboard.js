@@ -24576,6 +24576,57 @@
                 );
             };
 
+            // LW Nov 2026 - the dialogs of a host: remove it from its cluster, move it to another, start, stop
+            // or migrate all its guests. Cloud and Modern draw the same.
+            const renderHostDialogs = () => (
+                <>
+                    {/* Remove Node Modal - NS Feb 2026 */}
+                    {showRemoveNodeDash && nodeToRemoveDash && selectedCluster && (
+                        <RemoveNodeConfirmModal 
+                            isOpen={showRemoveNodeDash} 
+                            onClose={() => { setShowRemoveNodeDash(false); setNodeToRemoveDash(null); }} 
+                            node={nodeToRemoveDash} 
+                            clusterId={selectedCluster.id} 
+                            onSuccess={() => { fetchClusterMetrics(selectedCluster.id); fetchClusterResources(selectedCluster.id); }} 
+                            addToast={addToast} 
+                        />
+                    )}
+
+                    {/* Move Node Modal - NS Feb 2026 */}
+                    {showMoveNodeDash && nodeToMoveDash && selectedCluster && (
+                        <MoveNodeModal 
+                            isOpen={showMoveNodeDash} 
+                            onClose={() => { setShowMoveNodeDash(false); setNodeToMoveDash(null); }} 
+                            nodeName={nodeToMoveDash} 
+                            currentClusterId={selectedCluster.id} 
+                            clusters={clusters} 
+                            onSuccess={() => { fetchClusterMetrics(selectedCluster.id); fetchClusterResources(selectedCluster.id); }} 
+                            addToast={addToast} 
+                        />
+                    )}
+                    {nodeGuests && (() => {
+                        const cid = nodeGuests.clusterId;
+                        const sel = selectedCluster && selectedCluster.id === cid;
+                        const res = (sel ? clusterResources : sidebarClusterData[cid]?.resources) || [];
+                        const met = (sel ? clusterMetrics : sidebarClusterData[cid]?.metrics) || {};
+                        return (
+                            <NodeGuestsModal
+                                action={nodeGuests.action}
+                                clusterId={cid}
+                                node={nodeGuests.node}
+                                guests={res.filter(r => r.node === nodeGuests.node && (r.type === 'qemu' || r.type === 'lxc'))}
+                                nodes={Object.entries(met).filter(([n, m]) => n !== 'error' && n !== 'offline' && m)
+                                    .map(([n, m]) => ({ name: n, online: m.status !== 'offline' && !m.offline }))}
+                                authFetch={authFetch}
+                                onBulkMigrate={handleBulkMigrate}
+                                onClose={() => setNodeGuests(null)}
+                                onDone={() => setTimeout(() => { if (selectedCluster?.id === cid) fetchClusterResources(cid); else fetchSidebarClusterData(cid); }, 1500)}
+                            />
+                        );
+                    })()}
+                </>
+            );
+
             // NS 2026-06-05 — Cloud skin (Preview): the whole console layout is its own
             // self-contained shell (cloud.js). Mount it instead of the Modern/Corporate
             // chrome.
@@ -24620,6 +24671,14 @@
                     // on a standby inside, as in Modern
                     automation: { show: setCloudAutomation, render: renderAutomation },
                     report: { show: setCloudReport, render: renderReportSummary },
+                    // the host menu of Modern: the guests of a host (each action as the user may), and
+                    // for admins moving a host in maintenance to another cluster or removing it
+                    hostAdmin: {
+                        guestActions: [['startall', 'vm.start'], ['stopall', 'vm.stop'], ['migrateall', 'vm.migrate']].filter(([, perm]) => siteCan(perm)).map(([a]) => a),
+                        guests: (node, action) => selectedCluster && setNodeGuests({ action, clusterId: selectedCluster.id, node }),
+                        move: isAdmin ? (node) => { setNodeToMoveDash(node); setShowMoveNodeDash(true); } : undefined,
+                        remove: isAdmin ? (node) => { setNodeToRemoveDash({ name: node }); setShowRemoveNodeDash(true); } : undefined,
+                    },
                     // the views of Modern over every cluster: all guests (a standby lists them without the
                     // actions, inside), every replication job, and the EVPN vNets of several clusters (#612)
                     pages: {
@@ -24662,7 +24721,7 @@
                 }
                 if (haReadOnly) {
                     ['vmAction', 'forceStop', 'migrate', 'clone', 'del', 'bulkGuests', 'bulkMigrate',
-                     'crossMigrate', 'snapshot', 'createVm', 'nodeAction', 'maintenanceToggle', 'startUpdate', 'clusterAdmin']
+                     'crossMigrate', 'snapshot', 'createVm', 'nodeAction', 'maintenanceToggle', 'startUpdate', 'clusterAdmin', 'hostAdmin']
                         .forEach(k => { delete cloudActions[k]; });
                 }
                 return (
@@ -24752,6 +24811,7 @@
                         {renderClusterDialogs()}
                         {renderPbsDialogs()}
                         {renderAutomationDialogs()}
+                        {renderHostDialogs()}
                         {/* LW Nov 2026 - the windows and banners of Modern that are not of a page: the
                             command palette (Ctrl/Cmd+K), the shortcuts (?), a node gone down, the link lost */}
                         {renderCommandPalette()}
@@ -30496,30 +30556,6 @@
                         />
                     )}
 
-                    {/* Remove Node Modal - NS Feb 2026 */}
-                    {showRemoveNodeDash && nodeToRemoveDash && selectedCluster && (
-                        <RemoveNodeConfirmModal 
-                            isOpen={showRemoveNodeDash} 
-                            onClose={() => { setShowRemoveNodeDash(false); setNodeToRemoveDash(null); }} 
-                            node={nodeToRemoveDash} 
-                            clusterId={selectedCluster.id} 
-                            onSuccess={() => { fetchClusterMetrics(selectedCluster.id); fetchClusterResources(selectedCluster.id); }} 
-                            addToast={addToast} 
-                        />
-                    )}
-
-                    {/* Move Node Modal - NS Feb 2026 */}
-                    {showMoveNodeDash && nodeToMoveDash && selectedCluster && (
-                        <MoveNodeModal 
-                            isOpen={showMoveNodeDash} 
-                            onClose={() => { setShowMoveNodeDash(false); setNodeToMoveDash(null); }} 
-                            nodeName={nodeToMoveDash} 
-                            currentClusterId={selectedCluster.id} 
-                            clusters={clusters} 
-                            onSuccess={() => { fetchClusterMetrics(selectedCluster.id); fetchClusterResources(selectedCluster.id); }} 
-                            addToast={addToast} 
-                        />
-                    )}
 
                     {/* NS: Mar 2026 - Dashboard-level VM action modals (context menu + corporate detail) */}
                     {dashMigrateVm && (
@@ -30582,26 +30618,7 @@
 
                     {/* LW: Mar 2026 - Corporate sidebar context menu */}
 
-                    {nodeGuests && (() => {
-                        const cid = nodeGuests.clusterId;
-                        const sel = selectedCluster && selectedCluster.id === cid;
-                        const res = (sel ? clusterResources : sidebarClusterData[cid]?.resources) || [];
-                        const met = (sel ? clusterMetrics : sidebarClusterData[cid]?.metrics) || {};
-                        return (
-                            <NodeGuestsModal
-                                action={nodeGuests.action}
-                                clusterId={cid}
-                                node={nodeGuests.node}
-                                guests={res.filter(r => r.node === nodeGuests.node && (r.type === 'qemu' || r.type === 'lxc'))}
-                                nodes={Object.entries(met).filter(([n, m]) => n !== 'error' && n !== 'offline' && m)
-                                    .map(([n, m]) => ({ name: n, online: m.status !== 'offline' && !m.offline }))}
-                                authFetch={authFetch}
-                                onBulkMigrate={handleBulkMigrate}
-                                onClose={() => setNodeGuests(null)}
-                                onDone={() => setTimeout(() => { if (selectedCluster?.id === cid) fetchClusterResources(cid); else fetchSidebarClusterData(cid); }, 1500)}
-                            />
-                        );
-                    })()}
+                    {renderHostDialogs()}
 
                     {/* Add/Edit VMware Server Modal */}
                     {showAddVMware && (

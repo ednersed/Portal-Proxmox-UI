@@ -1,0 +1,47 @@
+"""The host menu of Modern, in the Cloud layout.
+
+The node cards of Modern had a guests menu (start, stop or migrate all the guests of a host,
+each as the user may) and, for a host in maintenance, moving it to another cluster or removing
+it from its cluster. The Hosts page of Cloud had none of these. The dashboard draws the dialogs
+through renderHostDialogs, which both layouts call, and hands Cloud the openers
+(cloudActions.hostAdmin): the guest actions as siteCan allows them, move and remove for admins.
+A standby gets none of them (#625). LW
+"""
+from test_ha_ui import _read
+
+
+def test_the_dialogs_are_drawn_by_one_helper():
+    dash = _read('web', 'src', 'dashboard.js')
+    cloud_at = dash.index('            if (isCloud) {')
+    helper = dash.index('const renderHostDialogs = () => (')
+    assert helper < cloud_at
+    for marker in ('<RemoveNodeConfirmModal', '<MoveNodeModal', '<NodeGuestsModal'):
+        assert dash.count(marker) == 1 and helper < dash.index(marker) < cloud_at, marker
+    block = dash[cloud_at:dash.index('\n            }\n', cloud_at)]
+    assert '{renderHostDialogs()}' in block
+    modern = dash[dash.index('\n            }\n', cloud_at):]
+    assert modern.count('{renderHostDialogs()}') == 1
+
+
+def test_the_openers_go_with_their_gates_and_not_to_a_standby():
+    dash = _read('web', 'src', 'dashboard.js')
+    start = dash.index('            if (isCloud) {')
+    block = dash[start:dash.index('\n            }\n', start)]
+    host = block[block.index('hostAdmin: {'):]
+    host = host[:host.index('\n                    },')]
+    assert ".filter(([, perm]) => siteCan(perm)).map(([a]) => a)," in host
+    assert 'move: isAdmin ? (node) => { setNodeToMoveDash(node); setShowMoveNodeDash(true); } : undefined,' in host
+    assert 'remove: isAdmin ? (node) => { setNodeToRemoveDash({ name: node }); setShowRemoveNodeDash(true); } : undefined,' in host
+    readonly = block[block.index('if (haReadOnly) {'):]
+    assert "'hostAdmin']" in readonly[:readonly.index('.forEach')]
+
+
+def test_the_hosts_page_offers_them():
+    cloud = _read('web', 'src', 'cloud.js')
+    page = cloud[cloud.index('function CloudNodes('):]
+    page = page[:page.index('\n        }\n')]
+    assert 'function CloudNodes({ metrics, act, isAdmin, host, t }) {' in page
+    assert '...(maint && host && host.move ? [{ divider: true },' in page
+    assert "onClick: () => host.guests(name, a)," in page
+    assert '{menu.length > 0 && <CloudActionMenu items={menu} />}' in page
+    assert '<CloudNodes metrics={clusterMetrics} act={act} isAdmin={isAdmin} host={actions?.hostAdmin} t={T} />' in cloud
