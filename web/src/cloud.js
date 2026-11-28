@@ -431,6 +431,11 @@
                     // LW Nov 2026 (#1220) - the blueprints sit above the library there
                     { id: 'templates', label: t('bpNavTab'), icon: 'Copy' },
                     { id: 'alerts', label: t('alertChannels'), icon: 'Bell' },
+                    // LW Nov 2026 - the rest of the automation tab of Modern
+                    { id: 'alertrules', label: t('cloudNavAlertRules'), icon: 'AlertTriangle' },
+                    { id: 'tags', label: t('tagsLabels'), icon: 'Tag' },
+                    { id: 'affinity', label: t('affinityRules'), icon: 'Link' },
+                    { id: 'hardening', label: t('hardenNode'), icon: 'Shield' },
                 ] },
                 { label: t('cloudNavInfrastructure'), items: [
                     { id: 'clusters', label: t('cloudNavClusters'), icon: 'Cloud' },
@@ -2201,6 +2206,9 @@
             // the PBS view polls its server every 30 s: leaving the page closes it
             const pbsOpen = !!(actions && actions.pbs && actions.pbs.selected);
             React.useEffect(() => { if (section !== 'pbs' && pbsOpen) actions.pbs.close(); }, [section, pbsOpen]);
+            // the automation pages of Modern: the dashboard loads their data while one is shown
+            const AUTOMATION = { alertrules: 'alerts', tags: 'tags', affinity: 'affinity', hardening: 'hardening' };
+            React.useEffect(() => { actions?.automation?.show?.(AUTOMATION[section] || null); }, [section]);
             const [detailRes, setDetailRes] = React.useState(null);
             const [collapsed, setCollapsed] = React.useState(false);
             const [theme, setTheme] = React.useState(() => {
@@ -2306,6 +2314,10 @@
                 clusters: T('cloud.clustersTitle') || 'Clusters',
                 clustersettings: T('clusterSettings') || 'Cluster Settings',
                 datacenter: T('datacenter') || 'Datacenter',
+                alertrules: T('cloudNavAlertRules') || 'Alert rules',
+                tags: T('tagsLabels') || 'Tags',
+                affinity: T('affinityRules') || 'Affinity Rules',
+                hardening: T('hardenNode') || 'Harden PVE Node',
                 nodes: T('cloud.hosts') || 'Hosts',
                 mappings: T('rmTitle') || 'Resource Mappings',
                 ha: T('cloud.ha') || 'High Availability',
@@ -2430,6 +2442,14 @@
                                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">{renderClusterSettings()}</div>
                             </div>
                         ) : <div className="cloud-body"><div className="cloud-card"><CloudEmpty icon="Cloud" title={T('cloud.noClusters') || 'No clusters configured'} /></div></div>;
+                        break;
+                    case 'alertrules':
+                    case 'tags':
+                    case 'affinity':
+                    case 'hardening':
+                        body = cid && actions?.automation
+                            ? <div className="cloud-mounted cloud-body" data-cloud-automation={AUTOMATION[section]}>{actions.automation.render(AUTOMATION[section])}</div>
+                            : <div className="cloud-body"><div className="cloud-card"><CloudEmpty icon="Cloud" title={T('cloud.noClusters') || 'No clusters configured'} /></div></div>;
                         break;
                     case 'datacenter':
                         body = cid

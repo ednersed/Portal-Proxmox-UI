@@ -31,7 +31,7 @@ def dash():
 
 
 def _alerts_tab(dash):
-    return dash[dash.index("{automationSubTab === 'alerts' && ("):dash.index("{automationSubTab === 'affinity' && (")]
+    return dash[dash.index("{sub === 'alerts' && ("):dash.index("{sub === 'affinity' && (")]
 
 
 def _modal(dash):
@@ -82,7 +82,7 @@ def _added_blocks(dash):
         between('// LW Oct 2026 - mutes of the cluster', 'const [sessionExpired'),
         between('// LW Oct 2026 - mutes: a rule, an incident', '// Cluster Affinity Rules Functions'),
         between('{/* LW Oct 2026 - what an event rule watches', "{t('notifyVia') || 'Notify via'}"),
-        between('{/* LW Oct 2026 - what is muted right now', "{automationSubTab === 'affinity' && ("),
+        between('{/* LW Oct 2026 - what is muted right now', "{sub === 'affinity' && ("),
         between("// LW Oct 2026 - the event rules' own fields", 'if (editingAlert) {'),
     ]
 
