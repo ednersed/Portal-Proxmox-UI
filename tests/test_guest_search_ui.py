@@ -66,7 +66,8 @@ def test_the_dashboard_hands_the_palette_the_fetch_and_the_jump(dash):
     mount = dash[dash.index('<CommandPalette'):]
     mount = mount[:mount.index('/>')]
     assert 'authFetch={authFetch}' in mount
-    assert 'onPickHit={(hit) => { setShowCommandPalette(false); navigateToResult(hit); }}' in mount
+    # Modern jumps to the hit; Cloud opens the guest on its VMs page (test_cloud_shell_windows_ui)
+    assert 'setShowCommandPalette(false);\n                            if (!cloud) { navigateToResult(hit); return; }' in mount
 
 
 @pytest.mark.parametrize('lang', LANGS)
