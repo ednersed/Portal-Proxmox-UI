@@ -2,9 +2,10 @@
 """The flight recorder of a cluster: GET /api/timeline merges what the other views keep apart.
 
 MK Oct 2026 - the audit trail, the alerts that fired and cleared, migrations and balancer
-moves, config drift, the Proxmox tasks, backups and their verification, node state changes,
-site recovery events, rolling updates, syslog errors and status page incidents, newest
-first and in one list, so "what happened before the alert" is one look instead of eleven.
+moves, the Proxmox tasks, backups and their verification, node state changes and rolling
+updates, newest first and in one list, so "what happened before the alert" is one look.
+Portal Proxmox UI: config drift, site recovery, the syslog receiver and the status page
+are gone, and with them their sources here.
 
 Each source is read under the rules of the route that already serves it, for the caller
 asking: a caller confined to some guests of the cluster gets the events of those guests,
@@ -19,7 +20,6 @@ fill the alert, drift, migration and node tables answers (core/ha.py LEADER_ONLY
 
 import json
 import logging
-import os
 import re
 from datetime import datetime, timedelta, timezone
 
@@ -368,42 +368,6 @@ def _moves(ask, balancer):
     return kept.result()
 
 
-def _drift(ask):
-    """Config drift (drift.py): admin.audit, and the whole cluster's, so no confined caller."""
-    if ask.scoped:
-        return [], _note(False, 'confined')
-    if not ask.holds('admin.audit'):
-        return [], _note(False, 'permission')
-    sql = 'SELECT id, kind, scope, severity, summary, detected_at, status FROM drift_events WHERE cluster_id = ?'
-    params = [ask.cid]
-    if ask.vmid is not None:
-        sql += " AND kind = 'vm_config' AND scope IN (?, ?)"
-        params += [f'qemu/{ask.vmid}', f'lxc/{ask.vmid}']
-    rows, depth = _window(ask, _select(sql, params, 'detected_at'), 'detected_at',
-                          ask.reads('drift', ask.node is not None))
-    kept = _Kept(ask, depth)
-    for r in rows:
-        at = tl.stored_time(r['detected_at'])
-        if at is None:
-            continue
-        if kept.done(at):
-            break
-        guest, node = None, None
-        scope = r['scope'] or ''
-        if r['kind'] == 'vm_config' and scope.partition('/')[2].isdigit():
-            guest = int(scope.partition('/')[2])
-        elif r['kind'] == 'network':
-            node = scope.partition('/')[0] or None
-        if not ask.keeps(guest, {node} if node else ()):
-            continue
-        kept.add(tl.event('drift', r['id'], at, cluster=ask.cid, severity=tl.severity_of(r['severity']),
-                          title=r['summary'] or f"{r['kind']} {scope}", node=node, guest=guest,
-                          guest_name=ask.guest_name(guest) if guest is not None else '', what='drift',
-                          params={'drift_kind': r['kind'], 'scope': scope, 'status': r['status']},
-                          route=f'/api/clusters/{ask.cid}/drift/events'))
-    return kept.result()
-
-
 def _tasks(ask):
     """The Proxmox tasks of the cluster as the manager's short cache has them
     (clusters.py /tasks); a vzdump task is a backup. A confined caller gets the tasks of
@@ -530,56 +494,6 @@ def _backup_verify(ask):
     return kept.result()
 
 
-def _site_recovery(ask):
-    """Site recovery events of the plans to or from this cluster (site_recovery.py):
-    site_recovery.view and both clusters, whole plans, so no confined caller."""
-    if ask.scoped:
-        return [], _note(False, 'confined')
-    if not ask.holds('site_recovery.view'):
-        return [], _note(False, 'permission')
-    if ask.node is not None:
-        return [], _note()
-    db = get_db()
-    plans = {}
-    for p in db.query('SELECT id, name, source_cluster, target_cluster FROM site_recovery_plans '
-                      'WHERE source_cluster = ? OR target_cluster = ? LIMIT ?', (ask.cid, ask.cid, PLANS_READ)):
-        other = p['target_cluster'] if p['source_cluster'] == ask.cid else p['source_cluster']
-        if other and other != ask.cid:
-            ok, _err = check_cluster_access(other)
-            if not ok or caller_is_scoped(ask.user, other):
-                continue
-        plans[p['id']] = p
-    if plans and ask.vmid is not None:
-        marks = ','.join('?' * len(plans))
-        holding = {r['plan_id'] for r in db.query(
-            f'SELECT DISTINCT plan_id FROM site_recovery_vms WHERE vmid = ? AND plan_id IN ({marks})',
-            (ask.vmid, *plans))}
-        plans = {k: v for k, v in plans.items() if k in holding}
-    if not plans:
-        return [], _note()
-    marks = ','.join('?' * len(plans))
-    sql = (f'SELECT id, plan_id, event_type, status, started_at, completed_at, triggered_by '
-           f'FROM site_recovery_events WHERE plan_id IN ({marks})')
-    rows, depth = _window(ask, _select(sql, list(plans), 'started_at', order=''), 'started_at',
-                          ask.reads('site_recovery'), 'utc')
-    kept = _Kept(ask, depth)
-    for r in rows:
-        at = tl.stored_time(r['started_at'], 'utc')
-        if at is None:
-            continue
-        if kept.done(at):
-            break
-        plan = plans[r['plan_id']]
-        kept.add(tl.event(
-            'site_recovery', r['id'], at, cluster=ask.cid,
-            severity='critical' if r['status'] == 'failed' else 'info',
-            title=f"{plan['name']}: {r['event_type']} ({r['status']})", guest=ask.vmid,
-            what='site_recovery', params={'plan': plan['name'], 'event_type': r['event_type'],
-                                          'status': r['status'], 'by': r['triggered_by'] or ''},
-            route=f"/api/site-recovery/plans/{r['plan_id']}/events"))
-    return kept.result()
-
-
 def _rolling(ask):
     """Rolling updates (settings.py updates/rolling/history): node.view and the whole
     cluster's, so no confined caller."""
@@ -622,106 +536,6 @@ def _rolling(ask):
     return kept.result()
 
 
-def _syslog(ask):
-    """Errors and worse the integrated syslog server took from the cluster's nodes
-    (reports.py /api/syslog/events): admin.audit, a cluster the caller's tenant owns,
-    and node-level, so no confined caller."""
-    if ask.scoped:
-        return [], _note(False, 'confined')
-    if not ask.holds('admin.audit'):
-        return [], _note(False, 'permission')
-    from pegaprox.utils.rbac import get_user_clusters
-    theirs = get_user_clusters(ask.user, include_pools=False)
-    if theirs is not None and ask.cid not in theirs:
-        return [], _note(False, 'confined')
-    if ask.vmid is not None:
-        return [], _note()
-    from pegaprox.background.syslog_server import DB_FILE
-    if not os.path.exists(os.path.abspath(DB_FILE)):
-        return [], _note()
-    from pegaprox.api import reports
-    names = ask.node_names()
-    # MK Oct 2026 - the logs are kept by host name, not by cluster: a node page names one of
-    # the cluster's nodes, or any name became the host names of another tenant's node (or of
-    # a sender no cluster claims), which /api/syslog/events does not hand this caller
-    if ask.node is not None:
-        if ask.node not in names:
-            return [], _note()
-        names = [ask.node]
-    tokens = set()
-    for value in names:
-        tokens |= reports._syslog_hostname_tokens(value)
-    if not tokens:
-        return [], _note()
-    params = []
-    hosts = reports._syslog_host_clause(tokens, params, cached_only=True)
-    from pegaprox.core import dbcrypto
-    conn = dbcrypto.connect(os.path.abspath(DB_FILE))
-    conn.row_factory = dbcrypto.Row
-    try:
-        rows, depth = _window(ask, _select(f'SELECT id, timestamp, hostname, severity, severity_text, message '
-                                           f'FROM logs WHERE severity IN (0, 1, 2, 3) AND {hosts}', params,
-                                           'timestamp', query=lambda sql, p: conn.execute(sql, p).fetchall()),
-                              'timestamp', ask.reads('syslog'))
-    finally:
-        conn.close()
-    lowered = {n.lower(): n for n in names}
-    kept = _Kept(ask, depth)
-    for r in rows:
-        at = tl.stored_time(r['timestamp'])
-        if at is None:
-            continue
-        if kept.done(at):
-            break
-        host = str(r['hostname'] or '').lower()
-        node = lowered.get(host) or lowered.get(host.split('.', 1)[0])
-        kept.add(tl.event('syslog', r['id'], at, cluster=ask.cid,
-                          severity='critical' if (r['severity'] or 0) <= 2 else 'warning',
-                          title=str(r['message'] or '')[:200], node=node, what='syslog',
-                          params={'host': r['hostname'] or '', 'level': r['severity_text'] or ''},
-                          route='/api/syslog/events'))
-    return kept.result()
-
-
-def _incidents(ask):
-    """Status page incidents (plugins/status_page): admins only, as there. One that names
-    no component is about everything."""
-    if not ask.admin:
-        return [], _note(False, 'permission')
-    if ask.vmid is not None or ask.node is not None:
-        return [], _note()
-    rows, depth = _window(ask, _select('SELECT id, title, status, severity, message, components, started_at, '
-                                       'resolved_at FROM status_incidents WHERE started_at IS NOT NULL', (),
-                                       'started_at', order=''),
-                          'started_at', SCAN)
-    names = {ask.cid.lower(), ask.name.lower()} - {''}
-    kept = _Kept(ask, depth)
-    for r in rows:
-        if kept.done(tl.stored_time(r['started_at'])):
-            break
-        try:
-            parts = json.loads(r['components'] or '[]')
-        except (TypeError, ValueError):
-            parts = []
-        if isinstance(parts, list) and parts:
-            said = set()
-            for p in parts:
-                if isinstance(p, dict):
-                    said |= {str(p.get(k) or '').lower() for k in ('id', 'cluster_id', 'name')}
-                else:
-                    said.add(str(p).lower())
-            if not said & names:
-                continue
-        at = tl.stored_time(r['started_at'])
-        if at is None:
-            continue
-        kept.add(tl.event('incident', r['id'], at, cluster=ask.cid, severity=tl.severity_of(r['severity']),
-                          title=r['title'] or '', details=r['message'] or '', what='incident',
-                          params={'status': r['status'] or '', 'resolved_at': r['resolved_at'] or ''},
-                          route='/api/plugins/status_page/api/incidents'))
-    return kept.result()
-
-
 def _read(ask):
     """Every source, under its own rules: (events, {kind: note})."""
     events, notes = [], {}
@@ -741,7 +555,6 @@ def _read(ask):
     take('alert', _alerts, ask)
     take('migration', _moves, ask, False)
     take('balancer', _moves, ask, True)
-    take('drift', _drift, ask)
     try:
         by_kind, task_notes = _tasks(ask)
     except Exception as e:
@@ -759,10 +572,7 @@ def _read(ask):
             notes[kind] = dict(task_notes, count=0)
     take('backup_verify', _backup_verify, ask)
     take('node', _node_states, ask)
-    take('site_recovery', _site_recovery, ask)
     take('rolling_update', _rolling, ask)
-    take('syslog', _syslog, ask)
-    take('incident', _incidents, ask)
     return events, notes
 
 

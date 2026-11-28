@@ -608,7 +608,7 @@
                                     {safe.map(c => {
                                         const cid = c && (c.id != null ? c.id : c.name);
                                         // LW Nov 2026 - another site's cluster (linked mode) says where it is led
-                                        return <option key={String(cid)} value={String(cid)}>{((c && (c.display_name || c.name)) || 'cluster') + (c && c.fed ? ` (${c.fed.site})` : '')}</option>;
+                                        return <option key={String(cid)} value={String(cid)}>{(c && (c.display_name || c.name)) || 'cluster'}</option>;
                                     })}
                                 </select>
                             </div>

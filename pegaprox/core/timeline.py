@@ -18,8 +18,8 @@ import bisect
 import re
 from datetime import datetime, timedelta, timezone
 
-KINDS = ('audit', 'alert', 'migration', 'balancer', 'drift', 'task', 'backup', 'backup_verify',
-         'node', 'site_recovery', 'rolling_update', 'syslog', 'incident')
+KINDS = ('audit', 'alert', 'migration', 'balancer', 'task', 'backup', 'backup_verify',
+         'node', 'rolling_update')
 SEVERITIES = ('info', 'warning', 'critical')
 WINDOW_DEFAULT = timedelta(hours=24)
 WINDOW_MAX = timedelta(days=30)

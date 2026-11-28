@@ -41,7 +41,7 @@ def test_an_admin_gets_an_attachment_with_everything_in_the_window(env):
     assert doc['instance']['name'] and doc['instance']['version']
     assert [c['id'] for c in doc['clusters']] == [CID]
     kinds = {e['kind'] for e in doc['events']}
-    assert {'audit', 'alert', 'migration', 'task', 'drift', 'node'} <= kinds
+    assert {'audit', 'alert', 'migration', 'task', 'node'} <= kinds
     assert doc['event_count'] == len(doc['events']) and doc['truncated'] is False
     assert all(e['cluster'] == CID for e in doc['events'])
     # newest first
@@ -189,8 +189,9 @@ def test_a_token_below_its_owners_role_gets_no_audit_rows(env):
     assert doc['audit'] == {'included': False, 'why': doc['audit']['why']}
     assert doc['audit_chain']['included'] is False
     kinds = {e['kind'] for e in doc['events']}
-    # drift and syslog want admin.audit, the incidents an admin
-    assert kinds and not kinds & {'drift', 'syslog', 'incident'}
+    # the events themselves still come; the kinds that wanted admin.audit (drift, syslog)
+    # or an admin (incidents) went with their features in Portal Proxmox UI
+    assert kinds
     assert doc['generated_by'] == 'root'
 
 

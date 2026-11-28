@@ -325,17 +325,15 @@ def update_user_preferences():
     
     logging.info(f"update_user_preferences: user before update: ui_layout={user.get('ui_layout')}")
     
-    # MK Oct 2026 (#1189, #1167) - a layout or language the admin pinned for everyone. The
+    # MK Oct 2026 (#1189, #1167) - a language the admin pinned for everyone. The
     # whole request is refused before anything is saved; sending the pinned value is fine.
     # What the user picked before stays stored, so lifting the lock gives it back. The lock
     # goes along, so a page that could not read it follows it without asking again
     lock = ui_lock()
     if ui_lock_holds(user.get('role', request.session.get('role')), lock):
-        for field, pinned, what in (('ui_layout', lock['layout'], 'layout'),
-                                    ('language', lock['language'], 'language')):
-            if pinned and field in data and data[field] != pinned:
-                return jsonify({'error': f'The {what} is set by your administrator',
-                                'code': UI_LOCKED, 'field': field, 'lock': lock}), 403
+        if 'language' in data and data['language'] != lock['language']:
+            return jsonify({'error': 'The language is set by your administrator',
+                            'code': UI_LOCKED, 'field': 'language', 'lock': lock}), 403
     
     # Only allow specific fields to be updated
     allowed_themes = [
@@ -365,8 +363,6 @@ def update_user_preferences():
     # NS: UI Layout - Jan 2026
     if 'ui_layout' in data:
         layout = data['ui_layout']
-        # MK Oct 2026 - corporate-redesigned is a skin over Corporate. A lock may name it
-        # (UI_LAYOUT_LOCKS); a corporate lock pins its users to the classic one
         if layout == 'cloud':  # Portal Proxmox UI ships the cloud layout only
             user['ui_layout'] = layout
             logging.info(f"update_user_preferences: Setting ui_layout to '{_sl(layout)}' for user '{_sl(username)}'")

@@ -1540,8 +1540,8 @@ def get_server_settings():
     # MK Oct 2026 (#1189) - the lock as it is in effect. The form sends these back with every
     # save of the tab, and a stored value outside the lists would turn each one into a 400
     lock = ui_lock(settings)
-    settings.update(ui_layout_lock=lock['layout'], ui_language_lock=lock['language'],
-                    ui_lock_admins=lock['admins'])
+    settings.update(ui_language_lock=lock['language'], ui_lock_admins=lock['admins'])
+    settings.pop('ui_layout_lock', None)
     # MK Nov 2026 - what answers plain HTTP right now (app.main), for the line under the
     # redirect port. Read-only: both save paths below take named fields and leave it out
     from pegaprox import globals as _g
@@ -1574,11 +1574,11 @@ def get_password_policy():
 
 @bp.route('/api/interface/lock', methods=['GET'])
 def get_interface_lock():
-    """Layout and language an administrator pinned for everyone (public)
+    """The language an administrator pinned for everyone (public)
 
     The login page needs the language before anybody has signed in, so this takes no
-    credential and answers everyone the same three values: layout and language ('' when
-    users choose) and admins (false: administrators are exempt). Whether the lock binds an
+    credential and answers everyone the same two values: language ('' when users choose)
+    and admins (false: administrators are exempt). Whether the lock binds an
     account is decided by PUT /api/user/preferences, which refuses a change with UI_LOCKED.
     """
     # MK Oct 2026 (#1189, #1167) - in PORTAL_ONLY_UNREAD, not PORTAL_ONLY_ENDPOINTS: it reads
@@ -1938,29 +1938,6 @@ def update_server_settings():
                 settings['alert_update_available'] = bool(data['alert_update_available'])
             if 'metrics_public' in data:
                 settings['metrics_public'] = bool(data['metrics_public'])
-            if 'syslog_filter_by_selected_cluster' in data:
-                old_val = settings.get('syslog_filter_by_selected_cluster', False)
-                settings['syslog_filter_by_selected_cluster'] = bool(data['syslog_filter_by_selected_cluster'])
-                if old_val != settings['syslog_filter_by_selected_cluster']:
-                    log_audit(request.session.get('user', 'admin'), 'settings.syslog',
-                              f"Syslog cluster hostname filter {'enabled' if settings['syslog_filter_by_selected_cluster'] else 'disabled'}")
-            # NS 2026-06-05 — Settings → Syslog: enable/disable the receiver, applied live.
-            if 'syslog_enabled' in data:
-                old_se = settings.get('syslog_enabled', True)
-                settings['syslog_enabled'] = bool(data['syslog_enabled'])
-                if old_se != settings['syslog_enabled']:
-                    # persist before (re)start so the boot gate agrees. The lock lands with this
-                    # save, whatever the rest of the request does, so its audit line goes now
-                    if save_server_settings(settings) and lock_note:
-                        log_audit(request.session.get('user', 'admin'), 'settings.interface_lock', lock_note)
-                        lock_note = ''
-                    try:
-                        from pegaprox.background.syslog_server import start_syslog_server, stop_syslog_server
-                        start_syslog_server() if settings['syslog_enabled'] else stop_syslog_server()
-                    except Exception as _se:
-                        logging.warning(f"[Settings] syslog toggle apply failed: {_se}")
-                    log_audit(request.session.get('user', 'admin'), 'settings.syslog',
-                              f"Syslog receiver {'enabled' if settings['syslog_enabled'] else 'disabled'}")
             if 'strict_session_ip' in data:
                 settings['strict_session_ip'] = bool(data['strict_session_ip'])
 
@@ -2112,7 +2089,7 @@ def update_server_settings():
             
         else:
             # form-data (for file uploads). The lock is checked first: further down this branch
-            # writes uploads and may save the settings for the syslog toggle
+            # writes uploads
             lock_note, lock_error = apply_ui_lock(request.form, settings)
             if lock_error:
                 return jsonify({'error': lock_error}), 400
@@ -2203,32 +2180,6 @@ def update_server_settings():
                 settings['alert_cooldown'] = max(60, min(86400, int(request.form['alert_cooldown'])))
             if 'alert_update_available' in request.form:
                 settings['alert_update_available'] = request.form['alert_update_available'] in ('true', '1', 'on')
-            if 'syslog_filter_by_selected_cluster' in request.form:
-                old_syslog_filter = settings.get('syslog_filter_by_selected_cluster', False)
-                settings['syslog_filter_by_selected_cluster'] = request.form['syslog_filter_by_selected_cluster'] in ('true', '1', 'on')
-                if old_syslog_filter != settings['syslog_filter_by_selected_cluster']:
-                    log_audit(request.session.get('user', 'admin'), 'settings.syslog',
-                              f"Syslog cluster hostname filter {'enabled' if settings['syslog_filter_by_selected_cluster'] else 'disabled'}")
-            # NS 2026-06-05 — Settings → Syslog: enable/disable the receiver (port 1514).
-            # Applied live so the toggle opens/closes the port without a restart.
-            if 'syslog_enabled' in request.form:
-                old_syslog_enabled = settings.get('syslog_enabled', True)
-                settings['syslog_enabled'] = request.form['syslog_enabled'] in ('true', '1', 'on')
-                if old_syslog_enabled != settings['syslog_enabled']:
-                    # persist before (re)starting so the boot-time gate agrees (#1189: with the lock)
-                    if save_server_settings(settings) and lock_note:
-                        log_audit(request.session.get('user', 'admin'), 'settings.interface_lock', lock_note)
-                        lock_note = ''
-                    try:
-                        from pegaprox.background.syslog_server import start_syslog_server, stop_syslog_server
-                        if settings['syslog_enabled']:
-                            start_syslog_server()
-                        else:
-                            stop_syslog_server()
-                    except Exception as _se:
-                        logging.warning(f"[Settings] syslog toggle apply failed: {_se}")
-                    log_audit(request.session.get('user', 'admin'), 'settings.syslog',
-                              f"Syslog receiver {'enabled' if settings['syslog_enabled'] else 'disabled'}")
 
             # Handle certificate upload
             if 'ssl_cert' in request.files:

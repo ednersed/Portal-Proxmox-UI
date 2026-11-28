@@ -20,8 +20,7 @@ SRC = os.path.join(ROOT, 'web', 'src')
 # the files of the preview, in build order
 # (Portal Proxmox UI: the views of the Corporate layouts are gone; what Modern and Cloud
 # still draw with stays here)
-CR_FILES = ('cr.js', 'cr_views.js', 'cr_tasks.js', 'cr_drift.js', 'cr_storage.js', 'cr_isosync.js',
-            'cr_reports.js', 'cr_alerts.js', 'cr_perf.js', 'cr_vmcfg.js', 'cr_node.js', 'cr_nodecfg.js',
+CR_FILES = ('cr.js', 'cr_views.js', 'cr_tasks.js', 'cr_drift.js', 'cr_vmcfg.js', 'cr_nodecfg.js',
             'cr_blueprints.js')
 
 
@@ -40,12 +39,6 @@ def _person(db, name, layout='modern'):
     out = db.get_user(name)
     out['username'] = name
     return out
-
-
-def _pin(db, layout):
-    db.save_server_setting('ui_layout_lock', layout)
-    db.save_server_setting('ui_language_lock', '')
-    db.save_server_setting('ui_lock_admins', False)
 
 
 @pytest.mark.parametrize('value', ['corporate-redesigned2', 'Corporate-Redesigned', 'redesigned', 'corporate '])

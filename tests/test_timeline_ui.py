@@ -27,15 +27,14 @@ ROUTE = '/api/timeline'
 
 KEYS = ['tlTab', 'tlTitle', 'tlDesc', 'tlDescNode', 'tlDescGuest', 'tlFilterRange', 'tlFilterKind',
         'tlFilterSeverity', 'tlAllKinds', 'tlAllSeverities', 'tlRange1h', 'tlRange24h', 'tlRange7d', 'tlRange30d',
-        'tlKindAudit', 'tlKindAlert', 'tlKindMigration', 'tlKindBalancer', 'tlKindDrift', 'tlKindTask',
-        'tlKindBackup', 'tlKindBackupVerify', 'tlKindNode', 'tlKindSiteRecovery', 'tlKindRollingUpdate',
-        'tlKindSyslog', 'tlKindIncident', 'tlSevCritical', 'tlSevWarning', 'tlSevInfo', 'tlNone', 'tlNoMatch',
+        'tlKindAudit', 'tlKindAlert', 'tlKindMigration', 'tlKindBalancer', 'tlKindTask', 'tlKindBackup',
+        'tlKindBackupVerify', 'tlKindNode', 'tlKindRollingUpdate', 'tlSevCritical', 'tlSevWarning', 'tlSevInfo',
+        'tlNone', 'tlNoMatch',
         'tlLoadMore', 'tlLoadError', 'tlHidden', 'tlOpenView', 'tlShortlyBefore', 'tlShortlyBeforeNote',
         'tlMinBefore', 'tlSecBefore', 'tlNodeOffline', 'tlNodeOnline', 'tlNodeUnknown', 'tlNodeMaintenance',
         'tlNodeMaintenanceEnd', 'tlNodeNoQuorum', 'tlNodeQuorate', 'tlInMaintenance', 'tlAlertFired',
         'tlAlertResolved', 'tlMigrated', 'tlBalancerMoved', 'tlBalancerDryRun', 'tlMigrationFailed',
-        'tlVerifyPassed', 'tlVerifyFailed', 'tlVerifyRunning', 'tlRollingStarted', 'tlRollingEnded',
-        'tlSiteRecovery']
+        'tlVerifyPassed', 'tlVerifyFailed', 'tlVerifyRunning', 'tlRollingStarted', 'tlRollingEnded']
 
 
 def _read(*parts):
@@ -154,8 +153,8 @@ def _ev(eid, kind, sec_ago, severity='info', what=None, title='', node=None, gue
             'shortly_before': list(links)}
 
 
-DRIFT = _ev('drift:1', 'drift', 300, 'warning', title='memory changed', guest=100, guest_name='web01',
-            params={'drift_kind': 'vm_config', 'scope': 'qemu/100'})
+CHANGE = _ev('audit:1', 'audit', 300, 'warning', title='memory changed', guest=100, guest_name='web01',
+             params={'action': 'vm.config', 'user': 'root'})
 MOVE = _ev('migration:7', 'migration', 480, what='migration', node='pve1', guest=100, guest_name='web01',
            params={'status': 'success', 'source': 'pve2', 'target': 'pve1'})
 
@@ -167,10 +166,10 @@ def _link(ev, seconds):
 
 EVENTS = [
     _ev('alert:a1', 'alert', 60, 'critical', 'alert.fired', 'web01 CPU above 90%', guest=100, guest_name='web01',
-        links=[_link(DRIFT, 240), _link(MOVE, 420)], anchor=True),
+        links=[_link(CHANGE, 240), _link(MOVE, 420)], anchor=True),
     _ev('node:3', 'node', 120, 'critical', 'node.offline', node='pve1', params={'node': 'pve1', 'previous': 'online'},
         anchor=True),
-    DRIFT, MOVE,
+    CHANGE, MOVE,
     _ev('task:u1', 'task', 600, 'warning', 'task', 'qmstart 100', node='pve1', guest=100, guest_name='web01',
         details='start failed: no space', params={'type': 'qmstart', 'status': 'start failed'}, anchor=True),
     _ev('audit:5', 'audit', 900, title='vm.config', details='Updated config of VM 100', guest=100,
@@ -213,7 +212,7 @@ class _TimelineServer(_FakeServer):
             page = rows[:limit]
             sources = {k: {'shown': k not in self.hidden, 'why': 'permission' if k in self.hidden else '',
                            'capped': False, 'count': 0}
-                       for k in ('audit', 'alert', 'drift', 'node', 'syslog')}
+                       for k in ('audit', 'alert', 'backup', 'node', 'rolling_update')}
             nxt = f"{page[-1]['time']}|{page[-1]['id']}" if len(rows) > limit else None
             self.extra[('GET', ROUTE)] = (200, {'events': page, 'next_before': nxt, 'sources': sources,
                                                 'correlation': {'window_minutes': 10, 'note': ''}})
@@ -274,7 +273,7 @@ def _row(page, eid):
 
 @pytest.mark.parametrize('layout', ['modern', 'corporate'])
 def test_runtime_the_cluster_timeline_with_what_happened_shortly_before(open_app, layout):
-    app = open_app(layout=layout, hidden=('drift', 'syslog'))
+    app = open_app(layout=layout, hidden=('backup', 'rolling_update'))
     page = _open_cluster_timeline(app)
     assert page.locator('[data-timeline] h3').inner_text().strip() == 'Timeline'
     assert page.locator('[data-tl-row]').count() == 50
@@ -291,7 +290,7 @@ def test_runtime_the_cluster_timeline_with_what_happened_shortly_before(open_app
         _row(page, 'balancer:9').inner_text()
     assert 'start failed: no space' in _row(page, 'task:u1').inner_text()
     # what the account may not read is named, not silently missing
-    assert page.locator('[data-tl-hidden]').inner_text().strip() == 'Not shown for your account: Config drift, Syslog'
+    assert page.locator('[data-tl-hidden]').inner_text().strip() == 'Not shown for your account: Backup, Rolling update'
     # the links open on demand and say what they are
     assert page.locator('[data-tl-links]').count() == 0
     toggle = _row(page, 'alert:a1').locator('[data-tl-links-toggle]')
@@ -300,8 +299,8 @@ def test_runtime_the_cluster_timeline_with_what_happened_shortly_before(open_app
     links = _row(page, 'alert:a1').locator('[data-tl-links]')
     links.wait_for(timeout=3000)
     assert 'This is correlation, not cause.' in links.locator('[data-tl-links-note]').inner_text()
-    assert '4 min before' in links.locator('[data-tl-link="drift:1"]').inner_text()
-    assert 'memory changed' in links.locator('[data-tl-link="drift:1"]').inner_text()
+    assert '4 min before' in links.locator('[data-tl-link="audit:1"]').inner_text()
+    assert 'memory changed' in links.locator('[data-tl-link="audit:1"]').inner_text()
     assert '7 min before' in links.locator('[data-tl-link="migration:7"]').inner_text()
     # one read on opening, no polling
     page.wait_for_timeout(2000)

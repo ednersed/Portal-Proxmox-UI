@@ -58,7 +58,6 @@ def test_every_removed_rule_exists_and_is_swapped(flask_app):
     ('/api/pegaprox/check-update', 'get'),
     ('/api/pegaprox/update', 'post'),
     ('/api/pegaprox/changelog', 'get'),
-    ('/api/syslog/events', 'get'),
 ])
 def test_removed_routes_answer_404_even_for_an_admin(api, seed, path, method):
     admin = seed.user('root', role='admin', tenant_id='default')

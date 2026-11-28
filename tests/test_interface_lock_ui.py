@@ -32,7 +32,7 @@ KEYS = ('uiLockTitle', 'uiLockDesc', 'uiLockLayout', 'uiLockLanguage', 'uiLockUs
 HA_CHAIN = '// LW Oct 2026 (#625) - the banners of a group that fails over automatically, for every user'
 CARD_START = '<div className="bg-proxmox-dark border border-proxmox-border rounded-xl p-4 space-y-4" data-ui-lock-card>'
 CARD_END = '{/* Login Background - NS Mar 2026 */}'
-CTX_START = '// LW Oct 2026 (#1189, #1167) - the layout and language an admin pinned for everyone in'
+CTX_START = '// LW Oct 2026 (#1189, #1167) - the language an admin pinned for everyone in'
 CTX_END = 'function LanguageProvider({ children }) {'
 DASHES = (chr(0x2014), chr(0x2013))
 

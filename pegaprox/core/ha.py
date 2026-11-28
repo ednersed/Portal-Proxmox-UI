@@ -356,7 +356,7 @@ LOCAL_TABLES = (
     # the boot screenshots of a test failover, beside the event they belong to
     'site_recovery_screenshots',
     'snapshot_runs', 'drift_events', 'auto_install_runs', 'push_inbox',
-    'balance_recommendations', 'logs', 'logs_fts',
+    'balance_recommendations',
     # when the nodes went offline, into maintenance or out of quorum, as this instance saw it
     'node_state_history',
     # who wrote what on the active, and the change counter behind cv_tick
@@ -371,8 +371,8 @@ LOCAL_TABLES = (
 # server_settings keys that describe this host, not the deployment
 LOCAL_SETTING_KEYS = frozenset((
     'domain', 'port', 'ssl_enabled', 'http_redirect_port', 'reverse_proxy_enabled',
-    'trusted_proxies', 'proxy_bind_address', 'oidc_redirect_uri', 'syslog_enabled',
-    'syslog_retention_days', 'alert_last_notified_version', 'hardware_monitoring',
+    'trusted_proxies', 'proxy_bind_address', 'oidc_redirect_uri',
+    'alert_last_notified_version', 'hardware_monitoring',
     'hardware_monitoring_redfish', MEMBER_SETTING,
 ))
 LOCAL_SETTING_PREFIXES = ('acme_',)

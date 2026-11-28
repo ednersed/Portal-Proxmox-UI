@@ -15,7 +15,7 @@ def test_the_dashboard_hands_over_both():
     pages = dash[start:]
     pages = pages[pages.index('pages: {'):]
     pages = pages[:pages.index('\n                },')]
-    assert '<WorldMapView clusters={allClusters} fetchClusters={fetchClusters}' in pages
+    assert '<WorldMapView clusters={clusters} fetchClusters={fetchClusters}' in pages
     assert 'resourceMap: () => selectedCluster ? (' in pages and '<TopologyView' in pages
     assert 'pbsServers={pbsServers}' in pages
 

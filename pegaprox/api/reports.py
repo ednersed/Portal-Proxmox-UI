@@ -2,7 +2,6 @@
 """reports + legacy tags routes - split from monolith dec 2025, NS"""
 
 import time
-import os
 import json
 import logging
 import re
@@ -10,13 +9,8 @@ import secrets
 import unicodedata
 import sqlite3  # kept for Row + type re-exports
 import threading
-from urllib.parse import urlparse
 from datetime import datetime, timedelta, timezone
 from flask import Blueprint, jsonify, request
-
-# MK May 2026 — direct DB connections must go through dbcrypto so SQLCipher
-# unlocks the encrypted DB with the master key.
-from pegaprox.core import dbcrypto
 
 from pegaprox.constants import *
 from pegaprox.globals import *
@@ -24,10 +18,9 @@ from pegaprox.models.permissions import *
 
 from pegaprox.utils.auth import require_auth, load_users
 from pegaprox.utils.rbac import get_user_clusters
-from pegaprox.api.helpers import bounded_limit, check_cluster_access, load_server_settings, scope_vm_rows, require_unconfined
+from pegaprox.api.helpers import bounded_limit, check_cluster_access, scope_vm_rows, require_unconfined
 from pegaprox.background.metrics import (load_metrics_history, start_metrics_collector,
                                          history_range, load_metrics_range)
-from pegaprox.background.syslog_server import DB_FILE, SEVERITY_MAP
 from pegaprox.api.schedules import start_scheduler
 
 bp = Blueprint('reports', __name__)
@@ -62,7 +55,7 @@ def _guests_running(totals):
 def _with_offset(ts):
     """A stored timestamp as ISO with the server's UTC offset.
 
-    MK Oct 2026 - snapshots, scans and syslog rows store datetime.now().isoformat():
+    MK Oct 2026 - snapshots and scans store datetime.now().isoformat():
     server-local and naive. A browser reads a naive ISO string as ITS local time, so
     with server and browser in different zones every chart label was off by the
     difference. The stored format stays, the answer carries the offset.
@@ -73,170 +66,6 @@ def _with_offset(ts):
         return datetime.fromisoformat(ts).astimezone().isoformat()
     except ValueError:
         return ts
-
-
-def _syslog_search_terms(search_text):
-    return [term for term in re.split(r'\s+', search_text.strip()) if term]
-
-
-def _syslog_escape_fts_term(term):
-    sanitized = ''.join(ch for ch in term if ch.isprintable() and ch not in '\x00\r\n\t')
-    sanitized = sanitized.replace('"', '""').strip()
-    return f'"{sanitized}"*' if sanitized else ''
-
-
-def _syslog_fts_query(search_text):
-    terms = _syslog_search_terms(search_text)
-    if not terms:
-        return ''
-    escaped_terms = [_syslog_escape_fts_term(term) for term in terms]
-    escaped_terms = [term for term in escaped_terms if term]
-    return ' AND '.join(escaped_terms)
-
-
-def _syslog_like_clause(search_text):
-    like = f'%{search_text}%'
-    return (
-        """(
-            timestamp LIKE ? COLLATE NOCASE OR
-            source_ip LIKE ? COLLATE NOCASE OR
-            hostname LIKE ? COLLATE NOCASE OR
-            severity_text LIKE ? COLLATE NOCASE OR
-            message LIKE ? COLLATE NOCASE OR
-            protocol LIKE ? COLLATE NOCASE
-        )""",
-        [like, like, like, like, like, like],
-    )
-
-
-def _syslog_hostname_tokens(value):
-    value = str(value or '').strip().lower()
-    if not value:
-        return set()
-    if '://' in value:
-        parsed = urlparse(value)
-        value = parsed.hostname or value
-    value = value.split('/')[0].split('@')[-1]
-    if value.startswith('[') and ']' in value:
-        value = value[1:value.index(']')]
-    elif ':' in value and value.count(':') == 1:
-        value = value.rsplit(':', 1)[0]
-    value = value.strip('.')
-    if not value:
-        return set()
-    tokens = {value}
-    # the short form of an address is its first octet, and LIKE '10.%' is every sender in 10/8 (#1119)
-    if '.' in value and not re.fullmatch(r'[0-9.]+', value):
-        tokens.add(value.split('.', 1)[0])
-    return tokens
-
-
-def _syslog_cached_node_names(manager):
-    """The node names a manager last read (its short node status cache, else what the HA
-    monitor keeps), None when it holds none."""
-    cached = getattr(manager, '_node_status_cache', None)
-    if isinstance(cached, tuple) and len(cached) == 2 and isinstance(cached[1], dict) and cached[1]:
-        return list(cached[1])
-    nodes = getattr(manager, 'ha_node_status', None)
-    return list(nodes) if isinstance(nodes, dict) and nodes else None
-
-
-def _syslog_cluster_hostnames(cluster_id, cached_only=False):
-    """cached_only: the node names the manager already holds where it holds any, a read of
-    its nodes only where it holds none."""
-    manager = cluster_managers.get(cluster_id)
-    if not manager:
-        return set()
-
-    hostnames = set()
-    config = getattr(manager, 'config', None)
-    for value in (
-        getattr(manager, 'host', ''),
-        getattr(config, 'host', '') if config else '',
-        getattr(config, 'name', '') if config else '',
-    ):
-        hostnames.update(_syslog_hostname_tokens(value))
-
-    names = _syslog_cached_node_names(manager) if cached_only else None
-    if names is not None:
-        for node_name in names:
-            hostnames.update(_syslog_hostname_tokens(node_name))
-        return hostnames
-    try:
-        node_status = manager.get_node_status() or {}
-        for node_name in node_status.keys():
-            hostnames.update(_syslog_hostname_tokens(node_name))
-    except Exception as exc:
-        logging.debug(f"[Syslog] Could not load nodes for cluster filter {cluster_id}: {exc}")
-        for node_name in getattr(manager, 'ha_node_status', {}).keys():
-            hostnames.update(_syslog_hostname_tokens(node_name))
-
-    return hostnames
-
-
-_AMBIGUOUS_HOSTS = {'at': 0.0, 'tokens': frozenset()}
-_AMBIGUOUS_HOSTS_TTL = 60.0
-_AMBIGUOUS_HOSTS_LOCK = threading.Lock()
-
-
-def _syslog_ambiguous_hostnames(cached_only=False):
-    """Host tokens that more than one cluster claims.
-
-    MK Sep 2026 - _syslog_hostname_tokens derives a short form from every node name, so
-    two clusters with a node called pve1 both claim the token "pve1". The gate below
-    turns each token into `= token` OR `LIKE 'token.%'`, and that second half is the
-    leak: tenant A's "pve1" matches tenant B's "pve1.b.example" and hands over its
-    syslog. A token two clusters claim also cannot attribute a bare "pve1" line to
-    either of them, so it is dropped rather than guessed - the same answer every other
-    ambiguous authorization question in this tree gets.
-
-    Memoised for a minute: node names change on the timescale of a reinstall, and
-    working them out walks every cluster's node list.
-
-    MK Oct 2026 - cached_only (the timeline, which promises no read of its own): each
-    cluster's node names as its manager last read them, a read only for one that holds none.
-    """
-    now = time.time()
-    cached = _AMBIGUOUS_HOSTS
-    if cached['tokens'] is not None and (now - cached['at']) < _AMBIGUOUS_HOSTS_TTL:
-        return cached['tokens']
-    with _AMBIGUOUS_HOSTS_LOCK:
-        if (time.time() - _AMBIGUOUS_HOSTS['at']) < _AMBIGUOUS_HOSTS_TTL:
-            return _AMBIGUOUS_HOSTS['tokens']
-        claims = {}
-        for _cid in list(cluster_managers.keys()):
-            _toks = _syslog_cluster_hostnames(_cid, cached_only=True) if cached_only else _syslog_cluster_hostnames(_cid)
-            for _tok in _toks:
-                claims.setdefault(_tok, set()).add(_cid)
-        tokens = frozenset(t for t, cids in claims.items() if len(cids) > 1)
-        if tokens:
-            logging.info(f"[Syslog] {len(tokens)} host name(s) claimed by more than one "
-                         f"cluster - excluded from syslog scoping: {sorted(tokens)[:5]}")
-        _AMBIGUOUS_HOSTS['tokens'] = tokens
-        _AMBIGUOUS_HOSTS['at'] = time.time()
-        return tokens
-
-
-def _syslog_like_literal(value):
-    """`value` with LIKE's wildcards escaped, for `LIKE ? ESCAPE '\\'`."""
-    return value.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
-
-
-def _syslog_host_clause(values, params, cached_only=False):
-    """`(host = x OR host LIKE 'x.%' OR ...)` over the tokens that identify one cluster.
-
-    NS Oct 2026 - the tokens come from the cluster name and host, which a cluster.config
-    holder sets on their own cluster. A name of '%' made the LIKE half match every host
-    with a dot in it, so the caller read every tenant's syslog (#1119). Only the '.%' we
-    add is a wildcard now."""
-    _ambiguous = _syslog_ambiguous_hostnames(cached_only=cached_only)
-    parts = []
-    for value in sorted(set(values) - _ambiguous):
-        parts.append("LOWER(logs.hostname) = ?")
-        params.append(value)
-        parts.append("LOWER(logs.hostname) LIKE ? ESCAPE '\\'")
-        params.append(f"{_syslog_like_literal(value)}.%")
-    return f"({' OR '.join(parts)})" if parts else "1 = 0"
 
 
 def _running_in_scope(cluster_id):
@@ -362,197 +191,6 @@ def get_reports_summary():
         }
     
     return jsonify(report)
-
-
-@bp.route('/api/syslog/events', methods=['GET'])
-@require_auth(perms=['admin.audit'])
-def get_integrated_syslog_events():
-    """Paginated overview of events stored by the integrated syslog server."""
-    try:
-        page = max(int(request.args.get('page', 1)), 1)
-    except (TypeError, ValueError):
-        page = 1
-
-    try:
-        per_page = int(request.args.get('per_page', 50))
-    except (TypeError, ValueError):
-        per_page = 50
-    per_page = min(max(per_page, 1), 50)
-
-    search = (request.args.get('search') or '').strip()
-    severity = (request.args.get('severity') or '').strip()
-    protocol = (request.args.get('protocol') or '').strip().upper()
-    hostname = (request.args.get('hostname') or '').strip()
-    source_ip = (request.args.get('source_ip') or '').strip()
-    facility = (request.args.get('facility') or '').strip()
-    cluster_id = (request.args.get('cluster_id') or '').strip()
-
-    sort_map = {
-        'id': 'logs.id',
-        'timestamp': 'logs.timestamp',
-        'source_ip': 'logs.source_ip',
-        'hostname': 'logs.hostname',
-        'facility': 'logs.facility',
-        'severity': 'logs.severity',
-        'severity_text': 'logs.severity_text',
-        'message': 'logs.message',
-        'protocol': 'logs.protocol',
-    }
-
-    sort_by = sort_map.get(request.args.get('sort_by', 'timestamp'), 'timestamp')
-    sort_dir = 'asc' if request.args.get('sort_dir', 'desc').lower() == 'asc' else 'desc'
-    # NS: belt-and-braces gegen die SQLi-finding bei semgrep am 2026-05-06.
-    # sort_by ist eh aus dem map.get() mit hardcoded fallback 'timestamp', und
-    # sort_dir aus dem ternary nur asc/desc -- aber semgrep sieht das nicht
-    # weil der validate-step 80 zeilen frueher steht. hier nochmal explizit
-    # damit's am sink offensichtlich ist und ich nicht in einem halben jahr
-    # an dieser stelle nochmal grübeln muss.
-    if sort_by not in sort_map.values():
-        sort_by = 'logs.timestamp'
-    if sort_dir not in ('asc', 'desc'):
-        sort_dir = 'desc'
-
-    db_path = os.path.abspath(DB_FILE)
-    if not os.path.exists(db_path):
-        return jsonify({
-            'items': [],
-            'pagination': {'page': page, 'per_page': per_page, 'total': 0, 'total_pages': 0},
-            'filters': {
-                'protocols': [],
-                'severities': [{'value': level, 'label': text} for level, text in sorted(SEVERITY_MAP.items())]
-            }
-        })
-
-    where = []
-    params = []
-    joins = []
-
-    # MK May 2026: route via dbcrypto so SQLCipher handshake runs first.
-    conn = dbcrypto.connect(db_path)
-    conn.row_factory = dbcrypto.Row
-    conn.execute("PRAGMA temp_store=MEMORY")
-    fts_available = conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'logs_fts'"
-    ).fetchone() is not None
-
-    if search:
-        fts_query = _syslog_fts_query(search)
-        if fts_available and fts_query:
-            joins.append("JOIN logs_fts ON logs_fts.rowid = logs.id")
-            where.append("logs_fts MATCH ?")
-            params.append(fts_query)
-        else:
-            like_clause, like_params = _syslog_like_clause(search)
-            where.append(like_clause)
-            params.extend(like_params)
-
-    if severity != '':
-        try:
-            severity_value = int(severity)
-            where.append('logs.severity = ?')
-            params.append(severity_value)
-        except ValueError:
-            pass
-
-    if protocol:
-        where.append("logs.protocol = ?")
-        params.append(protocol)
-
-    if hostname:
-        where.append("logs.hostname LIKE ? COLLATE NOCASE")
-        params.append(f'{hostname}%')
-
-    if source_ip:
-        where.append("logs.source_ip LIKE ? COLLATE NOCASE")
-        params.append(f'{source_ip}%')
-
-    if facility != '':
-        try:
-            facility_value = int(facility)
-            where.append('logs.facility = ?')
-            params.append(facility_value)
-        except ValueError:
-            pass
-
-    if cluster_id and load_server_settings().get('syslog_filter_by_selected_cluster', False):
-        ok, err = check_cluster_access(cluster_id)
-        if not ok:
-            return err
-        where.append(_syslog_host_clause(_syslog_cluster_hostnames(cluster_id), params))
-
-    # NS Aug 2026 (AI-pentest) — always confine a non-all-cluster caller to the hostnames of the
-    # clusters they can actually reach, independent of the syslog_filter_by_selected_cluster flag and
-    # of whether a cluster_id filter was supplied. Omitting cluster_id previously returned EVERY
-    # cluster's syslog to a tenant-scoped admin.audit holder.
-    from pegaprox.utils.auth import build_authz_user
-    from pegaprox.utils.rbac import get_user_clusters
-    # NS Oct 2026 - a node's syslog is the whole node's, so only clusters the caller's tenant
-    # owns count. A pool grant on a foreign cluster reaches that pool's guests, not its hosts (#1010).
-    _acc = get_user_clusters(build_authz_user(request.session.get('user', ''), request.session),
-                             include_pools=False)
-    if _acc is not None:  # None = global-admin / all-cluster; a list = confine to it
-        _allowed_hosts = set()
-        for _cid in _acc:
-            _allowed_hosts.update(_syslog_cluster_hostnames(_cid))
-        where.append(_syslog_host_clause(_allowed_hosts, params))
-
-    where_sql = f"WHERE {' AND '.join(where)}" if where else ''
-    joins_sql = f"{' '.join(joins)}" if joins else ''
-    offset = (page - 1) * per_page
-
-    try:
-        total = conn.execute(
-            f"SELECT COUNT(*) AS count FROM logs {joins_sql} {where_sql}",
-            params
-        ).fetchone()['count']
-
-        rows = conn.execute(
-            f"""
-            SELECT
-                logs.id,
-                logs.timestamp,
-                logs.source_ip,
-                logs.hostname,
-                logs.facility,
-                logs.severity,
-                logs.severity_text,
-                logs.message,
-                logs.protocol
-            FROM logs
-            {joins_sql}
-            {where_sql}
-            ORDER BY {sort_by} {sort_dir}, logs.id DESC
-            LIMIT ? OFFSET ?
-            """,
-            [*params, per_page, offset]
-        ).fetchall()
-
-        protocol_rows = conn.execute(
-            """
-            SELECT DISTINCT protocol
-            FROM logs
-            WHERE protocol IS NOT NULL AND TRIM(protocol) != ''
-            ORDER BY protocol ASC
-            """
-        ).fetchall()
-    finally:
-        conn.close()
-
-    total_pages = (total + per_page - 1) // per_page if total else 0
-
-    return jsonify({
-        'items': [dict(dict(row), timestamp=_with_offset(row['timestamp'])) for row in rows],
-        'pagination': {
-            'page': page,
-            'per_page': per_page,
-            'total': total,
-            'total_pages': total_pages,
-        },
-        'filters': {
-            'protocols': [row['protocol'] for row in protocol_rows],
-            'severities': [{'value': level, 'label': text} for level, text in sorted(SEVERITY_MAP.items())]
-        }
-    })
 
 
 @bp.route('/api/reports/timeline', methods=['GET'])

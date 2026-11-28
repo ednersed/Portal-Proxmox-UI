@@ -93,9 +93,12 @@ def test_anything_without_a_role_reads_as_standalone(ctx):
 
 def test_only_an_instance_of_a_group_polls_the_banner(ctx):
     # a standby for its sync time, the leader for the banners of an automatic group (#625)
-    start = ctx.index('const h = setInterval(refreshHa, ha.automatic === true ? 10000 : 30000);')
+    # Portal Proxmox UI: a standalone instance looks every five minutes, which the federation
+    # poll of upstream did before, so a page left open hears when its instance joins a group
+    start = ctx.index('const h = setInterval(refreshHa, !paired ? 300000 : ha.automatic === true ? 10000 : 30000);')
     effect = ctx[ctx.rindex('useEffect(', 0, start):ctx.index('}, [', start)]
-    assert "if (!isAuthenticated || (ha.role !== 'standby' && ha.role !== 'active')) return;" in effect
+    assert "if (!isAuthenticated) return;" in effect
+    assert "const paired = ha.role === 'standby' || ha.role === 'active';" in effect
 
 
 # -- settings modal -----------------------------------------------------------------
@@ -3561,13 +3564,9 @@ STANDBY_GATES = [
     ('settings_modal.js', 'onClick={saveLdapSettings}', SAVE_NOTE, 300),
     ('settings_modal.js', 'onClick={saveOidcSettings}', SAVE_NOTE, 300),
     ('settings_modal.js', 'onClick={handleSaveSMTPSettings}', SAVE_NOTE, 300),
-    ('settings_modal.js', 'syslog_filter_by_selected_cluster: !!serverSettings.syslog_filter_by_selected_cluster,\n',
-     OWN_NOTE, 900),
     ('settings_modal.js', 'onClick={handleSaveServerSettings}', OWN_NOTE, 300),
     ('settings_modal.js', 'onClick={handleAcmeRequest}', OWN_NOTE, 300),
     ('settings_modal.js', 'onClick={handleAcmeDnsComplete}', '{acmeResult?.pending_dns && !haStandby && (', 2300),
-    ('settings_modal.js', 'onClick={performUpdate}', ') : !haStandby && (', 300),
-    ('settings_modal.js', 'onClick={() => { loadBackups(); setShowRollbackModal(true); }}', '{!haStandby && (', 1100),
     ('settings_modal.js', 'onClick={() => refreshPoolCache(selectedPoolCluster)}',
      '{selectedPoolCluster && !haStandby && (', 300),
     ('settings_modal.js', 'await fetch(`${API_URL}/plugins/rescan`', '{!haStandby && <button onClick={async () => {', 300),
@@ -3626,8 +3625,7 @@ SETTINGS_READS = {('GET', '/api/settings/server'): (200, {'domain': 'pegaprox-b.
 REFUSED_WRITES = ('/api/settings/server', '/api/settings/acme/request', '/api/plugins/rescan',
                   '/api/plugins/hello/enable', '/api/plugins/hello/disable', '/api/plugins/hello',
                   '/api/config/restore', '/api/hardware-monitoring/consent',
-                  '/api/hardware-monitoring/redfish-consent', '/api/webauthn/register/begin',
-                  '/api/pegaprox/update/rollback')
+                  '/api/hardware-monitoring/redfish-consent', '/api/webauthn/register/begin')
 
 
 def _notes(page, kind):

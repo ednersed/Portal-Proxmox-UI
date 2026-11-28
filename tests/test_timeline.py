@@ -3,8 +3,8 @@
 The node state history (core/node_history.py) notes what a read of the nodes found changed
 since the read before: offline, online, unknown, maintenance in and out, the cluster's
 quorum. GET /api/timeline puts the audit trail, alerts, migrations and balancer moves,
-drift, Proxmox tasks and backups, backup verification, node states, site recovery events,
-rolling updates, syslog errors and status page incidents into one list, newest first, each
+Proxmox tasks and backups, backup verification, node states and rolling updates into one
+list, newest first, each
 source read under its own access rules, and hangs on every alert, failed task, node going
 offline and failed backup what happened on the same guest or node shortly before.
 
@@ -332,7 +332,7 @@ GUESTS = [{'vmid': 100, 'name': 'web01', 'node': 'pve1', 'type': 'qemu'},
 
 
 @pytest.fixture
-def env(api, seed, tmp_path, monkeypatch):
+def env(api, seed):
     db = seed.db
     db.save_cluster(CID, {'name': 'lab', 'host': '10.0.0.1', 'user': 'root@pam', 'pass': 'pw'})
     m = api.make_fake_manager(CID, get_tasks=list(TASKS))
@@ -355,38 +355,14 @@ def env(api, seed, tmp_path, monkeypatch):
                            timestamp=_local(8))
     db.add_migration_event(CID, 200, 'db01', 'pve1', 'pve2', 'success', reason='pve1 score 80', trigger='balance',
                            timestamp=_local(9))
-    _q(db, "INSERT INTO drift_events (cluster_id, kind, scope, severity, summary, diff, detected_at, status) "
-           "VALUES (?, 'vm_config', 'qemu/100', 'warning', 'memory changed', '[]', ?, 'open')", CID, _local(5))
     _q(db, "INSERT INTO backup_verifications (id, cluster_id, vmid, vm_name, node, status, phase, error, "
            "started_at) VALUES ('bv1', ?, 200, 'db01', 'pve2', 'failed', 'boot', 'did not boot', ?)", CID, _local(15))
     db.add_node_states(CID, [('pve2', 'offline', 'online', _utc(3), '')])
-    _q(db, "INSERT INTO site_recovery_plans (id, group_id, name, source_cluster, target_cluster) "
-           "VALUES ('p1', 'g1', 'dr', ?, 'other')",
-       CID)
-    _q(db, "INSERT INTO site_recovery_events (id, plan_id, event_type, status, started_at, triggered_by) "
-           "VALUES ('e1', 'p1', 'test_failover', 'completed', ?, 'root')",
-       (NOW - timedelta(minutes=40)).replace(tzinfo=None).isoformat())
     state = {'nodes': ['pve1', 'pve2'], 'failed_nodes': [{'node': 'pve2', 'error': 'apt failed'}],
              'started_by': 'root'}
     _q(db, "INSERT INTO rolling_update_runs (id, cluster_id, status, state, logs, started_by, started_at, "
            "completed_at) VALUES ('r1', ?, 'failed', ?, '[]', 'root', ?, ?)",
        CID, json.dumps(state), _local(90).replace('T', ' ')[:19], _local(70).replace('T', ' ')[:19])
-    _q(db, "INSERT INTO status_incidents (id, title, status, severity, message, components, started_at) "
-           "VALUES ('i1', 'Storage slow', 'investigating', 'major', '', '[]', ?)", _local(20))
-    _q(db, "INSERT INTO status_incidents (id, title, status, severity, message, components, started_at) "
-           "VALUES ('i2', 'Elsewhere', 'investigating', 'minor', '', '[\"other\"]', ?)", _local(20))
-
-    from pegaprox.background import syslog_server
-    monkeypatch.setattr(syslog_server, 'DB_FILE', str(tmp_path / 'syslog.db'))
-    syslog_server._init_db()
-    conn = syslog_server._open_db()
-    conn.executemany('INSERT INTO logs (timestamp, source_ip, hostname, facility, severity, severity_text, '
-                     'message, protocol) VALUES (?, ?, ?, 0, ?, ?, ?, ?)',
-                     [(_local(4), '10.0.0.2', 'pve2', 2, 'crit', 'kernel: I/O error on sda', 'UDP'),
-                      (_local(4), '10.0.0.2', 'pve2', 6, 'info', 'cron ran', 'UDP'),
-                      (_local(4), '10.0.0.7', 'stranger', 2, 'crit', 'not ours', 'UDP')])
-    conn.commit()
-    conn.close()
     return types.SimpleNamespace(api=api, seed=seed, db=db, mgr=m)
 
 
@@ -403,24 +379,23 @@ def _admin_client(env):
 def test_an_admin_sees_every_source_in_one_list(env):
     body = _get(_admin_client(env))
     kinds = {e['kind'] for e in body['events']}
-    assert kinds == {'audit', 'alert', 'migration', 'balancer', 'drift', 'task', 'backup', 'backup_verify',
-                     'node', 'site_recovery', 'rolling_update', 'syslog', 'incident'}
+    # Portal Proxmox UI: drift, site recovery, the syslog receiver and the status page are gone
+    assert kinds == {'audit', 'alert', 'migration', 'balancer', 'task', 'backup', 'backup_verify',
+                     'node', 'rolling_update'}
+    assert not {'drift', 'site_recovery', 'syslog', 'incident'} & set(body['sources'])
     times = [e['time'] for e in body['events']]
     assert times == sorted(times, reverse=True) and all(t.endswith('+00:00') for t in times)
     # nothing of the other cluster
     text = json.dumps(body)
-    assert 'VM 300' not in text and 'al4' not in text and 'Elsewhere' not in text and 'not ours' not in text
-    assert 'cron ran' not in text
+    assert 'VM 300' not in text and 'al4' not in text
     assert all(n['shown'] for n in body['sources'].values())
     ev = {e['id']: e for e in body['events']}
     assert ev['alert:al2:resolved']['what'] == 'alert.resolved'
     assert ev['backup:UPID:pve1:0001:0002:00000004:vzdump:100:root@pam:']['guest_name'] == 'web01'
     assert ev['task:UPID:pve2:0001:0002:00000003:qmstart:200:root@pam:']['severity'] == 'warning'
     assert ev['audit:3']['node'] == 'pve2'
-    assert ev['syslog:1']['node'] == 'pve2' and ev['syslog:1']['severity'] == 'critical'
     assert ev['rolling_update:r1:ended']['severity'] == 'warning'
     assert ev['rolling_update:r1:ended']['params']['failed'] == ['pve2']
-    assert ev['incident:i1']['severity'] == 'critical'
     assert body['correlation']['window_minutes'] == 10 and 'not cause' in body['correlation']['note']
 
 
@@ -429,7 +404,6 @@ def test_what_happened_shortly_before_an_alert_is_linked(env):
     alert = next(e for e in body['events'] if e['id'] == 'alert:al1')
     assert alert['anchor'] is True
     linked = [(x['id'], x['seconds_before']) for x in alert['shortly_before']]
-    assert ('drift:1', 300) in linked
     assert any(i.startswith('migration:') and s == 480 for i, s in linked)
     # half an hour before is not shortly before
     assert not any(i == 'audit:1' for i, _ in linked)
@@ -438,7 +412,7 @@ def test_what_happened_shortly_before_an_alert_is_linked(env):
     assert down['anchor'] and down['severity'] == 'critical'
     near = [x['id'] for x in down['shortly_before']]
     assert 'task:UPID:pve2:0001:0002:00000003:qmstart:200:root@pam:' in near
-    assert 'audit:3' in near and 'syslog:1' in near
+    assert 'audit:3' in near
     # a resolved alert anchors nothing
     resolved = next(e for e in body['events'] if e['id'] == 'alert:al2:resolved')
     assert not resolved['anchor'] and resolved['shortly_before'] == []
@@ -446,9 +420,10 @@ def test_what_happened_shortly_before_an_alert_is_linked(env):
 
 def test_the_window_of_the_links_is_asked_for(env):
     c = _admin_client(env)
-    alert = next(e for e in _get(c, '&correlate=6')['events'] if e['id'] == 'alert:al1')
-    assert [x['id'] for x in alert['shortly_before']] == ['drift:1']
-    alert = next(e for e in _get(c, '&correlate=0')['events'] if e['id'] == 'alert:al1')
+    # the migration of the guest was 8 minutes before its alert, the balancer move 9 minutes
+    alert = next(e for e in _get(c, '&correlate=8')['events'] if e['id'] == 'alert:al1')
+    assert [x['kind'] for x in alert['shortly_before']] == ['migration']
+    alert = next(e for e in _get(c, '&correlate=7')['events'] if e['id'] == 'alert:al1')
     assert alert['shortly_before'] == []
 
 
@@ -456,7 +431,7 @@ def test_a_kind_filter_keeps_the_links_to_the_others(env):
     body = _get(_admin_client(env), '&kinds=alert')
     assert {e['kind'] for e in body['events']} == {'alert'}
     alert = next(e for e in body['events'] if e['id'] == 'alert:al1')
-    assert any(x['kind'] == 'drift' for x in alert['shortly_before'])
+    assert any(x['kind'] == 'migration' for x in alert['shortly_before'])
 
 
 def test_severity_filter_and_window(env):
@@ -476,7 +451,7 @@ def test_a_guest_page_has_the_guest_and_its_host(env):
     assert 'backup_verify:bv1' in ids and 'alert:al2' in ids
     # its host pve2 went offline
     assert any(e['kind'] == 'node' and e['node'] == 'pve2' for e in body['events'])
-    assert not any(e['kind'] in ('syslog', 'incident', 'rolling_update') for e in body['events'])
+    assert not any(e['kind'] == 'rolling_update' for e in body['events'])
 
 
 def test_a_node_page_has_what_happened_on_the_node(env):
@@ -484,9 +459,7 @@ def test_a_node_page_has_what_happened_on_the_node(env):
     assert body['events']
     for e in body['events']:
         assert e['node'] == 'pve2' or e['kind'] in ('migration', 'balancer', 'alert'), e
-    assert any(e['kind'] == 'syslog' for e in body['events'])
     assert any(e['kind'] == 'rolling_update' for e in body['events'])
-    assert not any(e['kind'] in ('incident', 'site_recovery') for e in body['events'])
 
 
 def test_pages_follow_one_another(env):
@@ -649,11 +622,8 @@ def test_a_viewer_gets_what_viewers_read(env):
     c = env.api.as_user(env.seed.user('vicky', role='viewer'))
     body = _get(c)
     src = body['sources']
-    # drift and syslog are admin.audit, incidents are for admins, backup verification is vm.backup
-    assert src['drift'] == dict(src['drift'], shown=False, why='permission')
-    assert src['syslog']['shown'] is False and src['incident']['shown'] is False
+    assert not {'drift', 'syslog', 'incident', 'site_recovery'} & set(src)
     kinds = {e['kind'] for e in body['events']}
-    assert {'drift', 'syslog', 'incident'}.isdisjoint(kinds)
     assert {'audit', 'alert', 'migration', 'task'} <= kinds
 
 
@@ -709,8 +679,8 @@ def test_a_pool_scoped_caller_sees_their_guests_and_nothing_of_the_nodes(env, po
         assert e['guest'] == 100, e
         assert e['node'] is None or e['kind'] in ('task', 'backup', 'migration', 'balancer'), e
     kinds = {e['kind'] for e in body['events']}
-    assert {'node', 'drift', 'syslog', 'incident', 'rolling_update', 'site_recovery'}.isdisjoint(kinds)
-    for k in ('node', 'drift', 'syslog', 'rolling_update', 'site_recovery'):
+    assert {'node', 'rolling_update'}.isdisjoint(kinds)
+    for k in ('node', 'rolling_update'):
         assert body['sources'][k]['shown'] is False, k
     text = json.dumps(body)
     assert 'db01' not in text and 'pve2 entered' not in text and 'did not boot' not in text
@@ -739,8 +709,6 @@ def test_a_standby_reads_the_timeline_from_its_active():
 
 
 def test_the_route_reads_no_fresh_guest_list_and_the_tasks_from_the_cache(env):
-    from pegaprox.api import reports
-    reports._AMBIGUOUS_HOSTS['at'] = 0.0       # cold, as after a minute: not filled by an earlier test
     _get(_admin_client(env))
     env.mgr.get_tasks.assert_called_with(limit=50)
     assert not env.mgr.get_vm_resources.called and not env.mgr.get_node_status.called
@@ -748,7 +716,7 @@ def test_the_route_reads_no_fresh_guest_list_and_the_tasks_from_the_cache(env):
 
 def test_a_source_that_fails_is_named_and_the_rest_still_comes(env, monkeypatch):
     import pegaprox.api.timeline as tapi
-    monkeypatch.setattr(tapi, '_drift', lambda ask: 1 / 0)
+    monkeypatch.setattr(tapi, '_rolling', lambda ask: 1 / 0)
     body = _get(_admin_client(env))
-    assert body['sources']['drift'] == {'shown': True, 'why': 'unread', 'capped': False, 'count': 0}
+    assert body['sources']['rolling_update'] == {'shown': True, 'why': 'unread', 'capped': False, 'count': 0}
     assert any(e['kind'] == 'alert' for e in body['events'])
