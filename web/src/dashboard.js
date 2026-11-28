@@ -24620,6 +24620,19 @@
                     // on a standby inside, as in Modern
                     automation: { show: setCloudAutomation, render: renderAutomation },
                     report: { show: setCloudReport, render: renderReportSummary },
+                    // the views of Modern over every cluster: all guests (a standby lists them without the
+                    // actions, inside), every replication job, and the EVPN vNets of several clusters (#612)
+                    pages: {
+                        allGuests: (openGuest) => (
+                            <AllGuestsView clusters={clusters} remoteGuests={remoteGuests} authFetch={authFetch} addToast={addToast}
+                                onBulkMigrate={handleBulkMigrate} onOpenGuest={(cluster, guest) => openGuest(cluster.id, guest)} />
+                        ),
+                        replication: () => <ReplicationOverviewTab clusters={clusters} authFetch={authFetch} addToast={addToast} t={t} />,
+                        evpn: () => (
+                            <MultiClusterEvpnView clusters={clusters} authFetch={authFetch} API_URL={API_URL} addToast={addToast}
+                                canAdminSettings={can('admin.settings')} canManage={can('sdn.manage') && can('admin.settings')} />
+                        ),
+                    },
                     // the Backup Servers page: the list the dashboard polls, and the PBS view of Modern
                     pbs: {
                         servers: pbsServers,

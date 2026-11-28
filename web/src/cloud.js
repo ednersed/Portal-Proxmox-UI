@@ -400,12 +400,14 @@
         }
 
         // ── side nav (collapsible, grouped) ────────────────────────
-        function CloudSideNav({ active, onSelect, isAdmin, canAutoInstall, canChanges, collapsed, onToggle }) {
+        function CloudSideNav({ active, onSelect, isAdmin, canAutoInstall, canChanges, collapsed, onToggle, clusterCount = 0 }) {
             const { t } = useTranslation();
             const groups = [
                 { label: t('cloudNavDashboard'), items: [{ id: 'overview', label: t('overview'), icon: 'Grid' }] },
                 { label: t('cloudNavCompute'), items: [
                     { id: 'vms', label: t('virtualMachines'), icon: 'Server' },
+                    // LW Nov 2026 - every guest of every cluster in one table, as in Modern
+                    { id: 'allguests', label: t('allGuestsTitle'), icon: 'List' },
                 ] },
                 { label: t('storage'), items: [
                     { id: 'datastores', label: t('datastores'), icon: 'Database' },
@@ -418,10 +420,14 @@
                     { id: 'sdn', label: t('sdn'), icon: 'Globe' },
                     { id: 'firewall', label: t('firewall'), icon: 'Lock' },
                     { id: 'topology', label: t('topologyView'), icon: 'Share2' },
+                    // #612 - the EVPN vNets that span clusters, once there are two
+                    ...(clusterCount >= 2 ? [{ id: 'evpn', label: t('mcevpnTitle'), icon: 'Globe' }] : []),
                 ] },
                 { label: t('cloudNavDataProtection'), items: [
                     { id: 'backups', label: t('backups'), icon: 'Archive' },
                     { id: 'replication', label: t('replication'), icon: 'Copy' },
+                    // LW #430 - every replication job of every cluster, with CSV and PDF export
+                    { id: 'replicationoverview', label: t('cloudNavReplOverview'), icon: 'Activity' },
                     { id: 'pbs', label: t('backupServers'), icon: 'Server' },
                 ] },
                 { label: t('automation'), items: [
@@ -2319,6 +2325,9 @@
                 datacenter: T('datacenter') || 'Datacenter',
                 alertrules: T('cloudNavAlertRules') || 'Alert rules',
                 clusterreport: T('reportSummary') || 'Summary',
+                allguests: T('allGuestsTitle') || 'All Guests',
+                replicationoverview: T('cloudNavReplOverview') || 'Replication overview',
+                evpn: T('mcevpnTitle') || 'Multi-Cluster EVPN',
                 tags: T('tagsLabels') || 'Tags',
                 affinity: T('affinityRules') || 'Affinity Rules',
                 hardening: T('hardenNode') || 'Harden PVE Node',
@@ -2500,6 +2509,14 @@
                     case 'replication':
                         body = <CloudReplication clusterId={cid} t={T} />;
                         break;
+                    case 'allguests':
+                    case 'replicationoverview':
+                    case 'evpn': {
+                        const render = actions?.pages && { allguests: () => actions.pages.allGuests(bpNav.openGuest),
+                            replicationoverview: actions.pages.replication, evpn: actions.pages.evpn }[section];
+                        body = render ? <div className="cloud-mounted cloud-body" data-cloud-page={section}>{render()}</div> : null;
+                        break;
+                    }
                     case 'pbs':
                         body = <CloudPBS pbs={actions?.pbs} t={T} />;
                         break;
@@ -2581,7 +2598,7 @@
 
             return (
                 <div className="cloud-shell">
-                    <CloudSideNav active={section} onSelect={selectSection} isAdmin={!!isAdmin} canAutoInstall={canAutoInstall} canChanges={canChanges} collapsed={collapsed} onToggle={() => setCollapsed(c => !c)} />
+                    <CloudSideNav active={section} onSelect={selectSection} isAdmin={!!isAdmin} canAutoInstall={canAutoInstall} canChanges={canChanges} clusterCount={safeClusters.length} collapsed={collapsed} onToggle={() => setCollapsed(c => !c)} />
                     <div className="cloud-content">
                         <CloudTopbar
                             crumbs={crumbs}

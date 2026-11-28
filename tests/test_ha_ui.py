@@ -1307,9 +1307,10 @@ def test_the_dashboard_refuses_a_console_before_opening_it(dash, handler, first_
 
 # pbs opens the PBS view, which reads; its add is left out on a standby by the dashboard itself.
 # automation draws the pages of Modern, which hold back what acts on a standby themselves.
-# report draws the cluster report, which only reads and exports
+# report draws the cluster report, which only reads and exports. pages draws the views over every cluster:
+# all guests holds back its actions on a standby itself, the EVPN view gets can(), which a standby limits
 READ_HANDLERS = {'openConfig', 'openMetrics', 'configNode', 'openSettings', 'openProfile', 'refresh', 'pbs', 'automation',
-                 'report'}
+                 'report', 'pages'}
 CONSOLE_HANDLERS = {'openConsole', 'openSpice', 'openLxcShell'}
 
 
