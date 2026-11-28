@@ -271,7 +271,7 @@ def test_the_banner_shows_on_a_standby_only(banner):
 def test_cloud_renders_it_in_the_shell(cloud):
     shell = _function(cloud, 'CloudShell')
     topbar = shell.index('<CloudTopbar')
-    at = shell.index('<HaStandbyBanner cloud onOpenHa={() => {')
+    at = shell.index('<HaStandbyBanner onOpenHa={() => {')
     scroll = shell.index('<div className="cloud-content-scroll">')
     assert topbar < at < scroll
     assert "new CustomEvent('pegaprox-navigate-ha')" in shell[at:scroll]
@@ -3884,8 +3884,8 @@ def test_the_banner_names_the_leader_on_a_serving_member(banner):
             "                    : ha.forwarding === true ? 'pgHaBannerForwarding' : 'pgHaBannerStandby')") in banner
     assert "'data-ha-serving': serving ? 'on' : 'off'," in banner
     assert "'data-ha-leader': leaderDown ? 'down' : undefined," in banner
-    # both layouts carry the same attributes
-    assert banner.count('{...data}') == 2
+    # the one look of the banner carries the attributes
+    assert banner.count('{...data}') == 1
 
 
 def test_the_panel_speaks_the_serving_contract(panel):

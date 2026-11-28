@@ -1345,19 +1345,6 @@
 
         .topo-status-glow { box-shadow: 0 0 6px rgba(96,181,21,0.4); }
 
-        /* Noise texture overlay */
-        .noise-overlay {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            pointer-events: none;
-            opacity: 0.03;
-            z-index: 1000;
-            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
-        }
-
         /* Modal backdrop blur */
         .modal-backdrop {
             backdrop-filter: blur(8px);
@@ -2076,9 +2063,6 @@
 
         /* Kill all decorative effects */
         body[data-layout="corporate"] .gradient-mesh,
-        body[data-layout="corporate"] .noise-overlay { display: none !important; }
-        /* User-toggle (#342): kill noise overlay in modern layout too if user opted out */
-        body[data-noise="off"] .noise-overlay { display: none !important; }
         body[data-layout="corporate"] .glow-orange { box-shadow: none !important; }
         body[data-layout="corporate"] .backdrop-blur-xl,
         body[data-layout="corporate"] .backdrop-blur-sm,
@@ -6577,13 +6561,6 @@
     </style>
 </head>
 <body class="dark notranslate">
-    <script>
-        // NS Apr 2026 (#342) — apply noise-off attribute as early as possible to
-        // avoid a brief flash of the overlay on page load. localStorage flag set
-        // by the toggle in user prefs.
-        try { if (localStorage.getItem('pegaprox-noise') === 'off') document.body.setAttribute('data-noise', 'off'); } catch(_) {}
-    </script>
-    <div class="noise-overlay"></div>
     
     <!-- NS: Loading screen - shows immediately while Babel compiles -->
     <div id="loading-screen" style="

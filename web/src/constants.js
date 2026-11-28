@@ -120,3 +120,11 @@
         // TODO: Maybe add French/Spanish someday?
         // FIXME: some keys are definitely duplicated, cleanup needed
         // =====================================================
+
+        // Portal Proxmox UI: the words for the type of a Proxmox task (taskType_<type> in
+        // translations.js). An unknown type is shown as Proxmox names it.
+        function taskTypeLabel(type, t) {
+            const key = 'taskType_' + (type || 'unknown');
+            const v = typeof t === 'function' ? t(key) : '';
+            return (v && v !== key) ? v : (type || 'Task');
+        }

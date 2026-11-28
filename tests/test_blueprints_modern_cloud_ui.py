@@ -1113,9 +1113,9 @@ def test_the_cloud_look_is_scoped_to_the_cloud_layout():
     rules = [ln.strip() for ln in block.split('\n') if '{' in ln]
     assert len(rules) == 12 and all(r.startswith('body[data-layout="cloud"]') for r in rules), rules
     src = _read('web', 'src', 'blueprints.js')
-    # Modern keeps its controls: the kit hands it the very classes it had
-    assert "modern: { input: BP_INPUT, btn: BP_BTN, go: BP_BTN_GO, small: BP_BTN_ROW, icon: BP_BTN_ICON }," in src
-    assert not re.search(r'className=\{BP_(INPUT|BTN|BTN_GO|BTN_ROW|BTN_ICON)\}', src)
+    # Cloud is the only look: the kit has the classes of the shell alone, the controls of Modern are gone
+    assert 'modern:' not in src and not re.search(r'\bBP_(INPUT|BTN|BTN_GO|BTN_ROW|BTN_ICON)\b', src)
+    assert 'function useBpKit() {\n            return BP_KIT.cloud;\n        }' in src
 
 
 def test_one_set_of_rules_for_both_looks():
@@ -1145,11 +1145,10 @@ def test_the_mount_takes_the_props_cloud_needs():
     src = _read('web', 'src', 'blueprints.js')
     sig = re.search(r'function BpSection\(\{([^}]*)\}\)', src).group(1)
     assert [p.strip() for p in sig.split(',')] == ['cluster', 'clusters', 'authFetch', 'addToast', 'canRead', 'canWrite', 'nav']
-    # the look is set once, for the section, its dialogs and the note of the boundary
+    # one look: no layout context, the boundary wraps the section
     mount = src[src.index('function Blueprints(props) {'):]
-    assert "const cloud = props.cloud === undefined ? isCloud : !!props.cloud;" in mount
-    assert '<BpCloud.Provider value={cloud}>' in mount and '<BpBoundary t={t}><BpSection {...props} /></BpBoundary>' in mount
-    assert src.count('const BpCloud = createContext(false);') == 1 and 'BpBoundary.contextType = BpCloud;' in src
+    assert 'return <BpBoundary t={t}><BpSection {...props} /></BpBoundary>;' in mount
+    assert 'BpCloud' not in src
     # inside .cloud-mounted the palette text follows Cloud as well
     html = _read('web', 'index.html.original')
     assert '.bp-fg { color: var(--color-text, #FFFFFF); }' in html

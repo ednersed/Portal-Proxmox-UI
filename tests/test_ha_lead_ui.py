@@ -441,7 +441,7 @@ def test_the_banner_shows_in_an_automatic_group_only(leader_banner):
 def test_the_layout_mounts_the_banner_and_every_role_polls_it():
     # (the mount of Modern's return went with Modern)
     shell = _read('web', 'src', 'cloud.js')
-    assert shell.count('<HaLeaderBanner cloud onOpenHa={() => {') == 1
+    assert shell.count('<HaLeaderBanner onOpenHa={() => {') == 1
     ctx = _read('web', 'src', 'contexts.js')
     # the leader as well as a member: a page opened on it while the group was manual hears the switch
     effect = _block(ctx, "if (!isAuthenticated || (ha.role !== 'standby' && ha.role !== 'active')) return;", '}, [')

@@ -2682,7 +2682,7 @@
         // User Profile Modal with Password Change and 2FA Setup
         function UserProfileModal({ isOpen, onClose, addToast }) {
             const { t, languageLocked } = useTranslation();
-            const { getAuthHeaders, user, updatePreferences, updateCurrentUser, layoutLock } = useAuth();
+            const { getAuthHeaders, user, updatePreferences, updateCurrentUser } = useAuth();
             const layerRef = React.useRef(null);
             useEscapeToClose(isOpen, onClose, layerRef);
             const [activeTab, setActiveTab] = useState('appearance');
@@ -3221,35 +3221,6 @@
                                                 <option value="24h">24h (14:30)</option>
                                                 <option value="12h">12h (2:30 PM)</option>
                                             </select>
-                                        </div>
-                                    </div>
-
-                                    {/* NS Apr 2026 (#342) — disable modern-layout noise overlay */}
-                                    <div className="pt-4 border-t border-proxmox-border">
-                                        <div className="flex items-center justify-between">
-                                            <div className="flex items-center gap-3">
-                                                <Icons.Eye className="w-5 h-5 text-gray-400" />
-                                                <div>
-                                                    <p className="text-sm font-medium text-white">{t('disableNoiseOverlay') || 'Disable noise overlay'}</p>
-                                                    <p className="text-xs text-gray-500">{t('disableNoiseOverlayDesc') || 'Removes the subtle dithering texture on the modern layout'}</p>
-                                                </div>
-                                            </div>
-                                            <button
-                                                onClick={() => {
-                                                    const off = localStorage.getItem('pegaprox-noise') !== 'off';
-                                                    localStorage.setItem('pegaprox-noise', off ? 'off' : 'on');
-                                                    if (off) document.body.setAttribute('data-noise', 'off');
-                                                    else document.body.removeAttribute('data-noise');
-                                                    addToast(t('settingsSaved') || 'Saved', 'success');
-                                                }}
-                                                className={`relative w-12 h-6 rounded-full transition-colors ${
-                                                    localStorage.getItem('pegaprox-noise') === 'off' ? 'bg-emerald-500' : 'bg-proxmox-dark border border-proxmox-border'
-                                                }`}
-                                            >
-                                                <div className={`absolute top-0.5 w-5 h-5 rounded-full bg-white transition-transform ${
-                                                    localStorage.getItem('pegaprox-noise') === 'off' ? 'left-7' : 'left-1'
-                                                }`} />
-                                            </button>
                                         </div>
                                     </div>
 

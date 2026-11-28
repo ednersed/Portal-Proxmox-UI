@@ -1,40 +1,21 @@
-        // LW Nov 2026 (#1220) - blueprints for Modern and Cloud.
-        // The blueprints of Corporate Redesigned (cr_blueprints.js) drawn the way the Modern tabs are:
-        // Automation > Blueprints & Templates shows them above the library cards. Cloud mounts the same
-        // section on its Blueprints & Templates page (cloud): there the buttons, fields, tables, chips and
-        // switches are the ones of the Cloud shell (cloud-btn, cloud-input, cloud-table ... in cloud.js),
-        // the rest takes the Cloud colours of its .cloud-mounted frame.
-        // What a blueprint holds, the bodies it sends and the reads of the dialogs are the redesign's
-        // (the crBp* helpers and crBpUseEditor / crBpUseDeploy / crBpUseProgress), so both looks follow
-        // one set of rules. The section reads the blueprints and the recent deploys of this cluster once;
-        // the library images, nodes, storages, bridges and templates when a dialog asks for them, and
-        // the recent deploys again every BP_RECENT_POLL while one of them runs.
-        // bp-fg and bp-muted (index.html.original) are the text colours of the palette: the light one of
-        // Modern and Cloud reads as well as the dark ones.
+        // LW Nov 2026 (#1220) - blueprints, on the Blueprints & Templates page of Cloud.
+        // The buttons, fields, tables, chips and switches are the ones of the Cloud shell (cloud-btn,
+        // cloud-input, cloud-table ... in cloud.js); the rest takes the Cloud colours of its .cloud-mounted frame.
+        // What a blueprint holds, the bodies it sends and the reads of the dialogs are the crBp* helpers and
+        // crBpUseEditor / crBpUseDeploy / crBpUseProgress of cr_blueprints.js. The section reads the blueprints
+        // and the recent deploys of this cluster once; the library images, nodes, storages, bridges and
+        // templates when a dialog asks for them, and the recent deploys again every BP_RECENT_POLL while one
+        // of them runs. bp-fg and bp-muted (index.html.original) are the text colours of the palette.
 
         const BP_RECENT_POLL = 4000;
         const BP_RECENT_MAX = 50;
         const BP_STATE_TONE = { queued: 'neutral', running: 'info', completed: 'success', failed: 'error' };
-        const BP_TONE = {
-            neutral: 'bg-gray-500/20 text-gray-400', info: 'bg-blue-500/20 text-blue-400', success: 'bg-green-500/20 text-green-400',
-            warning: 'bg-yellow-500/20 text-yellow-400', error: 'bg-red-500/20 text-red-400', template: 'bg-purple-500/20 text-purple-400',
-        };
-        const BP_NOTE = {
-            info: ['bg-blue-500/10 border-blue-500/30', 'text-blue-400', 'Info'],
-            warning: ['bg-yellow-500/10 border-yellow-500/30', 'text-yellow-400', 'AlertTriangle'],
-            error: ['bg-red-500/10 border-red-500/30', 'text-red-400', 'AlertCircle'],
-        };
+        // the glyph of a note
+        const BP_NOTE = { info: 'Info', warning: 'AlertTriangle', error: 'AlertCircle' };
         const BP_HINT = { error: 'text-red-400', warning: 'text-yellow-400', info: 'text-gray-500' };
         const BP_STEP_TONE = { done: 'success', current: 'info', failed: 'error', pending: 'neutral' };
-        // the controls as the Modern tabs draw them
-        const BP_INPUT = 'w-full px-3 py-1.5 bg-proxmox-dark border border-proxmox-border rounded text-sm bp-fg disabled:opacity-50';
-        const BP_BTN = 'px-3 py-1.5 bg-proxmox-card border border-proxmox-border rounded-lg text-sm bp-fg hover:bg-proxmox-hover flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed';
-        const BP_BTN_GO = 'px-3 py-1.5 bg-proxmox-orange hover:bg-orange-600 rounded-lg text-sm text-white flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed';
-        const BP_BTN_ROW = 'px-2 py-1 border border-proxmox-border rounded text-xs bp-fg hover:bg-proxmox-hover flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed';
-        const BP_BTN_ICON = 'p-1.5 rounded bp-muted hover:bg-proxmox-hover disabled:opacity-50 disabled:cursor-not-allowed';
-        // and as the Cloud pages draw them
+        // the controls as the Cloud pages draw them
         const BP_KIT = {
-            modern: { input: BP_INPUT, btn: BP_BTN, go: BP_BTN_GO, small: BP_BTN_ROW, icon: BP_BTN_ICON },
             cloud: {
                 input: 'cloud-input disabled:opacity-50', btn: 'cloud-btn disabled:opacity-50 disabled:cursor-not-allowed',
                 go: 'cloud-btn cloud-btn-primary disabled:opacity-50 disabled:cursor-not-allowed',
@@ -52,11 +33,8 @@
             error: ['#e0686c', 'rgba(248,113,113,0.14)', 'rgba(248,113,113,0.36)', '#b91c1c'],
             template: ['#9f7aea', 'rgba(168,85,247,0.14)', 'rgba(168,85,247,0.38)', '#7e22ce'],
         };
-        // true inside the Cloud layout (set by Blueprints for everything under it)
-        const BpCloud = createContext(false);
         function useBpKit() {
-            const cloud = useContext(BpCloud);
-            return { cloud, ...BP_KIT[cloud ? 'cloud' : 'modern'] };
+            return BP_KIT.cloud;
         }
         // the field grids: as many columns of at least min as there is room for (the static Tailwind build has
         // few responsive grid classes), a wide field over the whole row
@@ -72,29 +50,20 @@
 
         // bp-chip: a glyph in it is drawn at the size of its text (most icons of icons.js keep their own size)
         function BpBadge({ tone = 'neutral', title, children, ...rest }) {
-            const cloud = useContext(BpCloud);
-            if (cloud) {
-                const [color, background, borderColor, light] = BP_CLOUD_TONE[tone] || BP_CLOUD_TONE.neutral;
-                return (
-                    <span className="cloud-chip cloud-chip-status bp-chip bp-tone whitespace-nowrap" title={title} {...rest}
-                        style={{ '--bp-tone': color, '--bp-tone-light': light, background, borderColor }}>{children}</span>
-                );
-            }
+            const [color, background, borderColor, light] = BP_CLOUD_TONE[tone] || BP_CLOUD_TONE.neutral;
             return (
-                <span className={`bp-chip inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded whitespace-nowrap ${BP_TONE[tone] || BP_TONE.neutral}`}
-                    title={title} {...rest}>{children}</span>
+                <span className="cloud-chip cloud-chip-status bp-chip bp-tone whitespace-nowrap" title={title} {...rest}
+                    style={{ '--bp-tone': color, '--bp-tone-light': light, background, borderColor }}>{children}</span>
             );
         }
 
         function BpNote({ tone = 'info', id, children }) {
-            const cloud = useContext(BpCloud);
-            const [box, icon, glyph] = BP_NOTE[tone] || BP_NOTE.info;
-            const Glyph = Icons[glyph];
+            const Glyph = Icons[BP_NOTE[tone] || BP_NOTE.info];
             const [color, background, borderColor] = BP_CLOUD_TONE[tone] || BP_CLOUD_TONE.info;
             return (
-                <div className={`border rounded-lg p-3 text-xs bp-fg flex items-start gap-2 ${cloud ? '' : box}`} data-bp-note={id} data-bp-tone={tone}
-                    style={cloud ? { background, borderColor } : undefined}>
-                    {cloud ? <span className="bp-note-icon" style={{ color }}><Glyph /></span> : <Glyph className={`w-4 h-4 flex-shrink-0 ${icon}`} />}
+                <div className="border rounded-lg p-3 text-xs bp-fg flex items-start gap-2" data-bp-note={id} data-bp-tone={tone}
+                    style={{ background, borderColor }}>
+                    <span className="bp-note-icon" style={{ color }}><Glyph /></span>
                     <div className="min-w-0 flex-1">{children}</div>
                 </div>
             );
@@ -129,13 +98,11 @@
 
         // two or more buttons of which one is picked (the source of a blueprint, the scope of the deploys)
         function BpSeg({ label, value, options, onPick, attr }) {
-            const cloud = useContext(BpCloud);
             return (
-                <div className={cloud ? 'cloud-segment' : 'inline-flex rounded-lg border border-proxmox-border overflow-hidden'} role="group" aria-label={label}>
+                <div className="cloud-segment" role="group" aria-label={label}>
                     {options.map(([v, text]) => (
                         <button key={v} type="button" aria-pressed={value === v} onClick={() => onPick(v)} {...{ [attr]: v }}
-                            className={cloud ? `cloud-segment-btn${value === v ? ' is-active' : ''}`
-                                : `px-3 py-1.5 text-sm ${value === v ? 'bg-proxmox-orange text-white' : 'bp-fg hover:bg-proxmox-hover'}`}>
+                            className={`cloud-segment-btn${value === v ? ' is-active' : ''}`}>
                             {text}
                         </button>
                     ))}
@@ -177,7 +144,7 @@
                 <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4" style={{ margin: 0 }} data-bp-modal={id}
                     onMouseDown={e => { downOutside.current = e.target === e.currentTarget; }}
                     onClick={e => { if (downOutside.current && e.target === e.currentTarget && !busy) onClose(); }}>
-                    <div className={`${kit.cloud ? 'bp-cloud-dialog' : 'bg-proxmox-card border border-proxmox-border rounded-xl shadow-2xl'} w-full ${wide ? 'max-w-4xl' : 'max-w-2xl'} max-h-[90vh] flex flex-col`}
+                    <div className={`bp-cloud-dialog w-full ${wide ? 'max-w-4xl' : 'max-w-2xl'} max-h-[90vh] flex flex-col`}
                         role="dialog" aria-modal="true" aria-labelledby={`bp-${id}-title`} ref={box} tabIndex={-1} style={{ outline: 'none' }}
                         onKeyDown={e => { if (e.key === 'Tab') crKeepTab(e, box.current); }}>
                         <div className="flex items-start justify-between gap-3 px-5 pt-4 pb-3 border-b border-proxmox-border">
@@ -395,8 +362,6 @@
         function BpProgress({ dep, onRow }) {
             const { t } = useTranslation();
             const { row, fail, status, at, steps, pct, log } = crBpUseProgress(dep, onRow, t);
-            const cloud = useContext(BpCloud);
-            const bar = status === 'failed' ? 'bg-red-500' : status === 'completed' ? 'bg-green-500' : 'bg-blue-500';
             // the meter of the Cloud shell in its status colours
             const fill = status === 'failed' ? 'var(--cloud-error)' : status === 'completed' ? 'var(--cloud-success)' : 'var(--cloud-accent)';
             return (
@@ -406,9 +371,9 @@
                         <span className="font-mono text-sm bp-fg">{crFill(t('crBpGuestLine'), { name: dep.name, vmid: dep.vmid })}</span>
                         <span className="text-xs text-gray-500 ml-auto">{`${Math.round(pct)}%`}</span>
                     </div>
-                    <div className={cloud ? 'cloud-meter cloud-meter-lg' : 'h-2 bg-proxmox-dark border border-proxmox-border rounded-full overflow-hidden'} role="progressbar"
+                    <div className="cloud-meter cloud-meter-lg" role="progressbar"
                         aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={t('crBpProgress')}>
-                        {cloud ? <div style={{ width: `${pct}%`, background: fill }} /> : <div className={`h-full rounded-full ${bar}`} style={{ width: `${pct}%` }} />}
+                        {<div style={{ width: `${pct}%`, background: fill }} />}
                     </div>
                     <ol className="flex flex-wrap gap-1.5" aria-label={t('crBpProgress')}>
                         {steps.map(s => {
@@ -617,20 +582,15 @@
             const shown = rows.slice(0, BP_RECENT_MAX);
             const name = (id) => { const c = byId.get(id); return c ? c.display_name || c.name || c.id : id || ''; };
             const kit = useBpKit();
-            const cloud = kit.cloud;
-            const th = cloud ? '' : 'px-3 py-2 font-medium';
-            const td = cloud ? '' : 'px-3 py-1.5';
             // a table card of the Cloud shell: the table runs from edge to edge, a line of text keeps the
             // padding of the toolbar above it
-            const pad = cloud ? { padding: 'var(--space-md)' } : undefined;
+            const pad = { padding: 'var(--space-md)' };
             const failed = list.state === 'error' && <BpNote tone="warning" id="recent-error">{crFill(t('crImgRecentBpFailed'), { reason: list.why })}</BpNote>;
             return (
-                <div className={cloud ? 'cloud-card cloud-table-card' : 'bg-proxmox-card border border-proxmox-border rounded-xl p-4 space-y-3'} data-bp-recent={scope}>
-                    <div className={cloud ? 'cloud-toolbar' : 'flex items-start justify-between flex-wrap gap-2'}>
+                <div className="cloud-card cloud-table-card" data-bp-recent={scope}>
+                    <div className="cloud-toolbar">
                         <div>
-                            {cloud ? (
-                                <h3 className="cloud-toolbar-title flex items-center gap-2"><span className="cloud-toolbar-icon"><Icons.Clock /></span>{t('crImgRecentTitle')}</h3>
-                            ) : <h3 className="text-sm font-semibold bp-fg flex items-center gap-2"><Icons.Clock className="w-4 h-4 text-proxmox-orange" />{t('crImgRecentTitle')}</h3>}
+                            <h3 className="cloud-toolbar-title flex items-center gap-2"><span className="cloud-toolbar-icon"><Icons.Clock /></span>{t('crImgRecentTitle')}</h3>
                             <p className="text-xs text-gray-500 mt-0.5">{t('bpRecentDesc')}</p>
                         </div>
                         <div className="flex items-center gap-2">
@@ -641,21 +601,21 @@
                             </button>
                         </div>
                     </div>
-                    {cloud && failed ? <div style={pad}>{failed}</div> : failed}
+                    {failed && <div style={pad}>{failed}</div>}
                     {list.state === 'loading' ? <p className="text-xs text-gray-500" style={pad} data-bp-recent-loading="">{t('crNcReading')}</p>
                         : list.state === 'ok' && !rows.length ? <p className="text-xs text-gray-500" style={pad} data-bp-recent-empty="">{t(inAll ? 'bpRecentNoneAll' : 'bpRecentNone')}</p>
                         : rows.length > 0 && (
-                            <div className={cloud ? 'cloud-table-scroll' : 'overflow-x-auto'}>
-                                <table className={cloud ? 'cloud-table' : 'w-full text-xs'}>
+                            <div className="cloud-table-scroll">
+                                <table className="cloud-table">
                                     <thead>
-                                        <tr className={cloud ? undefined : 'text-left bp-muted border-b border-proxmox-border'}>
-                                            <th className={th}>{t('bpColBlueprint')}</th>
-                                            <th className={th}>{t('crImgColGuest')}</th>
-                                            {inAll && <th className={th}>{t('crImgColCluster')}</th>}
-                                            <th className={th}>{t('crImgColNode')}</th>
-                                            <th className={th}>{t('crImgColState')}</th>
-                                            <th className={th}>{t('crImgColStarted')}</th>
-                                            <th className={th}>{t('crImgColBy')}</th>
+                                        <tr>
+                                            <th>{t('bpColBlueprint')}</th>
+                                            <th>{t('crImgColGuest')}</th>
+                                            {inAll && <th>{t('crImgColCluster')}</th>}
+                                            <th>{t('crImgColNode')}</th>
+                                            <th>{t('crImgColState')}</th>
+                                            <th>{t('crImgColStarted')}</th>
+                                            <th>{t('crImgColBy')}</th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -663,25 +623,25 @@
                                             const label = r.name ? `${r.name} (${r.vmid})` : String(r.vmid ?? '');
                                             const pct = Number(r.progress);
                                             return (
-                                                <tr key={r.id} className={cloud ? 'cloud-table-row cloud-table-row-static' : 'border-b border-proxmox-border/50'} data-bp-recent-row={r.id}>
-                                                    <td className={`${td} bp-fg`}>{r.blueprint_name || r.blueprint_id || ''}</td>
-                                                    <td className={td}>
+                                                <tr key={r.id} className="cloud-table-row cloud-table-row-static" data-bp-recent-row={r.id}>
+                                                    <td className="bp-fg">{r.blueprint_name || r.blueprint_id || ''}</td>
+                                                    <td>
                                                         {r.status === 'completed' && r.vmid && nav && typeof nav.openGuest === 'function' ? (
                                                             <button type="button" className="font-mono text-proxmox-orange hover:underline" data-bp-guest={r.vmid}
                                                                 onClick={() => nav.openGuest(r.cluster_id || cid, { vmid: Number(r.vmid), node: r.node, type: 'qemu', name: r.name || '' })}>{label}</button>
                                                         ) : <span className="font-mono bp-fg">{label}</span>}
                                                     </td>
-                                                    {inAll && <td className={`${td} bp-fg`} data-bp-recent-cluster={r.cluster_id}>{name(r.cluster_id)}</td>}
-                                                    <td className={`${td} bp-fg`}>{r.node}</td>
-                                                    <td className={td}>
+                                                    {inAll && <td className="bp-fg" data-bp-recent-cluster={r.cluster_id}>{name(r.cluster_id)}</td>}
+                                                    <td className="bp-fg">{r.node}</td>
+                                                    <td>
                                                         <span className="flex items-center gap-1.5 min-w-0">
                                                             <BpState state={r.status} />
                                                             {r.status === 'running' && Number.isFinite(pct) && <span className="bp-muted">{`${Math.max(0, Math.min(100, Math.round(pct)))}%`}</span>}
                                                             {r.status === 'failed' && r.error && <span className="text-red-400 truncate" style={{ maxWidth: 260 }} title={r.error}>{r.error}</span>}
                                                         </span>
                                                     </td>
-                                                    <td className={`${td} bp-muted whitespace-nowrap`} title={t('crDriftServerTime')}>{crDriftTime(String(r.started_at || ''))}</td>
-                                                    <td className={`${td} bp-muted`}>{r.started_by}</td>
+                                                    <td className="bp-muted whitespace-nowrap" title={t('crDriftServerTime')}>{crDriftTime(String(r.started_at || ''))}</td>
+                                                    <td className="bp-muted">{r.started_by}</td>
                                                 </tr>
                                             );
                                         })}
@@ -689,14 +649,14 @@
                                 </table>
                             </div>
                         )}
-                    {rows.length > shown.length && <p className={cloud ? 'cloud-table-note' : 'text-xs text-gray-500'}>{crFill(t('crImgRecentNewest'), { max: shown.length, n: rows.length })}</p>}
+                    {rows.length > shown.length && <p className="cloud-table-note">{crFill(t('crImgRecentNewest'), { max: shown.length, n: rows.length })}</p>}
                 </div>
             );
         }
 
         // canRead: the account holds vm.create (the routes ask for it); canWrite: it may use it here (not
         // on a standby). nav: openGuest(cid, guest) for the guest a deploy made, nodesOf(cid) for the
-        // bridges the editor suggests (both optional). Which look it takes comes from Blueprints (BpCloud)
+        // bridges the editor suggests (both optional).
         function BpSection({ cluster, clusters, authFetch, addToast, canRead, canWrite, nav }) {
             const { t } = useTranslation();
             const { haReadOnly } = useAuth();
@@ -711,8 +671,7 @@
             const [ran, setRan] = useState(0);
             const write = canWrite && !haReadOnly;
             const why = !write ? t(haReadOnly ? 'crBpStandby' : 'crBpNeedsPerm') : undefined;
-            const cloud = kit.cloud;
-            const layout = cloud ? 'cloud' : 'modern';
+            const layout = 'cloud';
 
             const loadList = async () => {
                 if (!canRead) return;
@@ -767,11 +726,10 @@
                 );
             }
             const rows = list.rows.slice().sort((a, b) => crCompare(a.name || '', b.name || ''));
-            const th = cloud ? 'whitespace-nowrap' : 'px-3 py-2 font-medium whitespace-nowrap';
-            const td = cloud ? '' : 'px-3 py-2';
+            const th = 'whitespace-nowrap';
             const n = list.rows.length;
             return (
-                <div className={cloud ? 'space-y-5' : 'space-y-4'} data-bp="" data-bp-layout={layout}>
+                <div className="space-y-5" data-bp="" data-bp-layout={layout}>
                     {/* the text takes what the buttons leave, so they stay top right at 1280 px in every language;
                         only a narrow window puts them under it, on the right */}
                     <div className="flex items-start justify-between flex-wrap gap-2">
@@ -779,8 +737,7 @@
                             <h2 className="text-lg font-semibold bp-fg flex items-center gap-2 flex-wrap">
                                 <Icons.Template className="w-5 h-5 text-proxmox-orange" />
                                 {t('crBpTitle')}
-                                {list.state === 'ok' && (cloud ? <span className="cloud-count-chip" data-bp-count={n}>{n}</span>
-                                    : <BpBadge tone="neutral" data-bp-count={n}>{n}</BpBadge>)}
+                                {list.state === 'ok' && <span className="cloud-count-chip" data-bp-count={n}>{n}</span>}
                                 <BpBadge tone="info" title={t('crBpAllClustersHint')} data-bp-scope="all"><Icons.Globe className="w-3 h-3" />{t('crBpAllClusters')}</BpBadge>
                             </h2>
                             <p className="text-xs text-gray-500 mt-0.5 max-w-3xl">{t('crBpDesc')}</p>
@@ -806,12 +763,12 @@
                         )
                         : !rows.length ? <BpNote tone="info" id="empty"><span data-bp-empty="">{t('crBpEmpty')}</span></BpNote>
                         : (
-                            <div className={cloud ? 'cloud-card cloud-table-card cloud-table-scroll relative' : 'bg-proxmox-card border border-proxmox-border rounded-xl overflow-x-auto relative'}>
+                            <div className="cloud-card cloud-table-card cloud-table-scroll relative">
                                 {/* relative: the sr-only head of the last column stays in the scroller (a narrow Cloud
                                     window scrolled the whole page sideways for it) */}
-                                <table className={cloud ? 'cloud-table' : 'w-full text-sm'} aria-label={t('crBpTitle')} data-bp-table="">
+                                <table className="cloud-table" aria-label={t('crBpTitle')} data-bp-table="">
                                     <thead>
-                                        <tr className={cloud ? undefined : 'text-left text-xs bp-muted border-b border-proxmox-border'}>
+                                        <tr>
                                             <th className={th}>{t('crBpColName')}</th>
                                             <th className={th}>{t('crBpColSource')}</th>
                                             <th className={th}>{t('crBpColHw')}</th>
@@ -826,14 +783,14 @@
                                             const tags = Array.isArray(r.tags) ? r.tags.filter(Boolean) : [];
                                             const gone = !tplRow && r.template_missing;
                                             return (
-                                                <tr key={r.id} className={cloud ? 'cloud-table-row cloud-table-row-static' : 'border-b border-proxmox-border/50 hover:bg-proxmox-hover'} data-bp-row={r.id}>
+                                                <tr key={r.id} className="cloud-table-row cloud-table-row-static" data-bp-row={r.id}>
                                                     {/* the tags and who saved it under the name: at 1280 px the row keeps its actions in view.
                                                         A name of 64 characters without a break wraps as well */}
-                                                    <td className={td} style={{ minWidth: 160, overflowWrap: 'anywhere' }}>
+                                                    <td style={{ minWidth: 160, overflowWrap: 'anywhere' }}>
                                                         <div className="font-medium bp-fg">{r.name}</div>
                                                         {r.description && <div className="text-xs text-gray-500 mt-0.5">{r.description}</div>}
                                                         <div className="flex flex-wrap items-center gap-1 mt-1">
-                                                            {tags.map(x => <span key={x} className={cloud ? 'cloud-chip cloud-chip-tag' : 'text-[10px] px-1.5 py-0.5 bg-proxmox-dark border border-proxmox-border rounded bp-muted'} data-bp-tag={x}>{x}</span>)}
+                                                            {tags.map(x => <span key={x} className="cloud-chip cloud-chip-tag" data-bp-tag={x}>{x}</span>)}
                                                             {r.created_by && (
                                                                 <span className="text-[11px] bp-muted flex items-center gap-1" title={t('crBpColBy')} data-bp-by={r.created_by}>
                                                                     <Icons.User className="w-3 h-3" />{r.created_by}
@@ -841,7 +798,7 @@
                                                             )}
                                                         </div>
                                                     </td>
-                                                    <td className={td}>
+                                                    <td>
                                                         {tplRow ? (
                                                             <div className="space-y-1" data-bp-source-cell="template" data-bp-os={crBpIsWin(r) ? 'windows' : 'linux'}>
                                                                 <BpBadge tone="template" title={t('crBpSrcTemplateHint')}>{crBpSourceText(r, t)}</BpBadge>
@@ -851,12 +808,12 @@
                                                             <span data-bp-image="missing"><BpBadge tone="warning" title={t('crBpImageGoneHint')}><Icons.AlertTriangle className="w-3 h-3" />{t('crBpImageGone')}</BpBadge></span>
                                                         ) : <span className="bp-fg" data-bp-source-cell="library" data-bp-image={r.template_id}>{crBpSourceText(r, t)}</span>}
                                                     </td>
-                                                    <td className={`${td} text-xs bp-muted`} data-bp-hw={r.id}>{bpParts(crBpHw(r, t))}</td>
-                                                    <td className={`${td} text-xs`} style={{ maxWidth: 190 }}>
+                                                    <td className="text-xs bp-muted" data-bp-hw={r.id}>{bpParts(crBpHw(r, t))}</td>
+                                                    <td className="text-xs" style={{ maxWidth: 190 }}>
                                                         <span className="block truncate font-mono bp-muted" title={crBpNet(r, t)} data-bp-net={r.id}>{crBpNet(r, t)}</span>
                                                         <span className="block mt-0.5 bp-muted" data-bp-ip={r.ip_mode || 'dhcp'}>{`${t('crBpColIp')} ${t(CR_BP_IP_WORD[r.ip_mode] || 'crBpIpDhcp')}`}</span>
                                                     </td>
-                                                    <td className={td}>
+                                                    <td>
                                                         {/* Deploy last, so it stands in one column whether Edit and Delete are there or not */}
                                                         <div className="flex items-center justify-end gap-1 whitespace-nowrap">
                                                             {r.can_edit && (
@@ -895,8 +852,7 @@
                             footer={(
                                 <>
                                     <button type="button" className={kit.btn} onClick={() => setDel(null)} disabled={delBusy} data-bp-confirm-cancel="">{t('cancel')}</button>
-                                    <button type="button" className={cloud ? `${kit.btn} cloud-btn-danger`
-                                        : 'px-3 py-1.5 bg-red-600 hover:bg-red-700 rounded-lg text-sm text-white flex items-center gap-1.5 disabled:opacity-50'}
+                                    <button type="button" className={`${kit.btn} cloud-btn-danger`}
                                         onClick={remove} disabled={delBusy} data-bp-confirm-go="">
                                         <Icons.Trash2 className="w-3.5 h-3.5" />{t('delete')}
                                     </button>
@@ -923,25 +879,15 @@
                     <BpNote tone="error" id="boundary">
                         <div className="flex items-center justify-between gap-2 flex-wrap">
                             <span>{this.props.t('crBoundaryTitle')}</span>
-                            <button type="button" className={BP_KIT[this.context ? 'cloud' : 'modern'].small} onClick={() => this.setState({ error: null })}>{this.props.t('retry')}</button>
+                            <button type="button" className={BP_KIT.cloud.small} onClick={() => this.setState({ error: null })}>{this.props.t('retry')}</button>
                         </div>
                     </BpNote>
                 );
             }
         }
 
-        // the look of its retry button
-        BpBoundary.contextType = BpCloud;
-
-        // The mount for Modern and Cloud: { cluster, clusters, authFetch, addToast, canRead, canWrite, nav, cloud }.
-        // cloud (or the Cloud layout when it is left out) gives everything under it the controls of the Cloud shell
+        // The mount on the Blueprints & Templates page of Cloud: { cluster, clusters, authFetch, addToast, canRead, canWrite, nav }
         function Blueprints(props) {
             const { t } = useTranslation();
-            const { isCloud } = useLayout();
-            const cloud = props.cloud === undefined ? isCloud : !!props.cloud;
-            return (
-                <BpCloud.Provider value={cloud}>
-                    <BpBoundary t={t}><BpSection {...props} /></BpBoundary>
-                </BpCloud.Provider>
-            );
+            return <BpBoundary t={t}><BpSection {...props} /></BpBoundary>;
         }

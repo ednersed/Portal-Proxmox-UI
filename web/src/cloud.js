@@ -645,7 +645,6 @@
             const safeClusters = Array.isArray(clusters) ? clusters : [];
             const safeRes = Array.isArray(resources) ? resources : [];
             const vms = safeRes.filter(r => r && r.type === 'qemu');
-            const cts = safeRes.filter(r => r && r.type === 'lxc');
             const running = safeRes.filter(r => r && r.status === 'running');
             const connected = safeClusters.filter(c => c && c.connected).length;
             const nodeMap = (metrics && typeof metrics === 'object') ? metrics : {};
@@ -731,7 +730,7 @@
                                 {recentTasks.map((tk, i) => (
                                     <div className="cloud-task-row" key={tk.upid || i}>
                                         <span className={'cloud-task-dot ' + (tk.status === 'running' ? 'is-run' : tk.status === 'OK' ? 'is-ok' : 'is-err')} />
-                                        <span className="cloud-task-type">{tk.type || 'task'}</span>
+                                        <span className="cloud-task-type" title={tk.type || undefined}>{taskTypeLabel(tk.type, t)}</span>
                                         <span className="cloud-task-target">{tk.id || ''}</span>
                                         <span className="cloud-task-node">{tk.node || ''}</span>
                                         <span className="cloud-task-time">{cloudRelTime(tk.starttime)}</span>
@@ -1311,7 +1310,7 @@
 
             return (
                 <div className="cloud-body">
-                    <CloudPageHeader title={t('cloud.datastores') || 'Datastores'} sub={`${list.length} ${t('cloud.datastores') || 'datastores'}`} />
+                    <CloudPageHeader title={t('cloud.datastores') || 'Datastores'} sub={`${t('total') || 'Total'}: ${list.length}`} />
                     <div className="cloud-card cloud-table-card">
                         <div className="cloud-toolbar">
                             <div className="cloud-toolbar-left"><span className="cloud-toolbar-icon"><Icons.Database /></span><span className="cloud-toolbar-title">{t('cloud.datastores') || 'Datastores'}</span><span className="cloud-count-chip">{view.length}</span></div>
@@ -1361,7 +1360,6 @@
             const emptyTitle = haStandby
                 ? (ha && ha.live_view === false ? t('pgHaNoClustersLiveOff') : haServing ? t('pgHaNoClustersServing') : t('pgHaNoClustersHere'))
                 : (t('cloud.noClusters') || 'No clusters configured');
-            const res = Array.isArray(resources) ? resources : [];
             const a = admin || {};
             const addBtn = a.add && (
                 <button type="button" className="cloud-btn cloud-btn-primary" onClick={a.add} data-cloud-add-cluster><Icons.Plus /> {t('addCluster')}</button>
@@ -1413,7 +1411,7 @@
                                         <div className="cloud-cluster-stats">
                                             <div><span className="cloud-cluster-stat-num">{nodes ? nodes.online : '—'}{nodes ? `/${nodes.total}` : ''}</span><span className="cloud-cluster-stat-lbl">{t('cloud.hosts') || 'Hosts'}</span></div>
                                             <div><span className="cloud-cluster-stat-num">{dcGuests != null ? dcGuests : '—'}</span><span className="cloud-cluster-stat-lbl">{t('cloud.guestsShort') || 'Guests'}</span></div>
-                                            {dc?.resources?.memory && <div><span className="cloud-cluster-stat-num">{Math.round(dc.resources.memory.percent)}%</span><span className="cloud-cluster-stat-lbl">{t('cloud.ram') || 'RAM'}</span></div>}
+                                            {dc?.resources?.memory && <div><span className="cloud-cluster-stat-num">{Math.round(dc.resources.memory.percent)}%</span><span className="cloud-cluster-stat-lbl">{t('cloud.ram') || 'Memory'}</span></div>}
                                         </div>
                                     </div>
                                 );
@@ -1485,7 +1483,7 @@
                                         </div>
                                         <div className="cloud-node-meters">
                                             <CloudUsageBar pct={cpuP} leftLabel={`${t('cloud.colCpu') || 'CPU'}`} rightLabel={`${cpuP}%`} />
-                                            <CloudUsageBar pct={memP} color="#a855f7" leftLabel={`${t('cloud.ram') || 'RAM'}`} rightLabel={m.mem_total ? `${cloudFmtBytes(m.mem_used)} / ${cloudFmtBytes(m.mem_total)}` : `${memP}%`} />
+                                            <CloudUsageBar pct={memP} color="#a855f7" leftLabel={`${t('cloud.ram') || 'Memory'}`} rightLabel={m.mem_total ? `${cloudFmtBytes(m.mem_used)} / ${cloudFmtBytes(m.mem_total)}` : `${memP}%`} />
                                             {m.disk_total ? <CloudUsageBar pct={diskP} color="#0ea5e9" leftLabel={`${t('cloud.disk') || 'Disk'}`} rightLabel={`${cloudFmtBytes(m.disk_used)} / ${cloudFmtBytes(m.disk_total)}`} /> : null}
                                         </div>
                                         <div className="cloud-node-foot">
@@ -1507,7 +1505,7 @@
             const list = Array.isArray(pools) ? pools : [];
             return (
                 <div className="cloud-body">
-                    <CloudPageHeader title={t('cloud.pools') || 'Resource Pools'} sub={`${list.length} ${t('cloud.pools') || 'pools'}`} />
+                    <CloudPageHeader title={t('cloud.pools') || 'Resource Pools'} sub={`${t('total') || 'Total'}: ${list.length}`} />
                     {list.length === 0 ? <div className="cloud-card"><CloudEmpty icon="Layers" title={t('cloud.noPools') || 'No resource pools'} /></div> : (
                         <div className="cloud-card-grid">
                             {list.map((p, i) => (
@@ -1532,7 +1530,7 @@
             const list = Array.isArray(tasks) ? tasks : [];
             const [query, setQuery] = React.useState('');
             const q = query.trim().toLowerCase();
-            const view = q ? list.filter(tk => (tk.type || '').toLowerCase().includes(q) || (tk.id || '').toLowerCase().includes(q) || (tk.node || '').toLowerCase().includes(q)) : list;
+            const view = q ? list.filter(tk => (tk.type || '').toLowerCase().includes(q) || taskTypeLabel(tk.type, t).toLowerCase().includes(q) || (tk.id || '').toLowerCase().includes(q) || (tk.node || '').toLowerCase().includes(q)) : list;
             return (
                 <div className="cloud-body">
                     <CloudPageHeader title={t('cloud.tasks') || 'Tasks'} sub={`${list.length} ${t('cloud.recent') || 'recent'}`} />
@@ -1557,7 +1555,7 @@
                                                     <td>{run ? <CloudPill color="#2f9fe0" bg="rgba(56,189,248,0.14)" border="rgba(56,189,248,0.36)" dot>{t('cloud.taskRunning') || 'Running'}</CloudPill>
                                                         : ok ? <CloudPill color="#1bbf8a" bg="rgba(45,212,167,0.16)" border="rgba(45,212,167,0.42)" dot>OK</CloudPill>
                                                         : <CloudPill color="#e0686c" bg="rgba(248,113,113,0.14)" border="rgba(248,113,113,0.36)" dot>{tk.exitstatus || tk.status || t('cloud.taskError') || 'Error'}</CloudPill>}</td>
-                                                    <td className="cloud-table-mono">{tk.type || '—'}</td>
+                                                    <td title={tk.type || undefined}>{tk.type ? taskTypeLabel(tk.type, t) : '-'}</td>
                                                     <td className="cloud-table-mono">{tk.id || '—'}</td>
                                                     <td>{tk.node || '—'}</td>
                                                     <td className="cloud-cell-muted">{tk.pegaprox_user || tk.user || '—'}</td>
@@ -1804,7 +1802,7 @@
                         <div className="cloud-card cloud-table-card">
                             {cloudHead({ icon: <Icons.Shield />, title: t('cloud.firewall') || 'Firewall', count: rules.length })}
                             <div className="cloud-table-scroll"><table className="cloud-table">
-                                <thead><tr><th>#</th><th>{t('cloud.colDir') || 'Dir'}</th><th>{t('cloud.colAction') || 'Action'}</th><th>{t('cloud.colProto') || 'Proto'}</th><th>{t('cloud.colPort') || 'Port'}</th><th>{t('cloud.colSource') || 'Source'}</th><th>{t('cloud.colDest') || 'Dest'}</th><th>{t('cloud.colComment') || 'Comment'}</th><th>{t('cloud.colState') || 'State'}</th><th style={{ textAlign: 'right' }}>{t('cloud.colActions') || ''}</th></tr></thead>
+                                <thead><tr><th>#</th><th>{t('cloud.colDir') || 'Direction'}</th><th>{t('cloud.colAction') || 'Action'}</th><th>{t('cloud.colProto') || 'Protocol'}</th><th>{t('cloud.colPort') || 'Port'}</th><th>{t('cloud.colSource') || 'Source'}</th><th>{t('cloud.colDest') || 'Dest'}</th><th>{t('cloud.colComment') || 'Comment'}</th><th>{t('cloud.colState') || 'State'}</th><th style={{ textAlign: 'right' }}>{t('cloud.colActions') || ''}</th></tr></thead>
                                 <tbody>{rules.map((r, i) => { const problems = fwRuleProblems(r); return (<tr className="cloud-table-row cloud-table-row-static" key={r.pos != null ? r.pos : i} data-fw-rule={r.pos}>
                                     <td className="cloud-cell-muted">{r.pos != null ? r.pos : i}</td>
                                     <td><span className="cloud-chip cloud-chip-soft">{(r.type || '').toUpperCase() || '—'}</span></td>
@@ -1830,14 +1828,14 @@
                         </div>
                     </CloudSectionState>
                     {showNew && (
-                        <CloudModal title={t('cloud.newRule') || 'New firewall rule'} onClose={() => setShowNew(false)} onSubmit={submitNew} submitLabel={t('create') || 'Create'} t={t}>
+                        <CloudModal title={t('cloud.newRule') || 'New rule'} onClose={() => setShowNew(false)} onSubmit={submitNew} submitLabel={t('create') || 'Create'} t={t}>
                             <div style={{ display: 'flex', gap: 10 }}>
                                 <CloudField label={t('cloud.colDir') || 'Direction'}><select className="cloud-input" value={form.type} onChange={e => setForm({ ...form, type: e.target.value })}><option value="in">in</option><option value="out">out</option></select></CloudField>
                                 <CloudField label={t('cloud.colAction') || 'Action'}><select className="cloud-input" value={form.action} onChange={e => setForm({ ...form, action: e.target.value })}>{['ACCEPT', 'DROP', 'REJECT'].map(a => <option key={a} value={a}>{a}</option>)}</select></CloudField>
                             </div>
                             <div style={{ display: 'flex', gap: 10 }}>
                                 <CloudField label={t('cloud.colProto') || 'Protocol'}><input className="cloud-input" value={form.proto} onChange={e => setForm({ ...form, proto: e.target.value })} placeholder="tcp" /></CloudField>
-                                <CloudField label={fwIcmpTypes(form.proto) ? t('fwIcmpType') : (t('cloud.colPort') || 'Dest port')}>
+                                <CloudField label={fwIcmpTypes(form.proto) ? t('fwIcmpType') : (t('cloud.destPort') || 'Destination port')}>
                                     <input className="cloud-input" value={form.dport} onChange={e => setForm({ ...form, dport: e.target.value })}
                                         placeholder={fwIcmpTypes(form.proto) ? t('fwIcmpTypePlaceholder') : '22'} list={fwIcmpTypes(form.proto) ? 'cloud-fw-icmp-types' : undefined} />
                                     <FwIcmpTypeHint proto={form.proto} dport={form.dport.trim()} listId="cloud-fw-icmp-types" />
@@ -2121,7 +2119,7 @@
                         <div className="cloud-kpi-grid">{kpis.map((k, i) => <CloudKpiCard key={i} icon={k.icon} value={k.value} label={k.label} accent={k.accent} />)}</div>
                         {issues.length ? (
                             <div className="cloud-card">
-                                <CloudSectionTitle>{t('cloud.healthIssues') || 'Health issues'}</CloudSectionTitle>
+                                <CloudSectionTitle>{t('cloud.healthIssues') || 'Issues'}</CloudSectionTitle>
                                 <div className="cloud-util-breakdown">{issues.slice(0, 12).map((iss, i) => (
                                     <div className="cloud-util-row" key={i}><span>{(iss && (iss.message || iss.title || iss.factor)) || String(iss)}</span><span className="cloud-cell-muted">{iss && (iss.severity || iss.impact) || ''}</span></div>
                                 ))}</div>
@@ -2154,7 +2152,7 @@
             const cjobs = Array.isArray(cross.data) ? cross.data : [];
             const failing = njobs.filter(j => Number(j.fail_count) > 0 || (j.error && String(j.error).trim())).length;
             const kpis = [
-                { icon: 'Copy', value: njobs.length, label: t('cloud.replNative') || 'Native jobs', accent: '#6366f1' },
+                { icon: 'Copy', value: njobs.length, label: t('cloud.replNative') || 'Native replication', accent: '#6366f1' },
                 { icon: 'Cloud', value: cjobs.length, label: t('cloud.replCross') || 'Cross-cluster', accent: '#14b8a6' },
                 { icon: failing ? 'XCircle' : 'CheckCircle', value: failing, label: t('cloud.replFailing') || 'Failing', accent: failing ? '#ef4444' : '#22c55e' },
             ];
@@ -2316,7 +2314,7 @@
                                         <td className="cloud-cell-muted">{s.last_run || '—'}</td>
                                         <td>{s.last_status ? (ok ? <span className="cloud-chip cloud-chip-ok">{s.last_status}</span> : <span className="cloud-chip cloud-chip-err">{s.last_status}</span>) : <span className="cloud-cell-muted">—</span>}</td>
                                         <CloudRowActions>
-                                            {mut.acts && <CloudIconBtn icon="Play" title={t('cloud.runNow') || 'Run'} onClick={() => setRunFor(s)} />}
+                                            {mut.acts && <CloudIconBtn icon="Play" title={t('cloud.runNow') || 'Run now'} onClick={() => setRunFor(s)} />}
                                             <CloudIconBtn icon="FileText" title={t('cloud.viewOutput') || 'Output'} onClick={() => viewOutput(s)} />
                                             {mut.acts && <CloudIconBtn icon="Trash2" danger title={t('delete') || 'Delete'} onClick={() => mut.run('d' + s.id, 'DELETE', `/api/clusters/${clusterId}/scripts/${s.id}`, undefined, (t('cloud.confirmDelScript') || 'Delete this script?'))} />}
                                         </CloudRowActions>
@@ -2343,7 +2341,7 @@
                         </CloudModal>
                     )}
                     {runFor && (
-                        <CloudModal title={(t('cloud.runNow') || 'Run') + ' — ' + runFor.name} onClose={() => { setRunFor(null); setPw(''); }} onSubmit={submitRun} submitLabel={t('cloud.runNow') || 'Run'} t={t}>
+                        <CloudModal title={(t('cloud.runNow') || 'Run') + ' — ' + runFor.name} onClose={() => { setRunFor(null); setPw(''); }} onSubmit={submitRun} submitLabel={t('cloud.runNow') || 'Run now'} t={t}>
                             <div className="cloud-cell-muted" style={{ fontSize: '.8rem' }}>{t('cloud.runScriptHint') || 'Runs on the target nodes over SSH. Confirm with the node root password.'}</div>
                             <CloudField label={t('password') || 'Node password'}><input className="cloud-input" type="password" value={pw} onChange={e => setPw(e.target.value)} autoFocus /></CloudField>
                         </CloudModal>
@@ -2382,7 +2380,7 @@
                         <div className="cloud-card cloud-table-card">
                             {cloudHead({ icon: <Icons.Clock />, title: t('scheduledActions') || 'Schedules', count: rows.length })}
                             <div className="cloud-table-scroll"><table className="cloud-table">
-                                <thead><tr><th>{t('cloud.colTarget') || 'Target'}</th><th>{t('cloud.colAction') || 'Action'}</th><th>{t('cloud.colWhen') || 'When'}</th><th>{t('cloud.colLastRun') || 'Last run'}</th><th>{t('cloud.colState') || 'State'}</th><th style={{ textAlign: 'right' }}></th></tr></thead>
+                                <thead><tr><th>{t('cloud.colTarget') || 'Target'}</th><th>{t('cloud.colAction') || 'Action'}</th><th>{t('cloud.colWhen') || 'Schedule'}</th><th>{t('cloud.colLastRun') || 'Last run'}</th><th>{t('cloud.colState') || 'State'}</th><th style={{ textAlign: 'right' }}></th></tr></thead>
                                 <tbody>{rows.map((s, i) => (
                                     <tr className="cloud-table-row cloud-table-row-static" key={s.id || i}>
                                         <td className="cloud-table-mono">{s.vmid ? '#' + s.vmid : (s.target || '—')}{s.vm_type ? ' · ' + s.vm_type : ''}</td>
@@ -2464,7 +2462,7 @@
                     </CloudPageHeader>
                     {err && <div className="cloud-card"><CloudEmpty icon="AlertTriangle" title={t('cloud.scanFailed') || 'Scan failed'} text={err} /></div>}
                     {!res && !busy && !err && <div className="cloud-card"><CloudEmpty icon="Shield" title={t('cloud.cveIdle') || 'No scan yet'} text={t('cloud.cveHint') || 'Run a scan to check node packages for known CVEs (needs debsecan on the nodes).'} /></div>}
-                    {busy && <div className="cloud-card"><div className="cloud-empty">{t('cloud.scanning') || 'Scanning nodes…'}</div></div>}
+                    {busy && <div className="cloud-card"><div className="cloud-empty">{t('cloud.scanning') || 'Scanning…'}</div></div>}
                     {res && !busy && (
                         <React.Fragment>
                             <div className="cloud-kpi-grid">
@@ -2607,7 +2605,6 @@
             }), [actions, cid, safeClusters.length, haConsolesElsewhere, ha && ha.peer_url, favApi, selectedCluster]);
 
             const vms = safeResources.filter(r => r && r.type === 'qemu');
-            const cts = safeResources.filter(r => r && r.type === 'lxc');
             const dcStatus = (allClusterMetrics && cid != null && allClusterMetrics[cid]) ? allClusterMetrics[cid].data : null;
 
             // keep the open detail row fresh from live polling (status/cpu/mem/uptime/ip).
@@ -2977,17 +2974,17 @@
                             onOpenSearch={onOpenSearch}
                             t={T}
                         />
-                        <BroadcastBanners cloud />
+                        <BroadcastBanners />
                         {/* #625 - same banner as the classic layouts, in the shell's colours */}
-                        <HaStandbyBanner cloud onOpenHa={() => {
+                        <HaStandbyBanner onOpenHa={() => {
                             onOpenSettings && onOpenSettings();
                             window.dispatchEvent(new CustomEvent('pegaprox-navigate-ha'));
                         }} />
-                        <HaCopiesBanner cloud onOpenHa={() => {
+                        <HaCopiesBanner onOpenHa={() => {
                             onOpenSettings && onOpenSettings();
                             window.dispatchEvent(new CustomEvent('pegaprox-navigate-ha'));
                         }} />
-                        <HaLeaderBanner cloud onOpenHa={() => {
+                        <HaLeaderBanner onOpenHa={() => {
                             onOpenSettings && onOpenSettings();
                             window.dispatchEvent(new CustomEvent('pegaprox-navigate-ha'));
                         }} />

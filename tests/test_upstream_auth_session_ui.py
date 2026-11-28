@@ -47,7 +47,7 @@ def _added_blocks():
     return [
         _between(_read('web', 'src', 'api_errors.js'), '// LW Oct 2026 (#1142)', '};'),
         _between(dash, '// when a 401 without one of our codes last made us ask', 'const authFetch = React'),
-        _between(dash, '// LW Oct 2026 (#1142) - only a 401 with one', 'setConnectionError(null);'),
+        _between(dash, '// LW Oct 2026 (#1142) - only a 401 with one', '// #625 v2 - a standby refuses what acts.'),
     ]
 
 

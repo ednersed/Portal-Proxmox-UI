@@ -199,7 +199,6 @@
                 return saved ? parseInt(saved) : 384; // default h-96 = 384px
             });
             const [isResizing, setIsResizing] = useState(false);
-            const resizeRef = React.useRef(null);
             
             // Ensure tasks is an array
             const safeTasks = Array.isArray(tasks) ? tasks : [];
@@ -279,30 +278,7 @@
                 return true;
             });
             
-            const formatTaskType = (type) => {
-                if (!type) return 'Task';
-                const types = {
-                    'qmigrate': 'VM Migration', 'vzmigrate': 'CT Migration',
-                    'qmstart': 'VM Start', 'vzstart': 'CT Start',
-                    'qmstop': 'VM Stop', 'vzstop': 'CT Stop',
-                    'qmshutdown': 'VM Shutdown', 'vzshutdown': 'CT Shutdown',
-                    'qmreboot': 'VM Reboot', 'vzreboot': 'CT Reboot',
-                    'qmcreate': 'VM Create', 'vzcreate': 'CT Create',
-                    'qmdestroy': 'VM Delete', 'vzdestroy': 'CT Delete',
-                    'qmclone': 'VM Clone', 'vzclone': 'CT Clone',
-                    'qmsnapshot': 'Snapshot', 'vzsnapshot': 'Snapshot',
-                    'imgcopy': 'Disk Copy', 'move_volume': 'Disk Move',
-                    'resize': 'Disk Resize', 'download': 'Download',
-                    'vzdump': 'Backup', 'qmrestore': 'Restore', 'vzrestore': 'Restore',
-                    'vncproxy': 'VNC Console',
-                    // portal actions
-                    'portalstart': 'Portal: Start',
-                    'portalstop': 'Portal: Stop', 'portalshutdown': 'Portal: Shutdown',
-                    'portalreboot': 'Portal: Reboot', 'portalsnapshot': 'Portal: Snapshot',
-                    'portalrollback': 'Portal: Rollback', 'portalpassword': 'Portal: Password',
-                };
-                return types[type] || type;
-            };
+            const formatTaskType = (type) => taskTypeLabel(type, t);
             
             // the words of a row: type, guest, node, user and result
             const q = query.trim().toLowerCase();
@@ -1024,7 +1000,7 @@
 
         function PasswordExpiryBanner({ onChangePassword }) {
             const { t } = useTranslation();
-            const { passwordExpiry, user } = useAuth();
+            const { passwordExpiry } = useAuth();
             const [dismissed, setDismissed] = useState(false);
             
             // Don't show if no expiry info or dismissed
@@ -1105,7 +1081,7 @@
             }
         }
 
-        function BroadcastBanners({ cloud = false }) {
+        function BroadcastBanners() {
             const { t } = useTranslation();
             const { user, isAuthenticated } = useAuth();
             const username = typeof user?.username === 'string' ? user.username : '';
@@ -1176,34 +1152,23 @@
                 const icon = severity === 'critical' ? <Icons.AlertCircle /> : severity === 'warning' ? <Icons.AlertTriangle /> : <Icons.Info />;
                 const data = {
                     'data-broadcast-banner': b.id, 'data-broadcast-severity': severity,
-                    'data-broadcast-layout': cloud ? 'cloud' : 'classic',
+                    'data-broadcast-layout': 'cloud',
                     role: severity === 'critical' ? 'alert' : 'status',
                 };
                 const closeButton = (
                     <button onClick={() => close(b)} title={t('close')} aria-label={t('close')}
-                        className={cloud ? 'cloud-btn cloud-btn-sm' : 'flex-shrink-0 p-1 rounded text-gray-400 hover:text-white'}
-                        style={cloud ? { whiteSpace: 'nowrap' } : undefined}>
+                        className="cloud-btn cloud-btn-sm"
+                        style={{ whiteSpace: 'nowrap' }}>
                         <Icons.X />
                     </button>
                 );
-                if (cloud) {
-                    return (
-                        <div key={b.id} {...data}
-                            style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '6px 16px', fontSize: 13,
-                                     background: tone.cloud[0], borderBottom: `1px solid ${tone.cloud[1]}`, color: tone.cloud[2] }}>
-                            <span style={{ display: 'inline-flex', flexShrink: 0 }}>{icon}</span>
-                            <span style={{ flex: '1 1 auto', minWidth: 0, overflowWrap: 'anywhere' }}>{b.text}</span>
-                            {closeButton}
-                        </div>
-                    );
-                }
                 return (
-                    <div key={b.id} {...data} className={`px-4 py-2 border-b ${tone.box}`}>
-                        <div className="flex items-center gap-3 text-sm">
-                            <span className={`flex-shrink-0 ${tone.icon}`}>{icon}</span>
-                            <span className={`flex-1 min-w-0 ${tone.text}`} style={{ overflowWrap: 'anywhere' }}>{b.text}</span>
-                            {closeButton}
-                        </div>
+                    <div key={b.id} {...data}
+                        style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '6px 16px', fontSize: 13,
+                                 background: tone.cloud[0], borderBottom: `1px solid ${tone.cloud[1]}`, color: tone.cloud[2] }}>
+                        <span style={{ display: 'inline-flex', flexShrink: 0 }}>{icon}</span>
+                        <span style={{ flex: '1 1 auto', minWidth: 0, overflowWrap: 'anywhere' }}>{b.text}</span>
+                        {closeButton}
                     </div>
                 );
             });
@@ -1215,7 +1180,7 @@
         // A standby that forwards says that what is done here is carried out there.
         // A member that serves users is an active instance to them: it names the leader
         // that runs the automation, or says so when the leader stops answering.
-        function HaStandbyBanner({ onOpenHa, cloud = false }) {
+        function HaStandbyBanner({ onOpenHa }) {
             const { t, language } = useTranslation();
             const { ha, isAdmin } = useAuth();
             const [, setTick] = useState(0);
@@ -1242,8 +1207,8 @@
             const icon = leaderDown ? <Icons.AlertTriangle /> : <Icons.Layers />;
             const button = isAdmin && onOpenHa && (
                 <button onClick={onOpenHa}
-                    className={cloud ? 'cloud-btn cloud-btn-sm' : `px-3 py-1 rounded-lg text-xs font-medium text-white whitespace-nowrap ${HA_BANNER_TONE[tone].button}`}
-                    style={cloud ? { whiteSpace: 'nowrap' } : undefined}>
+                    className="cloud-btn cloud-btn-sm"
+                    style={{ whiteSpace: 'nowrap' }}>
                     {t('pgHaTab')}
                 </button>
             );
@@ -1253,45 +1218,29 @@
                 'data-ha-leader': leaderDown ? 'down' : undefined,
             };
 
-            if (cloud) {
-                const c = HA_BANNER_TONE[tone].cloud;
-                return (
-                    <div data-ha-banner="cloud" {...data} role="status"
-                        style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '6px 16px', fontSize: 13,
-                                 background: c[0], borderBottom: `1px solid ${c[1]}`, color: c[2] }}>
-                        <span style={{ display: 'inline-flex', flexShrink: 0 }}>{icon}</span>
-                        <span style={{ flex: '1 1 auto', minWidth: 0 }}>{text}</span>
-                        {button}
-                    </div>
-                );
-            }
+            const c = HA_BANNER_TONE[tone].cloud;
             return (
-                <div data-ha-banner="classic" {...data} role="status" className={`px-4 py-2 border-b ${HA_BANNER_TONE[tone].box}`}>
-                    <div className="flex items-center gap-3 text-sm">
-                        <span className={`flex-shrink-0 ${HA_BANNER_TONE[tone].icon}`}>{icon}</span>
-                        <span className={`flex-1 min-w-0 ${HA_BANNER_TONE[tone].text}`}>{text}</span>
-                        {button}
-                    </div>
+                <div data-ha-banner="cloud" {...data} role="status"
+                    style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '6px 16px', fontSize: 13,
+                             background: c[0], borderBottom: `1px solid ${c[1]}`, color: c[2] }}>
+                    <span style={{ display: 'inline-flex', flexShrink: 0 }}>{icon}</span>
+                    <span style={{ flex: '1 1 auto', minWidth: 0 }}>{text}</span>
+                    {button}
                 </div>
             );
         }
 
+        // the colours of a banner line: background, border, text
         const HA_BANNER_TONE = {
-            yellow: { box: 'bg-yellow-500/10 border-yellow-500/40', icon: 'text-yellow-400', text: 'text-yellow-300',
-                      button: 'bg-yellow-600 hover:bg-yellow-700',
-                      cloud: ['rgba(245,185,69,0.14)', 'rgba(245,185,69,0.42)', 'var(--cloud-warning, #e0a82e)'] },
-            blue: { box: 'bg-blue-500/10 border-blue-500/40', icon: 'text-blue-400', text: 'text-blue-300',
-                    button: 'bg-blue-600 hover:bg-blue-700',
-                    cloud: ['rgba(56,189,248,0.12)', 'rgba(56,189,248,0.40)', 'var(--cloud-info, #38bdf8)'] },
-            red: { box: 'bg-red-500/10 border-red-500/50', icon: 'text-red-400', text: 'text-red-300',
-                   button: 'bg-red-600 hover:bg-red-700',
-                   cloud: ['rgba(248,113,113,0.14)', 'rgba(248,113,113,0.42)', 'var(--cloud-error, #f87171)'] },
+            yellow: { cloud: ['rgba(245,185,69,0.14)', 'rgba(245,185,69,0.42)', 'var(--cloud-warning, #e0a82e)'] },
+            blue: { cloud: ['rgba(56,189,248,0.12)', 'rgba(56,189,248,0.40)', 'var(--cloud-info, #38bdf8)'] },
+            red: { cloud: ['rgba(248,113,113,0.14)', 'rgba(248,113,113,0.42)', 'var(--cloud-error, #f87171)'] },
         };
 
         // LW Oct 2026 (#625) - copies of what a sync replaced here wait until an admin looks at
         // them, in every role. The banner object counts them; only admins see this line, and
         // its button opens the HA tab where the list is.
-        function HaCopiesBanner({ onOpenHa, cloud = false }) {
+        function HaCopiesBanner({ onOpenHa }) {
             const { t } = useTranslation();
             const { ha, isAdmin } = useAuth();
             const n = typeof ha?.orphans === 'number' ? ha.orphans : 0;
@@ -1301,29 +1250,18 @@
             const tone = HA_BANNER_TONE.yellow;
             const button = onOpenHa && (
                 <button onClick={onOpenHa}
-                    className={cloud ? 'cloud-btn cloud-btn-sm' : `px-3 py-1 rounded-lg text-xs font-medium text-white whitespace-nowrap ${tone.button}`}
-                    style={cloud ? { whiteSpace: 'nowrap' } : undefined}>
+                    className="cloud-btn cloud-btn-sm"
+                    style={{ whiteSpace: 'nowrap' }}>
                     {t('pgHaTab')}
                 </button>
             );
-            if (cloud) {
-                return (
-                    <div data-ha-copies-banner="cloud" data-ha-copies-count={n} role="status"
-                        style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '6px 16px', fontSize: 13,
-                                 background: tone.cloud[0], borderBottom: `1px solid ${tone.cloud[1]}`, color: tone.cloud[2] }}>
-                        <span style={{ display: 'inline-flex', flexShrink: 0 }}><Icons.Archive /></span>
-                        <span style={{ flex: '1 1 auto', minWidth: 0 }}>{text}</span>
-                        {button}
-                    </div>
-                );
-            }
             return (
-                <div data-ha-copies-banner="classic" data-ha-copies-count={n} role="status" className={`px-4 py-2 border-b ${tone.box}`}>
-                    <div className="flex items-center gap-3 text-sm">
-                        <span className={`flex-shrink-0 ${tone.icon}`}><Icons.Archive /></span>
-                        <span className={`flex-1 min-w-0 ${tone.text}`}>{text}</span>
-                        {button}
-                    </div>
+                <div data-ha-copies-banner="cloud" data-ha-copies-count={n} role="status"
+                    style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '6px 16px', fontSize: 13,
+                             background: tone.cloud[0], borderBottom: `1px solid ${tone.cloud[1]}`, color: tone.cloud[2] }}>
+                    <span style={{ display: 'inline-flex', flexShrink: 0 }}><Icons.Archive /></span>
+                    <span style={{ flex: '1 1 auto', minWidth: 0 }}>{text}</span>
+                    {button}
                 </div>
             );
         }
@@ -1334,7 +1272,7 @@
         // they hold; the change can be closed, and a later change shows again. Admins get a way
         // to the HA tab. The addresses come only to an admin the HA tab is open to, every other
         // user reads the same without them; whatever the server sends goes in as it is.
-        function HaLeaderBanner({ onOpenHa, cloud = false }) {
+        function HaLeaderBanner({ onOpenHa }) {
             const { t } = useTranslation();
             const { ha, isAdmin } = useAuth();
             const [closed, setClosed] = useState('');          // the change of the leader the user closed
@@ -1373,39 +1311,26 @@
                 const tone = HA_BANNER_TONE[line.tone];
                 const button = isAdmin && onOpenHa && line.kind !== 'leader-changed' && (
                     <button onClick={onOpenHa}
-                        className={cloud ? 'cloud-btn cloud-btn-sm' : `px-3 py-1 rounded-lg text-xs font-medium text-white whitespace-nowrap ${tone.button}`}
-                        style={cloud ? { whiteSpace: 'nowrap' } : undefined}>
+                        className="cloud-btn cloud-btn-sm"
+                        style={{ whiteSpace: 'nowrap' }}>
                         {t('pgHaTab')}
                     </button>
                 );
                 const close = line.close && (
                     <button onClick={() => setClosed(changeKey)} title={t('close')} aria-label={t('close')}
-                        className={cloud ? 'cloud-btn cloud-btn-sm' : 'flex-shrink-0 p-1 rounded text-gray-400 hover:text-white'}
-                        style={cloud ? { whiteSpace: 'nowrap' } : undefined}>
+                        className="cloud-btn cloud-btn-sm"
+                        style={{ whiteSpace: 'nowrap' }}>
                         <Icons.X />
                     </button>
                 );
-                if (cloud) {
-                    return (
-                        <div key={line.kind} data-ha-lease-banner={line.kind} data-ha-lease-banner-layout="cloud" role="status"
-                            style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '6px 16px', fontSize: 13,
-                                     background: tone.cloud[0], borderBottom: `1px solid ${tone.cloud[1]}`, color: tone.cloud[2] }}>
-                            <span style={{ display: 'inline-flex', flexShrink: 0 }}>{line.icon}</span>
-                            <span style={{ flex: '1 1 auto', minWidth: 0, overflowWrap: 'anywhere' }}>{line.text}</span>
-                            {button}
-                            {close}
-                        </div>
-                    );
-                }
                 return (
-                    <div key={line.kind} data-ha-lease-banner={line.kind} data-ha-lease-banner-layout="classic" role="status"
-                        className={`px-4 py-2 border-b ${tone.box}`}>
-                        <div className="flex items-center gap-3 text-sm">
-                            <span className={`flex-shrink-0 ${tone.icon}`}>{line.icon}</span>
-                            <span className={`flex-1 min-w-0 ${tone.text}`} style={{ overflowWrap: 'anywhere' }}>{line.text}</span>
-                            {button}
-                            {close}
-                        </div>
+                    <div key={line.kind} data-ha-lease-banner={line.kind} data-ha-lease-banner-layout="cloud" role="status"
+                        style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '6px 16px', fontSize: 13,
+                                 background: tone.cloud[0], borderBottom: `1px solid ${tone.cloud[1]}`, color: tone.cloud[2] }}>
+                        <span style={{ display: 'inline-flex', flexShrink: 0 }}>{line.icon}</span>
+                        <span style={{ flex: '1 1 auto', minWidth: 0, overflowWrap: 'anywhere' }}>{line.text}</span>
+                        {button}
+                        {close}
                     </div>
                 );
             });
@@ -6678,7 +6603,6 @@
                 if (customProfiles && profile.startsWith('custom:') && !customSel) setProfile('cis-l1');
             }, [customProfiles, profile]);
 
-            const totalClusters = selectedCluster ? 1 : 0;
             // Aggregate only over the selected cluster's nodes
             const scopedResults = selectedCluster?.id ? { [selectedCluster.id]: results[selectedCluster.id] || {} } : {};
             const overallScore = (() => {
@@ -9027,9 +8951,6 @@
                 wsConnectedRef.current = wsConnected;
             }, [wsConnected]);
             
-            const [connectionError, setConnectionError] = useState(null);
-              // not used yet
-            
             // HA Settings state
             // NS: these defaults should probably come from backend
             const haSettingsDefaults = {
@@ -9148,7 +9069,7 @@
             // render, giving every downstream fetchHealth/poll useCallback (health, PBS, latency, …)
             // a new identity, which tore down + re-ran their effects on every SSE-driven render — the
             // 60s poll never elapsed (~4 req/s from one idle tab). Deps: only getAuthHeaders (now
-            // stable); setSessionExpired/setConnectionError are stable React setters.
+            // stable); setSessionExpired is a stable React setter.
             // #625 v2 - what authFetch does with a 409 HA_STANDBY, set further down once
             // addToast and t exist. A ref, because authFetch keeps one identity for good.
             // And with the 503 HA_ACTIVE_UNREACHABLE of a forwarding standby
@@ -9190,7 +9111,6 @@
                                 .catch(() => {});
                         }
                     }
-                    setConnectionError(null);
                     // #625 v2 - a standby refuses what acts. One translated toast here, and the
                     // caller gets the same words as err.error, so its own error toast is the
                     // same message and addToast drops it. quiet: a background read sent as a POST.
@@ -18038,7 +17958,7 @@
         }
 
         function App() {
-            const { user, loading, requires2FASetup, needsSetup, layoutLock } = useAuth();
+            const { user, loading, requires2FASetup, needsSetup } = useAuth();
             // #767 — read once; a popup must not re-evaluate this on every render
             const consoleKey = useMemo(() => {
                 try { return new URLSearchParams(window.location.search).get('console'); }
