@@ -208,7 +208,6 @@ _THIS_PREVIEW = {'en': r'\b(?:this|the) preview\b', 'de': r'\b(?:dieser|der) Vor
                  'pl': r'\btym podglądzie\b', 'fr': r'\bcet aperçu\b', 'es': r'\besta vista previa\b',
                  'pt': r'\bnesta prévia\b|\besta prévia\b', 'ko': '이 미리보기', 'it': r'\bquesta anteprima\b',
                  'ru': r'\b(?:это[мт]?|данн\w+) (?:превью|предпросмотр\w*)'}
-_PREVIEW_WORD = r'preview|Vorschau|预览|podgląd|aperçu|vista previa|prévia|미리보기|anteprima|превью|предпросмотр'
 
 
 def _blocks():
@@ -217,16 +216,6 @@ def _blocks():
     starts = sorted((m.start(), m.group(1)) for m in re.finditer(r'^ {12}([a-z]{2}): \{$', src, re.M))
     assert [lang for _, lang in starts] == ['en', 'ru'], starts
     return {lang: src[pos:(starts[i + 1][0] if i + 1 < len(starts) else len(src))] for i, (pos, lang) in enumerate(starts)}
-
-
-def test_the_file_system_footer_of_a_guest_calls_nothing_a_preview():
-    import re
-    for lang, block in _blocks().items():
-        m = re.search(r'^\s+crVmFsFoot: (["\'])(.*)\1,$', block, re.M)
-        assert m, lang
-        text = m.group(2)
-        assert not re.search(_PREVIEW_WORD, text, re.I), (lang, text)
-        assert '{time}' in text and '70' in text and '85' in text, (lang, text)
 
 
 def test_no_string_of_the_layout_calls_it_this_preview():

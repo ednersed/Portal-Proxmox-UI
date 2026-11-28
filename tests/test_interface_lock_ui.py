@@ -27,8 +27,10 @@ import pytest
 from test_ha_ui import (  # noqa: F401  (browser is a fixture)
     BASE, LANGS, SRC, SSE_TOKEN, TOASTS_JS, _App, _FakeServer, _blocks, _classes, _read, browser)
 
-KEYS = ('uiLockTitle', 'uiLockDesc', 'uiLockLayout', 'uiLockLanguage', 'uiLockUsersChoose',
-        'uiLockAdmins', 'uiLockAdminsHint', 'uiLayoutLockedHint', 'uiLanguageLockedHint')
+# Portal Proxmox UI: the lock holds the language only, so the layout strings went and the
+# description is the language one (uiLockDescLang)
+KEYS = ('uiLockTitle', 'uiLockDescLang', 'uiLockLanguage', 'uiLockUsersChoose',
+        'uiLockAdmins', 'uiLockAdminsHint', 'uiLanguageLockedHint')
 HA_CHAIN = '// LW Oct 2026 (#625) - the banners of a group that fails over automatically, for every user'
 CARD_START = '<div className="bg-proxmox-dark border border-proxmox-border rounded-xl p-4 space-y-4" data-ui-lock-card>'
 CARD_END = '{/* Login Background - NS Mar 2026 */}'
@@ -75,7 +77,7 @@ def test_the_new_keys_stay_out_of_the_pinned_ha_chain(lang):
 def test_the_description_names_the_option_the_select_shows(lang):
     # "... once this is set to Users choose again": the words of the first option
     block = _blocks()[lang]
-    assert _value(block, 'uiLockUsersChoose') in _value(block, 'uiLockDesc'), lang
+    assert _value(block, 'uiLockUsersChoose') in _value(block, 'uiLockDescLang'), lang
 
 
 def test_the_cloud_rule_is_gone():
