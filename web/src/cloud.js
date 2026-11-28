@@ -531,7 +531,7 @@
         }
 
         // ── top bar (masthead) ─────────────────────────────────────
-        function CloudTopbar({ crumbs, clusters, selectedCluster, setSelectedCluster, theme, onToggleTheme, onRefresh, onOpenSettings, onOpenProfile, onOpenApiReference, onLogout, isAdmin, currentUser, t }) {
+        function CloudTopbar({ crumbs, clusters, selectedCluster, setSelectedCluster, theme, onToggleTheme, onRefresh, onOpenSettings, onOpenProfile, onOpenApiReference, onLogout, isAdmin, currentUser, taskBar, t }) {
             const safe = Array.isArray(clusters) ? clusters : [];
             const selId = selectedCluster && (selectedCluster.id != null ? selectedCluster.id : selectedCluster.name);
             const onChange = (e) => {
@@ -577,6 +577,13 @@
                         {!languageLocked && <div className="cloud-lang"><LanguageSwitcher /></div>}
                         <CloudIconBtn icon={theme === 'light' ? 'Moon' : 'Sun'} title={theme === 'light' ? 'Dark theme' : 'Light theme'} onClick={onToggleTheme} />
                         <CloudIconBtn icon="RefreshCw" title={t('cloud.refresh') || 'Refresh'} onClick={onRefresh} />
+                        {/* a closed task bar comes back from here, with what is running */}
+                        {taskBar && !taskBar.shown && (
+                            <button type="button" className="cloud-icon-btn cloud-taskbar-btn" title={t('cloudShowTaskBar')} onClick={taskBar.show} data-cloud-show-taskbar>
+                                <Icons.Layers />
+                                {taskBar.running > 0 && <span className="cloud-taskbar-count">{taskBar.running}</span>}
+                            </button>
+                        )}
                         {isAdmin && <CloudIconBtn icon="Settings" title={t('cloud.settings') || 'Settings'} onClick={() => onOpenSettings && onOpenSettings()} />}
                         <CloudActionMenu
                             items={userMenu}
@@ -1284,9 +1291,9 @@
                                             const run = tk.status === 'running';
                                             return (
                                                 <tr className="cloud-table-row cloud-table-row-static" key={tk.upid || i}>
-                                                    <td>{run ? <CloudPill color="#2f9fe0" bg="rgba(56,189,248,0.14)" border="rgba(56,189,248,0.36)" dot>Running</CloudPill>
+                                                    <td>{run ? <CloudPill color="#2f9fe0" bg="rgba(56,189,248,0.14)" border="rgba(56,189,248,0.36)" dot>{t('cloud.taskRunning') || 'Running'}</CloudPill>
                                                         : ok ? <CloudPill color="#1bbf8a" bg="rgba(45,212,167,0.16)" border="rgba(45,212,167,0.42)" dot>OK</CloudPill>
-                                                        : <CloudPill color="#e0686c" bg="rgba(248,113,113,0.14)" border="rgba(248,113,113,0.36)" dot>{tk.exitstatus || tk.status || 'Error'}</CloudPill>}</td>
+                                                        : <CloudPill color="#e0686c" bg="rgba(248,113,113,0.14)" border="rgba(248,113,113,0.36)" dot>{tk.exitstatus || tk.status || t('cloud.taskError') || 'Error'}</CloudPill>}</td>
                                                     <td className="cloud-table-mono">{tk.type || '—'}</td>
                                                     <td className="cloud-table-mono">{tk.id || '—'}</td>
                                                     <td>{tk.node || '—'}</td>
@@ -2224,7 +2231,7 @@
             );
         }
 
-        function CloudShell({ clusters, selectedCluster, setSelectedCluster, clusterResources, clusterMetrics, allClusterMetrics, clusterDatastores, clusterNetworks, clusterPools, tasks, knownNodes, actions, isAdmin, currentUser, t, authFetch, addToast, renderClusterSettings, onOpenSettings, onOpenProfile, onOpenApiReference, onLogout, navRef, renderBanners }) {
+        function CloudShell({ clusters, selectedCluster, setSelectedCluster, clusterResources, clusterMetrics, allClusterMetrics, clusterDatastores, clusterNetworks, clusterPools, tasks, knownNodes, actions, isAdmin, currentUser, t, authFetch, addToast, renderClusterSettings, onOpenSettings, onOpenProfile, onOpenApiReference, onLogout, navRef, renderBanners, taskBar }) {
             const [section, setSection] = React.useState('overview');
             // the PBS view polls its server every 30 s: leaving the page closes it
             const pbsOpen = !!(actions && actions.pbs && actions.pbs.selected);
@@ -2635,6 +2642,7 @@
                             onLogout={onLogout}
                             isAdmin={isAdmin}
                             currentUser={currentUser}
+                            taskBar={taskBar}
                             t={T}
                         />
                         <BroadcastBanners cloud />
@@ -2656,6 +2664,8 @@
                             {body}
                             <CloudSponsorFooter t={T} />
                         </div>
+                        {/* LW Nov 2026 - the task bar of Modern, docked under the page as in Proxmox */}
+                        {taskBar && taskBar.shown && <div className="cloud-mounted cloud-taskbar" data-cloud-taskbar>{taskBar.render()}</div>}
                     </div>
                 </div>
             );

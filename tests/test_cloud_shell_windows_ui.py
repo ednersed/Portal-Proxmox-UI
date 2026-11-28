@@ -60,7 +60,7 @@ def test_the_keys_lead_to_the_shell_while_it_is_mounted():
     assert 'if (cloudNavRef.current) { cloudNavRef.current.toggleTheme(); return; }' in dash
     cloud = _read('web', 'src', 'cloud.js')
     shell = cloud[cloud.index('function CloudShell('):]
-    assert shell[:shell.index('\n')].rstrip().endswith('navRef, renderBanners }) {')
+    assert 'navRef, renderBanners' in shell[:shell.index('\n')]
     assert "navRef.current = { go: selectSection, openGuest: bpNav.openGuest, toggleTheme: " in shell
     assert 'React.useEffect(() => () => { if (navRef) navRef.current = null; }, []);' in shell
 

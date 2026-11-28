@@ -158,13 +158,14 @@
         }
 
         // Task Bar Component with Task Viewer
-        function TaskBar({ tasks, onClear, onClose, onCancel, onRefresh, clusterId, autoExpandEnabled = true }) {
+        function TaskBar({ tasks, onClear, onClose, onCancel, onRefresh, clusterId, autoExpandEnabled = true, docked = false, onToggleAutoExpand }) {
             const { t } = useTranslation();
             const [expanded, setExpanded] = useState(false);
             const [selectedTask, setSelectedTask] = useState(null);
             const [taskLog, setTaskLog] = useState('');
             const [taskLogLoading, setTaskLogLoading] = useState(false);
             const [filter, setFilter] = useState('all'); // all, running, error, today
+            const [query, setQuery] = useState('');  // LW Nov 2026 - free text, like the task filter of Proxmox
             const { getAuthHeaders } = useAuth();
             const seenRunningIds = React.useRef(null);  // #738: UPIDs already seen running (null = not yet seeded)
             
@@ -278,6 +279,12 @@
                 };
                 return types[type] || type;
             };
+            
+            // the words of a row: type, guest, node, user and result
+            const q = query.trim().toLowerCase();
+            const shownTasks = !q ? filteredTasks : filteredTasks.filter(task =>
+                [formatTaskType(task.type), task.type, task.vmid, task.node, task.user, task.pegaprox_user, task.status, task.exitstatus]
+                    .some(v => v != null && String(v).toLowerCase().includes(q)));
             
             const formatDuration = (start, end) => {
                 if (!start) return '-';
@@ -437,7 +444,7 @@
 
             return (
                 <div 
-                    className={`pp-taskbar fixed bottom-0 left-0 right-0 z-40 transition-all ${isResizing ? '' : 'duration-300'}`}
+                    className={`pp-taskbar ${docked ? 'relative flex-none' : 'fixed bottom-0 left-0 right-0'} z-40 transition-all ${isResizing ? '' : 'duration-300'}`}
                     style={{ height: expanded ? `${height}px` : '40px' }}
                 >
                     {/* NS: Resize Handle - only visible when expanded */}
@@ -505,10 +512,23 @@
                                             <option value="error">{t('failedTasks')}</option>
                                             <option value="today">{t('todaysTasks')}</option>
                                         </select>
+                                        <input type="search" value={query} data-taskbar-search
+                                            onChange={e => setQuery(e.target.value)}
+                                            onClick={e => e.stopPropagation()}
+                                            placeholder={t('taskbarSearch')}
+                                            className="px-2 py-1 w-48 bg-proxmox-dark border border-proxmox-border rounded text-sm text-white" />
                                         <span className="text-xs text-gray-500">
-                                            {filteredTasks.length} {t('tasksShown')}
+                                            {shownTasks.length} {t('tasksShown')}
                                         </span>
                                     </div>
+                                    {/* LW Nov 2026 - the auto-expand of the profile, here where it acts */}
+                                    {onToggleAutoExpand && (
+                                        <label className="flex items-center gap-2 text-xs text-gray-400 cursor-pointer select-none" data-taskbar-autoexpand
+                                            onClick={(e) => e.stopPropagation()}>
+                                            <input type="checkbox" checked={autoExpandEnabled} onChange={() => onToggleAutoExpand()} />
+                                            {t('taskbarAutoExpand')}
+                                        </label>
+                                    )}
                                     <div className="flex items-center gap-2">
                                         {onRefresh && (
                                             <button 
@@ -549,13 +569,13 @@
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            {filteredTasks.length === 0 ? (
+                                            {shownTasks.length === 0 ? (
                                                 <tr>
                                                     <td colSpan="7" className="px-4 py-8 text-center text-gray-500">
                                                         {t('noTasks')}
                                                     </td>
                                                 </tr>
-                                            ) : filteredTasks.map((task, idx) => {
+                                            ) : shownTasks.map((task, idx) => {
                                                 if (!task) return null;
                                                 const isRunning = task.status === 'running';
                                                 // NS: a finished PVE task is 'stopped' with the real result in exitstatus
@@ -602,8 +622,8 @@
                                                                 isWarn ? 'bg-yellow-500/20 text-yellow-400' :
                                                                 'bg-green-500/20 text-green-400'
                                                             }`} title={_ex && _ex !== task.status ? _ex : undefined}>
-                                                                {/* a failed task says what Proxmox said, not just 'failed' */}
-                                                                {isFailed && _ex ? _ex : (task.status || '-')}
+                                                                {/* an ended task says what Proxmox said: OK, WARNINGS: n or the error */}
+                                                                {isRunning ? t('cloud.taskRunning') : (_ex || task.status || '-')}
                                                             </span>
                                                         </td>
                                                     </tr>
@@ -14161,7 +14181,7 @@
 
         function PegaProxDashboard() {
             const { t } = useTranslation();
-            const { user, sessionId, logout, getAuthHeaders, isAdmin, passwordExpiry, ha, haReadOnly, haStandby, haConsolesElsewhere, haServing, refreshHa } = useAuth();
+            const { user, sessionId, logout, getAuthHeaders, isAdmin, passwordExpiry, ha, haReadOnly, haStandby, haConsolesElsewhere, haServing, refreshHa, updatePreferences } = useAuth();
             // #625: a standby shows the clusters read-only, or none at all with its live view off.
             // Since forwarding, haReadOnly holds only while it does not forward, haStandby on
             // every standby, haConsolesElsewhere on one that does not serve users
@@ -14590,7 +14610,9 @@
             const taskUpdateTimestamp = useRef(0);
             const initialTaskFetchPending = useRef(true);  // NS: skip stale check on initial load
             const taskFetchGen = useRef(0);  // LW Oct 2026 (#828) - moves on with every cluster switch
-            const [showTaskBar, setShowTaskBar] = useState(true);  // localStorage.getItem('showTaskBar') !== 'false'
+            // LW Nov 2026 - a closed task bar stays closed in this browser until it is opened again
+            const [showTaskBar, setShowTaskBarState] = useState(() => { try { return localStorage.getItem('pegaprox-taskbar-shown') !== 'false'; } catch (_) { return true; } });
+            const setShowTaskBar = (v) => { setShowTaskBarState(v); try { localStorage.setItem('pegaprox-taskbar-shown', v ? 'true' : 'false'); } catch (_) {} };
             // LW Nov 2026 - the kind and severity the alert strip of Corporate Redesigned opens the Timeline with
             // #189 - on phones the sidebar is an off-canvas drawer. Purely visual, CSS drives it.
             const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -24768,6 +24790,17 @@
                             onOpenApiReference={() => setShowApiReference(true)}
                             onLogout={logout}
                             navRef={cloudNavRef}
+                            taskBar={{
+                                shown: showTaskBar,
+                                show: () => setShowTaskBar(true),
+                                running: tasks.filter(task => task && task.status === 'running').length,
+                                render: () => (
+                                    <TaskBar docked tasks={tasks} onClear={clearCompletedTasks} onClose={() => setShowTaskBar(false)} onCancel={cancelTask}
+                                        onRefresh={() => selectedCluster && fetchTasks(selectedCluster.id)} clusterId={selectedCluster?.id}
+                                        autoExpandEnabled={user?.taskbar_auto_expand !== false}
+                                        onToggleAutoExpand={() => updatePreferences && updatePreferences({ taskbar_auto_expand: user?.taskbar_auto_expand === false })} />
+                                ),
+                            }}
                             renderBanners={() => <PasswordExpiryBanner onChangePassword={() => setShowProfile(true)} />}
                         />
                         {/* Resource-action modals — shared dashboard state, mounted here too so
