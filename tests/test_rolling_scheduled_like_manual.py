@@ -21,7 +21,6 @@ from datetime import datetime
 import pytest
 
 from pegaprox.core import ha, rolling_runs
-from pegaprox.models.tasks import MaintenanceTask
 from test_rolling_runs_survive_restart import (CID, NODES, _a_fresh_process, _Cluster, _row,  # noqa: F401
                                                _until, _worker_gone, fast, root)
 
@@ -364,32 +363,3 @@ def test_a_run_by_hand_writes_no_scheduled_end(api, seed, db, root, fast):
     _worker_gone()
     assert _state(cluster)['status'] == 'completed'
     assert _audit(db, 'scheduled.rolling_update') == []
-
-
-# -- the update of an XCP-ng host in maintenance ----------------------------------------------------
-
-def _xcpng(monkeypatch):
-    import threading
-    from pegaprox.core.xcpng import XcpngManager
-    m = object.__new__(XcpngManager)
-    m.nodes_in_maintenance, m.nodes_updating = {}, {}
-    m.update_lock = threading.Lock()
-    ran = []
-    monkeypatch.setattr(m, '_perform_node_update', lambda node, task: ran.append(node), raising=False)
-    return m, ran
-
-
-def test_an_xcpng_host_in_maintenance_is_updated_without_force(monkeypatch):
-    """The run puts the host into maintenance (disabled, its guests evacuated) and then
-    updates it. The XCP-ng manager refused exactly that without force, so every run started
-    by hand stopped at its first host; only the scheduled one, with force=True, went on."""
-    m, ran = _xcpng(monkeypatch)
-    t = MaintenanceTask('xcp1')
-    t.status = 'completed'
-    m.nodes_in_maintenance['xcp1'] = t
-    task = m.start_node_update('xcp1', reboot=False)
-    assert task is not None and task.node == 'xcp1'
-    assert _until(lambda: ran == ['xcp1'], 5)
-    # a host that is not in maintenance is not updated without force, as on Proxmox VE
-    assert m.start_node_update('xcp2', reboot=False) is None
-    assert m.start_node_update('xcp2', reboot=False, force=True) is not None

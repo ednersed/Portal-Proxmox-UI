@@ -75,15 +75,6 @@ ldap3>=2.9.0
 # never moves past it.
 PyJWT[crypto]>=2.15.1
 
-# === ESXi Migration (Optional) ===
-pyvmomi>=8.0.0
-
-# === XCP-ng Integration (Optional) ===
-XenAPI>=23.14.0
-
-# === Hardened XML parsing ===
-defusedxml>=0.7.1
-
 # === Transitive pins (scanner hygiene; newer versions pulled automatically) ===
 # MK Sep 2026 — dropped the setuptools floor pin from #608. Since 3.12 ensurepip ships no
 # setuptools, so that line was the only reason it was in the image at all, and it dragged

@@ -22,7 +22,6 @@ from requests.adapters import HTTPAdapter
 
 import pegaprox.globals as ppglobals
 from pegaprox.core.manager import PegaProxManager
-from pegaprox.core.xcpng import XcpngManager
 
 
 class _Rec(HTTPAdapter):
@@ -147,12 +146,6 @@ def test_a_replication_job_keeps_names_only(admin, seed, repl, over, what):
     assert [tuple(row) for row in _stored_jobs(seed)] == [('lxc', 'pve-02.lab', 'ceph_pool.1')]
 
 
-def test_a_replication_onto_an_xcpng_pool_keeps_its_host_name(admin, api, repl):
-    api.set_manager('cluster_2', api.make_fake_manager(cluster_id='cluster_2', cluster_type='xcpng'))
-    r = _repl(admin, target_node='xen host #1', target_storage='')
-    assert r.get_json() != {'error': 'Invalid node name'}, r.get_data(as_text=True)
-
-
 # --- the scheduled tasks ---------------------------------------------------------------------
 
 @pytest.fixture
@@ -181,14 +174,6 @@ def test_a_scheduled_snapshot_on_proxmox_ve_keeps_names_only(tasks, over, what):
     assert r.status_code == 201, r.get_data(as_text=True)
     # and an edit is held to the same names
     _refused(tasks.put(f"/api/scheduled-tasks/{r.get_json()['id']}", json=over), what)
-
-
-def test_a_scheduled_task_on_xcpng_keeps_its_host_name(api, tasks):
-    m = create_autospec(XcpngManager, instance=True)
-    m.cluster_type = 'xcpng'
-    api.set_manager('cluster_1', m)
-    r = _task(tasks, target_node='xen host #1')
-    assert r.status_code == 201, r.get_data(as_text=True)
 
 
 # --- the recovery plans ----------------------------------------------------------------------

@@ -233,11 +233,11 @@ def test_the_checks_still_come_first(api, admin):
 # --- the shared pieces ------------------------------------------------------------------------
 
 def test_a_cluster_that_deletes_within_the_call_counts_what_it_accepted():
-    """An XCP-ng pool answers {'success': True} once the snapshot is gone and an error otherwise."""
+    """A delete without a task: {'success': True} once the snapshot is gone, an error otherwise."""
     gone = []
-    xcp = types.SimpleNamespace(delete_snapshot=lambda node, vmid, kind, name: (
+    mgr = types.SimpleNamespace(delete_snapshot=lambda node, vmid, kind, name: (
         gone.append(name) or {'success': True}) if name != 'bad' else {'error': 'Snapshot bad not found'})
-    jobs = [[{'mgr': xcp, 'node': 'h1', 'vmid': 'uuid-1', 'vm_type': 'qemu', 'name': n} for n in ('a', 'bad', 'b')]]
+    jobs = [[{'mgr': mgr, 'node': 'h1', 'vmid': 'uuid-1', 'vm_type': 'qemu', 'name': n} for n in ('a', 'bad', 'b')]]
     out = sn.delete_per_guest(jobs)
     assert [(j['name'], j['state'], j['why']) for j in out] == [
         ('a', 'gone', ''), ('bad', 'failed', 'Snapshot bad not found'), ('b', 'gone', '')]
@@ -294,98 +294,7 @@ def test_the_prune_stops_at_a_guest_whose_delete_still_runs(_lease, monkeypatch)
     assert errors[1:] == [f'{n}: not started, the delete of {names[1]} still runs' for n in names[2:]]
 
 
-# --- an XCP-ng pool, the federation's exit and the time a request takes -------------------
-
-class _OneCallPool:
-    """An XCP-ng pool as XcpngManager talks to it: every call goes over the one XML-RPC
-    connection of its session, and a call that comes while another is still on it breaks
-    both (http.client says Request-sent to the one, Idle to the other). A delete runs
-    within the call, there is no task to wait for."""
-
-    cluster_type = 'xcpng'
-    is_connected = True
-
-    def __init__(self, snaps):
-        self.snaps = {str(vmid): set(names) for vmid, names in snaps.items()}
-        self.config = types.SimpleNamespace(name='xcp')
-        self.on_the_line = None
-        self.broken = []
-
-    def delete_snapshot(self, node, vmid, vm_type='qemu', snapname=''):
-        if self.on_the_line is not None:
-            self.broken.append((vmid, snapname))
-            self.on_the_line = None
-            return {'error': 'Request-sent'}
-        me = self.on_the_line = (vmid, snapname)
-        gevent.sleep(0.005)             # the round trip to the pool
-        if self.on_the_line != me:
-            return {'error': 'Idle'}
-        self.on_the_line = None
-        self.snaps[str(vmid)].discard(snapname)
-        return {'success': True}
-
-
-def test_the_guests_of_an_xcp_ng_pool_go_one_after_the_other(api, admin):
-    pool = api.set_manager(CID, _OneCallPool({'u1': ['a', 'b'], 'u2': ['a', 'b'], 'u3': ['a', 'b']}))
-    code, body = _bulk(admin, ('u1', 'a'), ('u2', 'a'), ('u3', 'a'), ('u1', 'b'), ('u2', 'b'), ('u3', 'b'))
-    assert pool.broken == [], f'calls came while another was on the session: {pool.broken}'
-    assert code == 200 and body['deleted'] == 6, body
-    assert not body['errors']
-    assert all(not left for left in pool.snaps.values())
-
-
-def test_an_xcp_ng_session_of_the_real_xenapi_takes_every_delete(monkeypatch):
-    """The same with XenAPI.Session itself, talking to a pool on this host."""
-    XenAPI = pytest.importorskip('XenAPI')
-    from socketserver import ThreadingMixIn
-    from xmlrpc.server import SimpleXMLRPCServer
-    import pegaprox.core.xcpng as xcpng_mod
-    from pegaprox.core.xcpng import XcpngManager
-
-    snaps = {f'OpaqueRef:vm-{u}': {f'OpaqueRef:s-{u}-{n}': n for n in ('a', 'b')} for u in ('u1', 'u2', 'u3')}
-
-    class Xapi:
-        def _dispatch(self, method, params):
-            time.sleep(0.01)
-            ok = lambda v: {'Status': 'Success', 'Value': v}
-            if method == 'session.login_with_password':
-                return ok('OpaqueRef:sess')
-            if method == 'VM.get_by_uuid':
-                return ok(f'OpaqueRef:vm-{params[1]}')
-            if method == 'VM.get_snapshots':
-                return ok(list(snaps[params[1]]))
-            for vm in snaps.values():
-                if params[-1] in vm:
-                    if method == 'VM.get_name_label':
-                        return ok(vm[params[-1]])
-                    if method == 'VM.destroy':
-                        vm.pop(params[-1])
-                        return ok('')
-            return {'Status': 'Failure', 'ErrorDescription': ['UNKNOWN', method]}
-
-    class Server(ThreadingMixIn, SimpleXMLRPCServer):
-        daemon_threads = True
-
-    srv = Server(('127.0.0.1', 0), logRequests=False, allow_none=True)
-    srv.register_instance(Xapi())
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    try:
-        m = XcpngManager.__new__(XcpngManager)
-        m.id, m.stop_event, m.is_connected = 'xcp1', threading.Event(), True
-        m._last_keepalive = time.time() + 3600
-        m.logger = logging.getLogger('xcp-test')
-        m._session = XenAPI.Session(f'http://127.0.0.1:{srv.server_address[1]}/')
-        m._session.xenapi.login_with_password('root', 'pw', '1.0', 'PegaProx')
-        monkeypatch.setattr(xcpng_mod, 'get_db', lambda: types.SimpleNamespace(xcpng_resolve_vmid=lambda cid, vmid: str(vmid)))
-        jobs = [[{'mgr': m, 'cluster_id': 'xcp1', 'node': 'h1', 'vmid': u, 'vm_type': 'qemu', 'name': n} for n in ('a', 'b')]
-                for u in ('u1', 'u2', 'u3')]
-        out = sn.delete_per_guest(jobs)
-    finally:
-        srv.shutdown()
-        srv.server_close()
-    assert [(j['vmid'], j['name'], j['state'], j['why']) for j in out] == [
-        (u, n, 'gone', '') for u in ('u1', 'u2', 'u3') for n in ('a', 'b')]
-    assert all(not vm for vm in snaps.values())
+# --- the federation's exit and the time a request takes ------------------------------------
 
 
 class _Fenced(_Pve):

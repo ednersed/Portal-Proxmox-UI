@@ -8,8 +8,6 @@
 # nodes.py permission gating (from pegaprox/models/permissions.py ROLE_PERMISSIONS):
 #   * node.view      -> admin, user, viewer   (node status/summary/metrics reads)
 #   * node.network   -> admin ONLY            (network mutation writes; user/viewer 403)
-#   * vm.config      -> admin, user           (set VM HA priority; viewer 403)
-#   * vm.view        -> admin, user, viewer   (guest metrics read)
 #   * admin.settings -> admin ONLY            (subscription writes)
 #
 # NOTE on "node.shell": the FOCUS mentions node.shell-gated operations, but the
@@ -36,8 +34,6 @@ RRD_ROUTE = f'/api/clusters/{CID}/nodes/{NODE}/rrddata'
 NETSTATS_ROUTE = f'/api/clusters/{CID}/nodes/{NODE}/netstats'
 NET_IFACE_ROUTE = f'/api/clusters/{CID}/nodes/{NODE}/network/vmbr0'
 NET_CREATE_ROUTE = f'/api/clusters/{CID}/nodes/{NODE}/network'
-HA_PRIORITY_ROUTE = f'/api/clusters/{CID}/vms/100/ha-priority'
-GUEST_METRICS_ROUTE = f'/api/clusters/{CID}/vms/100/guest-metrics'
 SUBSCRIPTION_ROUTE = f'/api/clusters/{CID}/nodes/{NODE}/subscription'
 
 
@@ -303,115 +299,6 @@ def test_admin_subscription_update_200(api, seed):
     assert resp.status_code == 200, resp.get_data(as_text=True)
     assert resp.get_json()['message'] == 'Subscription key set'
     _current_mgr().update_node_subscription.assert_called_once_with(NODE, 'pve-1234')
-
-
-# ===========================================================================
-# SET VM HA PRIORITY — vm.config gated (admin, user hold it; viewer does NOT).
-# ===========================================================================
-
-def test_viewer_denied_set_ha_priority_403(api, seed):
-    viewer = seed.user('ro', role='viewer', tenant_id='default')
-    api.set_manager(CID, _mgr(api, set_vm_ha_restart_priority={'success': True}))
-
-    resp = api.as_user(viewer).put(HA_PRIORITY_ROUTE, json={'priority': 'restart'})
-    assert resp.status_code == 403, resp.get_data(as_text=True)
-    _current_mgr().set_vm_ha_restart_priority.assert_not_called()
-
-
-def test_user_sets_ha_priority_200(api, seed):
-    # role 'user' holds vm.config -> allowed; valid priority forwarded to manager.
-    user = seed.user('joe', role='user', tenant_id='default')
-    api.set_manager(CID, _mgr(api, set_vm_ha_restart_priority={
-        'success': True, 'priority': 'restart'}))
-
-    resp = api.as_user(user).put(HA_PRIORITY_ROUTE, json={'priority': 'restart'})
-    assert resp.status_code == 200, resp.get_data(as_text=True)
-    assert resp.get_json()['success'] is True
-    _current_mgr().set_vm_ha_restart_priority.assert_called_once_with(100, 'restart')
-
-
-def test_admin_sets_ha_priority_empty_string_200(api, seed):
-    # empty string is a valid priority (clears HA priority) per the route validator.
-    admin = seed.user('root', role='admin', tenant_id='default')
-    api.set_manager(CID, _mgr(api, set_vm_ha_restart_priority={'success': True}))
-
-    resp = api.as_user(admin).put(HA_PRIORITY_ROUTE, json={'priority': ''})
-    assert resp.status_code == 200, resp.get_data(as_text=True)
-    _current_mgr().set_vm_ha_restart_priority.assert_called_once_with(100, '')
-
-
-def test_set_ha_priority_invalid_value_is_400(api, seed):
-    # validation fires before the manager call.
-    admin = seed.user('root', role='admin', tenant_id='default')
-    api.set_manager(CID, _mgr(api, set_vm_ha_restart_priority={'success': True}))
-
-    resp = api.as_user(admin).put(HA_PRIORITY_ROUTE, json={'priority': 'nonsense'})
-    assert resp.status_code == 400, resp.get_data(as_text=True)
-    assert 'Invalid priority' in resp.get_json()['error']
-    _current_mgr().set_vm_ha_restart_priority.assert_not_called()
-
-
-def test_set_ha_priority_manager_failure_is_500(api, seed):
-    admin = seed.user('root', role='admin', tenant_id='default')
-    api.set_manager(CID, _mgr(api, set_vm_ha_restart_priority={
-        'success': False, 'error': 'no HA on this cluster'}))
-
-    resp = api.as_user(admin).put(HA_PRIORITY_ROUTE, json={'priority': 'best-effort'})
-    assert resp.status_code == 500, resp.get_data(as_text=True)
-    assert resp.get_json()['error'] == 'no HA on this cluster'
-
-
-def test_cross_tenant_user_denied_set_ha_priority_403(api, seed):
-    # cross-tenant denial for the HA-priority write (cluster level). Use admin-role
-    # is exempt, so a non-admin non-default-tenant user is the right subject — they
-    # hold vm.config via the 'user' role but are stopped by check_cluster_access.
-    seed.tenant('tenant_d', clusters=['cluster_2'])
-    dave = seed.user('dave', role='user', tenant_id='tenant_d')
-    api.set_manager(CID, _mgr(api, set_vm_ha_restart_priority={'success': True}))
-
-    resp = api.as_user(dave).put(HA_PRIORITY_ROUTE, json={'priority': 'restart'})
-    assert resp.status_code == 403, resp.get_data(as_text=True)
-    _current_mgr().set_vm_ha_restart_priority.assert_not_called()
-
-
-# ===========================================================================
-# GUEST METRICS — vm.view gated (admin, user, viewer all hold it).
-# ===========================================================================
-
-def test_viewer_reads_guest_metrics_200(api, seed):
-    viewer = seed.user('ro', role='viewer', tenant_id='default')
-    api.set_manager(CID, _mgr(api, get_guest_metrics={
-        'memory_free': 2048, 'os_version': 'Debian 12', 'ip': '10.0.0.50'}))
-
-    resp = api.as_user(viewer).get(GUEST_METRICS_ROUTE)
-    assert resp.status_code == 200, resp.get_data(as_text=True)
-    body = resp.get_json()
-    assert body['os_version'] == 'Debian 12'
-    # route calls get_guest_metrics(None, vmid)
-    _current_mgr().get_guest_metrics.assert_called_once_with(None, 100)
-
-
-def test_cross_tenant_user_denied_guest_metrics_403(api, seed):
-    seed.tenant('tenant_e', clusters=['cluster_2'])
-    eve = seed.user('eve', role='user', tenant_id='tenant_e')
-    api.set_manager(CID, _mgr(api, get_guest_metrics={'memory_free': 1}))
-
-    resp = api.as_user(eve).get(GUEST_METRICS_ROUTE)
-    assert resp.status_code == 403, resp.get_data(as_text=True)
-    _current_mgr().get_guest_metrics.assert_not_called()
-
-
-def test_guest_metrics_unsupported_cluster_returns_empty_200(api, seed):
-    # If the manager has no get_guest_metrics attribute, the route returns {} 200.
-    # A MagicMock has every attribute, so simulate "unsupported" by deleting it.
-    admin = seed.user('root', role='admin', tenant_id='default')
-    fake = _mgr(api)
-    del fake.get_guest_metrics  # hasattr(mgr, 'get_guest_metrics') -> False
-    api.set_manager(CID, fake)
-
-    resp = api.as_user(admin).get(GUEST_METRICS_ROUTE)
-    assert resp.status_code == 200, resp.get_data(as_text=True)
-    assert resp.get_json() == {}
 
 
 # ===========================================================================

@@ -161,14 +161,15 @@ def test_a_multipart_upload_over_the_request_cap_reaches_the_route(fwd, seed):
     the upload route; the envelope goes in chunks and meets the forward route's cap."""
     g = fwd
     admin = _built(g, seed, 'b')
-    mgr = g.api.make_fake_manager('c1', cluster_type='xcpng')
+    mgr = g.api.make_fake_manager('c1')
     mgr.is_connected = True
+    mgr.host, mgr.api_port = '10.0.0.1', 8006
     got = {}
 
-    def upload(node, storage, filename, stream, content):
-        got.update(node=node, storage=storage, filename=filename, data=stream.read(), content=content)
-        return {'success': True, 'upid': 'UPID:n1:1'}
-    mgr.upload_to_storage.side_effect = upload
+    def post(url, data=None, headers=None, timeout=None):
+        got.update(url=url, body=data.read())
+        return types.SimpleNamespace(status_code=200, json=lambda: {'data': 'UPID:n1:1'})
+    mgr._api_post.side_effect = post
     g.api.set_manager('c1', mgr)
     payload = bytes(range(256)) * (48 * 1024) + b'tail'
     assert len(payload) > 12 * MB
@@ -176,9 +177,10 @@ def test_a_multipart_upload_over_the_request_cap_reaches_the_route(fwd, seed):
         r = admin.post('/api/clusters/c1/datastores/local/upload', content_type='multipart/form-data',
                        data={'file': (io.BytesIO(payload), 'small.iso'), 'content': 'iso', 'node': 'n1'})
     assert r.status_code == 200, r.data
-    assert r.get_json() == {'success': True, 'upid': 'UPID:n1:1'}
-    assert got['data'] == payload
-    assert (got['node'], got['storage'], got['filename'], got['content']) == ('n1', 'local', 'small.iso', 'iso')
+    assert r.get_json() == {'success': True, 'message': 'Upload started: small.iso', 'upid': 'UPID:n1:1'}
+    assert got['url'] == 'https://10.0.0.1:8006/api2/json/nodes/n1/storage/local/upload'
+    assert payload in got['body'] and b'filename="small.iso"' in got['body']
+    assert b'name="content"\r\n\r\niso' in got['body']
     assert _forward_calls(g) == [('b', 'a', 'POST', FORWARD)]
 
 

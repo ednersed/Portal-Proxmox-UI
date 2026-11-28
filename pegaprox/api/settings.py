@@ -5125,9 +5125,9 @@ def _overview_host(res, kind):
     updates = [u for u in (res.get('updates') or []) if isinstance(u, dict)] if ok else []
     marked = sum(1 for u in updates if any('security' in str(u.get(k) or '').lower()
                                            for k in ('Origin', 'Section', 'Label', 'Archive')))
-    security = marked if ok and (marked or kind == 'xcpng') else None
+    security = marked if ok and marked else None
     names = [str(u.get('Package') or '') for u in updates]
-    kernel = any(k in n for n in names for k in _KERNEL_PACKAGES) or (kind == 'xcpng' and 'kernel' in names)
+    kernel = any(k in n for n in names for k in _KERNEL_PACKAGES)
     return {'ok': ok, 'count': count if ok else None, 'security': security, 'kernel': kernel,
             'channel': res.get('channel'), 'repo_warnings': res.get('repo_warnings'),
             'subscription': res.get('subscription')}
@@ -5164,16 +5164,12 @@ def check_cluster_updates(cluster_id):
     results = {}
     
     try:
-        # NS: XCP-ng has get_nodes(), Proxmox uses REST API directly
-        if getattr(mgr, 'cluster_type', 'proxmox') == 'xcpng':
-            nodes_data = mgr.get_nodes()
-        else:
-            host, port = mgr.host, mgr.api_port
-            url = f"https://{host}:{port}/api2/json/nodes"
-            r = mgr._create_session().get(url, timeout=10)
-            if r.status_code != 200:
-                return jsonify({'error': 'Failed: nodes from cluster'}), 500
-            nodes_data = r.json().get('data', [])
+        host, port = mgr.host, mgr.api_port
+        url = f"https://{host}:{port}/api2/json/nodes"
+        r = mgr._create_session().get(url, timeout=10)
+        if r.status_code != 200:
+            return jsonify({'error': 'Failed: nodes from cluster'}), 500
+        nodes_data = r.json().get('data', [])
         node_names = [n.get('node') for n in nodes_data if n.get('node') and n.get('status') == 'online']
     except Exception as e:
         logging.error(f"[API] Failed to connect to cluster: {e}")
@@ -5214,9 +5210,8 @@ def check_cluster_updates(cluster_id):
     from pegaprox.utils.concurrent import run_concurrent_dict
 
     def _check_one(node_name):
-        # 1) Refresh first (POST for Proxmox, `yum makecache` for XCP-ng). Proxmox
-        #    hands back a UPID; wait on that task so the read below is guaranteed fresh.
-        #    XCP-ng's makecache has no task to await, so give it a moment to settle.
+        # 1) Refresh first. Proxmox hands back a UPID; wait on that task so the read
+        #    below is guaranteed fresh.
         refresh_error = None
         try:
             refreshed = mgr.refresh_node_apt(node_name)
@@ -5452,7 +5447,7 @@ def get_updates_overview():
     hosts, clusters, backup = [], [], {}
     for cid, mgr in sorted(list(cluster_managers.items()), key=lambda kv: _name(*kv).lower()):
         kind = getattr(mgr, 'cluster_type', 'proxmox')
-        if kind not in ('proxmox', 'xcpng'):
+        if kind != 'proxmox':
             continue
         ok, _err = check_cluster_access(cid)
         if not ok:
@@ -5705,7 +5700,6 @@ def start_rolling_update(cluster_id):
     # MK Oct 2026 - both off by default, which is how a run behaved before. #763: move the
     # templates of a node with its evacuation (offline). #954: let negative affinity rules
     # give way for the run, so guests that must run apart may share a node until it ends.
-    # Proxmox only - XCP-ng has neither the templates nor the HA rules meant here.
     migrate_templates, relax_anti_affinity = evacuation_options(mgr, data)
 
     # a run of this cluster running or paused, here or in the table: one at a time
@@ -5829,7 +5823,6 @@ def run_rolling_update(mgr, cluster_id, who, resume=None):
     update_timeout = int(state.get('update_timeout') or 900)
     reboot_timeout = int(state.get('reboot_timeout') or 600)
     notify_channels = list(state.get('notify_channels') or [])
-    is_xcpng = getattr(mgr, 'cluster_type', 'proxmox') == 'xcpng'
 
     def _set(**kw):
         return rolling_runs.change(mgr, **kw)
@@ -5929,8 +5922,7 @@ def run_rolling_update(mgr, cluster_id, who, resume=None):
                 if not mgr._wait_for_task(node_name, refreshed['task'], timeout=180):
                     stale = 'the apt update task failed or took longer than 180s'
             else:
-                # NS: yum makecache takes way longer than apt update
-                time.sleep(10 if is_xcpng else 3)
+                time.sleep(3)
         except Exception as e:
             stale = str(e) or type(e).__name__
         if stale:
@@ -5956,11 +5948,8 @@ def run_rolling_update(mgr, cluster_id, who, resume=None):
         """A node after its reboot was sent: 'down', 'booted' (up, and started after since), 'up'
         (which proves nothing yet) or None when nothing answered."""
         try:
-            if is_xcpng:
-                row = mgr.node_reboot_look(node_name)
-            else:
-                # no row says nothing: its details ran out of time, or the read failed
-                row = (mgr.get_node_status() or {}).get(node_name)
+            # no row says nothing: its details ran out of time, or the read failed
+            row = (mgr.get_node_status() or {}).get(node_name)
         except Exception:
             return None
         if not row:
@@ -6272,8 +6261,8 @@ def run_rolling_update(mgr, cluster_id, who, resume=None):
                 while waited < reboot_timeout:
                     if _status() == 'cancelled':
                         break
-                    # JB Nov 2026 - online alone is no proof: a node that has not gone down yet says it,
-                    # and on XCP-ng every host does, and the next node was then pulled
+                    # JB Nov 2026 - online alone is no proof: a node that has not gone down yet
+                    # says it, and the next node was then pulled
                     look = _reboot_look(node_name, reboot_since)
                     if look == 'down':
                         seen_down = True
@@ -6322,15 +6311,13 @@ def run_rolling_update(mgr, cluster_id, who, resume=None):
                 # the task mostly takes it out during the wait above, or while this exit runs, and
                 # then this one finds nothing to do. Only a node still in maintenance after it gets
                 # the warning and the retry at the end of the run. The manager's list is what counts
-                # for a Proxmox node (its node status is a cached copy of it); an XCP-ng host stays
-                # disabled through a restart of PegaProx, its list does not
-                exited = not (rolling_in_maintenance(mgr, node_name) if is_xcpng
-                              else node_name in mgr.nodes_in_maintenance)
+                # (its node status is a cached copy of it)
+                exited = node_name not in mgr.nodes_in_maintenance
             if exited:
                 _set(node=(node_name, {'in_maintenance': False}))
             else:
                 _log(f"⚠ {node_name} maintenance exit failed (will retry at end of run)")
-            if exited and not is_xcpng and idx < total - 1:
+            if exited and idx < total - 1:
                 # #1387 - Proxmox HA lets go of the node a little after the exit, and until then
                 # it takes no guests: the next node's evacuation would have nowhere to send them
                 ha_waited = 0
@@ -6898,10 +6885,6 @@ def get_node_repos(cluster_id, node):
     
     mgr = cluster_managers[cluster_id]
 
-    # XCP-ng uses yum, not apt - repo management not supported via this endpoint
-    if getattr(mgr, 'cluster_type', 'proxmox') == 'xcpng':
-        return jsonify({'error': 'Repository management not available for XCP-ng clusters'}), 400
-
     try:
         host, port = mgr.host, mgr.api_port
 
@@ -7058,9 +7041,6 @@ def update_node_repo(cluster_id, node, repo_id):
     
     mgr = cluster_managers[cluster_id]
 
-    if getattr(mgr, 'cluster_type', 'proxmox') == 'xcpng':
-        return jsonify({'error': 'Repository management not available for XCP-ng clusters'}), 400
-
     data = request.get_json() or {}
     enabled = data.get('enabled', True)
 
@@ -7183,18 +7163,6 @@ def refresh_node_repos(cluster_id, node):
         return jsonify({'error': 'Cluster not found'}), 404
     
     mgr = cluster_managers[cluster_id]
-
-    # XCP-ng uses yum - use refresh_node_apt which handles both
-    if getattr(mgr, 'cluster_type', 'proxmox') == 'xcpng':
-        try:
-            # JB Nov 2026 - it answers a failed yum or SSH login, it does not raise
-            result = mgr.refresh_node_apt(node)
-            if not result.get('success'):
-                return jsonify({'error': result.get('error') or 'Failed to refresh package list'}), 500
-            return jsonify({'success': True, 'message': 'Package list refresh started'})
-        except Exception as e:
-            logging.error(f"[API] Failed to refresh packages: {e}")
-            return jsonify({'error': 'Failed to refresh package list'}), 500
 
     try:
         host, port = mgr.host, mgr.api_port

@@ -749,19 +749,6 @@ def test_a_confined_caller_does_not_get_the_off_pin_guests(api, seed):
     assert 'guest30021' not in (confined.get('note') or '')
 
 
-def test_the_pin_routes_answer_for_an_xcpng_pool(api, seed):
-    # an XCP-ng manager has no plb_ tags and no get_pin_violations: an answer, no 500
-    admin = api.as_user(seed.user('root', role='admin', tenant_id='default'))
-    api.set_manager('cluster_1', types.SimpleNamespace(cluster_type='xcpng',
-                                                       config=types.SimpleNamespace(name='pool')))
-    r = admin.get(VIOLATIONS_ROUTE)
-    assert r.status_code == 200, r.get_data(as_text=True)
-    assert r.get_json()['violations'] == [] and r.get_json()['enabled'] is False
-    assert r.get_json()['can_reconcile'] is False
-    r = admin.post(RECONCILE_ROUTE, json={'force': True})
-    assert r.status_code == 400 and r.get_json()['code'] == 'PVE_ONLY'
-
-
 # --------------------------------------------------------------------------
 # can_reconcile: the "move back now" button of the cluster settings asks the
 # reconcile route's own question. vm.migrate alone is not the answer, a pool

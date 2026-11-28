@@ -177,15 +177,6 @@ def cancel(run, by):
 
 def task_state(mgr, upid):
     """('running'|'ok'|'failed', detail) of a migration task, None when it cannot be read"""
-    if getattr(mgr, 'cluster_type', 'proxmox') == 'xcpng':
-        # PegaProx follows its XAPI tasks itself (core/xcpng.py _active_tasks)
-        for t in mgr.get_tasks(limit=500) or []:
-            if t.get('upid') == upid:
-                st = t.get('status')
-                if st == 'running':
-                    return 'running', ''
-                return ('ok', '') if st == 'completed' else ('failed', str(st or 'failed'))
-        return None
     m = _UPID_RE.fullmatch(upid or '')
     if not m:
         return None
@@ -305,7 +296,7 @@ def _follow(run, mgr, row, where):
         if st is None:
             if now - row.get('_seen', now) < BLIND_SECONDS:
                 return False
-            # the status went away (a node down, a purged XAPI task): where is the guest?
+            # the status went away (a node down, a purged task): where is the guest?
             g = where.get(row['vmid'])
             if g is not None and g.get('node') not in (None, row['node']):
                 _row_set(row, 'done', '', to=g.get('node'))

@@ -9,8 +9,8 @@
     one leads, and sends nothing
   * a step that sends many commands does not run out of lease while the lease is held
   * a clock jump the lease loop saw voids what was confirmed before it
-  * a call sent once more (ESXi REST after a 401, XenAPI after SESSION_INVALID, the
-    sshpass fallback of _ssh_exec) and a connection that came up late are checked again
+  * a call sent once more (the sshpass fallback of _ssh_exec) and a connection that came
+    up late are checked again
   * a recovery cut short with a guest moved and not started stays listed and is said
   * the members that serve users read over SSH in a GET and open ESXi console tickets,
     and still refuse every write
@@ -416,46 +416,8 @@ def _adapter_send(monkeypatch, sent, first=401, on_first=None, body=b'{"value": 
 
 
 @pytest.mark.guard_refusals
-def test_xapi_sends_a_write_again_after_a_new_login_only_while_the_lease_holds(auto, seed, monkeypatch):
-    """XenAPI sends a call again after a new login when the pool says SESSION_INVALID. Each
-    send on the wire is checked: with the lease gone during the first send and the login,
-    the write does not go out a second time."""
-    import xmlrpc.client
-    import XenAPI
-    auto.form(seed)
-    sent = []
-    lose = {'on': False}
-
-    def request(self, host, handler, body, verbose=False):
-        params, name = xmlrpc.client.loads(body)
-        sent.append(name)
-        if name == 'session.login_with_password':
-            return ({'Status': 'Success', 'Value': 'OpaqueRef:s2'},)
-        if name == 'VM.hard_shutdown' and sent.count(name) == 1:
-            if lose['on']:
-                _ha._rts[IDS['a']].node.lease_until = _ha.ha_clock() - 1
-            return ({'Status': 'Failure', 'ErrorDescription': ['SESSION_INVALID', 'OpaqueRef:s1']},)
-        return ({'Status': 'Success', 'Value': 'OpaqueRef:task'},)
-    monkeypatch.setattr(xmlrpc.client.Transport, 'request', request)
-    for gone in (False, True):
-        sent.clear()
-        lose['on'] = gone
-        session = hx.guard_xapi(XenAPI.Session('https://10.0.0.40', ignore_ssl=True))
-        with auto.at('a') as ha:
-            session.xenapi.login_with_password('root', 'pw', '1.0', 'PegaProx')
-            assert ha.confirm_lease()
-            if gone:
-                _refused(session.xenapi.VM.hard_shutdown, 'OpaqueRef:vm')
-            else:
-                assert session.xenapi.VM.hard_shutdown('OpaqueRef:vm') == 'OpaqueRef:task'
-        twice = ['session.login_with_password', 'VM.hard_shutdown', 'session.login_with_password']
-        assert sent == (twice if gone else twice + ['VM.hard_shutdown']), sent
-
-
-@pytest.mark.guard_refusals
 def test_a_direct_request_whose_connection_comes_up_late_is_checked_again(auto, seed, monkeypatch):
-    """A call with no session of its own (an upload into an XCP-ng pool) goes out
-    through ha_transport.http, whose connection asks again once it is up. A TLS
+    """A call with no session of its own goes out through ha_transport.http, whose connection asks again once it is up. A TLS
     connect that hangs past the lease stops the request there."""
     import urllib3.connection
     import urllib3.connectionpool
@@ -658,19 +620,15 @@ def test_what_a_task_confirmed_does_not_serve_the_next_task_of_its_worker(auto, 
 
 def test_in_a_manual_group_and_on_an_instance_of_its_own_none_of_this_asks(auto, seed, monkeypatch):
     """The new ways out are what they replaced: requests.request() for a call without a
-    session, the XAPI send as it was, the sshpass fallback as subprocess.run() with the
+    session, the sshpass fallback as subprocess.run() with the
     same arguments, no round, no token, nothing kept in a journal."""
-    import xmlrpc.client
     import paramiko
-    import XenAPI
     import pegaprox.utils.ssh as ssh_mod
     from pegaprox.utils.ssh import _ssh_exec
-    calls, ran, wire = [], [], []
+    calls, ran = [], []
     monkeypatch.setattr(requests, 'request', lambda method, url, **kw: calls.append((method, url, sorted(kw))) or 'r')
     monkeypatch.setattr(subprocess, 'run', lambda argv, **kw: ran.append((argv, sorted(kw))) or
                         subprocess.CompletedProcess(argv, 0, 'ok', ''))
-    monkeypatch.setattr(xmlrpc.client.Transport, 'request', lambda self, host, handler, body, verbose=False:
-                        wire.append(xmlrpc.client.loads(body)[1]) or ({'Status': 'Success', 'Value': 'ok'},))
 
     def tcp(addr, timeout=None, *a, **k):
         raise socket.timeout('timed out')
@@ -679,14 +637,11 @@ def test_in_a_manual_group_and_on_an_instance_of_its_own_none_of_this_asks(auto,
     monkeypatch.setattr(ssh_mod, 'persist_host_keys', lambda c: None)
 
     def each_way(ha):
-        for seen in (calls, ran, wire):
+        for seen in (calls, ran):
             seen.clear()
         assert not ha.guard_on()
         assert hx.http('POST', START, json={'a': 1}, verify=False, timeout=60) == 'r'
         assert calls == [('POST', START, ['json', 'timeout', 'verify'])]
-        session = hx.guard_xapi(XenAPI.Session('https://10.0.0.40', ignore_ssl=True))
-        session._session = 'OpaqueRef:s'
-        assert session.xenapi.VM.hard_shutdown('OpaqueRef:vm') == 'ok' and wire == ['VM.hard_shutdown']
         assert _ssh_exec('10.0.0.30', 'root', 'pw', 'vim-cmd vmsvc/power.off 12')[0] == 0
         assert [kw for _argv, kw in ran] == [['capture_output', 'env', 'text', 'timeout']]
         assert ran[0][0][0] == 'sshpass' and ran[0][0][-1] == 'vim-cmd vmsvc/power.off 12'

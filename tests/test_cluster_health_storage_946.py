@@ -3,7 +3,7 @@
 # for each storage one after another (a TLS login per PBS datastore), about 2.5 s per node on
 # the reported cluster, and the health pill polls it from every open tab.
 # Now: one /cluster/resources?type=storage call (pvestatd's cache, all nodes), shared per
-# cluster for a short TTL. XCP-ng has no such view and keeps the per-node listing.
+# cluster for a short TTL.
 
 import time
 import types
@@ -148,22 +148,3 @@ def test_failed_storage_lookup_is_not_cached(api, seed):
     mgr.get_storage_list.assert_not_called()
 
 
-def test_xcpng_cluster_keeps_the_per_node_listing(api, seed):
-    srs = [{'storage': 'Local storage', 'type': 'ext', 'total': 100 * GiB, 'used': 85 * GiB,
-            'active': True},
-           {'storage': 'NFS SR', 'type': 'nfs', 'total': 100 * GiB, 'used': 10 * GiB,
-            'active': True}]
-    mgr = api.make_fake_manager(cluster_id=CID, cluster_type='xcpng',
-                                get_node_status={'xcp1': {'status': 'online'},
-                                                 'xcp2': {'status': 'offline', 'offline': True}},
-                                get_replication_status=[], get_storage_list=srs)
-    mgr.is_connected = True
-    api.set_manager(CID, mgr)
-    admin = seed.user('root', role='admin', tenant_id='default')
-    resp = api.as_user(admin).get(ROUTE)
-    assert resp.status_code == 200, resp.get_data(as_text=True)
-    f = _storage_factor(resp.get_json())
-    assert f is not None and f['value'] == 'Local storage @ xcp1 (85%)'
-    # online hosts only, and no Proxmox endpoint on an XCP-ng pool
-    assert [c.args[0] for c in mgr.get_storage_list.call_args_list] == ['xcp1']
-    assert not any('/cluster/resources' in str(c) for c in mgr._api_get.call_args_list)

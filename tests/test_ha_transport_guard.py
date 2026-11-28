@@ -8,14 +8,13 @@ background thread that never confirmed is refused. Reads pass, the console proxi
 the logins pass.
 In a manual group and on an instance of its own nothing is asked: no round, no
 token, no new way to fail. And what goes through each kind of exit (a requests
-session, XenAPI, pyvmomi, a paramiko client, node_cmd) is what the guard decides.
+session, a paramiko client, node_cmd) is what the guard decides.
 
 MK Oct 2026 (#625)
 """
 import subprocess
 import sys
 import time
-import types
 from unittest.mock import MagicMock
 
 import gevent
@@ -294,8 +293,6 @@ def _every_exit_passes():
     _ha.guard('poison pill for pve2')
     client = hx.guard_client(MagicMock(), '10.0.0.11')
     client.exec_command('qm stop 101')
-    session = hx.guard_xapi(types.SimpleNamespace(xenapi_request=lambda m, p: 'ok'))
-    assert session.xenapi_request('VM.start', ()) == 'ok'
 
 
 def test_on_an_instance_of_its_own_every_exit_passes_unasked(no_lease_machinery):
@@ -365,37 +362,6 @@ def test_the_cluster_session_of_a_manager_is_guarded(auto, seed):
     auto.form(seed)
     with auto.at('a'):
         _refused(sess.post, START)
-
-
-def test_xapi_writes_ask_and_reads_do_not(auto, seed):
-    sent = []
-    session = types.SimpleNamespace(xenapi_request=lambda m, p: sent.append(m) or 'ok')
-    hx.guard_xapi(session)
-    auto.form(seed)
-    with auto.at('a') as ha:
-        for read in ('VM.get_all', 'VM.get_record', 'host.get_hostname', 'event.from',
-                     'session.get_uuid', 'task.get_status', 'VM.assert_can_migrate'):
-            assert session.xenapi_request(read, ()) == 'ok'
-        for write in ('VM.start', 'Async.VM.pool_migrate', 'VM.hard_shutdown', 'VDI.destroy'):
-            _refused(session.xenapi_request, write, ())
-        assert ha.confirm_lease()
-        assert session.xenapi_request('Async.VM.pool_migrate', ()) == 'ok'
-    assert hx.xapi_action('Async.VM.pool_migrate') == 'XAPI VM.pool_migrate'
-    assert hx.xapi_action('login_with_password') is None
-
-
-def test_soap_tasks_ask_and_property_reads_do_not(auto, seed):
-    sent = []
-    stub = types.SimpleNamespace(InvokeMethod=lambda mo, info, args: sent.append(info.wsdlName))
-    si = types.SimpleNamespace(_stub=stub)
-    hx.guard_soap(si)
-    auto.form(seed)
-    with auto.at('a'):
-        for read in ('RetrieveProperties', 'CurrentTime', 'SearchDatastore_Task'):
-            stub.InvokeMethod(None, types.SimpleNamespace(wsdlName=read), ())
-        for write in ('PowerOnVM_Task', 'CreateSnapshot_Task', 'ShutdownGuest'):
-            _refused(stub.InvokeMethod, None, types.SimpleNamespace(wsdlName=write), ())
-    assert sent == ['RetrieveProperties', 'CurrentTime', 'SearchDatastore_Task']
 
 
 def test_a_paramiko_client_asks_for_each_command(auto, seed):

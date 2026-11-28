@@ -112,17 +112,19 @@ def test_every_import_of_the_package_has_a_depends_entry():
     assert problems(third_party_imports(), depends_of(_control())) == []
 
 
-def test_without_defusedxml_in_depends_it_goes_red():
-    """The counterproof: the gap this file was written for, put back."""
+def test_without_a_lazy_import_in_depends_it_goes_red():
+    """The counterproof: the gap this file was written for (a module imported inside a
+    function, defusedxml in the XCP-ng manager until that cluster type went), put back
+    with the one of the upload route."""
     text = _control()
-    assert 'python3-defusedxml' in depends_of(text)
+    assert 'python3-requests-toolbelt' in depends_of(text)
     # drop the entry wherever it sits; as the last one it takes the comma before it along
-    without = re.sub(r'^[ \t]+python3-defusedxml,\n', '', text, flags=re.M)
+    without = re.sub(r'^[ \t]+python3-requests-toolbelt,\n', '', text, flags=re.M)
     if without == text:
-        without = re.sub(r',\n[ \t]+python3-defusedxml\n', '\n', text)
-    assert 'python3-defusedxml' not in depends_of(without)
+        without = re.sub(r',\n[ \t]+python3-requests-toolbelt\n', '\n', text)
+    assert 'python3-requests-toolbelt' not in depends_of(without)
     found = problems(third_party_imports(), depends_of(without))
-    assert len(found) == 1 and found[0].startswith('defusedxml (pegaprox/core/xcpng.py:'), found
+    assert len(found) == 1 and found[0].startswith('requests_toolbelt (pegaprox/api/vms.py:'), found
 
 
 def test_an_import_nobody_mapped_is_not_waved_through():
@@ -133,8 +135,7 @@ def test_an_import_nobody_mapped_is_not_waved_through():
 
 def test_the_scan_sees_lazy_imports_and_the_generated_script():
     imports = third_party_imports()
-    # inside a method of the XCP-ng manager, not at module level
-    assert any(loc.startswith('pegaprox/core/xcpng.py:') for loc in imports['defusedxml'])
+    # inside the upload route, not at module level
     assert any(loc.startswith('pegaprox/api/vms.py:') for loc in imports['requests_toolbelt'])
     assert any('(generated script)' in loc for loc in imports['websockets'])
 

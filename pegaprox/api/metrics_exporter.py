@@ -273,8 +273,6 @@ def _last_backups(cid, mgr, now):
 def _storage_rows(cid, mgr, ctype):
     """The storage overview rows of a cluster (api/clusters.py), None when unread."""
     from pegaprox.api import clusters as clusters_api
-    if ctype == 'xcpng':
-        return clusters_api._xcpng_storage_rows(cid, mgr)
     rows = clusters_api.cluster_storage_resources(cid, mgr)
     return None if rows is None else clusters_api._storage_overview_rows(rows)
 
@@ -283,8 +281,6 @@ def _put_storage(fam, base, rows):
     for row in rows:
         labels = {**base, 'node': row.get('node') or '', 'storage': row.get('storage') or '',
                   'type': row.get('type') or '', 'shared': '1' if row.get('shared') else '0'}
-        if row.get('uuid'):
-            labels['sr_uuid'] = row['uuid']
         _put(fam, 'pegaprox_storage_active', 1 if row.get('active') else 0, labels)
         if row.get('shared'):
             _put(fam, 'pegaprox_storage_inactive_nodes', len(row.get('inactive_on') or ()), labels)
@@ -798,7 +794,7 @@ def prometheus_metrics():
                 if osd:
                     _put_osds(fam, base, osd)
 
-        if ctype in ('proxmox', 'xcpng'):
+        if ctype == 'proxmox':
             try:
                 srows = _storage_rows(cid, mgr, ctype)
             except Exception as e:

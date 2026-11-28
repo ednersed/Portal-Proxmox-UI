@@ -5,11 +5,9 @@ task and the load had nothing to read back. The scheduler loop and POST .../run 
 the task from the database, so every scheduled backup went to 'local'.
 
 The manager here is a double of the real one, so a method it does not have, or a call it
-does not take, fails the test. The one before had every method: it took the storage as a
-fourth argument, which XcpngManager.backup_vm takes by name only, so on XCP-ng every
-scheduled backup raised a TypeError. PegaProxManager has no backup_vm at all; the storage
-is followed on XCP-ng, whose manager has the call, and Proxmox VE refuses a backup task
-before it is stored (test_scheduled_tasks_report_their_outcome.py).
+does not take, fails the test. PegaProxManager has no backup_vm at all: Proxmox VE refuses
+a backup task before it is stored (test_scheduled_tasks_report_their_outcome.py).
+Portal Proxmox UI dropped the XCP-ng cluster type, whose manager took the storage.
 
 MK Nov 2026
 """
@@ -20,7 +18,6 @@ import pytest
 
 from pegaprox.background import scheduler
 from pegaprox.core.manager import PegaProxManager
-from pegaprox.core.xcpng import XcpngManager
 
 
 @pytest.fixture
@@ -31,61 +28,14 @@ def root(api, seed):
 
 
 @pytest.fixture
-def backups(api):
-    sent = []
-    m = create_autospec(XcpngManager, instance=True)
-    m.cluster_type = 'xcpng'
-
-    def backup(node, vmid, vm_type='qemu', **kw):
-        sent.append(kw['storage'])
-        return 'OpaqueRef:backup-task'
-    m.backup_vm.side_effect = backup
-    api.set_manager('cluster_1', m)
-    return sent
-
-
-@pytest.fixture
 def pve(api):
     m = create_autospec(PegaProxManager, instance=True)
     api.set_manager('cluster_1', m)
     return m
 
 
-def _create(client, **over):
-    body = {'name': 'nightly', 'cluster_id': 'cluster_1', 'target_type': 'qemu', 'target_id': '101',
-            'target_node': 'pve1', 'action': 'backup', 'backup_storage': 'pbs-x'}
-    body.update(over)
-    r = client.post('/api/scheduled-tasks', json=body)
-    assert r.status_code == 201, r.get_data(as_text=True)
-    return r.get_json()
-
-
 def _loaded(task_id):
     return next(t for t in scheduler.load_scheduled_tasks()['tasks'] if t['id'] == task_id)
-
-
-def test_the_loaded_task_backs_up_to_the_storage_it_was_created_with(root, backups):
-    task = _create(root)
-    assert task['backup_storage'] == 'pbs-x'
-    assert scheduler.execute_scheduled_task(_loaded(task['id'])) is None
-    assert backups == ['pbs-x']
-
-
-def test_run_now_backs_up_to_the_chosen_storage(root, backups):
-    task = _create(root)
-    r = root.post(f"/api/scheduled-tasks/{task['id']}/run")
-    assert r.status_code == 200, r.get_data(as_text=True)
-    assert backups == ['pbs-x']
-
-
-def test_a_save_of_another_task_and_an_edit_keep_it(root, backups):
-    task = _create(root)
-    _create(root, name='other', backup_storage='nfs-b')
-    # every save rewrites all rows from what was loaded
-    assert root.put(f"/api/scheduled-tasks/{task['id']}", json={'schedule_time': '03:00'}).status_code == 200
-    assert _loaded(task['id']).get('backup_storage') == 'pbs-x'
-    assert root.put(f"/api/scheduled-tasks/{task['id']}", json={'backup_storage': 'nfs-b'}).status_code == 200
-    assert _loaded(task['id']).get('backup_storage') == 'nfs-b'
 
 
 def test_rows_stored_without_a_storage_read_as_local(db):

@@ -35,7 +35,6 @@ _EXEMPT = {
     "clusters.remove_from_proxmox_ha", "static_files.remove_pool_member",
     # Metrics / history / tags on other blueprints — cluster-scoped reads, reviewed
     # in the 2026-07-12 pentest (not confirmed as findings; additive-ACL model):
-    "nodes.get_vm_guest_metrics_api", "nodes.set_vm_ha_priority_api",
     "history.check_vm_affinity", "history.get_vm_migration_history",
     "search.get_vm_tags", "search.update_vm_tags", "search.remove_vm_tag",
     # WebSocket console proxy — authorized at the single-use WS-ticket layer, not in

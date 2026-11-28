@@ -181,14 +181,6 @@ def test_ceph_storage_of_an_outside_ceph_scores_as_before_and_is_asked_once(api,
     assert held == [] and mgr.count(CEPH) == 1
 
 
-def test_an_xcpng_pool_is_not_asked_for_ceph(api, client, held):
-    mgr = api.set_manager(CID, _Cluster(HCI, (200, ERR), cluster_type='xcpng'))
-    alert_events._ceph[CID] = {'absent_until': 0, 'node': None, 'seen': True, 'last': (time.time(), ERR)}
-    body = _health(client)
-    assert _factor(body) is None and body['score'] == 100
-    assert held == [] and mgr.count(CEPH) == 0
-
-
 # --- what each state does to the score ----------------------------------------------------------
 
 def test_health_ok_takes_nothing_off(api, client, held):

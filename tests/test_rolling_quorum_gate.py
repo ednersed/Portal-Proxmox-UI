@@ -145,7 +145,7 @@ def test_the_votes_of_corosync_conf_count():
     assert rolling_runs.quorum_without(_facts(_status(), votes={'pve1': 2}), 'pve2')['ok']
 
 
-def test_not_quorate_unreadable_standalone_and_xcpng():
+def test_not_quorate_unreadable_and_standalone():
     v = rolling_runs.quorum_without(_facts(_status(quorate=0)), 'pve1')
     assert not v['ok'] and v['reason'] == 'not_quorate'
     v = rolling_runs.quorum_without(_facts(None), 'pve1')
@@ -160,9 +160,6 @@ def test_not_quorate_unreadable_standalone_and_xcpng():
     assert not v['ok'] and v['reason'] == 'status_incomplete'
     assert 'no cluster entry' in rolling_runs.quorum_said(v)
     assert 'no cluster entry' in rolling_runs.quorum_hold(v, 'updating')[0]['message']
-    xcp = _Voting()
-    xcp.cluster_type = 'xcpng'
-    assert rolling_runs.quorum_facts(xcp) is None
     assert rolling_runs.quorum_without(None, 'h1')['ok']
 
 

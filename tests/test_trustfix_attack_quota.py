@@ -102,34 +102,6 @@ def test_saving_unchanged_cores_at_the_ceiling_is_not_refused(api, seed):
 
 # ---- spellings of growth the config gate does not read -------------------------------------
 
-# ---- XCP-ng sizes are read differently by the gate and by the manager -----------------------
-
-def test_xcpng_add_disk_size_the_gate_cannot_parse_is_not_let_through(api, seed):
-    """The gate float()s size.rstrip('Gg'), the XCP-ng manager int()s size with every G
-    removed: '1G000' fails the gate (open on error) and becomes a 1000 GB VDI."""
-    u = _tina(seed)
-    _tenant(seed.db, clusters=('xcp1',))
-    m = _mgr(api, 'xcp1', cluster_type='xcpng')
-    url = '/api/clusters/xcp1/vms/xh1/qemu/100/disks'
-    assert api.as_user(u).post(url, json={'size': '1000'}).status_code == 403   # the gate holds
-    r = api.as_user(u).post(url, json={'size': '1G000'})
-    assert r.status_code in (400, 403), r.get_data(as_text=True)
-    m.add_disk.assert_not_called()
-
-
-def test_xcpng_resize_without_unit_is_gigabytes(api, seed):
-    """XCP-ng reads a size below 4096 without unit as GB (and '+3000' as 3000 GB); the gate
-    reads it as bytes, ~0 GB, and lets it through with 5 GB of headroom."""
-    u = _tina(seed)
-    _tenant(seed.db, clusters=('xcp1',), quota_max_disk_gb=25)
-    m = _mgr(api, 'xcp1', cluster_type='xcpng')
-    url = '/api/clusters/xcp1/vms/xh1/qemu/100/resize'
-    assert api.as_user(u).put(url, json={'disk': '0', 'size': '+3000G'}).status_code == 403
-    r = api.as_user(u).put(url, json={'disk': '0', 'size': '+3000'})
-    assert r.status_code == 403, r.get_data(as_text=True)
-    m.resize_vm_disk.assert_not_called()
-
-
 # ---- batch restore counts the guest as it is now, not the backup ---------------------------
 
 def test_batch_restore_counts_what_the_backup_brings_back(api, seed, monkeypatch):

@@ -154,19 +154,6 @@ def test_the_ha_status_carries_the_nodes_of_a_confined_callers_guests_only(who, 
         assert who[kind].get(BASE + path).get_json() == _pegaprox_ha(), kind
 
 
-def test_the_xcpng_ha_status_carries_the_guests_of_a_confined_caller_only(who, mgr):
-    mgr.get_ha_status.return_value = {
-        'enabled': True, 'host_failures_to_tolerate': 1, 'ha_statefiles': ['OpaqueRef:sf'],
-        'protected_vms': [{'vmid': 100, 'name': 'portal-web', 'restart_priority': 'restart'},
-                          {'vmid': 200, 'name': 'other-app', 'restart_priority': 'restart'}]}
-    for kind in CONFINED:
-        body = who[kind].get(f'{BASE}/ha/status').get_json()
-        assert body == {'enabled': True, 'protected_vms': [
-            {'vmid': 100, 'name': 'portal-web', 'restart_priority': 'restart'}]}, kind
-    for kind in WHOLE:
-        assert len(who[kind].get(f'{BASE}/ha/status').get_json()['protected_vms']) == 2
-
-
 @pytest.mark.parametrize('kind', CONFINED)
 def test_the_ha_status_says_so_when_a_confined_callers_guests_cannot_be_read(who, mgr, kind):
     mgr.get_ha_status.return_value = _pegaprox_ha()

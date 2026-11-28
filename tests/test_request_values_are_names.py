@@ -10,8 +10,7 @@ Proxmox VE reads those parameters over the body). Some routes checked their valu
 one, the ISO sync did not: its source node went into the storage read of that node.
 
 The hook refuses such a value now for every cluster route of a Proxmox VE cluster, with
-the wording of the route arguments. XCP-ng and ESXi are left alone, as for the route
-arguments. A list of guests in the body is no top-level value: the bulk migration checks
+the wording of the route arguments. A list of guests in the body is no top-level value: the bulk migration checks
 the node of each guest itself.
 MK Nov 2026
 """
@@ -177,20 +176,6 @@ def test_names_as_proxmox_ve_gives_them_pass_the_hook(api, monkeypatch, body):
     assert _hooks_answer(api.app, url, 'POST', json_body=body) is None
     assert _hooks_answer(api.app, url, 'POST', query={k: v for k, v in body.items()
                                                       if isinstance(v, (str, int))}) is None
-
-
-def test_an_xcpng_pool_and_an_esxi_host_keep_their_host_names(api, monkeypatch):
-    """A cross-pool move names an XCP-ng host freely ('xen host #1'), and the XCP-ng pool
-    puts no name into a URL path. The same body on a Proxmox VE cluster is refused."""
-    monkeypatch.setattr('pegaprox.app._check_api_rate_limit', lambda ip: True)
-    url = '/api/clusters/cluster_1/vms/xen1/qemu/100/migrate'
-    body = {'target_node': 'xen host #1', 'target_storage': 'SR/local #2'}
-    api.set_manager('cluster_1', api.make_fake_manager(cluster_id='cluster_1', cluster_type='proxmox'))
-    assert _hooks_answer(api.app, url, 'POST', json_body=body) == 400
-    for kind in ('xcpng', 'esxi'):
-        api.set_manager('cluster_1', api.make_fake_manager(cluster_id='cluster_1', cluster_type=kind))
-        assert _hooks_answer(api.app, url, 'POST', json_body=body) is None, kind
-        assert _hooks_answer(api.app, url, 'POST', query={'node': 'xen host #1'}) is None, kind
 
 
 def test_an_urlencoded_form_is_checked_and_keeps_its_body(api, monkeypatch):

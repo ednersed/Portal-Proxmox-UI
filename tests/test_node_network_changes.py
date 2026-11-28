@@ -152,12 +152,6 @@ def test_a_bad_node_name_reaches_no_cluster(api, admin, node):
     assert up.urls == []
 
 
-def test_an_xcpng_pool_has_no_pending_diff(api, admin):
-    up = _manager(api, cluster_type='xcpng')
-    r = admin.get(URL)
-    assert r.status_code == 501 and r.get_json()['code'] == 'NOT_SUPPORTED' and up.urls == []
-
-
 def test_it_only_reads(api, admin):
     up = _manager(api)
     admin.get(URL)

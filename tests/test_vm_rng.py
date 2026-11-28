@@ -211,15 +211,6 @@ def test_a_body_that_is_no_object_is_refused(api, admin):
     assert not m.puts
 
 
-def test_an_xcpng_pool_is_not_checked_for_a_proxmox_option(api, admin):
-    m = api.make_fake_manager(CID, cluster_type='xcpng')
-    m.update_vm_config.return_value = {'success': True, 'message': 'ok'}
-    m.config = types.SimpleNamespace(name=CID)
-    api.set_manager(CID, m)
-    assert admin.put(CFG, json={'name_label': 'x'}).status_code == 200
-    m.update_vm_config.assert_called_once()
-
-
 # --- who reaches it -----------------------------------------------------------------------
 
 def _pool_user(seed, name):

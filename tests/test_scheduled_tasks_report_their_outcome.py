@@ -10,9 +10,9 @@ Those actions are refused on Proxmox VE now, with a reason that names what to us
 at create and update, and for a row stored long ago at run time, where the scheduler logs
 it at warning and audits the failure, and the run route answers 400. They are not made to
 run, or tasks saved long ago would start acting after the update. A snapshot works as
-before and its failure is reported; XCP-ng keeps its power actions. The storage a task
-names goes into the backup call, and is checked as a storage name before it is stored. The
-managers here are doubles of the real ones, so a method they lack fails the test.
+before and its failure is reported. The storage a task names is checked as a storage name
+before it is stored. The managers here are doubles of the real ones, so a method they lack
+fails the test. Portal Proxmox UI dropped the XCP-ng cluster type and its power actions.
 
 MK Nov 2026
 """
@@ -26,9 +26,8 @@ import pytest
 from pegaprox.background import scheduler
 from pegaprox.core import ha
 from pegaprox.core.manager import PegaProxManager
-from pegaprox.core.xcpng import XcpngManager
 
-PVE, XCP, ESXI = 'pve_c', 'xcp_c', 'esxi_c'
+PVE = 'pve_c'
 REFUSED = ('start', 'stop', 'restart', 'shutdown', 'backup')
 
 
@@ -42,18 +41,6 @@ def pve(api):
     m = create_autospec(PegaProxManager, instance=True)
     m.create_snapshot.return_value = {'success': True, 'task': 'UPID:pve1:snapshot'}
     return api.set_manager(PVE, m)
-
-
-@pytest.fixture
-def xcp(api):
-    m = create_autospec(XcpngManager, instance=True)
-    m.cluster_type = 'xcpng'
-    for meth in ('start_vm', 'stop_vm', 'restart_vm', 'shutdown_vm'):
-        getattr(m, meth).return_value = 'OpaqueRef:task'
-    m.create_snapshot.return_value = {'success': True}
-    # what XcpngManager.backup_vm answers: XCP-ng backups are Xen Orchestra's
-    m.backup_vm.return_value = None
-    return api.set_manager(XCP, m)
 
 
 def _body(cluster, action, **over):
@@ -199,45 +186,16 @@ def test_a_task_whose_cluster_is_gone_answers_404(root, db):
 # --- the storage name -------------------------------------------------------------------
 
 @pytest.mark.parametrize('storage', ['../etc', 'local;rm -rf /', '-x', 'a b', 5])
-def test_a_storage_name_is_checked_before_it_is_stored(root, xcp, storage):
-    r = root.post('/api/scheduled-tasks', json=_body(XCP, 'backup', backup_storage=storage))
+def test_a_storage_name_is_checked_before_it_is_stored(root, pve, storage):
+    r = root.post('/api/scheduled-tasks', json=_body(PVE, 'backup', backup_storage=storage))
     assert r.status_code == 400 and r.get_json()['error'] == 'Invalid backup storage name'
     assert _tasks() == []
-    task = _create(root, XCP, 'backup', backup_storage='pbs-x')
+    task = _create(root, PVE, 'snapshot', backup_storage='pbs-x')
     r = root.put(f"/api/scheduled-tasks/{task['id']}", json={'backup_storage': storage})
     assert r.status_code == 400, r.get_data(as_text=True)
     assert next(t for t in _tasks() if t['id'] == task['id'])['backup_storage'] == 'pbs-x'
 
 
-def test_no_storage_given_is_local(root, xcp):
-    assert _create(root, XCP, 'backup', backup_storage='')['backup_storage'] == 'local'
-    assert _create(root, XCP, 'snapshot')['backup_storage'] == 'local'
-
-
-# --- XCP-ng keeps what it has -----------------------------------------------------------
-
-@pytest.mark.parametrize('action,method', [('start', 'start_vm'), ('stop', 'stop_vm'),
-                                           ('restart', 'restart_vm'), ('shutdown', 'shutdown_vm')])
-def test_xcpng_runs_its_power_actions(root, xcp, db, action, method):
-    task = _create(root, XCP, action)
-    r = root.post(f"/api/scheduled-tasks/{task['id']}/run")
-    assert r.status_code == 200, r.get_data(as_text=True)
-    getattr(xcp, method).assert_called_once_with('pve1', 101, 'qemu')
-    assert _audits(db)[-1][:2] == ('scheduler', 'scheduled_task.executed')
-
-
-def test_an_xcpng_action_that_started_no_task_is_reported(root, xcp):
-    xcp.start_vm.return_value = None
-    task = _create(root, XCP, 'start')
-    r = root.post(f"/api/scheduled-tasks/{task['id']}/run")
-    assert r.status_code == 500 and 'started no task' in r.get_json()['error']
-
-
-def test_an_xcpng_backup_is_called_as_the_manager_takes_it_and_reports_none_started(root, xcp, db):
-    task = _create(root, XCP, 'backup', backup_storage='sr-1')
-    r = root.post(f"/api/scheduled-tasks/{task['id']}/run")
-    xcp.backup_vm.assert_called_once_with('pve1', 101, 'qemu', storage='sr-1')
-    assert r.status_code == 500 and 'started no task' in r.get_json()['error']
-    assert _audits(db)[-1][:2] == ('scheduler', 'scheduled_task.failed')
-
-
+def test_no_storage_given_is_local(root, pve):
+    assert _create(root, PVE, 'snapshot', backup_storage='')['backup_storage'] == 'local'
+    assert _create(root, PVE, 'snapshot')['backup_storage'] == 'local'

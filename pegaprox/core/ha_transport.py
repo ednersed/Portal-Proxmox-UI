@@ -6,12 +6,8 @@ holds the hooks for the kinds of exit there are:
   guard_session(session)   a requests session to a cluster API (PVE, PBS): asked once
                            before the request is sent and once more when its connection
                            is up, so a stall while connecting is caught as well
-  http(method, url, ...)   the same for a call that has no session of its own (the ESXi
-                           REST client, an upload into an XCP-ng pool)
+  http(method, url, ...)   the same for a call that has no session of its own
   guard_http(method, url)  the guard for one request
-  guard_xapi(session)      a XenAPI session (XCP-ng): every XAPI call goes through it, and
-                           every send of it on the wire is checked again
-  guard_soap(si)           a pyvmomi service instance (ESXi over SOAP)
   guard_client(client)     a paramiko SSH client: exec_command, invoke_shell, open_sftp
   guard_ssh(host, cmd)     an SSH command that leaves some other way
   guard_write(action)      a write that is no request and no command (the poison pill)
@@ -60,12 +56,6 @@ _TOKEN_RE = re.compile(r'/access/users/[^/]+/token/[^/]+/?$')
 # the guest agent's thaw only resumes the guest's I/O; it follows a freeze that needed the lease
 _THAW_RE = re.compile(r'/agent/fsfreeze-thaw/?$')
 _NUMBER_RE = re.compile(r'(?<=/)\d+(?=/|$)')
-# XAPI calls that only read; everything else changes the pool
-_XAPI_READ_RE = re.compile(r'(get_|query_|compute_|assert_|retrieve_|check_)|get$|get_all')
-_XAPI_READ_CLASSES = frozenset(('session', 'event'))
-# vSphere methods outside the *_Task ones that change a guest
-_SOAP_WRITES = frozenset(('ShutdownGuest', 'RebootGuest', 'StandbyGuest', 'MarkAsTemplate',
-                          'MarkAsVirtualMachine', 'UnregisterVM', 'AnswerVM', 'RenameVM'))
 
 # `timeout -k 2 <bound>` around a command on the way to a node: bounded even when this
 # process is frozen (5.4)
@@ -242,8 +232,7 @@ def guard_session(session, again=False, cluster_id=None):
 
 
 def http(method, url, again=False, **kwargs):
-    """requests.request() for a call that has no session of its own (the ESXi REST client,
-    an upload into an XCP-ng pool). In an automatic group it goes out on a session of its
+    """requests.request() for a call that has no session of its own. In an automatic group it goes out on a session of its
     own that asks the guard before the call is sent and again once its connection is up,
     as guard_session does; `again` for the same call sent once more after a new login.
     requests.request() itself anywhere else."""
@@ -252,77 +241,6 @@ def http(method, url, again=False, **kwargs):
     with requests.Session() as session:
         guard_session(session, again=again)
         return session.request(method, url, **kwargs)
-
-
-def xapi_action(methodname):
-    """The action of an XAPI call that changes the pool, None for a read and the login."""
-    name = str(methodname or '')
-    if name.startswith(('login', 'logout', 'slave_local')):
-        return None
-    parts = name.split('.')
-    if parts and parts[0] == 'Async':
-        parts = parts[1:]
-    if len(parts) < 2:
-        return None
-    cls, meth = parts[0], parts[-1]
-    if cls in _XAPI_READ_CLASSES or _XAPI_READ_RE.match(meth):
-        return None
-    return 'XAPI ' + '.'.join(parts)
-
-
-def guard_xapi(session):
-    """Every call of a XenAPI session asks the guard; reads pass. Returns the session."""
-    real = getattr(session, 'xenapi_request', None)
-    if real is None:
-        return session
-
-    def request(methodname, params):
-        if ha.guard_on():
-            action = xapi_action(methodname)
-            if action:
-                ha.guard(action)
-        return real(methodname, params)
-    # the dispatcher behind session.xenapi looks the method up on the instance first
-    session.xenapi_request = request
-    # XenAPI sends a call again after a new login when the pool says SESSION_INVALID, up
-    # to three times: each send on the wire is checked, not only the first ask
-    wire = getattr(session, '_ServerProxy__request', None)
-    if wire is not None:
-        def send(methodname, params):
-            if ha.guard_on():
-                action = xapi_action(methodname)
-                if action:
-                    ha.guard(action, again=True)
-            return wire(methodname, params)
-        session._ServerProxy__request = send
-    return session
-
-
-def soap_action(name):
-    """The action of a vSphere SOAP method that changes something, None for a read."""
-    name = str(name or '')
-    if name.endswith('_Task') and not name.startswith(('SearchDatastore', 'QueryChangedDisk')):
-        return f'SOAP {name}'
-    if name in _SOAP_WRITES:
-        return f'SOAP {name}'
-    return None
-
-
-def guard_soap(si):
-    """Every call of a pyvmomi service instance asks the guard; reads pass."""
-    stub = getattr(si, '_stub', None)
-    real = getattr(stub, 'InvokeMethod', None)
-    if real is None:
-        return si
-
-    def invoke(mo, info, args):
-        if ha.guard_on():
-            action = soap_action(getattr(info, 'wsdlName', None) or getattr(info, 'name', None))
-            if action:
-                ha.guard(action)
-        return real(mo, info, args)
-    stub.InvokeMethod = invoke
-    return si
 
 
 def _first_word(cmd):

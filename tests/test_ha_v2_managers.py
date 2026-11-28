@@ -10,10 +10,10 @@ would act asks ha.is_active() and holds back. What that needs, tested here:
     running managers in place after each sync;
   * the gates in the managers that only never ran on a v1 standby because it had
     no managers: save_config, the API token, stopping the HA agents on the nodes,
-    the HA monitor and recovery, the XCP-ng id map and balancer, the snapshot
-    refresh and the SSH side of the metrics collector;
-  * managers started the way main() starts them, on a standby, against a fake PVE
-    and XAPI: no SSH, no write to a synced table, nothing done on the nodes;
+    the HA monitor and recovery, the snapshot refresh and the SSH side of the
+    metrics collector;
+  * managers started the way main() starts them, on a standby, against a fake PVE:
+    no SSH, no write to a synced table, nothing done on the nodes;
   * main() itself, read as source since it binds a port.
 
 Every test with a role runs as the active too, as the counterproof that it can
@@ -277,7 +277,7 @@ def test_the_status_says_live_view_managers_and_the_restart_it_waits_for(env):
 
 def _seed_all(db):
     _seed_cluster(db)
-    _seed_cluster(db, 'xcp1', name='Pool', host='10.0.1.1', user='root', cluster_type='xcpng')
+    _seed_cluster(db, 'pveb', name='Lab B', host='10.0.1.1', user='root')
     _seed_pbs(db)
     _seed_pbs(db, 'pbs-off', host='10.0.2.9', enabled=0)
 
@@ -296,9 +296,10 @@ IDENTITY_CHANGES = [
                  id='ssh-key'),
     pytest.param(lambda db: _update(db, 'clusters', 'pve1', ssh_port=2222), id='ssh-port'),
     pytest.param(lambda db: _update(db, 'clusters', 'pve1', ssh_disabled=1), id='ssh-off'),
-    pytest.param(lambda db: _update(db, 'clusters', 'xcp1', cluster_type='proxmox'), id='cluster-type'),
+    # a row turned into a type this fork does not manage is a change too (app._start_managers)
+    pytest.param(lambda db: _update(db, 'clusters', 'pveb', cluster_type='xcpng'), id='cluster-type'),
     pytest.param(lambda db: _seed_cluster(db, 'pve2', host='10.0.5.1'), id='cluster-added'),
-    pytest.param(lambda db: db.conn.execute("DELETE FROM clusters WHERE id = 'xcp1'"),
+    pytest.param(lambda db: db.conn.execute("DELETE FROM clusters WHERE id = 'pveb'"),
                  id='cluster-removed'),
     pytest.param(lambda db: _update(db, 'pbs_servers', 'pbs1', host='10.0.2.2'), id='pbs-host'),
     pytest.param(lambda db: _update(db, 'pbs_servers', 'pbs1', port=8008), id='pbs-port'),
@@ -618,12 +619,12 @@ def _fake_managers(env):
     rows = env.db.get_all_clusters()
     pve = types.SimpleNamespace(config=PegaProxConfig(rows['pve1']), cluster_type='proxmox',
                                 stop=lambda: stops.append('pve1'))
-    xcp = types.SimpleNamespace(config=PegaProxConfig(rows['xcp1']), cluster_type='xcpng',
-                                stop=lambda: stops.append('xcp1'))
+    pveb = types.SimpleNamespace(config=PegaProxConfig(rows['pveb']), cluster_type='proxmox',
+                                 stop=lambda: stops.append('pveb'))
     pbs = types.SimpleNamespace(name='Backup', notes='', linked_clusters=[], host='10.0.2.1')
-    g.cluster_managers.update(pve1=pve, xcp1=xcp)
+    g.cluster_managers.update(pve1=pve, pveb=pveb)
     g.pbs_managers['pbs1'] = pbs
-    return types.SimpleNamespace(pve=pve, xcp=xcp, pbs=pbs, stops=stops)
+    return types.SimpleNamespace(pve=pve, pveb=pveb, pbs=pbs, stops=stops)
 
 
 def test_a_sync_hands_the_managers_what_they_read_in_place(env):
@@ -638,7 +639,7 @@ def test_a_sync_hands_the_managers_what_they_read_in_place(env):
         _update(env.db, 'clusters', 'pve1', name='Lab A', migration_threshold=55, check_interval=60,
                 auto_migrate=1, excluded_nodes='["pve3"]', fallback_hosts='["10.0.0.2", "10.0.0.3"]',
                 smbios_autoconfig='{"enabled": true}', node_ui_suffix='lab.example', enabled=0)
-        _update(env.db, 'clusters', 'xcp1', name='Pool A')
+        _update(env.db, 'clusters', 'pveb', name='Lab B2')
         _update(env.db, 'pbs_servers', 'pbs1', name='Backup A', notes='rack 4',
                 linked_clusters='["pve1"]')
     assert _sync(env, change) == 'applied'
@@ -648,7 +649,7 @@ def test_a_sync_hands_the_managers_what_they_read_in_place(env):
     assert cfg.excluded_nodes == ['pve3'] and cfg.enabled is False
     assert cfg.fallback_hosts == ['10.0.0.2', '10.0.0.3']
     assert cfg.smbios_autoconfig == {'enabled': True} and cfg.node_ui_suffix == 'lab.example'
-    assert m.xcp.config.name == 'Pool A'
+    assert m.pveb.config.name == 'Lab B2'
     assert (m.pbs.name, m.pbs.notes, m.pbs.linked_clusters) == ('Backup A', 'rack 4', ['pve1'])
     # the same objects, nothing stopped, nothing reloaded or restarted
     assert g.cluster_managers['pve1'] is m.pve
@@ -710,7 +711,7 @@ def test_the_pull_at_start_is_short_and_never_raises(env, monkeypatch):
 # --- the gates in the managers ---------------------------------------------------------
 
 class _Threads:
-    """Stands in for the threading module of manager.py or xcpng.py: a Thread there
+    """Stands in for the threading module of manager.py: a Thread there
     is noted and not started, the test runs its target when it wants to."""
 
     def __init__(self):
@@ -927,73 +928,6 @@ def test_a_recovery_stops_at_the_next_step_once_this_instance_is_a_standby(
 
 
 @pytest.mark.parametrize('which', ROLES)
-def test_the_xcpng_balancer_does_nothing_on_a_standby_whoever_calls(which, env):
-    from pegaprox.core.xcpng import XcpngManager
-    _be(which)
-    fake = MagicMock()
-    fake.get_node_status.return_value = {}
-
-    XcpngManager.run_balance_check(fake)
-
-    assert fake.get_node_status.call_count == (0 if which == 'standby' else 1)
-
-
-def test_the_vmid_lookup_can_leave_the_map_alone(env):
-    db = env.db
-    _insert(db, 'xcpng_vmid_map', cluster_id='xcp1', uuid='u-known', vmid=100)
-    assert db.xcpng_get_vmid('xcp1', 'u-known', create=False) == 100
-    assert db.xcpng_get_vmid('xcp1', 'u-new', create=False) is None
-    assert _rows(db, 'xcpng_vmid_map') == [('xcp1', 'u-known', 100)]
-    # the default still hands out the next id, for the clone and create paths
-    assert db.xcpng_get_vmid('xcp1', 'u-new') == 101
-
-
-def _xapi(vms, ha_pool=True):
-    """A pool with one VM per (ref, uuid), all halted and on no host."""
-    recs = {ref: {'uuid': uuid, 'name_label': f'vm {uuid}', 'power_state': 'Halted',
-                  'resident_on': 'OpaqueRef:NULL', 'VBDs': [], 'metrics': 'OpaqueRef:NULL',
-                  'guest_metrics': 'OpaqueRef:NULL', 'is_a_template': False,
-                  'is_control_domain': False, 'is_a_snapshot': False, 'VCPUs_at_startup': 1,
-                  'VCPUs_max': 1, 'memory_dynamic_max': 1024, 'memory_target': 1024}
-            for ref, uuid in vms.items()}
-    ns = types.SimpleNamespace
-    return ns(
-        host=ns(get_all=lambda: [], get_hostname=lambda ref: ''),
-        VM=ns(get_all=lambda: list(recs), get_record=recs.__getitem__,
-              get_is_a_template=lambda ref: False, get_is_control_domain=lambda ref: False,
-              get_ha_restart_priority=lambda ref: 'restart',
-              get_name_label=lambda ref: recs[ref]['name_label'],
-              get_uuid=lambda ref: recs[ref]['uuid'], get_order=lambda ref: 0,
-              get_start_delay=lambda ref: 0),
-        pool=ns(get_all=lambda: ['OpaqueRef:pool'],
-                get_record=lambda ref: {'ha_enabled': ha_pool, 'ha_host_failures_to_tolerate': 1,
-                                        'ha_plan_exists_for': 1}),
-    )
-
-
-@pytest.mark.parametrize('which', ROLES)
-def test_an_xcpng_vm_without_an_id_waits_for_the_sync_on_a_standby(which, env):
-    """The id map is synced: a standby that numbered a VM itself could give it
-    another id than the active does, and ACLs by id would then name another VM."""
-    from pegaprox.core.xcpng import XcpngManager
-    _be(which)
-    _insert(env.db, 'xcpng_vmid_map', cluster_id='xcp1', uuid='u-known', vmid=100)
-    api = _xapi({'OpaqueRef:1': 'u-known', 'OpaqueRef:2': 'u-new'})
-    fake = types.SimpleNamespace(id='xcp1', _api=lambda: api, logger=MagicMock())
-
-    vms = XcpngManager._fetch_vms(fake, api)
-    protected = XcpngManager.get_ha_status(fake)['protected_vms']
-
-    if which == 'standby':
-        assert [v['vmid'] for v in vms] == [100] and [v['vmid'] for v in protected] == [100]
-        assert _rows(env.db, 'xcpng_vmid_map') == [('xcp1', 'u-known', 100)]
-    else:
-        assert sorted(v['vmid'] for v in vms) == [100, 101]
-        assert sorted(v['vmid'] for v in protected) == [100, 101]
-        assert len(_rows(env.db, 'xcpng_vmid_map')) == 2
-
-
-@pytest.mark.parametrize('which', ROLES)
 def test_an_efficient_snapshot_refresh_shows_the_stored_rows_on_a_standby(which, env, monkeypatch):
     """The refresh SSHes to the node, may lvextend there and writes a synced table."""
     import pegaprox.core.manager as mgrmod
@@ -1110,25 +1044,22 @@ SSH_LAYER = {
 @pytest.mark.parametrize('which', ['standby', 'active'])
 def test_live_view_managers_leave_the_nodes_and_the_synced_rows_alone(which, env, tmp_path, monkeypatch):
     """A Proxmox cluster whose synced row says HA is on with self-fence agents installed
-    and no fallback hosts yet, and an XCP-ng pool with a VM the id map does not know.
-    Started through app._start_managers, one pass of each loop, then stop().
+    and no fallback hosts yet, and a row of an XCP-ng pool that upstream PegaProx
+    registered. Started through app._start_managers, one pass of each loop, then stop().
 
-    On the standby: no SSH to any node, the clusters rows and the id map as they
-    were, no API token minted - and still connected, reading. The active run of the
-    same test is the counterproof: it discovers and saves, mints the token, numbers
-    the VM and, on stop(), stops the agents on the nodes."""
+    On the standby: no SSH to any node, the clusters rows as they were, no API token
+    minted - and still connected, reading. The active run of the same test is the
+    counterproof: it discovers and saves, mints the token and, on stop(), stops the
+    agents on the nodes. In either role the XCP-ng row gets no manager."""
     import pegaprox.app as app_mod
     import pegaprox.core.manager as mgrmod
-    import pegaprox.core.xcpng as xcpmod
     from pegaprox.core.config import load_config
     _be(which)
     db = env.db
     _seed_cluster(db, ha_enabled=True, ha_settings={'self_fence_installed': True}, fallback_hosts=[])
     _seed_cluster(db, 'xcp1', name='Pool', host='10.0.1.1', user='root', cluster_type='xcpng')
-    _insert(db, 'xcpng_vmid_map', cluster_id='xcp1', uuid='u-known', vmid=100)
-    clusters_before, vmids_before = _rows(db, 'clusters'), _rows(db, 'xcpng_vmid_map')
+    clusters_before = _rows(db, 'clusters')
     monkeypatch.setattr(mgrmod, 'LOG_DIR', str(tmp_path))
-    monkeypatch.setattr(xcpmod, 'LOG_DIR', str(tmp_path))
 
     # PVE on the wire
     http = []
@@ -1148,39 +1079,27 @@ def test_live_view_managers_leave_the_nodes_and_the_synced_rows_alone(which, env
                             lambda self, *a, _n=name, _r=result, **kw: ssh.append((_n,) + a) or _r)
     node_ips = {'pve1': '10.0.0.1', 'pve2': '10.0.0.2'}
     monkeypatch.setattr(mgrmod.PegaProxManager, '_get_node_ip', lambda self, node: node_ips.get(node))
-    # XAPI
-    api = _xapi({'OpaqueRef:1': 'u-known', 'OpaqueRef:2': 'u-new'})
-
-    def xapi_connect(self):
-        self._session, self.is_connected, self.current_host = object(), True, self.config.host
-        return True
-    monkeypatch.setattr(xcpmod.XcpngManager, 'connect', xapi_connect)
-    monkeypatch.setattr(xcpmod.XcpngManager, '_api', lambda self: api)
     # threads are noted; the test runs each loop for one pass itself
-    threads = {mgrmod: _Threads(), xcpmod: _Threads()}
-    for module, fake in threads.items():
-        monkeypatch.setattr(module, 'threading', fake)
+    threads = _Threads()
+    monkeypatch.setattr(mgrmod, 'threading', threads)
 
     app_mod._start_managers(load_config())
-    pve, xcp = g.cluster_managers['pve1'], g.cluster_managers['xcp1']
+    pve = g.cluster_managers['pve1']
+    assert 'xcp1' not in g.cluster_managers
     try:
-        for t in threads[mgrmod].made + threads[xcpmod].made:
+        for t in threads.made:
             if t.target.__name__ in ('daemon_loop', '_ip_refresh_loop', '_run_loop'):
                 t.target.__self__.stop_event = _OnePass()
                 t.target(*t.args, **t.kwargs)
-        visible = xcp.get_vms()
-        protected = xcp.get_ha_status()['protected_vms']
         before_stop = len(ssh)
-        started = len(threads[mgrmod].made)
+        started = len(threads.made)
         pve.stop()
-        xcp.stop()
-        for t in threads[mgrmod].made[started:]:
+        for t in threads.made[started:]:
             t.target(*t.args, **t.kwargs)
     finally:
-        for m in (pve, xcp):
-            for h in list(m.logger.handlers):
-                h.close()
-                m.logger.removeHandler(h)
+        for h in list(pve.logger.handlers):
+            h.close()
+            pve.logger.removeHandler(h)
 
     agents_stopped = [c for c in ssh[before_stop:]
                       if 'systemctl stop pegaprox-fence-agent.service' in ' '.join(map(str, c))]
@@ -1189,14 +1108,11 @@ def test_live_view_managers_leave_the_nodes_and_the_synced_rows_alone(which, env
     if which == 'standby':
         assert ssh == []
         assert _rows(db, 'clusters') == clusters_before
-        assert _rows(db, 'xcpng_vmid_map') == vmids_before
         assert token_posts == []
-        assert [v['vmid'] for v in visible] == [100] and [v['vmid'] for v in protected] == [100]
         # live all the same: connected, reading, and failing over on its own findings
         assert pve.is_connected and pve.config.fallback_hosts == ['10.0.0.2']
     else:
         assert len(agents_stopped) >= 2, ssh
-        assert len(_rows(db, 'xcpng_vmid_map')) == 2 and len(visible) == 2
         assert token_posts and pve.config.fallback_hosts == ['10.0.0.2']
         # (the active discovers inside start(), before main() registers the manager, so
         # that save_config finds nothing to write yet; the row itself is covered by
@@ -1225,7 +1141,7 @@ def _main():
     return ast.parse(inspect.getsource(app_mod.main)).body[0]
 
 
-MANAGER_STARTERS = ('PegaProxManager', 'XcpngManager', 'load_pbs_servers', 'start')
+MANAGER_STARTERS = ('PegaProxManager', 'load_pbs_servers', 'start')
 
 
 def test_main_starts_the_managers_wherever_managers_wanted_says_so():
@@ -1243,7 +1159,7 @@ def test_main_starts_the_managers_wherever_managers_wanted_says_so():
     assert {'_start_managers', 'note_managers_started', 'manager_signature'} <= _names(gates[0].body)
     assert len(_lines(fn, '_start_managers')) == 1, 'the helper is the only way in'
     # nothing in main() builds a manager past the helper
-    assert not {'PegaProxManager', 'XcpngManager', 'load_pbs_servers'} & _names(fn.body)
+    assert not {'PegaProxManager', 'load_pbs_servers'} & _names(fn.body)
     helper = ast.parse(inspect.getsource(app_mod._start_managers)).body[0]
     assert set(MANAGER_STARTERS) <= _names(helper.body)
     # and the helper asks nobody about the role: that is main()'s one decision

@@ -29,7 +29,6 @@ from pegaprox.utils.rbac import (
 from pegaprox.utils.realtime import broadcast_sse, broadcast_update, push_immediate_update
 from pegaprox.core.config import load_config, save_config
 from pegaprox.core.manager import PegaProxManager, ha_cache_node_status, management_token_form
-from pegaprox.core.xcpng import XcpngManager, XENAPI_AVAILABLE
 from pegaprox.utils.sanitization import bounded_list, validate_ssh_user, validate_host_address, dns_suffix
 from pegaprox.utils.sanitization import task_ref_ok
 from pegaprox.api.helpers import (load_server_settings, get_connected_manager, check_cluster_access,
@@ -196,6 +195,9 @@ def add_cluster():
         return jsonify({'error': 'Password or SSH key is required'}), 400
     if 'pass' not in data:
         data['pass'] = ''
+    _terr = _cluster_type_error(data)
+    if _terr:
+        return _terr
     _uerr = _ssh_user_error(data)
     if _uerr:
         return _uerr
@@ -211,7 +213,7 @@ def add_cluster():
 
     # Generate unique ID
     cluster_id = str(uuid.uuid4())[:8]
-    cluster_type = data.get('cluster_type', 'proxmox')
+    data.pop('cluster_type', None)
 
     # the manager below is built from this body and started: no HA settings from it (#625)
     data['ha_settings'] = _ha_settings_for_new_cluster()
@@ -219,48 +221,43 @@ def add_cluster():
     # Create config
     config = PegaProxConfig(data)
 
-    # MK Mar 2026: dispatch to correct manager based on cluster type
-    if cluster_type == 'xcpng':
-        if not XENAPI_AVAILABLE:
-            return jsonify({'error': 'XenAPI library not installed. Run: pip install XenAPI'}), 400
-        manager = XcpngManager(cluster_id, config)
-        if not manager.connect():
-            error_detail = manager.connection_error or 'Failed to connect to XCP-ng pool'
-            return jsonify({'error': f'Failed to connect: {error_detail}'}), 400
-    else:
-        manager = PegaProxManager(cluster_id, config)
-        # Test connection - MK: return actual error instead of generic message (#88)
-        if not manager.connect_to_proxmox():
-            error_detail = manager.connection_error or 'Failed to connect to Proxmox cluster'
-            # #683 — surface a machine code so the UI can show a localized 2FA hint (API token OR
-            # temporarily disable 2FA), not just the English fallback text.
-            return jsonify({'error': f'Failed to connect: {error_detail}',
-                            'error_code': getattr(manager, 'connection_error_code', None)}), 400
+    manager = PegaProxManager(cluster_id, config)
+    # Test connection - MK: return actual error instead of generic message (#88)
+    if not manager.connect_to_proxmox():
+        error_detail = manager.connection_error or 'Failed to connect to Proxmox cluster'
+        # #683 — surface a machine code so the UI can show a localized 2FA hint (API token OR
+        # temporarily disable 2FA), not just the English fallback text.
+        return jsonify({'error': f'Failed to connect: {error_detail}',
+                        'error_code': getattr(manager, 'connection_error_code', None)}), 400
 
     manager.start()
     cluster_managers[cluster_id] = manager
 
-    # Save configuration - also store cluster_type in db
     save_config()
-    if cluster_type != 'proxmox':
-        db = get_db()
-        db.update_cluster(cluster_id, {'cluster_type': cluster_type})
 
     # Audit log
-    type_label = 'XCP-ng' if cluster_type == 'xcpng' else 'Proxmox'
-    log_audit(request.session['user'], 'cluster.added', f"Added {type_label} cluster: {data.get('name')} ({data.get('host')})")
+    log_audit(request.session['user'], 'cluster.added', f"Added Proxmox cluster: {data.get('name')} ({data.get('host')})")
 
     result = {'id': cluster_id, 'message': 'Cluster added successfully'}
     # NS: let frontend know if we auto-created an API token (#110)
     if getattr(manager, '_token_auto_created', False):
         result['api_token_created'] = True
-    if cluster_type == 'proxmox':
-        # MK Oct 2026 (#1136) - one login per node in the background: a node with a root
-        # password of its own refuses the cluster's, and the UI points at Node credentials
-        from pegaprox.core import node_creds
-        node_creds.check_in_background(cluster_id)
-        result['node_check'] = True
+    # MK Oct 2026 (#1136) - one login per node in the background: a node with a root
+    # password of its own refuses the cluster's, and the UI points at Node credentials
+    from pegaprox.core import node_creds
+    node_creds.check_in_background(cluster_id)
+    result['node_check'] = True
     return jsonify(result), 201
+
+
+def _cluster_type_error(data):
+    """400 for a body that asks for another kind of cluster than Proxmox VE. Upstream
+    PegaProx also adds XCP-ng pools; Portal Proxmox UI manages Proxmox VE only."""
+    ctype = data.get('cluster_type')
+    if ctype in (None, '', 'proxmox'):
+        return None
+    return jsonify({'error': 'Portal Proxmox UI manages Proxmox VE clusters only',
+                    'code': 'CLUSTER_TYPE_UNSUPPORTED'}), 400
 
 
 @bp.route('/api/clusters/<cluster_id>/config/export', methods=['GET'])
@@ -528,7 +525,10 @@ def reconfigure_cluster(cluster_id):
     if _uerr:
         return _uerr
 
-    cluster_type = data.get('cluster_type', getattr(cluster_managers[cluster_id], 'cluster_type', 'proxmox'))
+    _terr = _cluster_type_error(data)
+    if _terr:
+        return _terr
+    data.pop('cluster_type', None)
 
     # MK Oct 2026 (#625) - the dialog sends the connection, never the HA settings, and
     # the new manager is built from this body alone: the agent token, the two-node
@@ -567,26 +567,18 @@ def reconfigure_cluster(cluster_id):
 
     # Create new config + manager, test connection
     new_config = PegaProxConfig(data)
-    if cluster_type == 'xcpng':
-        if not XENAPI_AVAILABLE:
-            return jsonify({'error': 'XenAPI library not installed'}), 400
-        new_mgr = XcpngManager(cluster_id, new_config)
-        if not new_mgr.connect():
-            return jsonify({'error': f'Connection failed: {new_mgr.connection_error or "unknown"}'}), 400
-    else:
-        new_mgr = PegaProxManager(cluster_id, new_config)
-        if not new_mgr.connect_to_proxmox():
-            return jsonify({'error': f'Connection failed: {new_mgr.connection_error or "unknown"}',
-                            'error_code': getattr(new_mgr, 'connection_error_code', None)}), 400
+    new_mgr = PegaProxManager(cluster_id, new_config)
+    if not new_mgr.connect_to_proxmox():
+        return jsonify({'error': f'Connection failed: {new_mgr.connection_error or "unknown"}',
+                        'error_code': getattr(new_mgr, 'connection_error_code', None)}), 400
 
     # MK Oct 2026 (#1136) - the dialog types the cluster's credential again, never the
     # nodes' own passwords. Where it points the cluster elsewhere those go, as in
     # _config_edit_checks, before the new manager resolves a single node
     cleared = []
-    if cluster_type != 'xcpng':
-        moved = _moved_by_reconfigure(old_mgr.config, new_config, data)
-        if moved:
-            cleared = _drop_node_passwords(cluster_id, data.get('name') or cluster_id, moved)
+    moved = _moved_by_reconfigure(old_mgr.config, new_config, data)
+    if moved:
+        cleared = _drop_node_passwords(cluster_id, data.get('name') or cluster_id, moved)
 
     # Stop old manager, swap in new one
     try:
@@ -675,15 +667,6 @@ def get_cluster_nodes(cluster_id):
         if mine is None:
             return rows
         return [n for n in rows or [] if isinstance(n, dict) and n.get('node') in mine]
-
-    # MK: XCP-ng clusters use their own get_nodes()
-    if getattr(manager, 'cluster_type', 'proxmox') == 'xcpng':
-        try:
-            nodes = manager.get_nodes()
-            return jsonify(_theirs(nodes))
-        except Exception as e:
-            logging.debug(f"XCP-ng get_nodes failed for {cluster_id}: {e}")
-            return jsonify({'error': 'Connection temporarily unavailable', 'nodes': [], 'offline': True}), 503
 
     # Try to get live data
     try:
@@ -1688,33 +1671,11 @@ def cluster_storage_resources(cluster_id, mgr):
 def _health_storage_rows(cluster_id, mgr, ns):
     """(node, storage, used, total) for every active storage, or None when the lookup failed
     (not cached, so the next poll tries again)."""
-    if getattr(mgr, 'cluster_type', 'proxmox') == 'proxmox':
-        rows = cluster_storage_resources(cluster_id, mgr)
-        if rows is None:
-            return None
-        return [(s.get('node') or '?', s.get('storage') or '?', s.get('disk') or 0, s.get('maxdisk') or 0)
-                for s in rows if s.get('status') == 'available']
-
-    # XCP-ng has no cluster-wide storage view, keep the per-node listing.
-    # MK 2026-05-31 (F1a) - parallel fanout, ONLINE nodes only: a dead node's
-    # storage call would otherwise park the whole batch at the gevent-pool
-    # timeout. (D2) node names are checked before they go into a URL.
-    from pegaprox.utils.concurrent import run_concurrent_dict
-    _SAFE_NODE = re.compile(r'^[a-zA-Z][a-zA-Z0-9.\-]{0,62}$')
-    online_node_names = [
-        name for name, d in ns.items()
-        if (d.get('status') in ('online', 'running') or not d.get('offline'))
-        and name and _SAFE_NODE.match(name)
-    ]
-    if not online_node_names:
-        return []
-    tasks = {n: (lambda nn=n: mgr.get_storage_list(nn) or []) for n in online_node_names}
-    rows = []
-    for node_name, stors in run_concurrent_dict(tasks, timeout=8).items():
-        for s in (stors or []):
-            if s.get('active'):
-                rows.append((node_name, s.get('storage', '?'), s.get('used') or 0, s.get('total') or 0))
-    return rows
+    rows = cluster_storage_resources(cluster_id, mgr)
+    if rows is None:
+        return None
+    return [(s.get('node') or '?', s.get('storage') or '?', s.get('disk') or 0, s.get('maxdisk') or 0)
+            for s in rows if s.get('status') == 'available']
 
 
 # NS Oct 2026 - Ceph in the health score (#948). The status is the read the ceph_health alert
@@ -2298,7 +2259,7 @@ def _host_key(h):
 # NS Oct 2026 - the stored password or token secret goes to the cluster's host and fallback
 # hosts on every reconnect and console ticket mint, over TLS verified or not as the cluster
 # says. An edit that adds an address, changes the SSH port or turns verification off moves
-# that credential, so like PBS and the ESXi servers it needs the credential typed again,
+# that credential, so like PBS it needs the credential typed again,
 # and a stored secret nobody re-entered is dropped instead of carried along.
 def _config_edit_checks(mgr, data):
     """Check a cluster config edit. Returns (error, rebind): error is a response to hand
@@ -3442,13 +3403,13 @@ def _overview_name(cid, mgr):
 
 
 def _overview_reach(only=None):
-    """(cluster_id, manager, entry) of every Proxmox and XCP-ng cluster the caller reaches, by
+    """(cluster_id, manager, entry) of every Proxmox cluster the caller reaches, by
     name, and the entries to answer with (state 'ok' until a read says otherwise)."""
     out = []
     for cid, mgr in sorted(list(cluster_managers.items()), key=lambda kv: _overview_name(*kv).lower()):
         if only is not None and cid != only:
             continue
-        if getattr(mgr, 'cluster_type', 'proxmox') not in ('proxmox', 'xcpng'):
+        if getattr(mgr, 'cluster_type', 'proxmox') != 'proxmox':
             continue
         ok, _err = check_cluster_access(cid)
         if ok:
@@ -3502,30 +3463,9 @@ def _storage_overview_rows(resources):
     return rows
 
 
-def _xcpng_storage_rows(cid, mgr):
-    """The storage repositories of an XCP-ng pool as overview rows. XAPI does not say which
-    host a local repository belongs to here, so node stays empty."""
-    srs, hit = _health_storage_cache.get(cid, 'srs')
-    if not hit:
-        srs = [s for s in (mgr.get_storages() or []) if isinstance(s, dict)]
-        _health_storage_cache.set(cid, 'srs', srs, ttl_seconds=_HEALTH_STORAGE_TTL)
-    rows = []
-    for s in srs:
-        used, total = int(s.get('used') or 0), int(s.get('total') or 0)
-        rows.append({'node': '', 'storage': s.get('storage') or '?', 'type': s.get('type') or '',
-                     'content': s.get('content') or '', 'shared': bool(s.get('shared')),
-                     'used': used, 'total': total,
-                     'percent': round(used * 100.0 / total, 1) if total > 0 else None,
-                     'active': s.get('status', 'available') == 'available', 'nodes': 0, 'inactive_on': [],
-                     # every host's local SR is called "Local storage": the uuid tells them apart
-                     'uuid': str(s.get('uuid') or '')})
-    rows.sort(key=lambda r: (not r['shared'], r['storage']))
-    return rows
-
-
 # MK Oct 2026 - every storage of every cluster the caller reaches, in one table: Proxmox in
 # one read per cluster from pvestatd's cache (the read the health check makes, shared with
-# it), XCP-ng from its SR list. No node is asked on its own.
+# it). No node is asked on its own.
 @bp.route('/api/storage-overview', methods=['GET'])
 @require_auth(perms=['storage.view'])
 def get_storage_overview():
@@ -3544,8 +3484,6 @@ def get_storage_overview():
             reach.append((cid, mgr, entry))
 
     def _read(cid, mgr):
-        if getattr(mgr, 'cluster_type', 'proxmox') == 'xcpng':
-            return _xcpng_storage_rows(cid, mgr)
         rows = cluster_storage_resources(cid, mgr)
         return None if rows is None else _storage_overview_rows(rows)
 
@@ -3576,16 +3514,13 @@ def _agent_cache(mgr, name):
 
 def _inventory_guests(mgr):
     """The guests of one cluster for the inventory, None when they could not be read."""
-    if getattr(mgr, 'cluster_type', 'proxmox') == 'proxmox':
-        # not get_vm_resources: that puts the agent's filesystem figures over maxdisk, and the
-        # inventory wants the size Proxmox has allocated
-        url = f"https://{mgr.host}:{mgr.api_port}/api2/json/cluster/resources?type=vm"
-        r = mgr._api_get(url, timeout=15)
-        if r is None or r.status_code != 200:
-            return None
-        rows = r.json().get('data') or []
-    else:
-        rows = mgr.get_vm_resources(max_age=60) or []
+    # not get_vm_resources: that puts the agent's filesystem figures over maxdisk, and the
+    # inventory wants the size Proxmox has allocated
+    url = f"https://{mgr.host}:{mgr.api_port}/api2/json/cluster/resources?type=vm"
+    r = mgr._api_get(url, timeout=15)
+    if r is None or r.status_code != 200:
+        return None
+    rows = r.json().get('data') or []
     return [g for g in rows if isinstance(g, dict) and g.get('type') in ('qemu', 'lxc')
             and str(g.get('vmid', '')).isdigit()]
 
@@ -3798,7 +3733,7 @@ def _guest_text_filter(rows, text):
     return out
 
 
-def _guest_page_can(user, cid, xen, g, may):
+def _guest_page_can(user, cid, g, may):
     """What the per-guest routes would let this caller do to the guest: the checks of
     vm_action_api, create_snapshot_api and bulk_migrate_api, without acting."""
     vmid, kind = g['vmid'], g['type']
@@ -3806,13 +3741,9 @@ def _guest_page_can(user, cid, xen, g, may):
     def vm(perm):
         return user_can_access_vm(user, cid, vmid, perm, kind)
 
-    if xen:
-        start = stop = reboot = vm('xapi.vm.power')
-    else:
-        start, stop, reboot = vm('vm.start'), vm('vm.stop'), vm('vm.restart')
-    return {'start': start, 'stop': stop, 'reboot': reboot,
-            'snapshot': may['vm.snapshot'] and (not xen or may['xapi.vm.snapshot']) and vm('vm.snapshot'),
-            'migrate': may['vm.migrate'] and (not xen or may['xapi.vm.migrate']) and vm('vm.migrate')}
+    return {'start': vm('vm.start'), 'stop': vm('vm.stop'), 'reboot': vm('vm.restart'),
+            'snapshot': may['vm.snapshot'] and vm('vm.snapshot'),
+            'migrate': may['vm.migrate'] and vm('vm.migrate')}
 
 
 @bp.route('/api/inventory/guests/page', methods=['GET'])
@@ -3820,7 +3751,7 @@ def _guest_page_can(user, cid, xen, g, may):
 def get_guest_page():
     """One page of the guests of every cluster the caller reaches
 
-    The guests the caller may see, of every Proxmox cluster and XCP-ng pool or of one
+    The guests the caller may see, of every Proxmox cluster or of one
     (?cluster=), filtered, sorted and cut to a page. Query:
     - limit (1-500, default 100), offset (default 0)
     - q: text in the name, VMID, node, cluster, pool, IP addresses or tags
@@ -3858,15 +3789,14 @@ def get_guest_page():
             entry['state'] = 'offline'
 
     def _read(mgr):
-        xen = getattr(mgr, 'cluster_type', 'proxmox') == 'xcpng'
-        rows = mgr.get_vm_resources(max_age=60 if xen else _GUEST_PAGE_AGE)
+        rows = mgr.get_vm_resources(max_age=_GUEST_PAGE_AGE)
         if rows is None or getattr(rows, 'unavailable', False):
             return None
         return [g for g in rows if isinstance(g, dict) and g.get('type') in ('qemu', 'lxc')
                 and str(g.get('vmid', '')).isdigit()]
 
     results = run_concurrent([lambda m=mgr: _read(m) for _, mgr, _ in reach], timeout=20)
-    seen, managers = [], {}
+    seen = []
     for (cid, mgr, entry), rows in zip(reach, results):
         if rows is None:
             entry['state'] = 'unreadable'
@@ -3875,7 +3805,6 @@ def get_guest_page():
         ips, tags = _agent_cache(mgr, '_ip_cache'), alert_events.guest_tags(cid, rows)
         seen += [_guest_page_row(cid, entry['cluster_name'], g, ips, tags) for g in rows]
         entry['count'] = len(rows)
-        managers[cid] = mgr
 
     all_tags = sorted({t for g in seen for t in g['tags']})[:_GUEST_PAGE_TAGS]
     tag, kind = want['tag'], want['type']
@@ -3896,11 +3825,9 @@ def get_guest_page():
 
     if page:
         user = build_authz_user(request.session.get('user', ''), request.session)
-        may = {p: has_permission(user, p) for p in
-               ('vm.snapshot', 'vm.migrate', 'xapi.vm.snapshot', 'xapi.vm.migrate')}
+        may = {p: has_permission(user, p) for p in ('vm.snapshot', 'vm.migrate')}
         for g in page:
-            xen = getattr(managers[g['cluster_id']], 'cluster_type', 'proxmox') == 'xcpng'
-            g['can'] = _guest_page_can(user, g['cluster_id'], xen, g, may)
+            g['can'] = _guest_page_can(user, g['cluster_id'], g, may)
     return jsonify({'guests': page, 'total': len(left), 'count': len(seen), 'offset': want['offset'],
                     'limit': want['limit'], 'status_counts': status_counts, 'tags': all_tags,
                     'clusters': out_clusters})
@@ -3916,25 +3843,14 @@ def cancel_task(cluster_id, node, upid):
         return jsonify({'error': 'Cluster not found'}), 404
     
     mgr = cluster_managers[cluster_id]
-    # MK Oct 2026 - a Proxmox task id has no slash, nor does an XCP-ng task reference; the
-    # id goes into the path of the cancel call
-    if not task_ref_ok(getattr(mgr, 'cluster_type', 'proxmox'), node, upid):
+    # MK Oct 2026 - a Proxmox task id has no slash; the id goes into the path of the cancel call
+    if not task_ref_ok(node, upid):
         return jsonify({'error': 'Invalid node or task id'}), 400
     
     # NS Aug 2026 (Aikido #469089252) — the UPID encodes the task's VM; gate per-VM so a
     # pool-scoped user can't cancel another pool/tenant's VM task on a shared cluster.
     _p = str(upid).split(':')
     _tvmid = _p[6] if len(_p) > 6 and _p[6].isdigit() else None
-    if _tvmid is None:
-        # NS Aug 2026 (AI-pentest) — XCP-ng UPIDs aren't the PVE colon format, so the split yields no
-        # vmid and the gate was skipped, letting a pool-scoped user cancel another VM's XAPI task.
-        # Resolve the VM from the manager's tracked tasks.
-        try:
-            _tv = (getattr(mgr, '_active_tasks', {}) or {}).get(upid, {}).get('vmid')
-            if _tv is not None:
-                _tvmid = str(_tv)
-        except Exception:
-            pass
     if _tvmid is not None and str(_tvmid).isdigit():
         from pegaprox.utils.auth import build_authz_user
         _u = build_authz_user(request.session.get('user', ''), request.session)
@@ -3993,9 +3909,8 @@ def ha_status_answer(cluster_id, mgr):
     """Portal Proxmox UI's HA status as the caller of this request may see it. Whole for the admin and
     an operator of the cluster. A caller confined to some guests gets whether HA is on, the
     nodes their guests run on (the dashboard raises its node alerts from these on every
-    cluster switch) and, on XCP-ng, their own guests in HA. Fallback and quorum hosts, the
-    fences, storages, agents and the recoveries of other nodes are the setup of the whole
-    cluster. Asked before the manager, whose XCP-ng answer walks every guest."""
+    cluster switch). Fallback and quorum hosts, the fences, storages, agents and the
+    recoveries of other nodes are the setup of the whole cluster."""
     try:
         mine = caller_guest_nodes(cluster_id)
     except Exception as e:

@@ -157,30 +157,3 @@ def test_a_proxmox_node_counts_by_the_list_not_by_a_cached_status(api, seed, mon
     assert state['node_state'][NODE]['in_maintenance'] is False
 
 
-def test_an_xcpng_host_still_disabled_is_a_failed_exit(api, seed, monkeypatch):
-    """An XCP-ng host is in maintenance while it is disabled, whatever the list says (a restart
-    of PegaProx forgets the list, the host stays disabled)."""
-    fake = _manager(api, cluster_type='xcpng',
-                    node_status={NODE: {'status': 'online', 'maintenance_mode': True}})
-    fake.start_node_update.return_value = _finished_task(rebooted=False)
-
-    def _exit(node, who='system'):
-        fake.nodes_in_maintenance.pop(node, None)        # the list has it no more
-        return None                                      # host.enable did not go through
-    fake.exit_maintenance_mode.side_effect = _exit
-    logs, state = _run(api, seed, monkeypatch, fake, _Clock())
-    assert f'{NODE} maintenance exit failed (will retry at end of run)' in logs, logs
-
-
-def test_an_xcpng_host_enabled_again_is_no_failed_exit(api, seed, monkeypatch):
-    fake = _manager(api, cluster_type='xcpng',
-                    node_status={NODE: {'status': 'online', 'maintenance_mode': False}})
-    fake.start_node_update.return_value = _finished_task(rebooted=False)
-
-    def _exit(node, who='system'):
-        fake.nodes_in_maintenance.pop(node, None)
-        return None
-    fake.exit_maintenance_mode.side_effect = _exit
-    logs, state = _run(api, seed, monkeypatch, fake, _Clock())
-    assert 'maintenance exit failed' not in logs, logs
-    assert state['node_state'][NODE]['in_maintenance'] is False

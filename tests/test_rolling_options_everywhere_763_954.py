@@ -4,7 +4,7 @@ Scheduled rolling updates: the options are stored with the schedule (the update_
 row), listed and edited with it, and the scheduled run handles them like the run started by
 hand - rules off just before the first evacuation, on again when the run ends however it
 ends, the same log lines and the same audit. A schedule saved before the options existed runs
-as before, and XCP-ng keeps both off.
+as before.
 
 A node's maintenance: its templates move with the evacuation, and the negative affinity rules
 over its guests are off from before the evacuation until the node leaves maintenance. Who
@@ -369,12 +369,6 @@ def test_nobody_confined_or_without_node_maintenance_reads_the_plan_of_a_node(ap
     assert api.anon().get('/api/clusters/cluster_1/nodes/pve5/maintenance-plan').status_code == 401
 
 
-def test_the_plan_of_an_xcpng_host_says_unsupported(api, seed):
-    api.set_manager('cluster_1', api.make_fake_manager('cluster_1', cluster_type='xcpng'))
-    r = api.as_user(seed.user('root', role='admin')).get('/api/clusters/cluster_1/nodes/h1/maintenance-plan')
-    assert r.get_json() == {'supported': False}
-
-
 # -- the maintenance routes ----------------------------------------------------------------------
 
 def _maint_fake(api, cluster_type='proxmox'):
@@ -410,19 +404,6 @@ def test_the_maintenance_route_carries_both_options_and_audits_them(api, seed):
     assert fake.exit_maintenance_mode.call_args.kwargs == {'who': 'root'}
     c.put('/api/clusters/cluster_1/nodes/pve5/maintenance', json={'enable': False})
     assert fake.exit_maintenance_mode.call_args.kwargs == {'who': 'root'}
-
-
-def test_xcpng_maintenance_gets_neither_option(api, seed):
-    fake = _maint_fake(api, cluster_type='xcpng')
-    c = api.as_user(seed.user('root', role='admin'))
-    c.put('/api/clusters/cluster_1/nodes/h1/maintenance',
-          json={'enable': True, 'migrate_templates': True, 'relax_anti_affinity': True})
-    assert set(fake.enter_maintenance_mode.call_args.kwargs) == {'skip_evacuation', 'allow_local_disks'}
-    c.delete('/api/clusters/cluster_1/nodes/h1/maintenance')
-    assert fake.exit_maintenance_mode.call_args.kwargs == {}
-    from pegaprox.core.xcpng import XcpngManager
-    import inspect
-    inspect.signature(XcpngManager.exit_maintenance_mode).bind(None, 'h1')
 
 
 def test_the_maintenance_route_keeps_its_gates(api, seed):
@@ -483,15 +464,6 @@ def test_a_schedule_stores_lists_and_edits_both_options(api, seed):
     assert got['migrate_templates'] is False and got['relax_anti_affinity'] is True
     # a schedule saved without them has both off
     assert c.post(SCHEDULE, json={'enabled': True, 'include_reboot': False}).status_code == 200
-    got = c.get(SCHEDULE).get_json()
-    assert got['migrate_templates'] is False and got['relax_anti_affinity'] is False
-
-
-def test_an_xcpng_schedule_keeps_both_off(api, seed):
-    _maint_fake(api, cluster_type='xcpng')
-    c = api.as_user(seed.user('root', role='admin'))
-    c.post(SCHEDULE, json={'enabled': True, 'include_reboot': False, 'migrate_templates': True,
-                           'relax_anti_affinity': True})
     got = c.get(SCHEDULE).get_json()
     assert got['migrate_templates'] is False and got['relax_anti_affinity'] is False
 
@@ -626,15 +598,6 @@ def test_an_old_or_default_schedule_runs_as_before(api, seed, fast_schedule):
         "SELECT details FROM audit_log WHERE action='node.rolling_update_started'").fetchall()]
     assert len(rows) == 1 and rows[0].startswith('Scheduled rolling update of 2 node(s) started')
     assert 'templates' not in rows[0] and 'negative affinity' not in rows[0]
-
-
-def test_a_scheduled_run_on_xcpng_takes_neither_option(api, seed, fast_schedule):
-    fake, order = _scheduled_fake(api, cluster_type='xcpng')
-    state = _run_scheduled(fast_schedule, fake, migrate_templates=True, relax_anti_affinity=True)
-    assert state['status'] == 'completed', state['logs']
-    assert fake.suspend_negative_ha_rules.call_count == 0
-    assert all('migrate_templates' not in o[2] for o in order if o[0] == 'enter')
-    assert state['migrate_templates'] is False and state['relax_anti_affinity'] is False
 
 
 def test_a_scheduled_run_without_an_evacuation_switches_nothing(api, seed, fast_schedule):

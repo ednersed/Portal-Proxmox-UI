@@ -543,15 +543,6 @@ def test_a_run_whose_rules_stay_on_still_evacuates(api, seed, fast):
     assert '⚠ Proxmox kept these rules on, their guests may still not move: keep-apart' in '\n'.join(state['logs'])
 
 
-def test_xcpng_ignores_both_options(api, seed, fast):
-    fake, order = _cluster_manager(api, GUESTS, cluster_type='xcpng')
-    _start(api, seed, {'relax_anti_affinity': True, 'migrate_templates': True})
-    state = _finish(fake)
-    assert fake.suspend_negative_ha_rules.call_count == 0
-    assert all('migrate_templates' not in o[2] for o in order if o[0] == 'enter')
-    assert state['relax_anti_affinity'] is False and state['migrate_templates'] is False
-
-
 def test_the_start_is_audited_with_its_options(api, seed, fast):
     fake, _order = _cluster_manager(api, GUESTS)
     _start(api, seed, {'migrate_templates': True, 'relax_anti_affinity': True})
@@ -610,12 +601,6 @@ def test_the_plan_flags_a_rule_with_as_many_guests_as_nodes(api, seed):
     m.get_node_status = lambda: {n: d for n, d in NODES.items() if n in ('pve1', 'pve3', 'pve4')}
     plan = api.as_user(seed.user('root', role='admin')).get('/api/clusters/cluster_1/updates/rolling/plan').get_json()
     assert {x['rule']: x['blocks'] for x in plan['negative_rules']} == {'keep-apart': True, 'db-apart': False}
-
-
-def test_the_plan_of_an_xcpng_pool_says_unsupported(api, seed):
-    api.set_manager('cluster_1', api.make_fake_manager('cluster_1', cluster_type='xcpng'))
-    r = api.as_user(seed.user('root', role='admin')).get('/api/clusters/cluster_1/updates/rolling/plan')
-    assert r.get_json() == {'supported': False}
 
 
 def _pool_user(seed, name, perms):

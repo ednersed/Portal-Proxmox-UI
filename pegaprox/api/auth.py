@@ -1822,77 +1822,55 @@ def get_cluster_creds_internal(cluster_id):
 
     logging.info(f"[CLUSTER-CREDS] Getting node IPs for cluster {cluster_id}, host={cluster_host}")
 
-    # NS Mar 2026: XCP-ng path - get IPs from XAPI host records
-    if getattr(mgr, 'cluster_type', 'proxmox') == 'xcpng':
+    # NS Apr 2026 (PR #324): ?node=<name> resolves only the requested node.
+    # The WS shell calls this on every connect; resolving every node on a
+    # big cluster would blow past the WS server's 10s request timeout.
+    requested_node = (request.args.get('node') or '').strip()
+
+    def _resolve_node(nname):
         try:
-            nodes = mgr.get_nodes() or []
-            for n in nodes:
-                nname = n.get('node', '')
-                if nname:
-                    # #1143 - not _get_host_ip, which answers the pool's own host for a
-                    # host it cannot find: the shell of that node would open there
-                    ip = mgr.member_node_ip(nname)
-                    if not ip:
-                        logging.warning(f"[CLUSTER-CREDS] no address for XCP-ng node {nname}")
-                        continue
-                    node_ips[nname] = ip
-                    node_ips[nname.lower()] = ip
-                    logging.info(f"[CLUSTER-CREDS] XCP-ng node {nname} ip={ip}")
+            ip = mgr._get_node_ip(nname)
         except Exception as e:
-            logging.error(f"[CLUSTER-CREDS] XCP-ng node IP lookup: {e}")
-        if not node_ips:
-            node_ips['_default'] = cluster_host
-    else:
-        # NS Apr 2026 (PR #324): ?node=<name> resolves only the requested node.
-        # The WS shell calls this on every connect; resolving every node on a
-        # big cluster would blow past the WS server's 10s request timeout.
-        requested_node = (request.args.get('node') or '').strip()
+            logging.warning(f"[CLUSTER-CREDS] _get_node_ip({nname}) raised: {e}")
+            ip = None
+        if ip:
+            node_ips[nname] = ip
+            node_ips[nname.lower()] = ip
+            logging.info(f"[CLUSTER-CREDS] {nname} -> {ip}")
+        else:
+            logging.warning(f"[CLUSTER-CREDS] no reachable IP for {nname}")
 
-        def _resolve_node(nname):
-            try:
-                ip = mgr._get_node_ip(nname)
-            except Exception as e:
-                logging.warning(f"[CLUSTER-CREDS] _get_node_ip({nname}) raised: {e}")
-                ip = None
-            if ip:
-                node_ips[nname] = ip
-                node_ips[nname.lower()] = ip
-                logging.info(f"[CLUSTER-CREDS] {nname} -> {ip}")
-            else:
-                logging.warning(f"[CLUSTER-CREDS] no reachable IP for {nname}")
+    try:
+        if requested_node:
+            _resolve_node(requested_node)
+        else:
+            # Bulk path -- UIs that want the full mapping.
+            # Re-use _cached_nodes populated by get_cluster_nodes(),
+            # otherwise hit /api2/json/nodes directly.
+            nodes = getattr(mgr, '_cached_nodes', None)
+            if not nodes:
+                try:
+                    r = mgr._create_session().get(f"https://{cluster_host}:{cluster_port}/api2/json/nodes", timeout=10)
+                    if r.status_code == 200:
+                        nodes = r.json().get('data', []) or []
+                        try:
+                            mgr._cached_nodes = nodes
+                        except Exception:
+                            pass
+                except Exception as e:
+                    logging.warning(f"[CLUSTER-CREDS] /nodes REST failed: {e}")
+                    nodes = []
+            for n in (nodes or []):
+                nn = n.get('node') or n.get('name') or ''
+                if nn:
+                    _resolve_node(nn)
+    except Exception as e:
+        logging.error(f"[CLUSTER-CREDS] Error getting node IPs: {e}")
 
-        try:
-            if requested_node:
-                _resolve_node(requested_node)
-            else:
-                # Bulk path -- UIs that want the full mapping.
-                # Re-use _cached_nodes populated by get_cluster_nodes(),
-                # otherwise hit /api2/json/nodes directly. mgr.get_nodes()
-                # doesn't exist on Proxmox managers (XCP-ng only).
-                nodes = getattr(mgr, '_cached_nodes', None)
-                if not nodes:
-                    try:
-                        r = mgr._create_session().get(f"https://{cluster_host}:{cluster_port}/api2/json/nodes", timeout=10)
-                        if r.status_code == 200:
-                            nodes = r.json().get('data', []) or []
-                            try:
-                                mgr._cached_nodes = nodes
-                            except Exception:
-                                pass
-                    except Exception as e:
-                        logging.warning(f"[CLUSTER-CREDS] /nodes REST failed: {e}")
-                        nodes = []
-                for n in (nodes or []):
-                    nn = n.get('node') or n.get('name') or ''
-                    if nn:
-                        _resolve_node(nn)
-        except Exception as e:
-            logging.error(f"[CLUSTER-CREDS] Error getting node IPs: {e}")
-
-        # Final fallback: if no nodes found, use cluster host
-        if not node_ips:
-            node_ips['_default'] = cluster_host
-            logging.info(f"[CLUSTER-CREDS] No nodes found, using default: {cluster_host}")
+    # Final fallback: if no nodes found, use cluster host
+    if not node_ips:
+        node_ips['_default'] = cluster_host
+        logging.info(f"[CLUSTER-CREDS] No nodes found, using default: {cluster_host}")
 
     # NS Feb 2026: Never expose Proxmox password via API - shell proxy handles auth server-side
     # NS Mar 2026: removed user field from response, only SSH proxy needs it internally

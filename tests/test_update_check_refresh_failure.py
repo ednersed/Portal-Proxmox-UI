@@ -12,6 +12,8 @@ caller is told, not which branch ran.
 
 MK Sep 2026
 """
+import types
+
 import pegaprox.api.settings as settings_mod
 
 
@@ -23,11 +25,13 @@ STALE = [
 
 
 def _node(api, cid, *, refresh, updates=STALE):
-    """An XCP-ng-typed fake so the route takes get_nodes() instead of a raw session."""
+    """A fake whose session answers the node list the route reads first."""
     m = api.make_fake_manager(cluster_id=cid)
     m.is_connected = True
-    m.cluster_type = 'xcpng'
-    m.get_nodes.return_value = [{'node': 'pve1', 'status': 'online'}]
+    m.host, m.api_port = '10.0.0.1', 8006
+    nodes = types.SimpleNamespace(status_code=200,
+                                  json=lambda: {'data': [{'node': 'pve1', 'status': 'online'}]})
+    m._create_session.return_value.get.return_value = nodes
     m.refresh_node_apt.return_value = refresh
     m.get_node_apt_updates.return_value = updates
     return api.set_manager(cid, m)

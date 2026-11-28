@@ -288,10 +288,3 @@ def test_a_clone_onto_a_node_that_is_no_name_sends_nothing(admin, pve, node):
     r = admin.post('/api/clusters/cluster_1/vms/n1/qemu/100/clone', json=dict(body, target_node='pve-02'))
     assert r.status_code == 200, r.get_data(as_text=True)
     assert _posts(pve) == ['/api2/json/nodes/pve-02/qemu/301/config']
-    # and XCP-ng takes no target node, so a host name with spaces is left to it
-    pve.cluster_type = 'xcpng'
-    pve.clone_vm.reset_mock()
-    pve.clone_vm.return_value = {'success': True, 'vmid': 302}
-    r = admin.post('/api/clusters/cluster_1/vms/xcp%20host%20a/qemu/100/clone',
-                   json={'newid': 302, 'name': 'c', 'target_node': 'xcp host a'})
-    assert r.status_code == 200 and pve.clone_vm.called, r.get_data(as_text=True)

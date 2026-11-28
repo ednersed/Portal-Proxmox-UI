@@ -1,8 +1,6 @@
 """A vmid is only unique while the guest exists.
 
-Once a guest is gone the number comes back - PVE hands out the lowest free id, and our
-XCP-ng mapping allocated MAX(vmid)+1 from a table it deleted the row from, so deleting
-the highest-numbered VM handed that exact id to the next one created. A VM-ACL row or a
+Once a guest is gone the number comes back - PVE hands out the lowest free id. A VM-ACL row or a
 scheduled action left pointing at it then applies to whatever takes the number, possibly
 another tenant's guest.
 
@@ -77,41 +75,3 @@ def test_purging_leaves_the_same_vmid_on_another_cluster_alone(db, seed):
 
 def test_purging_a_vm_with_no_grants_is_a_no_op(db):
     assert db.purge_vm_grants('cluster_1', 999) == {'vm_acls': 0, 'scheduled_actions': 0, 'favorites': 0}
-
-
-# --- the xcpng allocator must not hand the number back ------------------------
-
-def test_a_retired_xcpng_vmid_is_not_reissued(db):
-    """The allocator reads MAX(vmid) from this table. Deleting the row lowers the
-    high-water mark; blanking the uuid keeps the id spent."""
-    first = db.xcpng_get_vmid('pool_1', 'uuid-aaa')
-    second = db.xcpng_get_vmid('pool_1', 'uuid-bbb')
-    assert second == first + 1
-
-    # retire the higher one the way delete_vm now does
-    db.xcpng_retire_vmid('pool_1', second)
-
-    third = db.xcpng_get_vmid('pool_1', 'uuid-ccc')
-
-    assert third != second, 'the retired id was handed to a new VM'
-    assert third == second + 1
-
-
-def test_a_retired_vmid_resolves_to_nothing(db):
-    vmid = db.xcpng_get_vmid('pool_1', 'uuid-aaa')
-    db.xcpng_retire_vmid('pool_1', vmid)
-
-    assert db.xcpng_resolve_vmid('pool_1', vmid) is None
-
-
-def test_a_live_vmid_still_resolves(db):
-    vmid = db.xcpng_get_vmid('pool_1', 'uuid-aaa')
-
-    assert db.xcpng_resolve_vmid('pool_1', vmid) == 'uuid-aaa'
-
-
-def test_the_same_uuid_keeps_its_vmid(db):
-    """The invariant: this mapping is supposed to be stable for a living VM."""
-    first = db.xcpng_get_vmid('pool_1', 'uuid-aaa')
-
-    assert db.xcpng_get_vmid('pool_1', 'uuid-aaa') == first

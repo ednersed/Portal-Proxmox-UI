@@ -463,12 +463,6 @@ def test_ssh_false_leaves_the_logins_out(api, seed, runs):
     assert r.status_code == 200 and r.get_json()['ssh_checked'] is False and runs == [False]
 
 
-def test_xcpng_is_told_it_is_pve_only(api, seed, runs):
-    _fake(api, cluster_type='xcpng')
-    r = api.as_user(seed.user('root', role='admin')).post(PATH, json={})
-    assert r.status_code == 400 and r.get_json()['code'] == 'PVE_ONLY' and runs == []
-
-
 def test_unknown_cluster_404(api, seed, runs):
     r = api.as_user(seed.user('root', role='admin')).post('/api/clusters/ghost/connection-check', json={})
     assert r.status_code == 404

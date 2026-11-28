@@ -319,14 +319,11 @@ def test_the_matrix_never_names_a_secret(api, seed):
                      'node_passwords': 0}
 
 
-def test_bad_input_and_xcpng(api, seed):
+def test_bad_input(api, seed):
     _fake(api)
     admin = api.as_user(seed.user('root', role='admin'))
     assert admin.get(CAPS + '?refresh=yes').status_code == 400
     assert admin.get('/api/clusters/ghost/capabilities').status_code == 404
-    api.set_manager('x1', api.make_fake_manager(cluster_id='x1', cluster_type='xcpng'))
-    r = admin.get('/api/clusters/x1/capabilities')
-    assert r.status_code == 400 and r.get_json()['code'] == 'PVE_ONLY'
 
 
 @pytest.mark.parametrize('kind', ['user', 'viewer', 'capped_admin', 'other_tenant', 'pool_scoped'])

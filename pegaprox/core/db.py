@@ -4573,57 +4573,6 @@ class PegaProxDB:
         params.append(int(limit))
         return [dict(r) for r in self.query(sql, tuple(params))]
 
-    # XCP-ng VMID mapping helpers - MK Mar 2026
-    #
-    # MK Sep 2026: a retired mapping keeps its row with this in place of the uuid, so the
-    # vmid stays spent and cannot be handed to a new VM (the allocator takes MAX+1 from
-    # this table). NOT NULL and the (cluster_id, uuid) primary key rule out a plain NULL,
-    # and a real XenAPI uuid never looks like this.
-    XCPNG_RETIRED_UUID = 'retired:'
-
-    def xcpng_retire_vmid(self, cluster_id, vmid):
-        """Mark a synthetic vmid as spent without freeing it for reuse."""
-        cursor = self.conn.cursor()
-        cursor.execute('UPDATE xcpng_vmid_map SET uuid = ? WHERE cluster_id = ? AND vmid = ?',
-                       (f'{self.XCPNG_RETIRED_UUID}{int(vmid)}', cluster_id, int(vmid)))
-        self.conn.commit()
-        return cursor.rowcount or 0
-
-    def xcpng_get_vmid(self, cluster_id, vm_uuid, create=True):
-        """Get or create synthetic VMID for XCP-ng VM UUID.
-
-        create=False only looks it up and gives None for a UUID without an id. That
-        is what a Portal Proxmox UI standby does: the map is synced, and an id made up there
-        could differ from the one the active hands the same VM (#625)."""
-        cursor = self.conn.cursor()
-        cursor.execute('SELECT vmid FROM xcpng_vmid_map WHERE cluster_id = ? AND uuid = ?',
-                       (cluster_id, vm_uuid))
-        row = cursor.fetchone()
-        if row:
-            return row['vmid']
-        if not create:
-            return None
-        # allocate next vmid starting at 100
-        cursor.execute('SELECT MAX(vmid) FROM xcpng_vmid_map WHERE cluster_id = ?', (cluster_id,))
-        max_row = cursor.fetchone()
-        next_id = (max_row[0] or 99) + 1
-        cursor.execute('INSERT INTO xcpng_vmid_map (cluster_id, uuid, vmid) VALUES (?, ?, ?)',
-                       (cluster_id, vm_uuid, next_id))
-        self.conn.commit()
-        return next_id
-
-    def xcpng_resolve_vmid(self, cluster_id, vmid):
-        """Resolve synthetic VMID back to XCP-ng UUID"""
-        cursor = self.conn.cursor()
-        cursor.execute('SELECT uuid FROM xcpng_vmid_map WHERE cluster_id = ? AND vmid = ?',
-                       (cluster_id, int(vmid)))
-        row = cursor.fetchone()
-        if not row:
-            return None
-        _u = row['uuid'] or ''
-        # a retired row holds the id, not a guest
-        return None if _u.startswith(self.XCPNG_RETIRED_UUID) else _u
-
     # ========================================
     # USER OPERATIONS
     # ========================================

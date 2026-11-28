@@ -711,12 +711,6 @@ def test_only_a_member_gets_a_password(api, seed, admin, db):
     assert db.node_credential_secrets(CID) == {}
 
 
-def test_xcpng_has_no_node_credentials(api, seed, admin):
-    _fake(api, cluster_type='xcpng')
-    r = api.as_user(admin).get(BASE)
-    assert r.status_code == 400 and r.get_json()['code'] == 'PVE_ONLY'
-
-
 def test_the_check_route_names_who_refused(api, seed, admin, db, monkeypatch):
     _fake(api)
     status_nodes = [{'type': 'node', 'name': 'pve1', 'online': 1}, {'type': 'node', 'name': 'pve2', 'online': 1}]

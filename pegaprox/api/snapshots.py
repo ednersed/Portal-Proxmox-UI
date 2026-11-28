@@ -40,7 +40,7 @@ from flask import Blueprint, jsonify, request
 
 from pegaprox.globals import cluster_managers
 from pegaprox.utils.auth import require_auth, load_users, build_authz_user
-from pegaprox.api.helpers import check_cluster_access, xapi_permission_missing
+from pegaprox.api.helpers import check_cluster_access
 from pegaprox.core.db import get_db
 from pegaprox.core import ha
 from pegaprox.utils.audit import log_audit
@@ -661,13 +661,7 @@ def _execute_policy(policy_id, force=False):
     prune_only = bool(policy.get('prune_only'))
     if prune_only:
         log_lines.append('prune-only policy — not creating new snapshots, retention sweep only')
-    _xapi_missing = policy_creator and xapi_permission_missing(policy['cluster_id'], policy_creator,
-                                                                'vm.snapshot')
     for node, vmid, vm_type in targets:
-        if _xapi_missing:
-            skipped_authz += 1
-            log_lines.append(f"  ⊘ {vm_type}/{vmid}@{node}: skipped (creator lacks {_xapi_missing})")
-            continue
         if policy_creator and not user_can_access_vm(policy_creator, policy['cluster_id'], vmid, 'vm.snapshot', vm_type):
             skipped_authz += 1
             log_lines.append(f"  ⊘ {vm_type}/{vmid}@{node}: skipped (creator lacks vm.snapshot)")
@@ -873,9 +867,6 @@ def create_policy(cluster_id):
     if not mgr:
         return jsonify({'error': 'cluster manager not found'}), 404
     creator = build_authz_user(request.session.get('user', ''), request.session)
-    _missing = xapi_permission_missing(cluster_id, creator, 'vm.snapshot')
-    if _missing:
-        return jsonify({'error': f'Permission denied: {_missing}'}), 403
     from pegaprox.api.helpers import caller_is_scoped
     try:
         denied = [f"{t}/{v}@{n}" for n, v, t in _resolve_targets(mgr, {
@@ -933,9 +924,6 @@ def update_policy(cluster_id, pid):
     tt = body.get('target_type', cur['target_type'])
     tv = body.get('target_value', cur['target_value'])
     creator = build_authz_user(request.session.get('user', ''), request.session)
-    _missing = xapi_permission_missing(cluster_id, creator, 'vm.snapshot')
-    if _missing:
-        return jsonify({'error': f'Permission denied: {_missing}'}), 403
     mgr = cluster_managers.get(cluster_id)
     # NS Oct 2026 - a retarget answers for the guests the policy had as well as for the new
     # ones, and the policy then runs as whoever retargeted it, not as its old creator (#1011)
@@ -1095,9 +1083,6 @@ def run_policy_now(cluster_id, pid):
     if not mgr:
         return jsonify({'error': 'cluster manager not found'}), 404
     caller = build_authz_user(request.session.get('user', ''), request.session)
-    _missing = xapi_permission_missing(cluster_id, caller, 'vm.snapshot')
-    if _missing:
-        return jsonify({'error': f'Permission denied: {_missing}'}), 403
     _pol = _row_to_policy(prow)
     from pegaprox.api.helpers import caller_is_scoped
     _scoped = caller_is_scoped(caller, cluster_id)

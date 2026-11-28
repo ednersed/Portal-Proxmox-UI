@@ -16,18 +16,15 @@ SSH helpers answer (stdout when the command exits 0, None otherwise), with stand
 controls that touch only a temporary directory. The real controls are never executed:
 their commands are only parsed with `bash -n`. NS Nov 2026
 """
-import inspect
 import os
 import re
 import stat
 import subprocess
 import types
-from unittest.mock import create_autospec
 
 import pytest
 
 from pegaprox.core.manager import PegaProxManager
-from pegaprox.core.xcpng import XcpngManager
 
 PROBE = 'pp_probe'
 NOOP = {'net_protocols', 'vsnfd_disk_encryption', 'vsnfd_audit_retention', 'vsnfd_journald_size',
@@ -352,38 +349,6 @@ def test_the_rollback_route_counts_only_full_ones(api, seed, node, monkeypatch):
 
 # -- XCP-ng ------------------------------------------------------------------------------------
 
-def _xcpng(api):
-    """A fake XCP-ng manager whose hardening methods have the real class's signatures."""
-    fake = api.make_fake_manager('cluster_1', cluster_type='xcpng')
-    fake.is_connected = True
-    fake.config = types.SimpleNamespace(name='cluster_1', ssh_key='')
-    real = XcpngManager.__new__(XcpngManager)
-    fake.apply_node_hardening = create_autospec(real.apply_node_hardening)
-    if hasattr(XcpngManager, 'rollback_node_hardening'):
-        fake.rollback_node_hardening = create_autospec(real.rollback_node_hardening)
-    else:
-        del fake.rollback_node_hardening
-    return api.set_manager('cluster_1', fake)
-
-
-@pytest.mark.parametrize('path', ['hardening', 'hardening/rollback'])
-def test_an_xcpng_pool_refuses_apply_and_rollback(api, seed, path):
-    fake = _xcpng(api)
-    r = api.as_user(seed.user('root', role='admin')).post(
-        f'/api/clusters/cluster_1/nodes/xen1/{path}', json={'controls': ['fs_modules']})
-    assert r.status_code == 400, r.data
-    j = r.get_json()
-    assert j['code'] == 'PVE_ONLY' and 'Proxmox VE' in j['error']
-    assert fake.apply_node_hardening.call_count == 0
-    assert fake.rollback_node_hardening.call_count == 0
-
-
-def test_the_xcpng_refusal_says_that_the_check_runs(api, seed):
-    _xcpng(api)
-    r = api.as_user(seed.user('root', role='admin')).post(
-        '/api/clusters/cluster_1/nodes/xen1/hardening', json={'controls': ['fs_modules']})
-    assert r.status_code == 400 and 'the check runs' in r.get_json()['error']
-
 
 @pytest.mark.parametrize('path', ['hardening', 'hardening/rollback'])
 def test_an_esxi_cluster_is_refused_without_the_claim_that_a_check_runs(api, seed, path):
@@ -400,9 +365,3 @@ def test_an_esxi_cluster_is_refused_without_the_claim_that_a_check_runs(api, see
     assert fake.apply_node_hardening.call_count == 0 and fake.rollback_node_hardening.call_count == 0
 
 
-def test_the_xcpng_methods_take_what_the_route_would_pass():
-    real = XcpngManager.__new__(XcpngManager)
-    inspect.signature(real.apply_node_hardening).bind('xen1', ['fs_modules'], params={})
-    real._ssh_exec = lambda *a, **k: pytest.fail('a rollback on XCP-ng must not reach the host')
-    res = real.rollback_node_hardening('xen1', ['fs_modules', 'firewall'])
-    assert all(v['success'] is False and v['error'] for v in res.values())

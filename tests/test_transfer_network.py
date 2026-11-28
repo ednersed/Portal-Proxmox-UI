@@ -211,14 +211,6 @@ def test_a_malformed_network_is_a_400(conf, method, url, value):
     assert conf.mgr.config.transfer_network == '' and conf.mgr.config.name == 'lab'
 
 
-def test_an_xcpng_pool_takes_none(conf):
-    conf.mgr.cluster_type = 'xcpng'
-    c = conf.api.as_user(conf.seed.user('root', role='admin'))
-    r = c.patch(f'/api/clusters/{CID}/config', json={'transfer_network': NET})
-    assert r.status_code == 400 and 'Proxmox VE' in r.get_json()['error']
-    assert c.get(f'/api/clusters/{CID}/transfer-network').status_code == 400
-
-
 @pytest.mark.parametrize('who', ['viewer', 'confined-admin', 'other-tenant', 'pool-scoped'])
 def test_who_may_not_set_it(conf, who):
     seed = conf.seed

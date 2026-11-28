@@ -237,17 +237,7 @@ LEADER_ONLY_READS = frozenset((
     '/api/timeline',
     '/api/timeline/evidence',
 ))
-# The task lists of an XCP-ng pool. PegaProx follows the XAPI tasks it started itself, in
-# the process that started them (core/xcpng.py _active_tasks), so a member lists none of
-# what its users start through the leader. A Proxmox cluster keeps a task log of its own
-# that every instance reads there: these go to the leader for an XCP-ng pool only
-# (forwards_read).
-XCPNG_TASK_READS = frozenset((
-    '/api/clusters/<cluster_id>/tasks',
-    '/api/clusters/<cluster_id>/nodes/<node>/tasks',
-    '/api/clusters/<cluster_id>/nodes/<node>/tasks/<path:upid>/log',
-))
-FORWARDED_READS = LEADER_ONLY_READS | XCPNG_TASK_READS | frozenset((
+FORWARDED_READS = LEADER_ONLY_READS | frozenset((
     '/api/vmware/migrations',
     '/api/vmware/migrations/<mid>',
     '/api/xhm/migrations',
@@ -1370,16 +1360,9 @@ def forwarding():
 
 def forwards_read(rule, view_args=None):
     """Whether a standby reads `rule`, a GET as app.url_map writes it, on the leader while
-    it forwards: every rule of FORWARDED_READS, those of XCPNG_TASK_READS for an XCP-ng
-    pool only. The leader takes each of them whatever the cluster (api/ha.py
-    _forwarded_read)."""
-    if rule not in FORWARDED_READS:
-        return False
-    if rule not in XCPNG_TASK_READS:
-        return True
-    from pegaprox.globals import cluster_managers
-    mgr = cluster_managers.get((view_args or {}).get('cluster_id'))
-    return getattr(mgr, 'cluster_type', None) == 'xcpng'
+    it forwards: every rule of FORWARDED_READS. The leader takes each of them whatever the
+    cluster (api/ha.py _forwarded_read)."""
+    return rule in FORWARDED_READS
 
 
 # --- serving users ---------------------------------------------------------------
@@ -9805,7 +9788,7 @@ def _cluster_row(st, cid, mgr, layout, reach_of, url_ids):
         found.append(dict(_finding('CLUSTER_ONE_SITE', 'info', f'Cluster {name} is reachable only from '
                                    f'members in site {sites[0]}.'), cluster=cid, site=sites[0]))
     if not callable(getattr(mgr, '_ha_claim_status', None)):
-        # node HA of another kind (an XCP-ng pool): none of the rules of 6.2 apply
+        # node HA of another kind: none of the rules of 6.2 apply
         row['kind'] = 'other'
         return row, found
     cfg = mgr.ha_config or {}

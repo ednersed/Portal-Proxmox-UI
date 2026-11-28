@@ -188,15 +188,3 @@ def test_a_refresh_that_raises_without_a_message_still_says_so(api, seed, monkey
     assert f'Found 1 updates available on {NODE}' in logs, logs
 
 
-def test_an_xcpng_refresh_has_no_task_to_wait_on(api, seed, monkeypatch):
-    """yum makecache runs over SSH and is done when the call returns; nothing to poll."""
-    clock = _Clock()
-    apt = _AptNode(clock, done_after=0)
-    fake = _manager(api, apt, cluster_type='xcpng')
-    fake.refresh_node_apt.side_effect = None
-    fake.refresh_node_apt.return_value = {'success': True, 'task': None}
-    apt.started = clock.now
-    logs, state = _run(api, seed, monkeypatch, fake, clock)
-    fake._wait_for_task.assert_not_called()
-    assert 'may be stale' not in logs, logs
-    assert f'Found 2 updates available on {NODE}' in logs, logs

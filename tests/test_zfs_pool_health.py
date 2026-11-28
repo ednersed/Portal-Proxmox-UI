@@ -703,13 +703,6 @@ def test_a_pool_that_cannot_be_read_says_why(pool_api, answer, code, needle):
     assert r.status_code == code and needle in r.get_json()['error'], r.data
 
 
-def test_an_xcpng_pool_is_not_asked(pool_api):
-    x = pool_api.api.set_manager('x1', pool_api.api.make_fake_manager('x1', cluster_type='xcpng'))
-    c = pool_api.api.as_user(pool_api.seed.user('root', role='admin'))
-    assert c.get('/api/clusters/x1/nodes/pve1/disks/zfs/tank').status_code == 400
-    assert not x.get_node_zfs_detail.called
-
-
 def test_a_standby_serves_it_and_writes_nothing(ha_env, seed, db):  # noqa: F811
     api = ha_env.api
     mgr = api.set_manager('c1', api.make_fake_manager('c1', get_node_zfs_detail=(200, _status(ONLINE))))

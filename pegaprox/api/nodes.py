@@ -69,24 +69,18 @@ def get_node_ip_api(cluster_id, node):
         return _nerr
     
     mgr = cluster_managers[cluster_id]
-    # #781 (Panxatony) — read only what this endpoint uses. It formerly unpacked mgr.api_port too
-    # (never used here), which AttributeError'd BEFORE the cluster-type branch below on XCP-ng
-    # (XcpngManager has no api_port) → 500 on the node-IP endpoint for XCP-ng clusters.
     cluster_host = mgr.host
 
     # MK Oct 2026 (#1143) - the node shell's own lookup, members only. _get_node_ip took any
-    # name, so a node.view caller had this server resolve it and knock on its SSH port, and
-    # XCP-ng's _get_host_ip named the pool's host as the address of a host it did not find.
-    # (NS Mar 2026: XCP-ng answers from XAPI's host.get_address, not Proxmox REST)
+    # name, so a node.view caller had this server resolve it and knock on its SSH port.
     from pegaprox.api.helpers import node_shell_address
-    xcpng = getattr(mgr, 'cluster_type', 'proxmox') == 'xcpng'
     node_ip = node_shell_address(mgr, node)
     if node_ip:
-        source = 'xapi_host_address' if xcpng else 'manager_get_node_ip'
+        source = 'manager_get_node_ip'
     else:
         # informational: the cluster host, said to be a stand-in
         node_ip = cluster_host
-        source = 'xcpng_fallback' if xcpng else 'cluster_host_fallback'
+        source = 'cluster_host_fallback'
 
     return jsonify({
         'ip': node_ip,
@@ -1018,8 +1012,7 @@ def get_cluster_networks_api(cluster_id):
         logging.error(f"[API] cannot read the caller's guests on {_sl(cluster_id)}: {e}")
         return jsonify({'error': 'Cannot read your guests on this cluster - check the server logs'}), 503
     got = mgr.get_cluster_networks()
-    # XCP-ng: the pool's networks with counts, no guest and no node in them, nothing to cut
-    if mine is None or getattr(mgr, 'cluster_type', None) == 'xcpng':
+    if mine is None:
         return jsonify(got)
     return jsonify(_networks_for_confined(cluster_id, got, mine))
 
@@ -1387,7 +1380,7 @@ def get_node_task_log_api(cluster_id, node, upid):
     
     manager = cluster_managers[cluster_id]
     # MK Oct 2026 - a task id has no slash; anything else goes nowhere near the URL
-    if not task_ref_ok(getattr(manager, 'cluster_type', 'proxmox'), node, upid):
+    if not task_ref_ok(node, upid):
         return jsonify({'error': 'Invalid node or task id'}), 400
 
     # sec (private disclosure Sep 2026 — audit): the UPID names a guest (PVE field 6). A scoped
@@ -1430,7 +1423,7 @@ def get_node_task_status_api(cluster_id, node, upid):
     if cluster_id not in cluster_managers:
         return jsonify({'error': 'Cluster not found'}), 404
     manager = cluster_managers[cluster_id]
-    if not task_ref_ok(getattr(manager, 'cluster_type', 'proxmox'), node, upid):
+    if not task_ref_ok(node, upid):
         return jsonify({'error': 'Invalid node or task id'}), 400
 
     from pegaprox.utils.auth import build_authz_user as _bau
@@ -2902,8 +2895,7 @@ def cleanup_orphaned_excluded_vms():
             try:
                 vms = mgr.get_vm_resources()
                 # MK Sep 2026 - an enumeration that FAILS does not raise here, it answers
-                # with an empty list: XcpngManager.get_vms returns [] when _api() is
-                # unavailable, and the Proxmox one does the same when the session is gone.
+                # with an empty list: the Proxmox manager does that when the session is gone.
                 # Read literally that means "every VM on this cluster is gone", and the very
                 # next line deletes the exclusions for all of them - the operator's
                 # deliberate do-not-balance list, wiped by a connection blip. A cluster that
@@ -3325,43 +3317,6 @@ def restore_deleted_script(cluster_id, script_id):
     return jsonify({'success': True, 'message': f"Script '{script['name']}' restored"})
 
 
-# ──────────────────────────────────────────
-# XCP-ng specific: PIFs, bonds, guest metrics, pool HA
-# ──────────────────────────────────────────
-
-@bp.route('/api/clusters/<cluster_id>/nodes/<node>/pifs', methods=['GET'])
-@require_auth(perms=['node.view'])
-def get_node_pifs_api(cluster_id, node):
-    ok, err = check_cluster_access(cluster_id)
-    if not ok: return err
-    # host network configuration, as /network above
-    _cerr = require_unconfined(cluster_id)
-    if _cerr:
-        return _cerr
-    if cluster_id not in cluster_managers:
-        return jsonify({'error': 'Cluster not found'}), 404
-    mgr = cluster_managers[cluster_id]
-    if not hasattr(mgr, 'get_host_pifs'):
-        return jsonify([])
-    return jsonify(mgr.get_host_pifs(node))
-
-
-@bp.route('/api/clusters/<cluster_id>/nodes/<node>/bonds', methods=['GET'])
-@require_auth(perms=['node.view'])
-def get_node_bonds_api(cluster_id, node):
-    ok, err = check_cluster_access(cluster_id)
-    if not ok: return err
-    _cerr = require_unconfined(cluster_id)
-    if _cerr:
-        return _cerr
-    if cluster_id not in cluster_managers:
-        return jsonify({'error': 'Cluster not found'}), 404
-    mgr = cluster_managers[cluster_id]
-    if not hasattr(mgr, 'get_bonds'):
-        return jsonify([])
-    return jsonify(mgr.get_bonds(node))
-
-
 @bp.route('/api/clusters/<cluster_id>/ha', methods=['GET'])
 @require_auth(perms=['cluster.view'])
 def get_pool_ha_api(cluster_id):
@@ -3374,93 +3329,3 @@ def get_pool_ha_api(cluster_id):
         return jsonify({'enabled': False})
     from pegaprox.api.clusters import ha_status_answer
     return ha_status_answer(cluster_id, mgr)
-
-
-@bp.route('/api/clusters/<cluster_id>/ha/enable', methods=['POST'])
-@require_auth(perms=['ha.config'])
-def enable_pool_ha_api(cluster_id):
-    ok, err = check_cluster_access(cluster_id)
-    if not ok: return err
-    _cerr = require_unconfined(cluster_id)
-    if _cerr:
-        return _cerr
-    if cluster_id not in cluster_managers:
-        return jsonify({'error': 'Cluster not found'}), 404
-    mgr = cluster_managers[cluster_id]
-    if getattr(mgr, 'cluster_type', 'proxmox') != 'xcpng':
-        return jsonify({'error': 'Only supported for XCP-ng pools'}), 400
-    data = request.get_json(silent=True) or {}
-    result = mgr.enable_pool_ha(
-        heartbeat_srs=data.get('heartbeat_srs'),
-        host_failures_to_tolerate=int(data.get('host_failures_to_tolerate', 1))
-    )
-    if result.get('success'):
-        return jsonify(result)
-    return jsonify(result), 500
-
-
-@bp.route('/api/clusters/<cluster_id>/ha/disable', methods=['POST'])
-@require_auth(perms=['ha.config'])
-def disable_pool_ha_api(cluster_id):
-    ok, err = check_cluster_access(cluster_id)
-    if not ok: return err
-    _cerr = require_unconfined(cluster_id)
-    if _cerr:
-        return _cerr
-    if cluster_id not in cluster_managers:
-        return jsonify({'error': 'Cluster not found'}), 404
-    mgr = cluster_managers[cluster_id]
-    if getattr(mgr, 'cluster_type', 'proxmox') != 'xcpng':
-        return jsonify({'error': 'Only supported for XCP-ng pools'}), 400
-    result = mgr.disable_pool_ha()
-    if result.get('success'):
-        return jsonify(result)
-    return jsonify(result), 500
-
-
-@bp.route('/api/clusters/<cluster_id>/vms/<int:vmid>/ha-priority', methods=['PUT'])
-@require_auth(perms=['vm.config'])
-def set_vm_ha_priority_api(cluster_id, vmid):
-    ok, err = check_cluster_access(cluster_id)
-    if not ok: return err
-    # sec-audit 2026-08-17 (BOLA/CWE-639): cluster reach != per-VM grant.
-    # Re-check the explicit VM-ACL/pool scope before this state-changing write.
-    from pegaprox.utils.auth import build_authz_user
-    from pegaprox.utils.rbac import user_can_access_vm
-    user = build_authz_user(request.session['user'], request.session)
-    if not user_can_access_vm(user, cluster_id, int(vmid), 'vm.config'):
-        return jsonify({'error': 'Access denied: you do not have permission for this VM'}), 403
-    if cluster_id not in cluster_managers:
-        return jsonify({'error': 'Cluster not found'}), 404
-    mgr = cluster_managers[cluster_id]
-    if not hasattr(mgr, 'set_vm_ha_restart_priority'):
-        return jsonify({'error': 'Not supported for this cluster type'}), 400
-    data = request.get_json(silent=True) or {}
-    priority = data.get('priority', '')
-    if priority not in ('restart', 'best-effort', ''):
-        return jsonify({'error': 'Invalid priority. Use: restart, best-effort, or empty string'}), 400
-    result = mgr.set_vm_ha_restart_priority(vmid, priority)
-    if result.get('success'):
-        return jsonify(result)
-    return jsonify(result), 500
-
-
-# guest metrics (works for XCP-ng, Proxmox uses qemu-guest-agent differently)
-@bp.route('/api/clusters/<cluster_id>/vms/<int:vmid>/guest-metrics', methods=['GET'])
-@require_auth(perms=['vm.view'])
-def get_vm_guest_metrics_api(cluster_id, vmid):
-    ok, err = check_cluster_access(cluster_id)
-    if not ok: return err
-    # sec-audit 2026-08-17 (BOLA/CWE-639): cluster reach != per-VM grant.
-    # Enforce VM-ACL/pool scope before serving guest-agent data (IPs, hostname).
-    from pegaprox.utils.auth import build_authz_user
-    from pegaprox.utils.rbac import user_can_access_vm
-    user = build_authz_user(request.session['user'], request.session)
-    if not user_can_access_vm(user, cluster_id, int(vmid), 'vm.view'):
-        return jsonify({'error': 'Access denied: you do not have permission for this VM'}), 403
-    if cluster_id not in cluster_managers:
-        return jsonify({'error': 'Cluster not found'}), 404
-    mgr = cluster_managers[cluster_id]
-    if not hasattr(mgr, 'get_guest_metrics'):
-        return jsonify({})
-    return jsonify(mgr.get_guest_metrics(None, vmid))

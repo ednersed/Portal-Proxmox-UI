@@ -3,8 +3,6 @@
 Each finding has one test that fails on the code before the fix for its own reason and a
 legitimate use beside it that keeps working:
 
-  * an XCP-ng pool asks its own xapi.vm.* permission on delete, clone, snapshot, disk and
-    snapshot policy routes, and a config edit there is checked per guest (#1110)
   * a test failover's cleanup removes only test clones and takes them off the event (#1055)
   * a test failover clones only the guests the route authorized
   * an incremental replica carries no QEMU args but the V2P sector-size ones (#1058)
@@ -74,80 +72,6 @@ def _token(owner, role):
     res = create_api_token(owner, 'ci', role=role)
     assert res.get('token'), res
     return {'Authorization': f"Bearer {res['token']}"}
-
-
-# --- XCP-ng asks for xapi.vm.* (#1110) ---------------------------------------------------
-
-def _xcp(api, cid='xcp1'):
-    m = _cluster(api, cid, 'xcpng')
-    m.delete_vm.return_value = {'success': True}
-    m.clone_vm.return_value = {'success': True, 'vmid': 101}
-    m.get_next_vmid.return_value = {'success': True, 'vmid': 101}
-    m.create_snapshot.return_value = {'success': True}
-    m.add_disk.return_value = {'success': True, 'message': 'added'}
-    m.update_vm_config.return_value = {'success': True, 'message': 'updated'}
-    m.get_vm_config.return_value = {'name': 'x'}
-    m.get_vm_resources.return_value = [{'vmid': 100, 'type': 'qemu', 'node': 'h1'}]
-    return m
-
-
-_VM_PERMS = ['vm.view', 'vm.delete', 'vm.clone', 'vm.snapshot', 'vm.config', 'cluster.view']
-
-
-def test_an_xcpng_guest_asks_its_xapi_permission_on_delete_clone_snapshot_and_disks(api, seed):
-    # the shipped tenant templates carry vm.* and no xapi.* at all
-    u = _owner(seed, 'tadmin', _VM_PERMS, clusters=('xcp1',), role='viewer')
-    m = _xcp(api)
-    c = api.as_user(u)
-    for method, path, body, perm in (
-            ('delete', '/api/clusters/xcp1/vms/h1/qemu/100', {}, 'xapi.vm.delete'),
-            ('post', '/api/clusters/xcp1/vms/h1/qemu/100/clone', {'name': 'c'}, 'xapi.vm.clone'),
-            ('post', '/api/clusters/xcp1/vms/h1/qemu/100/snapshots', {'snapname': 's1'}, 'xapi.vm.snapshot'),
-            ('post', '/api/clusters/xcp1/vms/h1/qemu/100/disks', {'size': 1}, 'xapi.vm.config')):
-        r = getattr(c, method)(path, json=body)
-        assert r.status_code == 403, (path, r.get_data(as_text=True))
-        assert perm in r.get_json()['error']
-    assert not (m.delete_vm.called or m.clone_vm.called or m.create_snapshot.called
-                or m.add_disk.called)
-
-
-def test_the_xapi_holder_and_a_proxmox_guest_are_unchanged(api, seed):
-    u = _owner(seed, 'xops', _VM_PERMS + ['xapi.vm.delete', 'xapi.vm.snapshot'],
-               clusters=('xcp1',), role='viewer')
-    lone = _owner(seed, 'pveops', _VM_PERMS, role='viewer', tenant='pve_only')
-    m = _xcp(api)
-    assert api.as_user(u).delete('/api/clusters/xcp1/vms/h1/qemu/100', json={}).status_code == 200
-    assert m.delete_vm.called
-    # a Proxmox guest asks for vm.* only, as before
-    p = _cluster(api)
-    p.create_snapshot.return_value = {'success': True}
-    r = api.as_user(lone).post('/api/clusters/cluster_1/vms/n1/qemu/100/snapshots', json={'snapname': 's'})
-    assert r.status_code == 200, r.get_data(as_text=True)
-
-
-def test_an_xcpng_config_edit_is_checked_per_guest(api, seed):
-    # role user holds xapi.vm.config pool-wide; the VM-ACL confines this account to guest 100
-    u = _owner(seed, 'portal', [], clusters=('xcp1',))
-    seed.vm_acl('xcp1', 100, ['portal'])
-    m = _xcp(api)
-    c = api.as_user(u)
-    r = c.put('/api/clusters/xcp1/vms/h1/qemu/200/config', json={'name_label': 'mine-now'})
-    assert r.status_code == 403, r.get_data(as_text=True)
-    assert not m.update_vm_config.called
-    r = c.put('/api/clusters/xcp1/vms/h1/qemu/100/config', json={'name_label': 'mine'})
-    assert r.status_code == 200, r.get_data(as_text=True)
-    m.update_vm_config.assert_called_once()
-
-
-def test_an_xcpng_snapshot_policy_asks_xapi_vm_snapshot(api, seed, db):
-    u = _owner(seed, 'tadmin', _VM_PERMS, clusters=('xcp1',), role='viewer')
-    ok = seed.user('xuser', role='user', tenant_id='acme')
-    _xcp(api)
-    body = {'name': 'nightly', 'target_type': 'vm', 'target_value': '100'}
-    r = api.as_user(u).post('/api/clusters/xcp1/snapshot-policies', json=body)
-    assert r.status_code == 403, r.get_data(as_text=True)
-    assert 'xapi.vm.snapshot' in r.get_json()['error']
-    assert api.as_user(ok).post('/api/clusters/xcp1/snapshot-policies', json=body).status_code == 200
 
 
 # --- incremental replica args (#1058) ----------------------------------------------------

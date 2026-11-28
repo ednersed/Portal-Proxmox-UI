@@ -587,15 +587,6 @@ def test_an_operator_of_the_whole_cluster_may_cancel_someone_elses_run(api, seed
     assert _audit(seed, 'vm.bulk_migrate_cancelled')[0][0] == 'ops'
 
 
-def test_an_xcpng_pool_wants_its_own_permission(api, seed):
-    pve = _Pve(api, cluster_id='xcp1', cluster_type='xcpng')
-    c = api.as_user(seed.user('ops', role='user', denied=['xapi.vm.migrate']))
-    for body in ({'mode': 'sequential'}, {}):
-        r = _post(c, cluster_id='xcp1', vms=[{'vmid': 100, 'node': 'pve1', 'type': 'qemu'}], target='pve2', **body)
-        assert r.status_code == 403 and r.get_json()['error'] == 'Permission denied: xapi.vm.migrate'
-    assert pve.started == []
-
-
 def test_a_standby_starts_and_cancels_nothing(ha_env, seed):  # noqa: F811
     api = ha_env.api
     pve = _Pve(api)
@@ -673,16 +664,6 @@ def test_the_task_status_as_a_run_reads_it(answer, state):
 def test_a_task_id_out_of_shape_is_never_asked_about(upid):
     mgr = types.SimpleNamespace(cluster_type='proxmox', get_task_status=lambda n, u: pytest.fail('asked'))
     assert bulk.task_state(mgr, upid) is None
-
-
-def test_an_xcpng_task_is_looked_up_where_pegaprox_follows_it():
-    tasks = [{'upid': 'a1b2c3d4', 'status': 'completed'}, {'upid': 'e5f6a7b8', 'status': 'running'},
-             {'upid': 'c0ffee00', 'status': 'failed'}]
-    mgr = types.SimpleNamespace(cluster_type='xcpng', get_tasks=lambda limit=50: tasks)
-    assert bulk.task_state(mgr, 'a1b2c3d4') == ('ok', '')
-    assert bulk.task_state(mgr, 'e5f6a7b8') == ('running', '')
-    assert bulk.task_state(mgr, 'c0ffee00') == ('failed', 'failed')
-    assert bulk.task_state(mgr, 'deadbeef') is None
 
 
 class _Resp:

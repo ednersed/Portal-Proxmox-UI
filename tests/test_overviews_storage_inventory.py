@@ -149,6 +149,7 @@ def estate(api, seed):
     c2 = api.set_manager('c2', _Pve('Branch', C2_STORAGE, C2_GUESTS))
     c3 = api.set_manager('c3', _Pve('Cold', C1_STORAGE, C1_GUESTS, connected=False))
     c4 = api.set_manager('c4', _Pve('Locked', code=500))
+    # a cluster of a type this fork does not manage (upstream's XCP-ng): never read or listed
     x1 = api.set_manager('x1', _Xen('Xen', SRS, XEN_VMS))
     return types.SimpleNamespace(api=api, seed=seed, c1=c1, c2=c2, c3=c3, c4=c4, x1=x1)
 
@@ -185,13 +186,12 @@ def test_the_admin_sees_every_storage_of_every_cluster(estate):
     code, body = _storage(_admin(estate))
     assert code == 200, body
     assert _states(body) == [('c2', 'ok', 1), ('c3', 'offline', 0), ('c4', 'unreadable', 0),
-                             ('c1', 'ok', 6), ('x1', 'ok', 2)]
+                             ('c1', 'ok', 6)]
     # shared storage first and once, then node by node
     assert _where(body) == [
         ('c2', 'b1', 'local-zfs'),
         ('c1', '', 'nfs-iso'), ('c1', 'pve1', 'local'), ('c1', 'pve1', 'local-lvm'),
         ('c1', 'pve2', 'local'), ('c1', 'pve2', 'local-lvm'), ('c1', 'pve3', 'local-lvm'),
-        ('x1', '', 'NFS SR'), ('x1', '', 'Local storage'),
     ]
     rows = {(s['cluster_id'], s['node'], s['storage']): s for s in body['storages']}
     assert rows[('c1', '', 'nfs-iso')] == {
@@ -205,12 +205,9 @@ def test_the_admin_sees_every_storage_of_every_cluster(estate):
     # the figures of a storage that is down are pvestatd's last ones: not shown as current
     down = rows[('c1', 'pve3', 'local-lvm')]
     assert (down['active'], down['used'], down['total'], down['percent']) == (False, None, None, None)
-    xen = rows[('x1', '', 'NFS SR')]
-    assert (xen['type'], xen['shared'], xen['percent'], xen['active']) == ('nfs', True, 25.0, True)
-    assert rows[('x1', '', 'Local storage')]['percent'] == 60.0
     # one read per cluster, the offline one not asked at all, and no node on its own
     assert (estate.c1.calls, estate.c2.calls, estate.c3.calls) == ([STORAGE], [STORAGE], [])
-    assert estate.x1.reads == ['srs']
+    assert estate.x1.reads == []
 
 
 def test_the_health_check_and_the_overview_share_the_read(estate):
@@ -224,7 +221,7 @@ def test_the_health_check_and_the_overview_share_the_read(estate):
     assert worst[0]['value'] == 'local-lvm @ pve1 (90%)'
     for _ in range(3):
         _storage(c)
-    assert estate.c1.count(STORAGE) == 1 and estate.x1.reads == ['srs']
+    assert estate.c1.count(STORAGE) == 1 and estate.x1.reads == []
 
 
 def test_a_failed_read_is_asked_again(estate):
@@ -296,8 +293,8 @@ def test_the_admin_exports_every_guest_with_its_inventory(estate, db):
     code, body = _inventory(_admin(estate))
     assert code == 200, body
     assert _states(body) == [('c2', 'ok', 1), ('c3', 'offline', 0), ('c4', 'unreadable', 0),
-                             ('c1', 'ok', 4), ('x1', 'ok', 1)]
-    assert _ids(body) == [('c2', 201), ('c1', 101), ('c1', 102), ('c1', 103), ('c1', 900), ('x1', 301)]
+                             ('c1', 'ok', 4)]
+    assert _ids(body) == [('c2', 201), ('c1', 101), ('c1', 102), ('c1', 103), ('c1', 900)]
     web, db01, lab, tpl = body['guests'][1:5]
     assert web == {
         'cluster_id': 'c1', 'cluster_name': 'Testi', 'vmid': 101, 'name': 'web01', 'type': 'qemu',
@@ -315,12 +312,9 @@ def test_the_admin_exports_every_guest_with_its_inventory(estate, db):
     assert (lab['status'], lab['ip_addresses'], lab['disk_used'], lab['disk_allocated']) == \
         ('stopped', [], None, 10 * GiB)
     assert tpl['template'] is True and tpl['vcpus'] == 2
-    xen = body['guests'][5]
-    assert (xen['node'], xen['ip_addresses'], xen['disk_allocated'], xen['vcpus']) == \
-        ('xcp1', ['192.168.1.5'], 50 * GiB, 2)
     # one read per cluster, nothing per guest, the offline one not at all
     assert (estate.c1.calls, estate.c2.calls, estate.c3.calls) == ([GUESTS], [GUESTS], [])
-    assert estate.x1.reads == [('vms', 60)]
+    assert estate.x1.reads == []
 
 
 def test_one_cluster_alone(estate):

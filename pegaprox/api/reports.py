@@ -1482,17 +1482,10 @@ def check_hardening(cluster_id, node):
 
 def _hardening_pve_only(mgr, what):
     """None on a Proxmox VE cluster, else the refusal. The controls, their snapshots and
-    the rollback are written for PVE nodes; an XCP-ng pool has a check of its own (the GET
-    above) and nothing here to apply or roll back. Other cluster types (ESXi) have no
-    hardening check either, so only an XCP-ng pool is told that the check runs."""
-    ctype = getattr(mgr, 'cluster_type', 'proxmox')
-    if ctype == 'proxmox':
+    the rollback are written for PVE nodes."""
+    if getattr(mgr, 'cluster_type', 'proxmox') == 'proxmox':
         return None
-    msg = f'Hardening controls are {what} on Proxmox VE nodes only.'
-    if ctype == 'xcpng':
-        msg += ' On this cluster the check runs, but nothing is changed.'
-    else:
-        msg += ' Nothing was changed on this cluster.'
+    msg = f'Hardening controls are {what} on Proxmox VE nodes only. Nothing was changed on this cluster.'
     return jsonify({'error': msg, 'code': 'PVE_ONLY'}), 400
 
 

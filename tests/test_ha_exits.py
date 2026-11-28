@@ -261,8 +261,7 @@ def _scan():
     return found
 
 
-GUARD_HOOKS = {'guard_session', 'guard_client', 'guard_xapi', 'guard_soap', 'guard_http',
-               'guard_ssh', 'guard', 'node_cmd'}
+GUARD_HOOKS = {'guard_session', 'guard_client', 'guard_http', 'guard_ssh', 'guard', 'node_cmd'}
 
 
 def _callee(call):
@@ -307,18 +306,8 @@ EXITS = {
     ('pegaprox/core/pbs.py', 'PBSManager.__init__', 'http-session'): (1, 'guard'),
     ('pegaprox/core/pbs.py', 'PBSManager._ssh_connect', 'ssh-paramiko'): (1, 'guard'),
     ('pegaprox/core/pbs.py', 'PBSManager._perform_update', 'ssh-exec'): (5, 'guard'),
-    # XCP-ng
-    ('pegaprox/core/xcpng.py', 'XcpngManager.connect', 'xapi'): (1, 'guard'),
-    ('pegaprox/core/xcpng.py', 'XcpngManager.remote_migrate_vm', 'xapi'): (1, 'guard'),
-    ('pegaprox/core/xcpng.py', 'XcpngManager._ssh_connect', 'ssh-paramiko'): (1, 'guard'),
-    ('pegaprox/core/xcpng.py', 'XcpngManager._ssh_exec', 'ssh-exec'): (1, 'client'),
-    ('pegaprox/core/xcpng.py', 'XcpngManager._perform_node_update', 'ssh-exec'): (3, 'client'),
-    ('pegaprox/core/xcpng.py', 'XcpngManager.node_reboot_look', 'socket'): (1, 'read'),
-    # the HTTP side of XAPI: RRD reads, and uploads into an SR
-    ('pegaprox/core/xcpng.py', 'XcpngManager._rrd_fetch', 'http-direct'): (1, 'read'),
-    ('pegaprox/core/xcpng.py', 'XcpngManager.upload_to_storage', 'http-guarded'): (1, 'guard'),
-    # the way out of the calls above: a session of one call, asked before the send and
-    # once its connection is up (requests.request itself outside an automatic group)
+    # a call that has no session of its own: a session of one call, asked before the send
+    # and once its connection is up (requests.request itself outside an automatic group)
     ('pegaprox/core/ha_transport.py', 'http', 'http-direct'): (1, 'guard'),
     ('pegaprox/core/ha_transport.py', 'http', 'http-session'): (1, 'guard'),
     # PBS: the probes of a route that adds one
@@ -481,8 +470,8 @@ def test_every_exit_is_in_the_inventory():
         'A call leaves this process where the inventory does not know it: '
         + '; '.join(f'{f}:{q} ({k}) x{found[(f, q, k)]}' for f, q, k in new)
         + '. If it can change a cluster, a node or a BMC, send it through a guarded exit '
-          '(pegaprox/core/ha_transport.py: guard_session, guard_client, guard_xapi, '
-          'guard_soap, guard_http, guard_ssh, node_cmd) and list it as "guard"; '
+          '(pegaprox/core/ha_transport.py: guard_session, guard_client, guard_http, '
+          'guard_ssh, node_cmd) and list it as "guard"; '
           'otherwise list it in EXITS with the verdict that says why it needs none.')
     gone = sorted(k for k in EXITS if k not in found)
     assert not gone, f'listed exits that are gone - take them out of EXITS: {gone}'
@@ -514,10 +503,11 @@ def test_the_inventory_counts_what_the_report_says():
     # download_static_files, both gone from this fork, and the web push sender and the
     # two calls of the bundled plugins (client portal snapshots, ntfy), and the failover
     # webhook of site recovery, removed with them, and every exit of the VMware/ESXi
-    # client, the V2P migrator and the cross-hypervisor moves (XHM)
-    assert sum(n for n, _v in EXITS.values()) == 211 and len(EXITS) == 135
-    assert len({(f, q) for f, q, _k in EXITS}) == 124
-    assert by['guard'] == 36 and by['client'] == 65
+    # client, the V2P migrator and the cross-hypervisor moves (XHM), and every exit of the
+    # XCP-ng manager
+    assert sum(n for n, _v in EXITS.values()) == 201 and len(EXITS) == 127
+    assert len({(f, q) for f, q, _k in EXITS}) == 116
+    assert by['guard'] == 32 and by['client'] == 61
 
 
 @pytest.mark.parametrize('key', sorted(k for k, v in EXITS.items() if v[1] == 'guard'),
@@ -541,7 +531,6 @@ def test_a_guarded_exit_asks_the_guard_in_the_same_function(key):
 CLIENT_FACTORIES = (
     ('pegaprox/core/manager.py', 'PegaProxManager._ssh_connect'),
     ('pegaprox/core/pbs.py', 'PBSManager._ssh_connect'),
-    ('pegaprox/core/xcpng.py', 'XcpngManager._ssh_connect'),
     ('pegaprox/utils/ssh_security.py', 'secure_ssh_client'),
 )
 
@@ -830,10 +819,6 @@ AUTOMATIONS = {
     # the deadline of one SSH command: it closes that channel of this process, nothing
     # is sent to anyone
     ('pegaprox/core/qnetd.py', '_exec_bounded'): (1, 'local'),
-    # verify=full: the md5 of the ESXi source file and of the node's copy side by side; the
-    # node side runs on ha.carry, with the mark of the job it checks for
-    ('pegaprox/core/xcpng.py', 'XcpngManager.start'): (1, 'confirm'),
-    ('pegaprox/core/xcpng.py', 'XcpngManager.start_node_update'): (1, 'job'),
     # the thread fallback and the greenlets of a fan-out with a whole deadline, both on the carried tasks
     ('pegaprox/utils/concurrent.py', 'run_per_node'): (2, 'carry'),
     ('pegaprox/utils/concurrent.py', 'gevent_to_thread'): (1, 'console'),
@@ -1007,7 +992,6 @@ CONFIRM_SITES = [
     ('pegaprox/core/manager.py', 'PegaProxManager.suspend_negative_ha_rules', ['_api_put']),
     ('pegaprox/core/manager.py', 'PegaProxManager.restore_suspended_ha_rules', ['_api_put']),
     ('pegaprox/core/manager.py', 'PegaProxManager.get_efficient_snapshots', ['_node_ssh_exec']),
-    ('pegaprox/core/xcpng.py', 'XcpngManager.run_balance_check', ['_do_balance_migrate']),
     ('pegaprox/api/storage.py', 'run_auto_storage_balance', ['post']),
     ('pegaprox/background/scheduler.py', 'run_scheduled_tasks', ['execute_scheduled_task']),
     ('pegaprox/background/restore_tests.py', '_run_slot', ['run_verification']),
