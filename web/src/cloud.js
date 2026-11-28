@@ -1555,9 +1555,21 @@
 
 
         // ── PBS (backup servers) ───────────────────────────────────
-        function CloudPBS({ t }) {
-            const { data, loading, err, reload } = useCloudData('/api/pbs');
-            const list = Array.isArray(data) ? data : [];
+        // LW Nov 2026 - the servers come from the dashboard, which polls them; a card opens the PBS
+        // view of Modern (renderPbsView) with its datastores, tasks, jobs and reports
+        function CloudPBS({ pbs, t }) {
+            const p_ = pbs || {};
+            const list = Array.isArray(p_.servers) ? p_.servers : [];
+            if (p_.selected && p_.renderView) {
+                return (
+                    <div className="cloud-body" data-cloud-pbs-view>
+                        <div style={{ marginBottom: 12 }}>
+                            <button type="button" className="cloud-link-btn" onClick={p_.close}><Icons.ArrowLeft /> {t('backupServers') || 'Backup Servers'}</button>
+                        </div>
+                        <div className="cloud-mounted">{p_.renderView()}</div>
+                    </div>
+                );
+            }
             const online = list.filter(p => p.connected).length;
             const kpis = [
                 { icon: 'Server', value: list.length, label: t('cloud.pbsServers') || 'PBS servers', accent: '#6366f1' },
@@ -1565,13 +1577,17 @@
             ];
             return (
                 <div className="cloud-body">
-                    <CloudPageHeader title={t('cloud.pbs') || 'Backup Servers'} sub={t('cloud.pbsSub') || 'Proxmox Backup Server targets'}>
-                        <button type="button" className="cloud-link-btn" onClick={reload}><Icons.RefreshCw /> {t('refresh') || 'Refresh'}</button>
+                    <CloudPageHeader title={t('backupServers') || 'Backup Servers'} sub={t('cloud.pbsSub') || 'Proxmox Backup Server targets'}>
+                        {p_.refresh && <button type="button" className="cloud-link-btn" onClick={p_.refresh}><Icons.RefreshCw /> {t('refresh') || 'Refresh'}</button>}
+                        {p_.add && <button type="button" className="cloud-btn cloud-btn-primary" onClick={p_.add} data-cloud-add-pbs><Icons.Plus /> {t('addPbsServer') || 'Add Backup Server'}</button>}
                     </CloudPageHeader>
-                    <CloudSectionState loading={loading} err={err} empty={!list.length} emptyIcon="Server" emptyTitle={t('cloud.noPbs') || 'No backup servers configured'} t={t}>
+                    <CloudSectionState loading={false} err={null} empty={!list.length} emptyIcon="Server" emptyTitle={t('cloud.noPbs') || 'No backup servers configured'} t={t}>
                         <div className="cloud-kpi-grid">{kpis.map((k, i) => <CloudKpiCard key={i} icon={k.icon} value={k.value} label={k.label} accent={k.accent} />)}</div>
                         <div className="cloud-card-grid">{list.map((p, i) => (
-                            <div className="cloud-card" key={p.id || i}>
+                            <div className="cloud-card" key={p.id || i} role="button" tabIndex={0} data-cloud-pbs-card={p.id}
+                                style={{ cursor: p_.open ? 'pointer' : undefined }}
+                                onClick={() => p_.open && p_.open(p)}
+                                onKeyDown={(e) => { if (p_.open && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); p_.open(p); } }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
                                     <span style={{ display: 'inline-flex' }}><Icons.Server /></span>
                                     <strong>{p.name || p.host || 'PBS'}</strong>
@@ -2179,6 +2195,9 @@
 
         function CloudShell({ clusters, selectedCluster, setSelectedCluster, clusterResources, clusterMetrics, allClusterMetrics, clusterDatastores, clusterNetworks, clusterPools, tasks, knownNodes, actions, isAdmin, currentUser, t, authFetch, addToast, renderClusterSettings, onOpenSettings, onOpenProfile, onOpenApiReference, onLogout }) {
             const [section, setSection] = React.useState('overview');
+            // the PBS view polls its server every 30 s: leaving the page closes it
+            const pbsOpen = !!(actions && actions.pbs && actions.pbs.selected);
+            React.useEffect(() => { if (section !== 'pbs' && pbsOpen) actions.pbs.close(); }, [section, pbsOpen]);
             const [detailRes, setDetailRes] = React.useState(null);
             const [collapsed, setCollapsed] = React.useState(false);
             const [theme, setTheme] = React.useState(() => {
@@ -2440,7 +2459,7 @@
                         body = <CloudReplication clusterId={cid} t={T} />;
                         break;
                     case 'pbs':
-                        body = <CloudPBS t={T} />;
+                        body = <CloudPBS pbs={actions?.pbs} t={T} />;
                         break;
                     case 'monitoring':
                         body = <CloudMonitoring clusterId={cid} t={T} />;
