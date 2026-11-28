@@ -2,7 +2,6 @@
 # Pattern: a user reaches the cluster via a VM-ACL grant on VM 100, then targets VM 101 (which
 # they do NOT own) — the per-VM gate must 403 even though the cluster-reach check passes.
 
-import types
 
 import pegaprox.globals as ppglobals
 
@@ -44,22 +43,6 @@ def test_backup_job_cluster_wide_denied_for_non_admin(api, seed):
     r = api.as_user({'username': alice, 'role': 'user'}).post(
         '/api/clusters/cluster_1/datacenter/backup', json={'all': '1'})
     assert r.status_code == 403, r.get_data(as_text=True)
-
-
-def test_xhm_migration_detail_denied_for_foreign_vm(api, seed):
-    # #469089253 — cluster reach alone must not expose another VM's migration record.
-    import pegaprox.api.xhm as xhm
-    alice = _reacher(seed, 'vm.migrate')
-    rec = types.SimpleNamespace(
-        source_cluster='cluster_1', source_vmid=101, target_cluster='cluster_1',
-        to_dict=lambda: {'id': 'm1', 'source_vmid': 101})
-    xhm._xhm_migrations['m1'] = rec
-    try:
-        r = api.as_user({'username': alice, 'role': 'user'}).get('/api/xhm/migrations/m1')
-        # hidden as if not found (matches the existing _xhm_reachable contract)
-        assert r.status_code == 404, r.get_data(as_text=True)
-    finally:
-        xhm._xhm_migrations.pop('m1', None)
 
 
 def test_backup_job_allowed_for_own_vm(api, seed):

@@ -39,6 +39,10 @@ from _ha_lease_harness import T, auto  # noqa: F401
 START = 'https://10.0.0.1:8006/api2/json/nodes/pve1/qemu/101/status/start'
 
 
+# a write over a call of its own, as ha_transport.http sends one
+POWER = 'https://10.0.0.30/api/vcenter/vm/vm-12/power/stop'
+
+
 class Reached(Exception):
     """The call got to the transport."""
 
@@ -87,13 +91,6 @@ def pve():
     m._no_agent_vms = set()
     m._using_api_token = False
     return m
-
-
-def _esxi():
-    from pegaprox.core.vmware import VMwareManager
-    v = VMwareManager('v1', {'host': '10.0.0.30', 'password': 'pw'})
-    v.session_id = 'sid'
-    return v
 
 
 def _no_sleep(monkeypatch, module):
@@ -419,33 +416,6 @@ def _adapter_send(monkeypatch, sent, first=401, on_first=None, body=b'{"value": 
 
 
 @pytest.mark.guard_refusals
-def test_esxi_rest_posts_again_after_a_401_only_while_the_lease_holds(auto, seed, monkeypatch):
-    """api_post logs in again after a 401 and sends the POST once more: checked again, on
-    the token the first one went out on, no round of its own. The lease ran out while the
-    first one was out: the second does not go."""
-    auto.form(seed)
-    sent = []
-    _adapter_send(monkeypatch, sent)
-    v = _esxi()
-    monkeypatch.setattr(v, 'connect', lambda: True)
-    with auto.at('a') as ha:
-        rounds = _rounds(monkeypatch, ha)
-        assert ha.confirm_lease()
-        assert v.vm_power_action('vm-12', 'stop') == {'data': {'value': 'ok'}}
-        assert len(sent) == 2 and len(rounds) == 1
-    sent.clear()
-
-    def gone():
-        _ha._rts[IDS['a']].node.lease_until = _ha.ha_clock() - 1
-    _adapter_send(monkeypatch, sent, on_first=gone)
-    with auto.at('a') as ha:
-        assert ha.confirm_lease()
-        out = v.vm_power_action('vm-12', 'stop')
-        assert not ha.is_active()
-    assert len(sent) == 1 and 'refused' in out['error']
-
-
-@pytest.mark.guard_refusals
 def test_xapi_sends_a_write_again_after_a_new_login_only_while_the_lease_holds(auto, seed, monkeypatch):
     """XenAPI sends a call again after a new login when the pool says SESSION_INVALID. Each
     send on the wire is checked: with the lease gone during the first send and the login,
@@ -484,8 +454,8 @@ def test_xapi_sends_a_write_again_after_a_new_login_only_while_the_lease_holds(a
 
 @pytest.mark.guard_refusals
 def test_a_direct_request_whose_connection_comes_up_late_is_checked_again(auto, seed, monkeypatch):
-    """The ESXi REST client and the XCP-ng uploads have no session of their own: they go
-    out through ha_transport.http, whose connection asks again once it is up. A TLS
+    """A call with no session of its own (an upload into an XCP-ng pool) goes out
+    through ha_transport.http, whose connection asks again once it is up. A TLS
     connect that hangs past the lease stops the request there."""
     import urllib3.connection
     import urllib3.connectionpool
@@ -498,7 +468,7 @@ def test_a_direct_request_whose_connection_comes_up_late_is_checked_again(auto, 
             _ha._rts[IDS['a']].node.lease_until = _ha.ha_clock() - 1
 
     def connect(self):
-        self.sock = object()
+        self.sock = types.SimpleNamespace(close=lambda: None)
 
     def request(self, method, url, *a, **k):
         sent.append(f'{method} {self.host}{url}')
@@ -510,12 +480,13 @@ def test_a_direct_request_whose_connection_comes_up_late_is_checked_again(auto, 
         node = ha._rts[IDS['a']].node
         keep = node.lease_until
         assert ha.confirm_lease()
-        out = _esxi().vm_power_action('vm-12', 'stop')
-        assert sent == [] and 'refused' in out['error']
+        why = _refused(hx.http, 'POST', POWER, timeout=5)
+        assert sent == [] and why
         # the positive control: the lease back, a fresh round, the request reaches the wire
         node.lease_until, hang['on'] = keep, False
         assert ha.is_active() and ha.confirm_lease()
-        _esxi().vm_power_action('vm-12', 'stop')
+        with pytest.raises(Reached):
+            hx.http('POST', POWER, timeout=5)
     assert sent == ['POST 10.0.0.30/api/vcenter/vm/vm-12/power/stop']
 
 
@@ -609,32 +580,6 @@ def test_ssh_exec_asks_again_before_the_command_once_paramiko_got_through(auto, 
 
 
 # --- members that serve users ---------------------------------------------------------------
-
-@pytest.mark.guard_refusals
-def test_a_serving_member_opens_an_esxi_console_ticket(auto, seed, monkeypatch):
-    """POST .../console/tickets of the ESXi REST API is a console ticket like vncproxy: a
-    member that serves users gets the WebMKS ticket itself, so does the leader, and
-    neither asks for a round."""
-    auto.form(seed)
-    asked = []
-
-    def send(self, request, **kw):
-        asked.append(request.url)
-        r = requests.Response()
-        r.request, r.encoding, r.status_code = request, 'utf-8', 200
-        r._content = b'{"value": {"ticket": "T1", "host": "esx", "port": 443}}'
-        return r
-    monkeypatch.setattr(requests.adapters.HTTPAdapter, 'send', send)
-    out = {}
-    for n in 'ab':
-        with auto.at(n) as ha, auto.g.api.app.test_request_context('/', method='POST'):
-            rounds = _rounds(monkeypatch, ha)
-            out[n] = _esxi().get_vm_console_ticket('vm-12')['data']
-            assert rounds == []
-    assert {n: (d['type'], d['ticket']) for n, d in out.items()} == {'a': ('WEBMKS', 'T1'),
-                                                                      'b': ('WEBMKS', 'T1')}
-    assert len(asked) == 2
-
 
 @pytest.mark.guard_refusals
 def test_a_serving_member_reads_a_node_over_ssh_in_a_get(auto, seed, monkeypatch):

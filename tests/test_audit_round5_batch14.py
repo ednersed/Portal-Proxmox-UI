@@ -10,7 +10,6 @@ from unittest.mock import MagicMock
 
 import pegaprox.globals as ppglobals
 import pegaprox.utils.rbac as rbac
-from pegaprox.utils.realtime import broadcast_sse
 
 
 def _seed_pool_membership(cluster_id, mapping):
@@ -207,27 +206,6 @@ def _drain(q):
     except queue.Empty:
         pass
     return out
-
-
-def test_vmware_frames_respect_the_perm_gate(db, seed):
-    seed.tenant('tenant_x', clusters=['cluster_1'])
-    # a custom role built to hide ESXi: no vmware.* permissions at all
-    seed.user('novmw', role='viewer', tenant_id='tenant_x',
-              denied=['vmware.view', 'vmware.vm.view'])
-    seed.user('withvmw', role='viewer', tenant_id='tenant_x', permissions=['vmware.vm.view', 'vmware.view'])
-    nq, ncid = _register('novmw', is_admin=False, clusters=['cluster_1'])
-    yq, ycid = _register('withvmw', is_admin=False, clusters=['cluster_1'])
-    aq, acid = _register('root4', is_admin=True, clusters=None)
-    try:
-        broadcast_sse('vmware_vms', {'vmware_id': 'esxi1', 'vms': [{'name': 'finance-01'}]},
-                      target_clusters=[])
-        assert _drain(nq) == [], "a role without vmware.vm.view must not get the ESXi inventory"
-        assert len(_drain(yq)) == 1, "a role with vmware.vm.view still receives it"
-        assert len(_drain(aq)) == 1, "admin still receives it"
-    finally:
-        with ppglobals.sse_clients_lock:
-            for c in (ncid, ycid, acid):
-                ppglobals.sse_clients.pop(c, None)
 
 
 # ── affinity rules enumerated the cluster's VMs to a scoped caller ────────────

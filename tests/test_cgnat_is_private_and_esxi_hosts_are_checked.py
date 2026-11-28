@@ -19,9 +19,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-import pegaprox.globals as ppglobals
 import pegaprox.utils.url_security as url_security
-from pegaprox.core.vmware import VMwareManager, save_vmware_server
 from pegaprox.utils.url_security import SsrfError, is_safe_outbound_url, resolve_and_pin_url
 
 
@@ -103,63 +101,6 @@ def test_the_iso_download_still_hands_a_public_url_to_the_node(api, seed):
 
 # -- the ESXi hosts PegaProx dials ----------------------------------------------------------------
 
-@pytest.mark.parametrize('host,admin,refused', [
-    ('10.0.0.5', False, ''),
-    ('192.168.10.20', False, ''),
-    ('100.64.0.7', False, ''),              # a tailnet ESXi is LAN like RFC1918
-    ('[fd12:3456::5]', False, ''),
-    ('127.0.0.1', False, 'loopback'),
-    ('localhost', False, 'loopback'),
-    ('[::1]', False, 'loopback'),
-    ('0.0.0.0', False, 'loopback'),
-    ('[::ffff:127.0.0.1]', False, 'loopback'),
-    ('127.0.0.1', True, ''),
-    ('localhost', True, ''),
-    ('169.254.169.254', True, 'link-local'),
-    ('2852039166', True, 'link-local'),     # 169.254.169.254 as one number
-    ('[::ffff:169.254.169.254]', True, 'link-local'),
-    ('[2002:a9fe:a9fe::1]', True, 'link-local'),
-    ('fe80::1', True, 'link-local'),
-    ('[fd00:ec2::254]', True, 'metadata'),
-    # the host goes into https://{host}:{port}/ as is, these would dial somebody else
-    ('169.254.169.254/x', True, 'Invalid'),
-    ('user@169.254.169.254', True, 'Invalid'),
-    ('169.254.169.254#', True, 'Invalid'),
-    ('169.254.169.254:80', True, 'Invalid'),
-    ('https://10.0.0.5', True, 'Invalid'),
-    ('[esxi.lab]', True, 'Invalid'),
-    ('', True, 'Invalid'),
-    (None, True, 'Invalid'),
-    (5, True, 'Invalid'),
-])
-def test_which_esxi_hosts_are_dialled(host, admin, refused):
-    from pegaprox.core.vmware import esxi_target_refusal
-    why = esxi_target_refusal(host, allow_loopback=admin)
-    if refused:
-        assert refused in why, (host, why)
-    else:
-        assert why == '', (host, why)
-
-
-def test_a_name_that_does_not_resolve_is_left_to_the_connection(monkeypatch):
-    def nope(*a, **kw):
-        raise socket.gaierror('no such name')
-    monkeypatch.setattr(url_security.socket, 'getaddrinfo', nope)
-    from pegaprox.core.vmware import esxi_target_refusal
-    assert esxi_target_refusal('esxi-01.lab.internal', allow_loopback=False) == ''
-
-
-@pytest.fixture
-def dialled(monkeypatch):
-    calls = []
-
-    def connect(self):
-        calls.append((self.host, self.port))
-        self.last_error = 'stub refused'
-        return False
-    monkeypatch.setattr(VMwareManager, 'connect', connect)
-    return calls
-
 
 @pytest.fixture
 def esx_users(api, seed):
@@ -171,13 +112,6 @@ def esx_users(api, seed):
 
 
 _CREDS = {'username': 'root', 'password': 'pw'}
-
-
-def _stored(sid, host, port=443):
-    save_vmware_server(sid, {'name': sid, 'host': host, 'port': port, 'username': 'root',
-                             'password': 'stored-pw', 'linked_clusters': []})
-    ppglobals.vmware_managers[sid] = VMwareManager(sid, {'name': sid, 'host': host, 'port': port,
-                                                         'username': 'root', 'password': 'stored-pw'})
 
 
 def _form(sid, host, port=443, **kw):

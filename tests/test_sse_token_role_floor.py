@@ -98,19 +98,3 @@ def test_two_streams_of_one_account_do_not_share_a_filter_decision(owner, stream
     assert _vmids(unscoped) == [MINE, THEIRS]
 
 
-def test_object_frames_use_the_floored_role_too(owner, stream, monkeypatch):
-    """_sse_may_see_object_frame had its own copy of the admin fast-return, reading
-    user['role'] directly."""
-    seen = {}
-
-    def _spy(user, cid, vmid, permission='vm.view', vm_type=None):
-        seen['effective_role'] = user.get('effective_role')
-        return False
-    monkeypatch.setattr('pegaprox.utils.rbac.user_can_access_vm', _spy)
-    monkeypatch.setattr(rt, '_xhm_reachable_ids', None, raising=False)
-
-    q = stream(owner, is_admin=False, effective_role='viewer')
-    rt.broadcast_sse('xhm_migration', {'id': 'nope'})
-
-    assert q.empty(), 'a migration frame reached a stream that cannot see the guest'
-    assert seen.get('effective_role', 'viewer') == 'viewer'

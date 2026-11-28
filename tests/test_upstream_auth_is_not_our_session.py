@@ -26,10 +26,8 @@ from unittest.mock import MagicMock
 import pytest
 
 import pegaprox.globals as ppglobals
-from pegaprox.core.vmware import VMwareManager
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VMW = 'esx1'
 CID = 'c1'
 
 
@@ -49,35 +47,6 @@ class _Resp:
 def admin(api, seed):
     seed.user('root', role='admin')
     return api.as_user({'username': 'root', 'role': 'admin'})
-
-
-@pytest.fixture
-def esxi(api, monkeypatch):
-    """A real VMwareManager whose server answers every call with `status` (401 by default)."""
-    import requests
-    state = {'status': 401, 'calls': []}
-
-    def _answer(method, url, **kw):
-        state['calls'].append((method, url))
-        if state['status'] == 200:
-            if url.endswith('/api/session'):
-                return _Resp(201, 'sess-1')
-            return _Resp(200, [{'vm': 'vm-1', 'name': 'web01', 'power_state': 'POWERED_ON'}])
-        return _Resp(state['status'])
-
-    monkeypatch.setattr(requests, 'get', lambda url, **kw: _answer('GET', url, **kw))
-    monkeypatch.setattr(requests, 'post', lambda url, **kw: _answer('POST', url, **kw))
-    monkeypatch.setattr(requests, 'request', lambda method, url, **kw: _answer(method, url, **kw))
-    mgr = VMwareManager(VMW, {'name': 'lab esxi', 'host': 'esx1.lab', 'username': 'root',
-                              'password': 'changed-and-wrong', 'server_type': 'esxi'})
-    ppglobals.vmware_managers[VMW] = mgr
-    state['mgr'] = mgr
-    return state
-
-
-ESXI_READS = [f'/api/vmware/{VMW}/vms', f'/api/vmware/{VMW}/hosts', f'/api/vmware/{VMW}/datastores',
-              f'/api/vmware/{VMW}/networks', f'/api/vmware/{VMW}/vms/vm-1', f'/api/vmware/{VMW}/datacenters',
-              f'/api/vmware/{VMW}/clusters']
 
 
 def _fresh(mgr):

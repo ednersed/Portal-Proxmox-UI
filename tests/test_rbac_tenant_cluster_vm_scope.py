@@ -12,7 +12,7 @@
 import time
 
 import pegaprox.utils.rbac as rbac
-from pegaprox.utils.rbac import user_can_access_vm, user_can_access_vmware_vm
+from pegaprox.utils.rbac import user_can_access_vm
 
 
 def _seed_pool_membership(cluster_id, mapping):
@@ -65,12 +65,3 @@ def test_pool_scoped_user_on_tenant_cluster_is_confined_to_pool_vms(api, seed):
         assert user_can_access_vm(dave, 'cluster_1', 138, 'vm.console') is False   # pool-BOLA — deny
 
 
-def test_vmware_acl_scoped_user_is_confined_to_granted_vms(api, seed):
-    # VMware twin of the console BOLA — user_can_access_vmware_vm must confine an ACL-scoped user.
-    seed.tenant('acme', clusters=['cluster_1'])
-    eve = seed.user('eve', role='user', tenant_id='acme', permissions=['vmware.vm.power'])
-    seed.db.save_vm_acl('vmware:esxi-1', '100', {'users': ['eve'], 'inherit_role': True, 'permissions': []})
-    rbac.invalidate_vm_acls_cache()
-    with api.app.app_context():
-        assert user_can_access_vmware_vm(eve, 'esxi-1', '100', 'vmware.vm.power') is True
-        assert user_can_access_vmware_vm(eve, 'esxi-1', '200', 'vmware.vm.power') is False   # BOLA — deny

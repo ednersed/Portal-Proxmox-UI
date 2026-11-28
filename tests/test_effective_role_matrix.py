@@ -159,13 +159,16 @@ def test_build_authz_user_keeps_the_custom_role_name(roles, api, seed):
 def test_an_sse_filter_decides_with_a_custom_role(roles, api, seed):
     """_sse_stored_user carries the role the stream was minted with; the filter behind it
     has to resolve that role, not the owner's."""
-    from pegaprox.utils.realtime import _sse_user_has_perm
+    from pegaprox.utils.rbac import has_permission
+    from pegaprox.utils.realtime import _sse_stored_user
     seed.user('owner', role='admin', tenant_id='default')
 
-    assert _sse_user_has_perm('owner', 'vm.snapshot', 'acme_ops') is True
-    assert _sse_user_has_perm('owner', 'node.shell', 'acme_ops') is False
+    def may(perm, role):
+        return has_permission(_sse_stored_user('owner', role), perm)
+    assert may('vm.snapshot', 'acme_ops') is True
+    assert may('node.shell', 'acme_ops') is False
     # and without the floor the owner's admin role answers, as it should
-    assert _sse_user_has_perm('owner', 'node.shell', None) is True
+    assert may('node.shell', None) is True
 
 
 def test_a_ws_client_records_a_role_rather_than_none(roles, api, seed):

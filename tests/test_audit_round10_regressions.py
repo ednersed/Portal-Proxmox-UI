@@ -28,8 +28,6 @@ def _handler_body(src, marker):
     return src[i:i + len(marker) + (min(ends) if ends else len(rest))]
 
 
-
-
 def _pool_membership(cluster_id, mapping):
     data = {f"{vmid}:{vtype}": pool for vmid, (vtype, pool) in mapping.items()}
     with rbac._pool_cache_lock:
@@ -271,53 +269,6 @@ def test_cross_cluster_replication_gates_the_source_guest(api, seed):
     assert r.status_code == 403, r.get_data(as_text=True)
 
 
-# ── V2P: the copy reported success after copying nothing ────────────────────
-def test_v2p_parallel_copy_script_propagates_failure():
-    """Each stream is a pipeline (ssh | dd) backgrounded with &, and the script used to end in
-    a bare `wait` — which returns 0 no matter how the children exited. A disk that copied zero
-    bytes was therefore reported as a completed migration. Assert the generated shape, and
-    prove the shape itself by running it."""
-    import subprocess
-    src = open('pegaprox/core/v2p.py').read()
-    assert '"set -o pipefail",' in src, "pipeline status is still masked"
-    assert 'for p in $pids; do wait "$p" || rc=1; done' in src, "still waiting without status"
-    assert "lines.append('exit $rc')" in src, "the script still cannot fail"
-
-    # the old shape, for contrast
-    old = subprocess.run(['bash', '-c', '( false | cat ) & ( false | cat ) & wait'],
-                         capture_output=True)
-    assert old.returncode == 0, "sanity: the old shape really did mask failure"
-
-    new_fail = subprocess.run(['bash', '-c',
-        'set -o pipefail; pids=""; ( false | cat ) & pids="$pids $!"; '
-        '( false | cat ) & pids="$pids $!"; rc=0; '
-        'for p in $pids; do wait "$p" || rc=1; done; exit $rc'], capture_output=True)
-    assert new_fail.returncode == 1, "a failed stream must fail the script"
-
-    new_ok = subprocess.run(['bash', '-c',
-        'set -o pipefail; pids=""; ( true | cat ) & pids="$pids $!"; rc=0; '
-        'for p in $pids; do wait "$p" || rc=1; done; exit $rc'], capture_output=True)
-    assert new_ok.returncode == 0, "a clean run must still succeed"
-
-
-def test_v2p_ssh_options_have_a_separator():
-    """`"-o StrictHostKeyChecking=accept-new"` implicitly concatenated with the next line's
-    `"-o ServerAliveInterval=..."` produced the literal option value `accept-new-o`, which ssh
-    rejects with exit 255 — so these transfer paths could not connect at all."""
-    src = open('pegaprox/core/v2p.py').read()
-    assert 'accept-new"\n' not in src, "an ssh option string is still missing its separator"
-    assert 'accept-new-o' not in src
-
-
-def test_v2p_helper_scripts_are_not_world_readable():
-    """The generated scripts embed SSHPASS=<esxi root password> and were created with the
-    default umask, so the credential sat world-readable in /tmp on the Proxmox node for the
-    whole transfer."""
-    src = open('pegaprox/core/v2p.py').read()
-    assert 'chmod +x {script}' not in src, "a helper script is still created world-readable"
-    assert src.count('umask 077') >= 3
-
-
 # ── RBAC core: the tenant-override branch dropped two things ────────────────
 def test_tenant_override_still_honours_a_global_deny(api, seed):
     from pegaprox.utils.rbac import get_user_permissions
@@ -417,30 +368,6 @@ def test_removing_a_cluster_from_a_tenant_takes_effect_immediately(api, seed):
         "the revoked cluster is still reachable"
 
 
-# ── the portal ISO handlers were permanently broken ─────────────────────────
-# ── a Proxmox pool grant must not widen into a linked ESXi server ───────────
-def test_pool_grant_does_not_widen_into_esxi(api, seed):
-    """The VMware tenant gate called get_user_clusters with the default include_pools=True, so
-    a Proxmox pool grant on a cluster satisfied it — and the scope-wins guard below only
-    confines callers holding a vmware:<id> ACL. A pool on one Proxmox cluster therefore reached
-    every guest on any ESXi server linked to it."""
-    from unittest.mock import MagicMock
-    import pegaprox.globals as g
-    from pegaprox.utils.rbac import user_can_access_vmware_vm
-    seed.tenant('tenant_x', clusters=[])          # tenant owns NO cluster
-    u = seed.user('poolonly', role='user', tenant_id='tenant_x',
-                  permissions=['vmware.vm.view'])
-    seed.pool('cluster_1', 'pool_1', 'poolonly', ['pool.view', 'vm.view'])
-    _pool_membership('cluster_1', {100: ('qemu', 'pool_1')})
-    vm = MagicMock()
-    vm.linked_clusters = ['cluster_1']
-    g.vmware_managers['esxi-x'] = vm
-    try:
-        assert user_can_access_vmware_vm(u, 'esxi-x', 'vm-999', 'vmware.vm.view') is False
-    finally:
-        g.vmware_managers.pop('esxi-x', None)
-
-
 # ── auth handlers rewrote the whole user table from a stale snapshot ───────
 def test_auth_handlers_write_a_single_row():
     """Each handler did users_db = load_users(); mutate one entry; save_users(users_db). Two
@@ -496,30 +423,6 @@ def test_force_check_still_works_for_a_global_admin(api, seed, monkeypatch):
     monkeypatch.setattr(A, '_last_eval', {})
     r = api.as_user(u).post('/api/alerts/force-check')
     assert r.status_code == 200 and fired == [1], (r.status_code, fired)
-
-
-# ── the ESXi watch registry had no bound ───────────────────────────────────
-def test_vmware_watch_registry_is_bounded(api, seed):
-    """The detail push walks every entry every 5s and issues three ESXi calls per entry, and
-    the key is a caller-supplied vm_id — so vmware.vm.view, a builtin viewer permission, could
-    keep a worker thread busy indefinitely."""
-    from unittest.mock import MagicMock
-    import pegaprox.globals as g
-    from pegaprox.background.broadcast import broadcast_resources_loop
-    seed.tenant('acme', clusters=['cluster_1'])
-    u = seed.user('watcher', role='viewer', tenant_id='acme', permissions=['vmware.vm.view'])
-    vm = MagicMock()
-    vm.linked_clusters = []
-    g.vmware_managers['esxi-w'] = vm
-    broadcast_resources_loop._vmw_watched = {}
-    try:
-        for i in range(400):
-            api.as_user(u).post(f'/api/vmware/esxi-w/vms/vm-{i}/watch', json={})
-        assert len(broadcast_resources_loop._vmw_watched) <= 200, \
-            len(broadcast_resources_loop._vmw_watched)
-    finally:
-        g.vmware_managers.pop('esxi-w', None)
-        broadcast_resources_loop._vmw_watched = {}
 
 
 # ── the audit trail read as tampered after a key rotation ──────────────────
@@ -698,14 +601,6 @@ def test_pbs_snapshot_listing_is_scoped(api, seed):
         g.pbs_managers.pop('pbs-s', None)
 
 
-def test_v2p_target_cluster_is_confined():
-    """Starting a V2P migration CREATES a guest on the target, and a new vmid matches no
-    per-object grant — the XHM twin asks the confinement question about its target."""
-    src = open('pegaprox/api/vmware.py').read()
-    body = _handler_body(src, 'def start_vmware_migration(')
-    assert 'caller_is_scoped' in body, "the V2P target is still gated on reachability alone"
-
-
 def test_legacy_ha_toggle_has_the_confinement_gate():
     src = open('pegaprox/api/clusters.py').read()
     body = _handler_body(src, 'def set_ha_status(')
@@ -753,15 +648,6 @@ def test_smtp_refuses_to_send_an_undecryptable_ciphertext_as_the_password():
     src = open('pegaprox/utils/email.py').read()
     assert "startswith('aes256:')" in src
     assert 'refusing to' in src
-
-
-def test_v2p_key_cleanup_can_actually_authenticate():
-    """The cleanup authenticates with -i <key>, but its option list was copied from the
-    password-auth helpers and excluded publickey — so the removal could never succeed."""
-    src = open('pegaprox/core/v2p.py').read()
-    body = _handler_body(src, 'def _cleanup_temp_ssh_key(')
-    assert 'PreferredAuthentications=publickey' in body, \
-        "the key-based cleanup still cannot offer publickey"
 
 
 # ── round 11 backlog ───────────────────────────────────────────────────────

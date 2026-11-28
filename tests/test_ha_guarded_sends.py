@@ -15,7 +15,6 @@ MK Oct 2026 (#625)
 import socket
 import subprocess
 import threading
-import time
 import types
 from unittest.mock import MagicMock
 
@@ -347,36 +346,3 @@ def wire(monkeypatch):
     return sent
 
 
-def test_the_progress_probes_of_an_import_go_out_in_an_automatic_group(auto, seed, wire):
-    """The import job (ha.as_job) starts _monitor_disk_write in a plain thread. Its
-    probes (stat, lvs, the dd log over _pve_node_exec) only read, and say so: they reach
-    the node, nothing is refused for want of a token."""
-    from pegaprox.core import v2p
-    auto.form(seed)
-    m = pve()
-    m._is_node_blocked = lambda node: (False, 0)
-    m._get_node_ip = lambda node: '10.0.0.11'
-    m._register_node_failure = lambda node: None
-    # its node list, fresh: _pve_node_exec runs commands on a listed node only (#1224)
-    m._cached_node_dict, m._nodes_cache_time = {'pve1': {'node': 'pve1'}}, time.time()
-    task = types.SimpleNamespace(id='t1', log=lambda s: None, update_progress=lambda *a: None)
-    stop = threading.Event()
-    seen = []
-    _ha._guard_said.clear()
-    with auto.at('a') as ha:
-        def job():
-            t = threading.Thread(target=v2p._monitor_disk_write, daemon=True,
-                                 args=(m, 'pve1', '/var/lib/vz/images/100/a.raw', 10 << 30, task,
-                                       'disk0', stop))
-            t.start()
-            time.sleep(1.0)            # one pass of its loop
-            stop.set()
-            t.join(10)
-            seen.append(t.is_alive())
-        runner = threading.Thread(target=ha.as_job(job, 'ESXi import'))
-        runner.start()
-        runner.join(15)
-        said = {why for _a, why in ha._guard_said}
-    assert seen == [False]
-    assert ('http', 'POST 10.0.0.1/api2/json/nodes/pve1/execute') in wire, wire
-    assert _ha.GUARD_NO_TOKEN not in said, said

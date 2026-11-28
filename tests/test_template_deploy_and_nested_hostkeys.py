@@ -16,13 +16,10 @@ hundred lines below already read the setting.
 Aikido ai_pentest 700489135 / 700489556. MK
 """
 import contextlib
-import inspect
-import re
 
 import pytest
 
 import pegaprox.api.templates_lib as tpl
-import pegaprox.core.xhm as xhm
 from tests.conftest import make_fake_manager
 
 
@@ -118,19 +115,6 @@ def test_a_global_admin_is_not_held_to_a_tenant_range(api, estate):
 
 
 # --- the nested transfers --------------------------------------------------------
-
-def test_the_nested_transfers_read_the_configured_host_key_policy():
-    body = inspect.getsource(xhm._run_esxi_to_pve)
-
-    assert 'StrictHostKeyChecking=accept-new' not in body, \
-        'a transfer is still hardcoded to trust-on-first-use'
-    assert 'strict_host_keys_enabled()' in body
-
-
-def test_both_nested_commands_use_the_resolved_value():
-    body = inspect.getsource(xhm._run_esxi_to_pve)
-
-    assert len(re.findall(r'StrictHostKeyChecking=\{_hk\}', body)) == 2, body.count('StrictHost')
 
 
 # The behavioural half of this - what StrictHostKeyChecking value actually reaches the

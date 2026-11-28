@@ -650,83 +650,6 @@ def _sse_user_can_view_vm(username, cluster_id, vmid, effective_role=None):
         return False
 
 
-def _filtered_vmware_vms_frame(data, username, timestamp, effective_role=None):
-    """A per-VM-authorized 'vmware_vms' frame for a NON-admin client. Returns the serialized
-    JSON, or None to send nothing (unknown user -> fail closed).
-
-    sec (audit): the frame carries an ESXi server's whole inventory and was gated on the bare
-    vmware.vm.view permission, which is a builtin viewer default — while the REST twin has
-    filtered per-VM since the Sep audit. Same leak, one transport over. The caller keeps the
-    perm gate (no permission still means no frame at all); this decides which guests survive."""
-    user = _sse_stored_user(username, effective_role)
-    if not user:
-        return None
-    from pegaprox.utils.rbac import user_can_access_vmware_vm
-    from pegaprox.api.helpers import vmware_server_reach
-    from pegaprox.globals import vmware_managers
-    data = data or {}
-    vmware_id = data.get('vmware_id')
-    # NS Oct 2026 - a client subscribed to a linked cluster it does not own (a pool grant there)
-    # still got this frame for a server it cannot reach: its id, an empty list, and every ten
-    # seconds the news that the server is up. check_vmware_access answers no, so send nothing.
-    mgr = vmware_managers.get(vmware_id)
-    if mgr is not None and not vmware_server_reach(user)(getattr(mgr, 'linked_clusters', None)):
-        return None
-    allowed = [v for v in (data.get('vms') or [])
-               if user_can_access_vmware_vm(user, vmware_id, str(v.get('vm', '')), 'vmware.vm.view')]
-    return _serialize_sse_message('vmware_vms', {**data, 'vms': allowed}, None, timestamp)
-
-
-def _filtered_vmware_servers_frame(servers, username, timestamp, effective_role=None):
-    """The 'vmware_servers' list cut to the servers a NON-admin client may reach. Returns the
-    serialized JSON, or None to send nothing (unknown user -> fail closed).
-
-    NS Oct 2026 - the frame went to every vmware.view holder, so each tenant saw the name and
-    host of every other tenant's ESXi server, pool-confined users included. Same question as
-    GET /api/vmware now asks per row. The linkage comes from the live manager, where
-    check_vmware_access reads it; a server removed since the frame was built is dropped."""
-    if not isinstance(servers, list):
-        return None
-    user = _sse_stored_user(username, effective_role)
-    if not user:
-        return None
-    from pegaprox.api.helpers import vmware_server_reach
-    from pegaprox.globals import vmware_managers
-    try:
-        reaches = vmware_server_reach(user)
-        allowed = []
-        for s in servers:
-            mgr = vmware_managers.get(s.get('id')) if isinstance(s, dict) else None
-            if mgr is not None and reaches(getattr(mgr, 'linked_clusters', None)):
-                allowed.append(s)
-    except Exception as e:
-        logging.debug(f"[SSE] vmware_servers filter failed for '{_sl(username)}': {e}")
-        return None
-    return _serialize_sse_message('vmware_servers', allowed, None, timestamp)
-
-
-def _sse_user_can_view_vmware_vm(username, vmware_id, vm_id, effective_role=None):
-    """Per-VM gate for the 'vmware_vm_detail' push. The watch registry it is driven from is
-    global, so one authorized watcher used to put a guest's detail — guest info and performance
-    included — in front of every client subscribed to the server's linked clusters."""
-    user = _sse_stored_user(username, effective_role)
-    if not user:
-        return False
-    from pegaprox.utils.rbac import user_can_access_vmware_vm
-    return user_can_access_vmware_vm(user, vmware_id, str(vm_id), 'vmware.vm.view')
-
-
-def _sse_user_has_perm(username, permission, effective_role=None):
-    """sec (audit): the SSE stream carried the ESXi inventory ('vmware_*' frames) to every client,
-    while the REST twin gates on a vmware.* permission — so a custom role built to hide ESXi still
-    saw it over the stream. Same single-user fetch as _sse_user_can_view_vm."""
-    from pegaprox.utils.rbac import has_permission
-    user = _sse_stored_user(username, effective_role)
-    if not user:
-        return False
-    return has_permission(user, permission)
-
-
 def _sse_stored_user(username, effective_role=None):
     """The acting user as a plain dict, fetched one row at a time. SSE runs in background threads
     with no request context, so there is no session to build an identity from.
@@ -751,52 +674,6 @@ def _sse_stored_user(username, effective_role=None):
     if effective_role:
         user['effective_role'] = effective_role
     return user
-
-
-# sec (audit): the migration and DR progress frames carry a VM name, direction, target vmid and
-# free-text log lines, and every one of them was broadcast with no cluster and no target_clusters —
-# i.e. globally, to every SSE client in the install. Their REST twins are gated per-object
-# (_migration_reachable / _xhm_reachable), so the stream was a way around those
-# gates. Map each frame back to its underlying object and ask the same question.
-_SSE_OBJECT_FRAMES = ('xhm_migration', 'xhm_migration_log',
-                      'vmware_migration', 'vmware_migration_log')
-
-
-def _sse_may_see_object_frame(username, update_type, data, effective_role=None):
-    """True if this client may see one of the _SSE_OBJECT_FRAMES. Fails closed: an unknown user, or
-    a frame naming an object we can no longer resolve, gets nothing (an admin short-circuits)."""
-    from pegaprox.utils.rbac import acts_as_admin
-    user = _sse_stored_user(username, effective_role)
-    if not user:
-        return False
-    if acts_as_admin(user):
-        return True
-    data = data or {}
-    try:
-        if update_type.startswith('xhm_'):
-            from pegaprox.globals import _xhm_migrations
-            from pegaprox.api.xhm import _may_migrate_source
-            t = _xhm_migrations.get(data.get('id'))
-            vmid, cid = getattr(t, 'source_vmid', None), getattr(t, 'source_cluster', None)
-            if t is None or not vmid or not cid:
-                return False
-            # the same gate as the list route, ESXi sources included (#1039)
-            return _may_migrate_source(user, cid, vmid)
-
-        if update_type.startswith('vmware_migration'):
-            # the live V2P registry is vmware.py's module-level dict; globals._v2p_migrations
-            # is a leftover that nothing writes to
-            from pegaprox.api.vmware import _vmware_migrations
-            from pegaprox.utils.rbac import user_can_access_vmware_vm
-            t = _vmware_migrations.get(data.get('id'))
-            vmw, vid = getattr(t, 'vmware_id', None), getattr(t, 'vm_id', None)
-            if t is None or not vmw or not vid:
-                return False
-            return user_can_access_vmware_vm(user, vmw, str(vid), 'vmware.vm.migrate')
-
-        return False
-    except Exception:
-        return False
 
 
 def _filtered_tasks_frame(tasks, cluster_id, username, timestamp, effective_role=None):
@@ -854,11 +731,10 @@ def broadcast_sse(update_type: str, data: dict, cluster_id: str = None, target_c
     are sent to all clients.
 
     NS Aug 2026 (Aikido pentest) — target_clusters scopes an event that maps to a SET of
-    clusters (e.g. a VMware/ESXi server's linked_clusters) rather than a single cluster_id.
+    clusters rather than a single cluster_id.
     When provided (not None) it takes precedence: deliver to all-access clients (subscribed
     is None) and to any client whose subscription intersects target_clusters. An empty list
-    means "not linked to any cluster" → global, mirroring check_vmware_access's backward-compat
-    rule. Without it (default None) the classic cluster_id / global logic below is unchanged.
+    means "not linked to any cluster" → global. Without it (default None) the classic cluster_id / global logic below is unchanged.
     """
     try:
         # MK 2026-05-31 — `default=str` so a datetime / set / bytes / custom
@@ -899,11 +775,6 @@ def broadcast_sse(update_type: str, data: dict, cluster_id: str = None, target_c
         _res_frame_cache = {}
         _cfg_access_cache = {}    # uname -> bool: may this user view THIS vm_config frame's vmid (audit M1)
         _tasks_frame_cache = {}   # uname -> per-VM-filtered 'tasks' frame (audit M1)
-        _vmw_perm_cache = {}      # uname -> bool: holds the vmware.* perm the REST twin requires
-        _vmw_vms_frame_cache = {} # uname -> per-VM-filtered ESXi inventory frame (audit)
-        _vmw_servers_frame_cache = {}  # uname -> the ESXi server list cut to what they reach
-        _vmw_detail_cache = {}    # uname -> bool: may see THIS watched ESXi guest's detail (audit)
-        _obj_frame_cache = {}     # uname -> bool: may see THIS migration/DR-plan frame (audit)
         _maint_seen_cache = {}    # uname -> bool: gets the guests of a maintenance in this cluster
         _metrics_cut = []         # the 'metrics' frame less those guests, made once
         _metrics_frame_cache = {}  # uname -> the 'metrics' frame cut to their node scope
@@ -929,8 +800,8 @@ def broadcast_sse(update_type: str, data: dict, cluster_id: str = None, target_c
 
                 should_send = False
                 if target_clusters is not None:
-                    # NS Aug 2026 (Aikido pentest) — multi-cluster-scoped event (VMware
-                    # linked_clusters). Empty → unlinked server → global (matches REST).
+                    # NS Aug 2026 (Aikido pentest) — multi-cluster-scoped event.
+                    # Empty → not linked to a cluster → global.
                     if not target_clusters:
                         should_send = True
                     elif subscribed is None:
@@ -1031,67 +902,6 @@ def broadcast_sse(update_type: str, data: dict, cluster_id: str = None, target_c
                                 _metrics_cut.append(_serialize_sse_message(
                                     'metrics', nodes_without_maintenance_guests(data), cluster_id, timestamp))
                             client_message = _metrics_cut[0]
-                    elif update_type == 'vmware_vms' and not client_info.get('is_admin', False):
-                        # audit — the ESXi twin of the 'resources' filter above. The perm gate
-                        # below still decides whether this client hears about ESXi at all; what
-                        # it never did was decide WHICH guests, so the frame carried the whole
-                        # server inventory to anyone holding a builtin viewer permission.
-                        uname, _eff = client_info.get('user'), client_info.get('effective_role')
-                        _ok_vmw = _vmw_perm_cache.get((uname, _eff, 'vmware.vm.view'), _SSE_FILTER_MISSING)
-                        if _ok_vmw is _SSE_FILTER_MISSING:
-                            _ok_vmw = _sse_user_has_perm(uname, 'vmware.vm.view', _eff)
-                            _vmw_perm_cache[uname, _eff, 'vmware.vm.view'] = _ok_vmw
-                        if not _ok_vmw:
-                            continue
-                        client_message = _vmw_vms_frame_cache.get((uname, _eff), _SSE_FILTER_MISSING)
-                        if client_message is _SSE_FILTER_MISSING:
-                            client_message = _filtered_vmware_vms_frame(data, uname, timestamp, _eff)
-                            _vmw_vms_frame_cache[uname, _eff] = client_message
-                    elif update_type == 'vmware_servers' and not client_info.get('is_admin', False):
-                        # NS Oct 2026 - the perm gate decided who hears about ESXi, never which
-                        # servers; the list carried every tenant's to each vmware.view holder
-                        uname, _eff = client_info.get('user'), client_info.get('effective_role')
-                        _ok_vmw = _vmw_perm_cache.get((uname, _eff, 'vmware.view'), _SSE_FILTER_MISSING)
-                        if _ok_vmw is _SSE_FILTER_MISSING:
-                            _ok_vmw = _sse_user_has_perm(uname, 'vmware.view', _eff)
-                            _vmw_perm_cache[uname, _eff, 'vmware.view'] = _ok_vmw
-                        if not _ok_vmw:
-                            continue
-                        client_message = _vmw_servers_frame_cache.get((uname, _eff), _SSE_FILTER_MISSING)
-                        if client_message is _SSE_FILTER_MISSING:
-                            client_message = _filtered_vmware_servers_frame(data, uname, timestamp, _eff)
-                            _vmw_servers_frame_cache[uname, _eff] = client_message
-                    elif update_type == 'vmware_vm_detail' and not client_info.get('is_admin', False):
-                        uname, _eff = client_info.get('user'), client_info.get('effective_role')
-                        _ok_det = _vmw_detail_cache.get((uname, _eff), _SSE_FILTER_MISSING)
-                        if _ok_det is _SSE_FILTER_MISSING:
-                            _ok_det = _sse_user_can_view_vmware_vm(
-                                uname, (data or {}).get('vmware_id'), (data or {}).get('vm_id'), _eff)
-                            _vmw_detail_cache[uname, _eff] = _ok_det
-                        if not _ok_det:
-                            continue  # someone else's watch → not for this client
-                    elif (update_type.startswith('vmware_')
-                          and update_type not in _SSE_OBJECT_FRAMES
-                          and not client_info.get('is_admin', False)):
-                        # audit — mirror the REST perm gate (vmware.vm.view / vmware.view) that
-                        # the stream skipped entirely. Both are default viewer perms, so this
-                        # only bites a custom role that deliberately withholds them.
-                        uname, _eff = client_info.get('user'), client_info.get('effective_role')
-                        _need = 'vmware.vm.view'   # vmware_servers has its own branch above
-                        _ok_vmw = _vmw_perm_cache.get((uname, _eff, _need), _SSE_FILTER_MISSING)
-                        if _ok_vmw is _SSE_FILTER_MISSING:
-                            _ok_vmw = _sse_user_has_perm(uname, _need, _eff)
-                            _vmw_perm_cache[uname, _eff, _need] = _ok_vmw
-                        if not _ok_vmw:
-                            continue
-                    elif update_type in _SSE_OBJECT_FRAMES and not client_info.get('is_admin', False):
-                        uname, _eff = client_info.get('user'), client_info.get('effective_role')
-                        _ok_obj = _obj_frame_cache.get((uname, _eff), _SSE_FILTER_MISSING)
-                        if _ok_obj is _SSE_FILTER_MISSING:
-                            _ok_obj = _sse_may_see_object_frame(uname, update_type, data, _eff)
-                            _obj_frame_cache[uname, _eff] = _ok_obj
-                        if not _ok_obj:
-                            continue
                     if client_message is None:
                         continue  # unknown user -> fail closed, send nothing
                     if len(client_message) > _MAX_BROADCAST_BYTES:

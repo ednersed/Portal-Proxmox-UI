@@ -24,7 +24,6 @@ _VALIDATORS = [
     (SAN.validate_sdn_id, 'zone1', 'a PVE SDN path segment'),
     (SAN.validate_snapshot_name, 'snap1', 'a PVE snapshot path segment'),
     (SAN.validate_content_filename, 'debian.iso', 'a filename in an SSH shell command'),
-    (SAN.validate_esxi_path_component, 'datastore1', 'an UNQUOTED ESXi name in a root shell'),
     (SAN.validate_storage_name, 'local-lvm', 'a storage id in pvesm/qm'),
     (SAN.validate_hostname, 'pve1.example', 'a hostname'),
 ]

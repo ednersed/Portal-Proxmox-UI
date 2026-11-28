@@ -37,17 +37,7 @@ def cluster(api, seed):
     seed.tenant(OWNER, clusters=[CLUSTER])
     seed.tenant(OTHER, clusters=['cluster_other'])
     api.set_manager(CLUSTER, api.make_fake_manager(CLUSTER))
-    # Register an ESXi endpoint. Without one the inventory route answers 404 before it
-    # ever reaches the enumeration, and a counter-proof against the unfixed tree would
-    # be red for "not found" rather than for the disclosure it is supposed to catch.
-    import pegaprox.api.storage as storagemod
-    storagemod.esxi_storages[CLUSTER] = {
-        'h1': {'storage_name': 'esx-store', 'host': '10.0.0.5'},
-    }
-    try:
-        yield CLUSTER
-    finally:
-        storagemod.esxi_storages.pop(CLUSTER, None)
+    return CLUSTER
 
 
 @pytest.fixture
@@ -84,21 +74,6 @@ def test_a_confined_caller_cannot_sync_everything(confined, cluster):
 
 def test_an_unconfined_operator_is_not_blocked_by_the_sync_gate(operator, cluster):
     r = operator.post(f'/api/clusters/{cluster}/iso-sync/all', json={})
-    assert r.status_code != 403, r.data
-
-
-# ------------------------------------------------------------ ESXi inventory
-
-def test_a_confined_caller_cannot_list_the_esxi_endpoints(confined, cluster):
-    assert confined.get(f'/api/clusters/{cluster}/esxi-hosts').status_code == 403
-
-
-def test_a_confined_caller_cannot_enumerate_esxi_guests(confined, cluster):
-    assert confined.get(f'/api/clusters/{cluster}/esxi-hosts/h1/vms').status_code == 403
-
-
-def test_an_unconfined_operator_still_lists_the_esxi_endpoints(operator, cluster):
-    r = operator.get(f'/api/clusters/{cluster}/esxi-hosts')
     assert r.status_code != 403, r.data
 
 
