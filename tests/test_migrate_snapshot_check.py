@@ -175,13 +175,6 @@ def test_unreadable_storages_warn_about_nothing(api, admin):
     assert '/cluster/replication' not in m.reads
 
 
-def test_an_xcpng_pool_is_not_asked(api, admin):
-    m = _manager(api, snaps=SNAPS, cluster_type='xcpng')
-    r = admin.get(URL)
-    assert r.status_code == 200 and r.get_json()['supported'] is False
-    assert m.reads == []
-
-
 def test_a_cluster_that_is_down(api, admin):
     m = _manager(api, snaps=SNAPS)
     m.is_connected = False

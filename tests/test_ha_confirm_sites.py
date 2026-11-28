@@ -152,18 +152,6 @@ def _site_affinity(monkeypatch):
     return fake.migrate_vm.call_count
 
 
-def _site_xcpng_balance(monkeypatch):
-    from pegaprox.core.xcpng import XcpngManager
-    import pegaprox.core.xcpng as xcpng_mod
-    _no_sleep(monkeypatch, xcpng_mod)
-    fake = MagicMock()
-    fake.get_node_status.return_value = {'h1': {}, 'h2': {}, 'h3': {}, 'h4': {}}
-    fake.check_balance_needed.side_effect = [(True, 'h1', 'h2'), (False, None, None)]
-    fake.find_migration_candidate.return_value = {'vmid': 5, 'storage_type': 'shared'}
-    XcpngManager.run_balance_check(fake)
-    return fake._do_balance_migrate.call_count
-
-
 def _site_restore_quorum(monkeypatch):
     from pegaprox.core.manager import PegaProxManager
     fake = MagicMock()
@@ -236,7 +224,6 @@ def _site_lvextend(monkeypatch):
 SITES = [
     ('balancer migration', _site_balance, 'balancing'),
     ('anti-affinity migration', _site_affinity, 'anti-affinity'),
-    ('XCP-ng balancer migration', _site_xcpng_balance, 'balancing VM 5'),
     ("restore quorum 'pvecm expected N'", _site_restore_quorum, 'pvecm expected 2'),
     ('recovery: fence, lock, config move, start', _site_start_vm, 'fencing pve2 again'),
     ('scheduled task', _site_scheduled_task, 'scheduled task nightly'),

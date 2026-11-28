@@ -5,13 +5,11 @@ either way, so the setting never changed anything for a node the task rebooted.
 """
 import threading
 import time
-import types
 
 import pytest
 
 import pegaprox.core.manager as mgrmod
 from pegaprox.core.manager import PegaProxManager, UpdateTask
-from pegaprox.models.tasks import UpdateTask as ModelUpdateTask
 from test_rolling_update_reboot_953 import _FastTime, _updating_manager  # noqa: F401
 
 NO_WAIT = {'status': 'running', 'wait_for_reboot': False, 'current_node': 'blade1'}
@@ -51,22 +49,6 @@ def test_the_task_waits_otherwise(monkeypatch, rolling):
     PegaProxManager._perform_node_update(m, 'blade1', task)
     assert m.asked == ['blade1'] and task.back_online is True
     m.exit_maintenance_mode.assert_called_once()
-
-
-@pytest.mark.parametrize('rolling, waits', [(NO_WAIT, False)] + [(r, True) for r in WAITS])
-def test_an_xcpng_host_the_same(monkeypatch, rolling, waits):
-    from pegaprox.core import xcpng
-    monkeypatch.setattr(xcpng.time, 'sleep', lambda s: None)
-    out = types.SimpleNamespace(read=lambda *a: b'', channel=types.SimpleNamespace(recv_exit_status=lambda: 0))
-    ssh = types.SimpleNamespace(exec_command=lambda cmd, timeout=None: (None, out, out), close=lambda: None)
-    asked = []
-    mgr = types.SimpleNamespace(id='x1', _rolling_update=rolling, _get_host_ip=lambda n: '10.0.0.9',
-                                _ssh_connect=lambda ip: ssh,
-                                _wait_for_host_online=lambda n, timeout=300: asked.append(n) or True)
-    task = ModelUpdateTask('blade1', True)
-    xcpng.XcpngManager._perform_node_update(mgr, 'blade1', task)
-    assert bool(asked) is waits
-    assert task.status == 'completed' and task.reboot_issued is True and task.back_online is waits
 
 
 class _YieldingTime(_FastTime):

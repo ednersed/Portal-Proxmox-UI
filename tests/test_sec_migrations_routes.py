@@ -2,76 +2,19 @@
 """Migration authorization + credential-flow fixes, end to end. NS Oct 2026.
 
 Covers:
-  #1088 / #1048 - an XCP-ng remote migrate logs into the TARGET pool with THAT pool's stored
-                  credentials, never a URL from the request; and a PVE remote migrate that
-                  deletes the source needs vm.delete, not vm.migrate alone.
+  #1048         - a PVE remote migrate that deletes the source needs vm.delete, not
+                  vm.migrate alone. (The XCP-ng half of #1088 went with that cluster type.)
   #981          - an ESXi server's linked_clusters can only be narrowed by a non-admin, like
                   the PBS twin; an empty list opens the whole server.
   #1039         - XHM authorizes a standalone ESXi source through the ESXi VM-level check, not
                   the Proxmox vm.* check that falls through to the role permission.
 """
 import json
-import types
 from unittest.mock import MagicMock
 
 import pytest
 
 import pegaprox.globals as ppglobals
-
-
-# =========================================================================== #1088/#1048
-# XcpngManager.remote_migrate_vm: target credentials come from the target pool.
-
-def test_xcpng_remote_migrate_never_sends_stored_creds_to_a_request_url(monkeypatch):
-    """Counterproof on 8b36c2a: the method logged into target_endpoint with self.config's
-    user+password, so a caller URL received the pool root credential."""
-    from pegaprox.core import xcpng
-
-    recorded = {}
-
-    class _Sess:
-        def __init__(self, url, ignore_ssl=None):
-            recorded['url'] = url
-            self._session = 'ref'
-            self.xenapi = self
-        def login_with_password(self, user, pw, *a):
-            recorded['user'] = user
-            recorded['pw'] = pw
-
-    src = object.__new__(xcpng.XcpngManager)
-    src.config = types.SimpleNamespace(ssl_verification=False, user='SRC', pass_='SRCPW', name='src')
-    # running: a guest that is not is refused before any session is built
-    src._api = lambda: types.SimpleNamespace(
-        VM=types.SimpleNamespace(get_power_state=lambda r: 'Running'))
-    src._resolve_vm = lambda v: 'vmref'
-    import logging
-    src.logger = logging.getLogger('t.xcpng')
-
-    tgt = object.__new__(xcpng.XcpngManager)
-    tgt.config = types.SimpleNamespace(ssl_verification=True, user='TGT', pass_='TGTPW', name='tgt')
-    tgt._get_xapi_url = lambda: 'https://target-pool.internal'
-
-    # monkeypatch, not assignment: both are module state the next test file in this
-    # worker would otherwise inherit (the HA guard above all)
-    monkeypatch.setattr(xcpng.ha_transport, 'guard_xapi', lambda s: s)
-    monkeypatch.setattr(xcpng, 'XenAPI', types.SimpleNamespace(Session=_Sess), raising=False)
-
-    # a caller-chosen endpoint must be ignored entirely
-    src.remote_migrate_vm('node1', 101, target_endpoint='https://attacker.evil',
-                          target_pool=tgt)
-
-    assert recorded['url'] == 'https://target-pool.internal'
-    assert recorded['user'] == 'TGT' and recorded['pw'] == 'TGTPW'
-    assert 'SRCPW' not in recorded.values()
-
-
-def test_xcpng_remote_migrate_refuses_without_a_registered_target_pool():
-    from pegaprox.core import xcpng
-    src = object.__new__(xcpng.XcpngManager)
-    src.config = types.SimpleNamespace(ssl_verification=False, user='SRC', pass_='SRCPW', name='src')
-    r = src.remote_migrate_vm('node1', 101, target_endpoint='https://attacker.evil')
-    assert r['success'] is False
-    assert 'XCP-ng pool' in r['error']
 
 
 # =========================================================================== #1048
@@ -118,17 +61,6 @@ def test_an_admin_can_still_delete_the_source(api, seed):
     r = admin.post(RMIG, json={**_RBODY, 'delete_source': True})
     assert r.status_code == 200, r.get_data(as_text=True)
     fake.remote_migrate_vm.assert_called_once()
-
-
-def test_xcpng_remote_migrate_route_demands_a_registered_target_pool(api, seed):
-    api.set_manager(CID, api.make_fake_manager(cluster_id=CID, cluster_type='xcpng',
-                                               remote_migrate_vm={'success': True, 'task': 't'}))
-    admin = api.as_user(seed.user('root', role='admin'))
-    # a raw endpoint is no longer accepted for an XCP-ng source
-    r = admin.post(RMIG, json={'target_endpoint': 'https://attacker.evil',
-                               'target_storage': 'sr', 'target_bridge': 'xenbr0'})
-    assert r.status_code == 400
-    assert 'XCP-ng pool' in r.get_data(as_text=True)
 
 
 # =========================================================================== #981

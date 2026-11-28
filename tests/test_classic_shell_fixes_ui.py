@@ -198,27 +198,6 @@ def test_runtime_the_cloud_task_list_keeps_the_words_of_a_failed_task(open_app, 
     assert not app.errors, app.errors
 
 
-def test_runtime_an_xcpng_task_log_shows_its_lines(open_app, api, seed):
-    """The log as the real route answers it for a real XCP-ng manager."""
-    from test_xcpng_task_log_lines import CL, REF, _task, _xcpng
-    x = _xcpng({REF: _task(status='failed', error='VM_BAD_POWER_STATE')})
-    x.current_host = 'h1'
-    api.set_manager(CL, x)
-    body = api.as_user(seed.user('root', role='admin')).get(f'/api/clusters/{CL}/nodes/h1/tasks/{REF}/log').get_json()
-    # served under the PVE cluster of the fake server: the task bar reads any provider the same way
-    app = open_app(layout='modern', extra={('GET', '/api/clusters/c1/tasks'): (200, x.get_tasks()),
-                                           ('GET', f'/api/clusters/c1/nodes/h1/tasks/{REF}/log'): (200, body)})
-    page = _select(app, 'modern')
-    _open_bar(page)
-    page.locator('.pp-taskbar tbody tr').first.click()
-    pre = page.locator('pre.whitespace-pre-wrap').first
-    pre.get_by_text('Action: start').wait_for(timeout=5000)
-    lines = pre.inner_text().strip().split('\n')
-    assert lines == ['Action: start', 'Status: failed', 'VMID: 101', 'Started: 2026-11-01T09:00:00',
-                     'Error: VM_BAD_POWER_STATE'], lines[:8]
-    assert not app.errors, app.errors
-
-
 # --- Refresh in the corporate cluster header ---
 
 def test_runtime_the_cluster_header_refresh_reads_the_cluster_again(open_app):

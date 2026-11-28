@@ -362,7 +362,7 @@ def test_nothing_writes_the_working_copy_but_the_one_function():
     pattern = re.compile(r"_rolling_update\[[^\]]+\]\s*(=|\.append|\.remove)|\['logs'\]\.append|"
                          r"_rolling_update\s*=\s*(?!=)")
     for rel in ('pegaprox/api/settings.py', 'pegaprox/api/schedules.py', 'pegaprox/api/helpers.py',
-                'pegaprox/core/manager.py', 'pegaprox/core/xcpng.py'):
+                'pegaprox/core/manager.py'):
         with open(os.path.join(ROOT, rel), encoding='utf-8') as fh:
             src = fh.read()
         hits = [m.group(0) for m in pattern.finditer(src)]
@@ -965,15 +965,3 @@ def test_a_node_update_with_its_reboot_does_not_trip_over_a_cleared_run(monkeypa
     task = UpdateTask('blade1', reboot=True)
     PegaProxManager._perform_node_update(m, 'blade1', task)
     assert task.status == 'completed', task.error
-
-
-def test_an_xcpng_pool_without_the_refresh_still_gets_its_maintenance(api, seed, db, root, fast):
-    """The run called refresh_maintenance_status, which the XCP-ng manager does not have:
-    every node of a pool ended as a node failure."""
-    cluster = _Cluster()
-    cluster.cluster_type = 'xcpng'
-    cluster.refresh_maintenance_status = None
-    api.set_manager(CID, cluster)
-    _start(api, root)
-    _worker_gone()
-    assert rolling_runs.current(cluster)['status'] == 'completed', rolling_runs.current(cluster)['logs']

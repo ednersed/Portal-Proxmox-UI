@@ -3,7 +3,7 @@
 /api/metrics gains, per cluster:
   - pegaprox_storage_*: used and total bytes and whether it is active, per storage, from the
     /cluster/resources?type=storage read the health pill and the storage overview share
-    (shared storage once, not once per node) and the SR list of an XCP-ng pool
+    (shared storage once, not once per node)
   - pegaprox_replication_*: the last successful sync and the failure state per job, from the
     job list and the status of every source node (alert_events.read_replication)
   - pegaprox_guest_last_backup_*: the newest backup per guest from the scan behind the VM
@@ -202,11 +202,8 @@ def _scrape(api):
 
 def test_storage_used_and_total_per_storage_and_cluster(api):
     api.set_manager('c1', _Pve('Testi', GUESTS, STORAGE_ROWS))
+    # a cluster of a type this fork does not manage (upstream's XCP-ng) gets no storage series
     api.set_manager('x1', _Xen('Xen', [
-        {'storage': 'Local storage', 'type': 'ext', 'total': 100 * GiB, 'used': 60 * GiB,
-         'status': 'available', 'shared': False, 'uuid': 'sr-a'},
-        {'storage': 'Local storage', 'type': 'ext', 'total': 200 * GiB, 'used': 10 * GiB,
-         'status': 'available', 'shared': False, 'uuid': 'sr-b'},
         {'storage': 'NFS SR', 'type': 'nfs', 'total': 400 * GiB, 'used': 100 * GiB,
          'status': 'available', 'shared': True, 'uuid': 'sr-c'}], []))
     body = _scrape(api)
@@ -230,13 +227,10 @@ def test_storage_used_and_total_per_storage_and_cluster(api):
     assert _find(body, 'pegaprox_storage_used_bytes', **down) == []
     assert _find(body, 'pegaprox_storage_total_bytes', **down) == []
 
-    # every XCP-ng host calls its local SR the same: the uuid keeps them apart
-    assert _one(body, 'pegaprox_storage_used_bytes', cluster_id='x1', sr_uuid='sr-a') == 60 * GiB
-    assert _one(body, 'pegaprox_storage_used_bytes', cluster_id='x1', sr_uuid='sr-b') == 10 * GiB
-    assert _one(body, 'pegaprox_storage_total_bytes', cluster_id='x1', storage='NFS SR', shared='1') == 400 * GiB
+    assert _find(body, 'pegaprox_storage_total_bytes', cluster_id='x1') == []
 
     assert _one(body, 'pegaprox_cluster_source_up', cluster_id='c1', source='storage') == 1
-    assert _one(body, 'pegaprox_cluster_source_up', cluster_id='x1', source='storage') == 1
+    assert _find(body, 'pegaprox_cluster_source_up', cluster_id='x1', source='storage') == []
 
 
 def test_a_storage_list_that_cannot_be_read_says_so(api):

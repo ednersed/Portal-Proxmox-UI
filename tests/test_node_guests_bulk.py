@@ -174,15 +174,6 @@ def test_a_body_that_is_no_object_is_refused(api, seed):
     assert m.node_guests_action.call_count == 0
 
 
-def test_an_xcpng_pool_is_not_asked(api, seed):
-    m = api.make_fake_manager(cluster_id='xcp1', cluster_type='xcpng', get_vm_resources=list(GUESTS))
-    api.set_manager('xcp1', m)
-    c = api.as_user(seed.user('root', role='admin'))
-    r = _post(c, 'startall', cluster_id='xcp1')
-    assert r.status_code == 400
-    assert m.node_guests_action.call_count == 0
-
-
 def test_an_enforced_affinity_rule_holds_its_guest_back(api, seed, monkeypatch):
     import pegaprox.api.history as history
     m = _mgr(api)

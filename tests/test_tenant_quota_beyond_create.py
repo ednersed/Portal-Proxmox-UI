@@ -453,27 +453,6 @@ def test_a_replica_hold_goes_with_its_first_good_run(api, seed):
     assert 'pending' not in rbac.check_tenant_quota('acme', add_vms=0)
 
 
-def test_xcpng_config_change_counts_vcpus_and_memory(api, seed):
-    us = _users(seed)
-    _tenant(seed.db, clusters=('xcp1',))
-    m = _mgr(api, 'xcp1', cluster_type='xcpng')
-    m.get_vm_config.return_value = {'success': True, 'config': {'vcpus': 2, 'memory': 2 * GB, 'disks': []}}
-    url = '/api/clusters/xcp1/vms/xh1/qemu/100/config'
-    r = api.as_user(us['tenant']).put(url, json={'vcpus': 4})
-    assert r.status_code == 403 and r.get_json()['quota']['violations'] == ['cores']
-    r = api.as_user(us['tenant']).put(url, json={'memory': '8'})          # 8 GB, as XAPI reads it
-    assert r.status_code == 403 and r.get_json()['quota']['violations'] == ['memory']
-    assert api.as_user(us['tenant']).put(url, json={'memory': '1'}).status_code == 200
-
-
-def test_xcpng_sizes_are_read_as_the_manager_reads_them():
-    from pegaprox.core.xcpng import xapi_add_disk_gb, xapi_resize_bytes, xapi_memory_bytes
-    assert xapi_add_disk_gb('1G000') == 1000 and xapi_add_disk_gb('x') is None
-    assert xapi_resize_bytes('+3000') == 3000 * GB and xapi_resize_bytes(5000) == 5000
-    assert xapi_memory_bytes('1') == GB and xapi_memory_bytes('100') == 100 * GB
-    assert xapi_memory_bytes(5000) == 128 * 1024 * 1024
-
-
 def test_a_custom_template_needs_a_disk_size(api, seed):
     us = _users(seed)
     r = api.as_user(us['root']).post('/api/templates/custom', json={

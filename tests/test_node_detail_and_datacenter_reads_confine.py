@@ -49,7 +49,7 @@ def _pve(url, *a, **k):
 
 def _stub(mgr, monkeypatch):
     for name in ('get_node_disks', 'get_node_lvm', 'get_node_lvmthin', 'get_node_zfs',
-                 'get_node_network_config', 'get_node_certificates', 'get_host_pifs', 'get_bonds',
+                 'get_node_network_config', 'get_node_certificates',
                  'get_network_list', 'get_iso_list', 'get_node_rrddata', 'get_metric_servers'):
         getattr(mgr, name).return_value = [{'name': name, 'tag': MARK}]
     for name in ('get_node_disk_smart', 'get_node_summary', 'get_node_netstats',
@@ -73,7 +73,7 @@ WHOLE_CLUSTER = [
     '/nodes/n1/disks', '/nodes/n1/disks/sda/smart', '/nodes/n1/disks/lvm',
     '/nodes/n1/disks/lvmthin', '/nodes/n1/disks/zfs',
     '/nodes/n1/network', '/nodes/n1/network/changes', '/nodes/n1/netstats',
-    '/nodes/n1/pifs', '/nodes/n1/bonds', '/nodes/n1/dns', '/nodes/n1/hosts',
+    '/nodes/n1/dns', '/nodes/n1/hosts',
     '/nodes/n1/certificates', '/nodes/n1/subscription', '/nodes/n1/cluster-health',
     '/nodes/n1/sensors', '/nodes/n1/hardware', '/nodes/n1/multipath',
     '/nodes/n1/smbios-autoconfig/status',

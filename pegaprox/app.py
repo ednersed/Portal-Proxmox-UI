@@ -543,13 +543,6 @@ def create_app():
             label = odd_request_name(*_request_names())
         if label is None:
             return None
-        if on_cluster:
-            # an XCP-ng pool and an ESXi host name their hosts freely ('xen host #1') and
-            # put no argument into a URL path. Looked up only here: a standby refuses its
-            # consoles before anything asks the cluster registry
-            mgr = g.cluster_managers.get(request.view_args.get('cluster_id'))
-            if mgr is not None and getattr(mgr, 'cluster_type', 'proxmox') in ('xcpng', 'esxi'):
-                return None
         return jsonify({'error': f'Invalid {label}'}), 400
 
     # MK Sep 2026 (#625) - a standby takes its configuration from the active instance
@@ -660,7 +653,6 @@ def create_app():
         if request.method == 'GET' and rule in _ha_forwarded_reads:
             # the progress of a job the active runs, or a view only its tables hold: from
             # there while this standby hands its writes on, else our own (empty) copy.
-            # The task lists only for an XCP-ng pool (ha.XCPNG_TASK_READS)
             from pegaprox.core import ha
             if ha.is_standby() and ha.forwards_read(rule, request.view_args):
                 from pegaprox.api.ha import forward_to_active
@@ -1518,8 +1510,9 @@ def _resolve_ssl_context(reverse_proxy, domain='', app_name='Portal Proxmox UI',
 
 
 def _start_managers(config, only=None):
-    """Cluster managers (Proxmox and XCP-ng) for `config` as load_config() returns it,
-    then the PBS servers.
+    """Proxmox VE cluster managers for `config` as load_config() returns it, then the
+    PBS servers. A row of another cluster type (an XCP-ng pool or an ESXi host that
+    upstream PegaProx registered) is left alone: this fork manages none of them.
 
     The same in every role: on a standby with the live view they start as well and
     only read, since everything in them that acts asks ha.is_active() first. A standby
@@ -1531,18 +1524,15 @@ def _start_managers(config, only=None):
 
     for cluster_id, cluster_data in config.items():
         config_obj = PegaProxConfig(cluster_data)
-        ctype = cluster_data.get('cluster_type', 'proxmox')
-        if ctype == 'xcpng':
-            from pegaprox.core.xcpng import XcpngManager
-            manager = XcpngManager(cluster_id, config_obj)
-            manager.start()
-            g.cluster_managers[cluster_id] = manager
-            print(f"Started XCP-ng manager for pool: {cluster_data['name']}")
-        else:
-            manager = PegaProxManager(cluster_id, config_obj)
-            manager.start()
-            g.cluster_managers[cluster_id] = manager
-            print(f"Started Portal Proxmox UI manager for cluster: {cluster_data['name']}")
+        ctype = cluster_data.get('cluster_type') or 'proxmox'
+        if ctype != 'proxmox':
+            logging.warning(f"Cluster {cluster_id} is of type {ctype!r}, which Portal Proxmox UI "
+                            f"does not manage - not started")
+            continue
+        manager = PegaProxManager(cluster_id, config_obj)
+        manager.start()
+        g.cluster_managers[cluster_id] = manager
+        print(f"Started Portal Proxmox UI manager for cluster: {cluster_data['name']}")
 
     pbs_ids = None
     if only is not None:
@@ -1599,7 +1589,7 @@ def main(debug_mode=False):
     # seventy-sixth somebody forgets, so it goes on the handlers instead. Tracebacks
     # arrive via exc_info and keep their newlines.
     # MK Sep 2026 (follow-up) - the handler filter alone missed the per-cluster loggers
-    # in core/manager.py and core/xcpng.py: their handlers are attached when a cluster is
+    # in core/manager.py: their handlers are attached when a cluster is
     # constructed, long after this runs, and a cluster logger writes through its own
     # handlers before propagating here. The record factory sanitises at construction, so
     # it covers loggers that do not exist yet. Both stay: the filter is harmless and the
@@ -1663,12 +1653,6 @@ def main(debug_mode=False):
         print("  ✓ argon2-cffi (secure password hashing)")
     except ImportError:
         print("  ⚠ argon2-cffi - using PBKDF2 fallback")
-
-    try:
-        import XenAPI
-        print("  ✓ XenAPI (XCP-ng integration)")
-    except ImportError:
-        print("  ✗ XenAPI - XCP-ng clusters disabled (pip install XenAPI)")
 
     if missing_libs:
         print(f"\n  Install missing: pip install {' '.join(missing_libs)}")

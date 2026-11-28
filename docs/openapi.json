@@ -5353,7 +5353,7 @@
           }
         },
         "summary": "One page of the guests of every cluster the caller reaches",
-        "description": "The guests the caller may see, of every Proxmox cluster and XCP-ng pool or of one\n(?cluster=), filtered, sorted and cut to a page. Query:\n- limit (1-500, default 100), offset (default 0)\n- q: text in the name, VMID, node, cluster, pool, IP addresses or tags\n- status: running, stopped or other; type: qemu, lxc or template; tag: one tag\n- sort: name, vmid, cluster, node, status, type, cpu, mem, disk or uptime; dir: asc or desc\n\nThe answer has the rows of the page (guests, each with `can`: which of start, stop,\nreboot, snapshot and migrate the caller may do to it), total (the guests the filters\nleave), count (all the caller sees), status_counts (by status, the status filter aside),\ntags (every tag among the guests) and clusters (each with its state and guest count).\nThe figures are those of the cluster's guest list, a few seconds old at most.\nq also takes the expressions of the global search (tag:web OR node:pve2, -status:running);\none that cannot be read answers 400 with code SEARCH_SYNTAX.",
+        "description": "The guests the caller may see, of every Proxmox cluster or of one\n(?cluster=), filtered, sorted and cut to a page. Query:\n- limit (1-500, default 100), offset (default 0)\n- q: text in the name, VMID, node, cluster, pool, IP addresses or tags\n- status: running, stopped or other; type: qemu, lxc or template; tag: one tag\n- sort: name, vmid, cluster, node, status, type, cpu, mem, disk or uptime; dir: asc or desc\n\nThe answer has the rows of the page (guests, each with `can`: which of start, stop,\nreboot, snapshot and migrate the caller may do to it), total (the guests the filters\nleave), count (all the caller sees), status_counts (by status, the status filter aside),\ntags (every tag among the guests) and clusters (each with its state and guest count).\nThe figures are those of the cluster's guest list, a few seconds old at most.\nq also takes the expressions of the global search (tag:web OR node:pve2, -status:running);\none that cannot be read answers 400 with code SEARCH_SYNTAX.",
         "x-pegaprox-auth": "decorator",
         "security": [
           {
@@ -5621,9 +5621,6 @@
         ],
         "x-pegaprox-permissions": [
           "ha.config"
-        ],
-        "x-pegaprox-shadowed-by": [
-          "nodes.enable_pool_ha_api"
         ]
       }
     },
@@ -5678,9 +5675,6 @@
         ],
         "x-pegaprox-permissions": [
           "ha.config"
-        ],
-        "x-pegaprox-shadowed-by": [
-          "nodes.disable_pool_ha_api"
         ]
       }
     },
@@ -15207,7 +15201,7 @@
           }
         },
         "summary": "Get available hardware options (CPU types, SCSI controllers, etc.)",
-        "description": "NS: Extended Dec 2025 with machine types\n\nMK Nov 2026 - ?cluster_id= answers from that cluster: the CPU models (and machine types) are\nread live from one of its nodes, so they follow its PVE version and its custom models. The\nfirst registered cluster used to answer for every dialog, an XCP-ng pool with its two types\nor an ESXi host with none. Without the parameter: the first Proxmox VE cluster the caller\nmay see.",
+        "description": "NS: Extended Dec 2025 with machine types\n\nMK Nov 2026 - ?cluster_id= answers from that cluster: the CPU models (and machine types) are\nread live from one of its nodes, so they follow its PVE version and its custom models. The\nfirst registered cluster used to answer for every dialog. Without the parameter: the first\nProxmox VE cluster the caller may see.",
         "x-pegaprox-auth": "decorator",
         "security": [
           {
@@ -16176,51 +16170,6 @@
         ],
         "x-pegaprox-permissions": [
           "storage.view"
-        ]
-      }
-    },
-    "/api/clusters/{cluster_id}/xcp/os-types": {
-      "get": {
-        "operationId": "vms.get_xcp_os_types_get",
-        "tags": [
-          "vms"
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Not authenticated"
-          },
-          "403": {
-            "description": "Insufficient permissions"
-          }
-        },
-        "summary": "OS types for XCP-ng VM creation from scratch",
-        "parameters": [
-          {
-            "name": "cluster_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "x-pegaprox-auth": "decorator",
-        "security": [
-          {
-            "apiToken": []
-          },
-          {
-            "sessionId": []
-          }
-        ],
-        "x-pegaprox-permissions": [
-          "cluster.view"
         ]
       }
     },
@@ -19873,224 +19822,6 @@
         ],
         "x-pegaprox-permissions": [
           "admin.scripts"
-        ]
-      }
-    },
-    "/api/clusters/{cluster_id}/nodes/{node}/pifs": {
-      "get": {
-        "operationId": "nodes.get_node_pifs_api_get",
-        "tags": [
-          "nodes"
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Not authenticated"
-          },
-          "403": {
-            "description": "Insufficient permissions"
-          }
-        },
-        "parameters": [
-          {
-            "name": "cluster_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "node",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "x-pegaprox-auth": "decorator",
-        "security": [
-          {
-            "apiToken": []
-          },
-          {
-            "sessionId": []
-          }
-        ],
-        "x-pegaprox-permissions": [
-          "node.view"
-        ]
-      }
-    },
-    "/api/clusters/{cluster_id}/nodes/{node}/bonds": {
-      "get": {
-        "operationId": "nodes.get_node_bonds_api_get",
-        "tags": [
-          "nodes"
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Not authenticated"
-          },
-          "403": {
-            "description": "Insufficient permissions"
-          }
-        },
-        "parameters": [
-          {
-            "name": "cluster_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "node",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "x-pegaprox-auth": "decorator",
-        "security": [
-          {
-            "apiToken": []
-          },
-          {
-            "sessionId": []
-          }
-        ],
-        "x-pegaprox-permissions": [
-          "node.view"
-        ]
-      }
-    },
-    "/api/clusters/{cluster_id}/vms/{vmid}/ha-priority": {
-      "put": {
-        "operationId": "nodes.set_vm_ha_priority_api_put",
-        "tags": [
-          "nodes"
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Not authenticated"
-          },
-          "403": {
-            "description": "Insufficient permissions"
-          }
-        },
-        "parameters": [
-          {
-            "name": "cluster_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "vmid",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          }
-        },
-        "x-pegaprox-auth": "decorator",
-        "security": [
-          {
-            "apiToken": []
-          },
-          {
-            "sessionId": []
-          }
-        ],
-        "x-pegaprox-permissions": [
-          "vm.config"
-        ]
-      }
-    },
-    "/api/clusters/{cluster_id}/vms/{vmid}/guest-metrics": {
-      "get": {
-        "operationId": "nodes.get_vm_guest_metrics_api_get",
-        "tags": [
-          "nodes"
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Not authenticated"
-          },
-          "403": {
-            "description": "Insufficient permissions"
-          }
-        },
-        "parameters": [
-          {
-            "name": "cluster_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "vmid",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            }
-          }
-        ],
-        "x-pegaprox-auth": "decorator",
-        "security": [
-          {
-            "apiToken": []
-          },
-          {
-            "sessionId": []
-          }
-        ],
-        "x-pegaprox-permissions": [
-          "vm.view"
         ]
       }
     },
@@ -29912,131 +29643,6 @@
           }
         },
         "summary": "Wipe disk (delete partition table)",
-        "parameters": [
-          {
-            "name": "cluster_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "node",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          }
-        },
-        "x-pegaprox-auth": "decorator",
-        "security": [
-          {
-            "apiToken": []
-          },
-          {
-            "sessionId": []
-          }
-        ],
-        "x-pegaprox-permissions": [
-          "storage.config"
-        ]
-      }
-    },
-    "/api/clusters/{cluster_id}/nodes/{node}/sr/create": {
-      "post": {
-        "operationId": "datacenter.create_sr_api_post",
-        "tags": [
-          "datacenter"
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Not authenticated"
-          },
-          "403": {
-            "description": "Insufficient permissions"
-          }
-        },
-        "summary": "Create storage repository on XCP-ng node. LW: type-specific dispatch to NFS, iSCSI, LVM, EXT creation methods.",
-        "parameters": [
-          {
-            "name": "cluster_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "node",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          }
-        },
-        "x-pegaprox-auth": "decorator",
-        "security": [
-          {
-            "apiToken": []
-          },
-          {
-            "sessionId": []
-          }
-        ],
-        "x-pegaprox-permissions": [
-          "storage.config"
-        ]
-      }
-    },
-    "/api/clusters/{cluster_id}/nodes/{node}/sr/discover-iscsi": {
-      "post": {
-        "operationId": "datacenter.discover_iscsi_api_post",
-        "tags": [
-          "datacenter"
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Not authenticated"
-          },
-          "403": {
-            "description": "Insufficient permissions"
-          }
-        },
         "parameters": [
           {
             "name": "cluster_id",

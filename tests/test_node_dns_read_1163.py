@@ -8,7 +8,6 @@ import pytest
 import requests
 
 from pegaprox.core.manager import PegaProxManager
-from pegaprox.core.xcpng import XcpngManager
 
 DNS_PATH = '/api/clusters/cluster_1/nodes/pve1/dns'
 
@@ -72,21 +71,6 @@ def test_pve_dns_no_connection_and_no_answer_are_errors():
     assert offline == {'error': 'The cluster is not connected', 'upstream_status': None}
     silent = _pve(raises=requests.exceptions.ConnectTimeout('timed out')).get_node_dns('pve1')
     assert silent == {'error': 'Proxmox VE did not answer', 'upstream_status': None}
-
-
-def _xcp(rc, out='', err=''):
-    manager = object.__new__(XcpngManager)
-    manager._ssh_exec = lambda *_args, **_kw: (rc, out, err)
-    return manager
-
-
-def test_xcpng_dns_distinguishes_an_empty_resolv_conf_from_a_failed_read():
-    assert _xcp(0, 'search lan\nnameserver 1.1.1.1\n').get_node_dns('host1') == {'search': 'lan', 'dns1': '1.1.1.1'}
-    assert _xcp(0, '').get_node_dns('host1') == {'search': ''}
-    no_file = _xcp(1).get_node_dns('host1')
-    assert no_file['error'] and no_file['upstream_status'] is None
-    no_ssh = _xcp(-1, err='SSH connection failed').get_node_dns('host1')
-    assert 'SSH' in no_ssh['error'] and no_ssh['upstream_status'] is None
 
 
 # --- the route, over the real manager method ---
@@ -153,14 +137,6 @@ def test_dns_route_does_not_echo_what_the_connection_error_said(api, seed):
     assert response.status_code == 502
     text = response.get_data(as_text=True)
     assert '10.9.8.7' not in text and 'SECRETTICKET' not in text
-
-
-def test_dns_route_over_an_xcpng_host_that_could_not_be_read(api, seed):
-    user = _operator(seed)
-    _route_over(api, _xcp(-1, err='SSH connection failed'))
-    response = api.as_user(user).get(DNS_PATH)
-    assert response.status_code == 502
-    assert response.get_json() == {'error': 'The host could not be reached over SSH', 'upstream_status': None}
 
 
 def test_dns_route_for_a_cluster_type_without_dns_settings(api, seed):

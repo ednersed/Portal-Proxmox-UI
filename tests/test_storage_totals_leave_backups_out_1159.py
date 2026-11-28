@@ -126,27 +126,6 @@ class _Pve:
         raise AssertionError('both reads answered')
 
 
-class _Xen:
-    cluster_type = 'xcpng'
-    is_connected = True
-
-    def __init__(self, srs):
-        self.config = types.SimpleNamespace(name='Pool')
-        self.srs = srs
-
-    def get_cluster_status(self):
-        return {'total_cpu': 8, 'total_mem': 64 * GiB, 'used_mem': 16 * GiB}
-
-    def get_nodes(self):
-        return [{'node': 'xcp1', 'status': 'online'}]
-
-    def get_vms(self):
-        return []
-
-    def get_storages(self, node=None):
-        return [dict(s) for s in self.srs]
-
-
 def _status(api, seed, manager):
     api.set_manager(CID, manager)
     r = api.as_user(seed.user('root', role='admin')).get(f'/api/clusters/{CID}/datacenter/status')
@@ -164,15 +143,6 @@ def test_a_cluster_with_backup_storage_only_has_no_room_for_guests(api, seed):
             or r.get('plugintype') in ('pbs', 'nfs')]
     storage = _status(api, seed, _Pve(rows))
     assert storage == {'used': 0, 'total': 0, 'percent': 0}
-
-
-def test_an_xcpng_pool_still_counts_its_storage_repositories(api, seed):
-    srs = [{'storage': 'Local storage', 'type': 'ext', 'total': 100 * GiB, 'used': 60 * GiB,
-            'status': 'available', 'shared': False, 'content': 'images'},
-           {'storage': 'NFS SR', 'type': 'nfs', 'total': 400 * GiB, 'used': 100 * GiB,
-            'status': 'available', 'shared': True, 'content': 'images'}]
-    storage = _status(api, seed, _Xen(srs))
-    assert storage == {'used': 160 * GiB, 'total': 500 * GiB, 'percent': 32.0}
 
 
 # --- the source and the bundle ---------------------------------------------------------------

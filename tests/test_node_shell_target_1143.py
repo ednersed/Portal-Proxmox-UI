@@ -654,7 +654,7 @@ def test_the_validate_call_names_no_address_it_does_not_have(api, seed, node):
         mgr.member_node_ip.assert_not_called()
 
 
-# --- the helper and the XCP-ng lookup ---------------------------------------------------------
+# --- the helper ------------------------------------------------------------------------------
 
 def test_the_helper_resolves_only_members():
     from unittest.mock import MagicMock
@@ -669,55 +669,6 @@ def test_the_helper_resolves_only_members():
     assert node_shell_address(pve, 'pve1') is None
     for bad in (None, '', 7):
         assert node_shell_address(pve, bad) is None
-    # an XCP-ng pool answers membership from XAPI itself
-    xcp = MagicMock(cluster_type='xcpng', nodes={})
-    xcp.member_node_ip.side_effect = {'xh1': '10.1.1.11'}.get
-    assert node_shell_address(xcp, 'xh1') == '10.1.1.11' and node_shell_address(xcp, 'xh2') is None
-
-
-def _pool(hosts):
-    from pegaprox.core.xcpng import XcpngManager
-    x = object.__new__(XcpngManager)
-    x.logger = types.SimpleNamespace(warning=lambda *a, **k: None)
-    x.config = types.SimpleNamespace(host='10.1.1.1')
-    host = types.SimpleNamespace(
-        get_all=lambda: list(hosts),
-        get_hostname=lambda h: hosts[h][0],
-        get_name_label=lambda h: hosts[h][1],
-        get_address=lambda h: hosts[h][2])
-    x._api = lambda: types.SimpleNamespace(host=host)
-    return x
-
-
-def test_an_xcp_ng_host_resolves_by_hostname_or_label_and_nothing_stands_in():
-    x = _pool({'r1': ('xh1', 'Host One', '10.1.1.11'), 'r2': ('xh2', 'Host Two', '10.1.1.12')})
-    assert x.member_node_ip('xh2') == '10.1.1.12' and x.member_node_ip('Host One') == '10.1.1.11'
-    assert x.member_node_ip('xh9') is None
-    # counterproof: the older lookup hands the pool's own host back for that name
-    assert x._get_host_ip('xh9') == '10.1.1.1'
-    x._api = lambda: None
-    assert x.member_node_ip('xh1') is None and x._get_host_ip('xh1') == '10.1.1.1'
-
-
-def test_cluster_creds_lists_no_stand_in_for_an_xcp_ng_host(api, seed):
-    mgr = api.make_fake_manager('cluster_1', cluster_type='xcpng')
-    mgr.host = '10.1.1.1'
-    mgr.api_port = 443
-    mgr.get_nodes.return_value = [{'node': 'xh1'}, {'node': 'xh2'}]
-    mgr.member_node_ip.side_effect = {'xh1': '10.1.1.11'}.get
-    mgr._get_host_ip.return_value = '10.1.1.1'
-    mgr.mint_console_auth_ticket.return_value = None
-    mgr.config.ssh_port = 22
-    mgr._ssl_verify = False
-    api.set_manager('cluster_1', mgr)
-    sid = api.as_user(seed.user('root', role='admin')).session_id
-    client = api.app.test_client()
-    client.set_cookie('session', sid, domain='localhost')
-    r = client.get('/api/internal/cluster-creds/cluster_1', base_url='http://localhost',
-                   headers=_console_server())
-    assert r.status_code == 200, r.data
-    assert r.get_json()['node_ips'] == {'xh1': '10.1.1.11'}
-    mgr._get_host_ip.assert_not_called()
 
 
 # --- the address the dialog shows before the shell server names one ----------------------------
@@ -750,16 +701,3 @@ def test_the_node_ip_lookup_resolves_no_name_outside_the_cluster(api, seed, down
     assert down['names'] == ['pve2']
 
 
-def test_an_xcp_ng_host_it_does_not_find_is_said_to_be_a_stand_in(api, seed):
-    """The pool's host stood in under the source of a real address, so the dialog showed
-    it as the node's (the page drops a *_fallback source)."""
-    mgr = api.make_fake_manager('cluster_1', cluster_type='xcpng')
-    mgr.host = '10.1.1.1'
-    mgr._get_host_ip.return_value = '10.1.1.1'
-    mgr.member_node_ip.side_effect = {'xh1': '10.1.1.11'}.get
-    api.set_manager('cluster_1', mgr)
-    c = api.as_user(_user(seed))
-    assert c.get('/api/clusters/cluster_1/nodes/xh9/ip').get_json() == {
-        'ip': '10.1.1.1', 'node': 'xh9', 'source': 'xcpng_fallback'}
-    assert c.get('/api/clusters/cluster_1/nodes/xh1/ip').get_json() == {
-        'ip': '10.1.1.11', 'node': 'xh1', 'source': 'xapi_host_address'}

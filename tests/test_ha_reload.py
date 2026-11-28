@@ -48,7 +48,6 @@ def _stand_ins(monkeypatch, events):
     to it in `events`: ('built' | 'started' | 'stopped', id, host)."""
     import pegaprox.core.manager as mgrmod
     import pegaprox.core.pbs as pbsmod
-    import pegaprox.core.xcpng as xcpmod
 
     class Cluster:
         cluster_type = 'proxmox'
@@ -65,9 +64,6 @@ def _stand_ins(monkeypatch, events):
             self.running = False
             events.append(('stopped', self.id, self.config.host))
 
-    class Pool(Cluster):
-        cluster_type = 'xcpng'
-
     class Server:
         """A PBS server: built from the row, connects, has no loop to stop."""
 
@@ -82,7 +78,6 @@ def _stand_ins(monkeypatch, events):
             return True
 
     monkeypatch.setattr(mgrmod, 'PegaProxManager', Cluster)
-    monkeypatch.setattr(xcpmod, 'XcpngManager', Pool)
     monkeypatch.setattr(pbsmod, 'PBSManager', Server)
 
 
@@ -138,7 +133,7 @@ def _started_on(g, n):
 
 def _live_standby(g, seed, db):
     """a leads, b follows it with the live view on and its managers running: a Proxmox
-    cluster, an XCP-ng pool and a PBS server."""
+    cluster, a second one and a PBS server."""
     admin = _built(g, seed, 'b')
     _seed_all(db)
     assert _sync(g, admin, 'b') == 'applied'
@@ -178,7 +173,7 @@ def test_a_changed_connection_rebuilds_that_one_manager_and_signs_nobody_out(
     g = grp
     admin = _live_standby(g, seed, db)
     sid = _signed_in(g, 'b', db, tmp_path, monkeypatch)
-    pve, pool = gl.cluster_managers['pve1'], gl.cluster_managers['xcp1']
+    pve, other = gl.cluster_managers['pve1'], gl.cluster_managers['pveb']
     pbs = gl.pbs_managers['pbs1']
 
     _update(db, 'clusters', 'pve1', host='10.0.0.9')
@@ -194,7 +189,7 @@ def test_a_changed_connection_rebuilds_that_one_manager_and_signs_nobody_out(
     new = gl.cluster_managers['pve1']
     assert new is not pve and new.running and not pve.running
     # everything else is the object it was, still running
-    assert gl.cluster_managers['xcp1'] is pool and pool.running
+    assert gl.cluster_managers['pveb'] is other and other.running
     assert gl.pbs_managers['pbs1'] is pbs
     # no restart, and the user who signed in on the standby still is
     assert _config_restarts(g) == []
@@ -212,11 +207,11 @@ def test_added_and_removed_servers_come_and_go_in_place(grp, seed, db, tmp_path,
     g = grp
     admin = _live_standby(g, seed, db)
     sid = _signed_in(g, 'b', db, tmp_path, monkeypatch)
-    pve, pool = gl.cluster_managers['pve1'], gl.cluster_managers['xcp1']
+    pve, other = gl.cluster_managers['pve1'], gl.cluster_managers['pveb']
 
     _seed_cluster(db, 'pve2', host='10.0.5.1')
     _seed_pbs(db, 'pbs2', host='10.0.2.5')
-    db.conn.execute("DELETE FROM clusters WHERE id = 'xcp1'")
+    db.conn.execute("DELETE FROM clusters WHERE id = 'pveb'")
     db.conn.execute("DELETE FROM pbs_servers WHERE id = 'pbs1'")
     db.conn.commit()
     assert _sync(g, admin, 'b') == 'applied'
@@ -224,13 +219,13 @@ def test_added_and_removed_servers_come_and_go_in_place(grp, seed, db, tmp_path,
 
     assert _status(g, 'b')['sync']['last_reload']['reason'] == (
         '1 cluster added, 1 cluster removed, 1 PBS server added, 1 PBS server removed')
-    # the new ones built and started, the pool stopped, the unchanged cluster left alone
-    assert ('stopped', 'xcp1', '10.0.1.1') in g.events
+    # the new ones built and started, the removed one stopped, the unchanged cluster left alone
+    assert ('stopped', 'pveb', '10.0.1.1') in g.events
     assert {e for e in g.events if e[0] == 'built'} == {
         ('built', 'pve2', '10.0.5.1'), ('built', 'pbs2', '10.0.2.5')}
     assert ('started', 'pve2', '10.0.5.1') in g.events
     assert not any(e[1] == 'pve1' for e in g.events)
-    assert gl.cluster_managers['pve1'] is pve and pve.running and not pool.running
+    assert gl.cluster_managers['pve1'] is pve and pve.running and not other.running
     assert set(gl.cluster_managers) == {'pve1', 'pve2'}
     assert set(gl.pbs_managers) == {'pbs2'} and gl.pbs_managers['pbs2'].connected
     assert _config_restarts(g) == [] and _still_signed_in(g, 'b', sid)
@@ -782,167 +777,3 @@ def test_what_a_sync_hands_over_during_a_rebuild_reaches_the_new_manager(live):
     assert (new.config.name, new.config.migration_threshold) == ('Renamed', 77)
     # a rename needs no reload of its own
     assert ha._run['reload'] is None
-
-
-# --- a pool the reload stops ---------------------------------------------------------------------
-
-def _xenapi(monkeypatch):
-    """XenAPI as far as XcpngManager uses it in its loop: sessions that count their logins
-    and logouts, a call on a session logged out fails, and the host list waits for
-    `release` once `hold` is set."""
-    import pegaprox.constants as consts
-    import pegaprox.core.xcpng as xcpmod
-    monkeypatch.setattr(consts, 'FILE_LOG_DISABLED', True)
-    pool = types.SimpleNamespace(logins=[], logouts=[], live=set(), hold=False,
-                                 fetching=threading.Event(), release=threading.Event())
-
-    class Session:
-        def __init__(self, url, ignore_ssl=False):
-            self._session = None
-
-            def login(user, password, version, origin):
-                self._session = f'S{len(pool.logins) + 1}'
-                pool.logins.append(self._session)
-                pool.live.add(self._session)
-
-            def logout():
-                pool.logouts.append(self._session)
-                pool.live.discard(self._session)
-
-            def hosts():
-                if pool.hold:
-                    pool.fetching.set()
-                    assert pool.release.wait(10)
-                if self._session not in pool.live:
-                    raise RuntimeError('SESSION_INVALID')
-                return []
-
-            self.xenapi = types.SimpleNamespace(
-                login_with_password=login, host=types.SimpleNamespace(get_all=hosts),
-                session=types.SimpleNamespace(logout=logout, get_uuid=lambda s: 'u'))
-
-    monkeypatch.setattr(xcpmod, 'XenAPI', types.SimpleNamespace(Session=Session))
-    monkeypatch.setattr(xcpmod, 'XENAPI_AVAILABLE', True)
-    return pool
-
-
-def _pool_manager():
-    from pegaprox.core.xcpng import XcpngManager
-    from pegaprox.models.tasks import PegaProxConfig
-    return XcpngManager('xcp1', PegaProxConfig({'name': 'pool', 'host': '10.0.1.1', 'user': 'root',
-                                                 'pass': 'pw', 'cluster_type': 'xcpng'}))
-
-
-def test_a_stopped_pool_logs_in_no_more(monkeypatch):
-    pool = _xenapi(monkeypatch)
-    mgr = _pool_manager()
-    assert mgr.connect() is True and pool.logins == ['S1']
-    # counterproof: one that runs logs in again when its session is gone
-    mgr.disconnect()
-    assert mgr._api() is not None and pool.logins == ['S1', 'S2']
-    # stop() sets its event before it logs out: from then on nothing is handed out
-    mgr.stop_event.set()
-    assert mgr._api() is None
-    mgr.stop()
-    assert pool.live == set()
-    assert mgr.connect() is False and mgr.connect_to_proxmox() is False and mgr._api() is None
-    assert pool.logins == ['S1', 'S2'] and mgr.is_connected is False
-
-
-def test_a_pool_stopped_in_the_middle_of_a_fetch_leaves_no_session_open(monkeypatch):
-    """The reload stops a changed pool while its loop fetches; the fetch fails on the
-    session stop() logged out, and the loop goes on to its task poll before it ends."""
-    pool = _xenapi(monkeypatch)
-    pool.hold = True
-    mgr = _pool_manager()
-    mgr.start()
-    try:
-        assert pool.fetching.wait(10)
-        mgr.stop()
-    finally:
-        pool.release.set()
-    mgr.thread.join(10)
-    assert not mgr.thread.is_alive()
-    assert pool.logins == ['S1'] and pool.logouts == ['S1'] and pool.live == set()
-
-
-def _stop_and_join(mgr, pool):
-    try:
-        mgr.stop()
-    finally:
-        pool.release.set()
-    mgr.thread.join(10)
-    assert not mgr.thread.is_alive()
-
-
-def test_a_pool_started_after_its_login_goes_on_with_that_session(monkeypatch):
-    """Adding and reconfiguring a pool log in to test it, then start it. The loop used to
-    log in once more over the top, and the first session stayed open on the pool master
-    until it timed out: one per reconfigure."""
-    pool = _xenapi(monkeypatch)
-    pool.hold = True
-    mgr = _pool_manager()
-    assert mgr.connect() is True
-    mgr.start()
-    try:
-        assert pool.fetching.wait(10)
-        assert pool.logins == ['S1'] and pool.live == {'S1'}
-    finally:
-        _stop_and_join(mgr, pool)
-    assert pool.logouts == ['S1'] and pool.live == set()
-
-    # counterproof: started without a login (the boot path), the loop logs in itself
-    pool = _xenapi(monkeypatch)
-    pool.hold = True
-    mgr = _pool_manager()
-    mgr.start()
-    try:
-        assert pool.fetching.wait(10)
-        assert pool.logins == ['S1']
-    finally:
-        _stop_and_join(mgr, pool)
-    assert pool.live == set()
-
-
-def test_a_new_login_logs_out_the_session_it_takes_over_from(monkeypatch):
-    """The loop gives up on a session after a run of failed fetches and logs in again; the
-    session it gave up on may still be open there."""
-    import pegaprox.core.xcpng as xcpmod
-    pool = _xenapi(monkeypatch)
-    mgr = _pool_manager()
-    try:
-        assert mgr.connect() is True
-        mgr.is_connected = False
-        assert mgr._api() is not None
-        assert pool.logins == ['S1', 'S2'] and pool.logouts == ['S1'] and pool.live == {'S2'}
-        # counterproof: a login that fails leaves the session it has alone
-        mgr.is_connected = False
-
-        def refused(url, ignore_ssl=False):
-            raise RuntimeError('HOST_IS_SLAVE')
-        monkeypatch.setattr(xcpmod.XenAPI, 'Session', refused)
-        assert mgr.connect() is False
-        assert pool.logouts == ['S1'] and pool.live == {'S2'}
-    finally:
-        mgr.stop()
-    assert pool.live == set()
-
-
-def test_reconfiguring_a_pool_leaves_one_session_open(api, seed, monkeypatch):
-    pool = _xenapi(monkeypatch)
-    pool.hold = True
-    admin = _admin(api, seed)
-    old = api.set_manager('xcp1', api.make_fake_manager('xcp1', cluster_type='xcpng'))
-    r = admin.post('/api/clusters/xcp1/reconfigure', json={
-        'name': 'pool', 'host': '10.0.1.1', 'user': 'root', 'pass': 'pw',
-        'cluster_type': 'xcpng', 'current_password': ADMIN_PW})
-    new = gl.cluster_managers.get('xcp1')
-    assert r.status_code == 200, r.data
-    assert new is not old and old.stop.called and new.cluster_type == 'xcpng'
-    try:
-        assert pool.fetching.wait(10)
-        # the login that tested the new credentials is the one the loop runs on
-        assert pool.logins == ['S1'] and pool.live == {'S1'}
-    finally:
-        _stop_and_join(new, pool)
-    assert pool.live == set()

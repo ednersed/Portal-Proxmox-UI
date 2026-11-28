@@ -7,8 +7,7 @@ gave the route the node 'n1%2Fqemu%2F200%2Fconfig?...'. Put into the Proxmox VE 
 cluster's own login. No '..' is in there, so the session's path check let it pass.
 
 An argument of a cluster or PBS route that holds a '%', '?', '#', a backslash or a control
-character is refused before the route runs now. Names as the clusters give them go through,
-and so do the host names of an XCP-ng pool, which never go into a URL path.
+character is refused before the route runs now. Names as the clusters give them go through.
 MK Nov 2026
 """
 import json
@@ -214,13 +213,3 @@ def test_every_argument_of_a_cluster_or_pbs_route_is_checked(api, monkeypatch):
     assert missed == [], missed
 
 
-def test_an_xcpng_pool_keeps_its_host_names(api, monkeypatch):
-    """XCP-ng names a host freely ('xen host #1') and puts it into no URL path. The same
-    name on a Proxmox VE cluster is refused."""
-    monkeypatch.setattr('pegaprox.app._check_api_rate_limit', lambda ip: True)
-    rule = '/api/clusters/<cluster_id>/vms/<node>/<vm_type>/<int:vmid>/<action>'
-    url = '/api/clusters/cluster_1/vms/xen%20host%20%231/qemu/100/start'
-    api.set_manager('cluster_1', api.make_fake_manager(cluster_id='cluster_1', cluster_type='proxmox'))
-    assert _hooks_answer(api.app, rule, 'POST', url) == 400
-    api.set_manager('cluster_1', api.make_fake_manager(cluster_id='cluster_1', cluster_type='xcpng'))
-    assert _hooks_answer(api.app, rule, 'POST', url) is None

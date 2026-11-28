@@ -12,16 +12,13 @@ from test_ha_ui import CLUSTER, NODE_METRICS, SSE_TOKEN, VM, browser, _App, _Fak
 PATH = '/api/clusters/c1/vms/pve1/qemu/100/clone'
 
 
-def _route(api, seed, wait=True, status=200, error=None, xcp=False, text='ciuser: refused'):
-    mgr = api.make_fake_manager(cluster_id='c1', cluster_type='xcpng' if xcp else 'proxmox',
-                                clone_vm={'success': True, 'vmid': 200} if xcp else {'success': True, 'data': 'UPID:x'},
+def _route(api, seed, wait=True, status=200, error=None, text='ciuser: refused'):
+    mgr = api.make_fake_manager(cluster_id='c1', cluster_type='proxmox',
+                                clone_vm={'success': True, 'data': 'UPID:x'},
                                 get_vm_resources=[{'vmid': 100, 'type': 'qemu', 'node': 'pve1', 'name': 'web'}])
     mgr.config = types.SimpleNamespace(name='c1')
     mgr.host = 'h'
-    if xcp:
-        del mgr.api_port        # an XCP-ng manager has none
-    else:
-        mgr.api_port = 8006
+    mgr.api_port = 8006
     mgr._wait_for_task = lambda *a, **k: wait
     sent = []
 
@@ -78,14 +75,6 @@ def test_an_exception_does_not_name_its_host_to_the_caller(api, seed, db):
     warn = r.get_json()['cloudinit_warning']
     assert r.status_code == 200 and 'not applied' in warn
     assert '10.9.8.7' not in warn and '8006' not in warn, warn
-
-
-def test_an_xcpng_clone_says_cloud_init_is_not_applied_there(api, seed, db):
-    c, sent = _route(api, seed, xcp=True)
-    r = c.post(PATH, json={'newid': 200, 'name': 'x', 'ciuser': 'a'})
-    body = r.get_json()
-    assert r.status_code == 200 and 'Proxmox clusters only' in body['cloudinit_warning'], body
-    assert 'attribute' not in body['cloudinit_warning'] and sent == []
 
 
 def _dialog(browser, answer):  # noqa: F811

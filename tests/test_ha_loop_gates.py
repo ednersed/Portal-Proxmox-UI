@@ -58,7 +58,6 @@ GATES = [
      ['_try_create_api_token'], []),
     ('pegaprox/core/manager.py', 'PegaProxManager.start_ha_monitor',
      ['_ha_discover_fallback_hosts', 'connect_to_proxmox', 'Thread'], []),
-    ('pegaprox/core/xcpng.py', 'XcpngManager._run_loop', ['run_balance_check'], ['wait']),
     # the live view (#625 v2): managers run on a standby, so what they reach that acts
     # or writes a synced table is gated where it happens, not only at the call site.
     # Behaviour in tests/test_ha_v2_managers.py.
@@ -79,8 +78,6 @@ GATES = [
     ('pegaprox/core/manager.py', 'PegaProxManager.get_efficient_snapshots',
      ['_node_ssh_exec', 'update_efficient_snapshot_disks', 'update_efficient_snapshot_status'],
      ['get_efficient_snapshots']),
-    ('pegaprox/core/xcpng.py', 'XcpngManager.run_balance_check',
-     ['get_node_status', 'find_migration_candidate', '_do_balance_migrate'], []),
     ('pegaprox/background/metrics.py', 'collect_metrics_snapshot', ['run_per_node'],
      ['get_vm_resources']),
     # the scrape reads over the API in every role; only the SSH-backed Ceph probe is gated
@@ -93,7 +90,7 @@ TOP_GATED = {'run_cross_cluster_balance_check',
              'PegaProxManager.run_balance_check', 'PegaProxManager.start_ha_monitor',
              'save_config', 'PegaProxManager._try_create_api_token',
              'PegaProxManager.renew_management_token',
-             'PegaProxManager._ha_recovery_worker', 'XcpngManager.run_balance_check'}
+             'PegaProxManager._ha_recovery_worker'}
 
 # per host, never behind the gate
 UNGATED = {
@@ -489,36 +486,6 @@ def test_siem_worker_forwards_this_instances_audit_trail_in_every_role(which, ro
 
     assert q.items == [] and q.done == 5
     assert sent == ['e0', 'e1', 'e2', 'e3', 'e4']
-
-
-@pytest.mark.parametrize('which', ROLES)
-def test_xcpng_pool_loop_refreshes_but_does_not_balance_on_a_standby(which, role):
-    from pegaprox.core.xcpng import XcpngManager
-    role(which)
-    calls = []
-
-    class _Event:
-        def is_set(self):
-            return False
-
-        def wait(self, timeout):
-            raise _Stop()
-
-    # not logged in yet, as at boot: the loop logs in first
-    fake = types.SimpleNamespace(
-        stop_event=_Event(), is_connected=True, _session=None, logger=MagicMock(), last_run=None,
-        config=types.SimpleNamespace(check_interval=300, auto_migrate=True),
-        _last_balance_check=0, _last_reconnect_attempt=0,
-        connect=lambda: calls.append('connect'),
-        _refresh_cache=lambda: calls.append('refresh'),
-        _poll_tasks=lambda: calls.append('poll'),
-        run_balance_check=lambda: calls.append('balance'))
-
-    with pytest.raises(_Stop):
-        XcpngManager._run_loop(fake)
-
-    expected = ['connect', 'refresh', 'poll']
-    assert calls == (expected if which == 'standby' else expected + ['balance'])
 
 
 # functions gated at their top

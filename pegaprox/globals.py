@@ -9,7 +9,7 @@ import threading
 
 # NS: all the global state was scattered across 51k lines before, at least now its in one place
 
-# Global cluster managers: cluster_id -> PegaProxManager or XcpngManager
+# Global cluster managers: cluster_id -> PegaProxManager
 cluster_managers = {}
 
 # PBS managers: pbs_id -> PBSManager

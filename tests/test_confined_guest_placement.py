@@ -1,6 +1,6 @@
 """Where a new guest goes is a call for the whole cluster (#1081, #1086, #1056).
 
-The QEMU and LXC create routes, on Proxmox and XCP-ng alike, only asked whether the caller
+The QEMU and LXC create routes only asked whether the caller
 reaches the cluster, and one pool grant or one VM-ACL entry answers that. A confined caller
 whose role carries vm.create could put a guest on any node, storage and bridge there.
 Template deploy, OCI deploy and the PBS restore into a new VMID already held that line; the
@@ -76,19 +76,6 @@ def test_the_whole_cluster_still_creates(api, seed, kind, method, body):
         r = who[caller].post(f'/api/clusters/{CID}/nodes/pve1/{kind}', json=body)
         assert r.status_code == 200, (caller, r.data)
     assert getattr(m, method).call_count == 2
-
-
-def test_an_xcpng_create_holds_the_same_line(api, seed):
-    who = _who(api, seed, ['vm.create', 'xapi.vm.create', 'vm.view', 'cluster.view'])
-    m = _manager(api, cluster_type='xcpng')
-    for caller in ('pool', 'acl'):
-        r = who[caller].post(f'/api/clusters/{CID}/nodes/host1/qemu',
-                             json={'template_uuid': 'abc', 'name': 'new'})
-        assert r.status_code == 403, (caller, r.data)
-    assert not m.create_vm.called
-    assert who['owner'].post(f'/api/clusters/{CID}/nodes/host1/qemu',
-                             json={'template_uuid': 'abc', 'name': 'new'}).status_code == 200
-    assert m.create_vm.called
 
 
 # --- the vzdump restore into another VMID -------------------------------------------------------
@@ -262,7 +249,6 @@ def test_a_replica_takes_a_vmid_of_the_tenant_too(api, seed):
                json={'source_cluster': CID, 'target_cluster': CID, 'vmid': 100, 'target_node': 'pve2'})
     assert r.status_code == 200, r.data
     assert admin.post('/api/cross-cluster-replications', json=body).status_code == 200
-
 
 
 def test_an_admin_a_tenant_lowers_keeps_to_the_range_as_well(api, seed):

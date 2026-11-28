@@ -70,8 +70,6 @@ C1 = [
     {'type': 'node', 'node': 'pve1', 'status': 'online'},
 ]
 C2 = [_vm(201, 'erp', 'b1', cpu=0.9, mem=8 * GiB, maxmem=16 * GiB, maxdisk=100 * GiB)]
-XEN = [_vm(301, 'xen-vm', 'xcp1', ip_addresses=['192.168.1.5'], tags=[], template=''),
-       {'type': 'node', 'node': 'xcp1', 'status': 'online'}]
 
 
 @pytest.fixture
@@ -81,7 +79,8 @@ def estate(api, seed):
     c2 = api.set_manager('c2', _Cluster('Branch', C2))
     c3 = api.set_manager('c3', _Cluster('Cold', C1, connected=False))
     c4 = api.set_manager('c4', _Cluster('Locked', unread=True))
-    x1 = api.set_manager('x1', _Cluster('Xen', XEN, cluster_type='xcpng'))
+    # a cluster of a type this fork does not manage (upstream's XCP-ng): never listed
+    x1 = api.set_manager('x1', _Cluster('Xen', C2, cluster_type='xcpng'))
     return types.SimpleNamespace(api=api, seed=seed, c1=c1, c2=c2, c3=c3, c4=c4, x1=x1)
 
 
@@ -110,12 +109,12 @@ def test_the_admin_gets_every_guest_of_every_cluster(estate, db):
     code, body = _page(_admin(estate))
     assert code == 200, body
     assert _states(body) == [('c2', 'ok', 1), ('c3', 'offline', 0), ('c4', 'unreadable', 0),
-                             ('c1', 'ok', 5), ('x1', 'ok', 1)]
+                             ('c1', 'ok', 5)]
     # by name by default, the node rows of the snapshot left out
     assert _ids(body) == [('c1', 102), ('c2', 201), ('c1', 103), ('c1', 104), ('c1', 900),
-                          ('c1', 101), ('x1', 301)]
-    assert (body['total'], body['count'], body['offset'], body['limit']) == (7, 7, 0, 100)
-    assert body['status_counts'] == {'running': 4, 'stopped': 2, 'other': 1}
+                          ('c1', 101)]
+    assert (body['total'], body['count'], body['offset'], body['limit']) == (6, 6, 0, 100)
+    assert body['status_counts'] == {'running': 3, 'stopped': 2, 'other': 1}
     assert body['tags'] == ['prod', 'scratch', 'web']
     web = next(g for g in body['guests'] if g['vmid'] == 101)
     assert web == {
@@ -129,31 +128,29 @@ def test_the_admin_gets_every_guest_of_every_cluster(estate, db):
     assert (lab['ip_addresses'], lab['uptime'], lab['disk']) == ([], 0, 0)
     db01 = next(g for g in body['guests'] if g['vmid'] == 102)
     assert (db01['type'], db01['tags'], db01['uptime']) == ('lxc', ['scratch'], 86400)
-    xen = next(g for g in body['guests'] if g['vmid'] == 301)
-    assert (xen['ip_addresses'], xen['template'], xen['can']) == (['192.168.1.5'], False, ALL_TRUE)
-    # the snapshot of each cluster once, the guest list's age for Proxmox, the pool's own for
-    # XCP-ng; the offline one is not asked at all
-    assert (estate.c1.reads, estate.c2.reads, estate.c3.reads, estate.x1.reads) == ([6], [6], [], [60])
+    # the snapshot of each cluster once, the guest list's age; the offline one and the
+    # cluster of another type are not asked at all
+    assert (estate.c1.reads, estate.c2.reads, estate.c3.reads, estate.x1.reads) == ([6], [6], [], [])
 
 
 def test_paging_and_order(estate):
     c = _admin(estate)
     code, body = _page(c, '?limit=3')
     assert code == 200 and _ids(body) == [('c1', 102), ('c2', 201), ('c1', 103)]
-    assert (body['total'], body['limit'], body['offset']) == (7, 3, 0)
+    assert (body['total'], body['limit'], body['offset']) == (6, 3, 0)
     assert _ids(_page(c, '?limit=3&offset=3')[1]) == [('c1', 104), ('c1', 900), ('c1', 101)]
-    assert _ids(_page(c, '?limit=3&offset=6')[1]) == [('x1', 301)]
+    assert _ids(_page(c, '?limit=3&offset=6')[1]) == []
     # past the end: an empty page that still says how many there are
     code, body = _page(c, '?limit=3&offset=30')
-    assert code == 200 and body['guests'] == [] and body['total'] == 7
-    assert [g['vmid'] for g in _page(c, '?sort=cpu&dir=desc&limit=3')[1]['guests']] == [201, 101, 301]
-    assert [g['vmid'] for g in _page(c, '?sort=vmid')[1]['guests']] == [101, 102, 103, 104, 201, 301, 900]
-    assert [g['vmid'] for g in _page(c, '?sort=vmid&dir=desc')[1]['guests']][:2] == [900, 301]
+    assert code == 200 and body['guests'] == [] and body['total'] == 6
+    assert [g['vmid'] for g in _page(c, '?sort=cpu&dir=desc&limit=2')[1]['guests']] == [201, 101]
+    assert [g['vmid'] for g in _page(c, '?sort=vmid')[1]['guests']] == [101, 102, 103, 104, 201, 900]
+    assert [g['vmid'] for g in _page(c, '?sort=vmid&dir=desc')[1]['guests']][:2] == [900, 201]
     # equal values fall back to the cluster and the VMID
-    assert [g['vmid'] for g in _page(c, '?sort=node')[1]['guests']] == [201, 101, 104, 900, 102, 103, 301]
+    assert [g['vmid'] for g in _page(c, '?sort=node')[1]['guests']] == [201, 101, 104, 900, 102, 103]
     assert [g['vmid'] for g in _page(c, '?sort=mem&dir=desc&limit=2')[1]['guests']] == [201, 102]
     # and keep that order when the sort runs the other way
-    assert [g['vmid'] for g in _page(c, '?sort=uptime&dir=desc&limit=4')[1]['guests']] == [102, 201, 101, 301]
+    assert [g['vmid'] for g in _page(c, '?sort=uptime&dir=desc&limit=3')[1]['guests']] == [102, 201, 101]
     assert [g['vmid'] for g in _page(c, '?sort=disk&dir=desc&limit=1')[1]['guests']] == [201]
     assert [g['vmid'] for g in _page(c, '?sort=cluster&limit=1')[1]['guests']] == [201]
     # the templates after the guests when sorted by type
@@ -166,16 +163,15 @@ def test_filters(estate):
     assert by('?q=WEB') == [101]
     # an address the agent reported, a node, a cluster, a tag, a pool, a VMID
     assert by('?q=10.0.0.11') == [101]
-    assert by('?q=xcp1') == [301]
     assert by('?q=branch') == [201]
     assert by('?q=scratch') == []
     assert by('?q=prod') == [101]
     assert by('?q=90') == [900]
-    assert by('?status=running') == [102, 201, 101, 301]
+    assert by('?status=running') == [102, 201, 101]
     assert by('?status=stopped') == [103, 900]
     assert by('?status=other') == [104]
     assert by('?type=lxc') == [102]
-    assert by('?type=qemu') == [201, 103, 104, 101, 301]
+    assert by('?type=qemu') == [201, 103, 104, 101]
     assert by('?type=template') == [900]
     assert by('?tag=web') == [101] and by('?tag=PROD') == [101] and by('?tag=nope') == []
     assert by('?cluster=c2') == [201]
@@ -208,15 +204,13 @@ def test_the_route_is_get_only_and_served_once(api):
 # --- who sees what, and what each row offers ----------------------------------------------
 
 def test_a_user_without_snapshot_and_migrate_gets_rows_without_them(estate):
-    estate.seed.tenant('acme', ['c1', 'x1'])
+    estate.seed.tenant('acme', ['c1'])
     c = estate.api.as_user(estate.seed.user('op', role='user', tenant_id='acme',
-                                            denied=['vm.snapshot', 'xapi.vm.migrate']))
+                                            denied=['vm.snapshot', 'vm.migrate']))
     code, body = _page(c)
-    assert code == 200 and {g['cluster_id'] for g in body['guests']} == {'c1', 'x1'}
+    assert code == 200 and {g['cluster_id'] for g in body['guests']} == {'c1'}
     rows = {g['vmid']: g['can'] for g in body['guests']}
-    assert rows[101] == dict(ALL_TRUE, snapshot=False)
-    # an XCP-ng pool also wants its xapi twin of migrate and snapshot
-    assert rows[301] == dict(ALL_TRUE, snapshot=False, migrate=False)
+    assert rows[101] == dict(ALL_TRUE, snapshot=False, migrate=False)
     assert estate.c2.reads == []
 
 

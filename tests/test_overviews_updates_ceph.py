@@ -132,6 +132,7 @@ def estate(api, seed):
     c1 = api.set_manager('c1', _Pve('Testi'))
     c2 = api.set_manager('c2', _Pve('Branch'))
     c3 = api.set_manager('c3', _Pve('Fresh'))
+    # a cluster of a type this fork does not manage (upstream's XCP-ng): never listed
     x1 = api.set_manager('x1', _Pve('Xen', cluster_type='xcpng'))
     p1 = g.pbs_managers['p1'] = _Pbs('backup-a', linked=['c1'])
     p2 = g.pbs_managers['p2'] = _Pbs('backup-shared')
@@ -171,9 +172,9 @@ def _hosts(body):
 def test_the_admin_sees_every_host_of_every_cluster(estate):
     code, body = _updates(_admin(estate))
     assert code == 200, body
-    assert _states(body) == [('c2', 'ok'), ('c3', 'unchecked'), ('c1', 'ok'), ('x1', 'ok')]
+    assert _states(body) == [('c2', 'ok'), ('c3', 'unchecked'), ('c1', 'ok')]
     assert _hosts(body) == [('c2', 'node', 'b1'), ('c1', 'node', 'pve1'), ('c1', 'node', 'pve2'),
-                            ('x1', 'node', 'xcp1'), ('c1', 'pbs', 'backup-a'), ('c1', 'pbs', 'backup-shared')]
+                            ('c1', 'pbs', 'backup-a'), ('c1', 'pbs', 'backup-shared')]
     rows = {(h['cluster_id'], h['name']): h for h in body['hosts']}
     pve1 = rows[('c1', 'pve1')]
     assert {k: pve1[k] for k in ('ok', 'count', 'security', 'kernel', 'channel', 'repo_warnings',
@@ -186,9 +187,7 @@ def test_the_admin_sees_every_host_of_every_cluster(estate):
     pve2 = rows[('c1', 'pve2')]
     assert (pve2['ok'], pve2['count'], pve2['security'], pve2['subscription']) == (False, None, None, 'notfound')
     assert 'error' not in pve2 and 'updates' not in pve2
-    # XCP-ng names the repository: there the count is known, a 0 as well
-    xen = rows[('x1', 'xcp1')]
-    assert (xen['count'], xen['security'], xen['kernel'], xen['channel']) == (2, 1, True, None)
+    assert ('x1', 'xcp1') not in rows
     assert rows[('c2', 'b1')]['security'] is None and rows[('c2', 'b1')]['stale'] is True
     clusters = {c['cluster_id']: c for c in body['clusters']}
     assert (clusters['c1']['count'], clusters['c1']['rolling'], clusters['c1']['stale']) == (2, 'running', False)
@@ -337,17 +336,6 @@ def test_the_check_reads_repository_and_subscription_once_per_node(api, seed):
     # within the day the check answers from the cache: no second read of either
     admin.post('/api/clusters/c1/updates/check', json={})
     assert m.count('/nodes/pve1/subscription') == 1
-
-
-def test_an_xcpng_pool_has_no_repository_to_read(api, seed):
-    m = api.set_manager('x1', _Pve('Xen', cluster_type='xcpng'))
-    m.get_nodes = lambda: [{'node': 'xcp1', 'status': 'online'}]
-    m.updates = {'xcp1': [_pkg('kernel', 'xcp-ng-updates', 'updates')]}
-    r = api.as_user(seed.user('root', role='admin')).post('/api/clusters/x1/updates/check', json={'force': True})
-    assert r.status_code == 200, r.data
-    node = r.get_json()['nodes']['xcp1']
-    assert node['count'] == 1 and 'channel' not in node
-    assert not [c for c in m.calls if 'repositories' in c or 'subscription' in c]
 
 
 @pytest.mark.parametrize('repos,want', [

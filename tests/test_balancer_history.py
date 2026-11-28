@@ -2,7 +2,7 @@
 
 The balancer kept the moves it made in a list in memory: no reason, gone with a restart,
 and the pause before it moved a guest again was 900 seconds on every cluster. Every move
-it makes now (the load check, a trend, an anti-affinity rule, a node pin, an XCP-ng pool)
+it makes now (the load check, a trend, an anti-affinity rule, a node pin)
 goes into migration_history with the numbers that started it, GET
 /api/clusters/<id>/balance-history lists them for the settings tab, and migration_cooldown
 sets the pause per cluster, read back from the history after a restart.
@@ -204,35 +204,6 @@ def test_the_reasons_read_without_a_long_dash():
                 balance_reason('affinity', 'a', 'b', {}, rule='r'),
                 balance_reason('pin', 'a', 'b', {}, pinned=['b'])):
         assert '\u2014' not in why['reason'] and '\u2013' not in why['reason']
-
-
-def test_an_xcpng_pool_records_its_moves_and_keeps_the_cooldown(db, monkeypatch):
-    import pegaprox.core.xcpng as xcpng_mod
-    from pegaprox.core.xcpng import XcpngManager
-    monkeypatch.setattr(xcpng_mod, 'time', types.SimpleNamespace(sleep=lambda s: None, time=time.time,
-                                                                 monotonic=time.monotonic))
-    x = object.__new__(XcpngManager)
-    x.id, x.cluster_type = 'xcp1', 'xcpng'
-    x.logger = logging.getLogger('test.balancer_history.xcp')
-    x.config = PegaProxConfig({'name': 'pool', 'host': 'h', 'user': 'u', 'migration_threshold': 30,
-                               'migration_cooldown': 600})
-    x.last_migration_log, x._vm_migration_cooldown = [], {}
-    x.get_node_status = lambda: {'h1': {'score': 150.0, 'cpu_percent': 70.0, 'mem_percent': 80.0},
-                                 'h2': {'score': 40.0, 'cpu_percent': 20.0, 'mem_percent': 20.0}}
-    x._cached_vms = [{'vmid': 7, 'name': 'app', 'node': 'h1', 'status': 'running', 'mem': 1}]
-    x.get_balancing_excluded_vms = lambda: []
-    x.check_vm_storage_type = lambda node, vmid: 'shared'
-    sent = []
-    x.migrate_vm_manual = lambda *a, **k: sent.append(k['target_node']) or {'success': True}
-    XcpngManager.run_balance_check(x)
-    assert sent == ['h2']
-    row = db.list_balancer_moves('xcp1')[0]
-    assert (row['trigger'], row['status'], row['source_node'], row['target_node']) == \
-        ('balance', 'success', 'h1', 'h2')
-    assert 'h1 score 150.0' in row['reason'] and 'above threshold 30 + tolerance 0' in row['reason']
-    # the pool had no cooldown at all: the guest is left alone now
-    assert 7 in x._vm_migration_cooldown
-    assert x.find_migration_candidate('h1', 'h2') is None
 
 
 # --- the cooldown ---------------------------------------------------------------------------------

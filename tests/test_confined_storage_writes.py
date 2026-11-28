@@ -114,11 +114,6 @@ def test_the_whole_cluster_still_writes_shared_content(api, seed, caller):
     r = who[caller].post(f'/api/clusters/{CID}/datastores/local/upload',
                          data={'content': 'iso', 'node': 'pve1'}, content_type='multipart/form-data')
     assert r.status_code == 400 and 'No file' in r.get_json()['error'], r.data
-    m2 = _manager(api, cluster_type='xcpng')
-    r = who[caller].post(f'/api/clusters/{CID}/datastores/iso-sr/upload',
-                         data={'content': 'iso', 'file': (io.BytesIO(b'x'), 'x.iso')},
-                         content_type='multipart/form-data')
-    assert r.status_code == 500 and m2.upload_to_storage.called, r.data
 
 
 def _token(owner, role):

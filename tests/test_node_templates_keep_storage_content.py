@@ -1,5 +1,5 @@
 """The template list for creating a guest keeps the container templates (storage content:
-a volid, no vmid) and the XCP-ng templates (a uuid). The per-guest scoping of VM templates
+a volid, no vmid). The per-guest scoping of VM templates
 dropped every row without a vmid, so no container template could be picked by anyone.
 
 MK Oct 2026
@@ -35,7 +35,3 @@ def test_a_pool_user_keeps_the_container_templates_and_only_its_vm_template(api,
     assert [t['type'] for t in body if 'vmid' not in t] == ['lxc']
 
 
-def test_xcpng_templates_without_a_vmid_stay(api, seed):
-    _manager(api, [{'uuid': 'abc-123', 'name': 'Debian 12'}], cluster_type='xcpng')
-    body = api.as_user(seed.user('root', role='admin')).get('/api/clusters/cluster_1/nodes/n1/templates').get_json()
-    assert [t['uuid'] for t in body] == ['abc-123']

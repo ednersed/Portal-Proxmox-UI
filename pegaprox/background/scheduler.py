@@ -386,7 +386,7 @@ def _touch_last_run(task_id, when):
         logging.error(f"Failed to record last_run for scheduled task {task_id}: {e}")
 
 
-# what each action calls on the manager; only XcpngManager has the power and backup ones
+# the actions a scheduled task may name; only the snapshot runs (PVE_REFUSED_ACTIONS)
 _ACTION_METHODS = {'start': 'start_vm', 'stop': 'stop_vm', 'restart': 'restart_vm',
                    'shutdown': 'shutdown_vm', 'snapshot': 'create_snapshot', 'backup': 'backup_vm'}
 
@@ -411,17 +411,12 @@ def task_refusal(cluster_id, action):
                 'instance holds no live lease on it.')
     if action not in _ACTION_METHODS:
         return f"Unknown action '{_sl(str(action))[:40]}'"
-    manager = cluster_managers.get(cluster_id)
-    if getattr(manager, 'cluster_type', 'proxmox') == 'proxmox':
-        return PVE_REFUSAL if action in PVE_REFUSED_ACTIONS else None
-    if not hasattr(manager, _ACTION_METHODS[action]):
-        return f"The action '{action}' is not supported for scheduled tasks on this cluster."
-    return None
+    return PVE_REFUSAL if action in PVE_REFUSED_ACTIONS else None
 
 
 def _failure(result):
     """What went wrong by a manager's answer, None when it did the work. The snapshot calls
-    answer a dict, the XCP-ng power and backup calls a task id or None."""
+    answer a dict."""
     if isinstance(result, dict):
         return None if result.get('success') else str(result.get('error') or 'the cluster refused it')
     return None if result else 'the cluster started no task'
@@ -452,15 +447,9 @@ def execute_scheduled_task(task):
     logging.info(f"Executing scheduled task: {_sl(name)} - {action} on {target_type}/{target_id}")
     
     try:
-        if action == 'snapshot':
-            snap_name = f"scheduled_{datetime.now().strftime('%Y%m%d_%H%M')}"
-            result = manager.create_snapshot(target_node, int(target_id), target_type, snap_name, 'Scheduled snapshot', False)
-        elif action == 'backup':
-            # XcpngManager.backup_vm takes what follows the guest type by name
-            storage = task.get('backup_storage', 'local')
-            result = manager.backup_vm(target_node, int(target_id), target_type, storage=storage)
-        else:
-            result = getattr(manager, _ACTION_METHODS[action])(target_node, int(target_id), target_type)
+        # task_refusal lets the snapshot through only
+        snap_name = f"scheduled_{datetime.now().strftime('%Y%m%d_%H%M')}"
+        result = manager.create_snapshot(target_node, int(target_id), target_type, snap_name, 'Scheduled snapshot', False)
     except Exception as e:
         logging.error(f"Scheduled task failed: {e}")
         log_audit('scheduler', 'scheduled_task.failed', f"Task '{name}' failed: {e}")

@@ -6,7 +6,6 @@ from types import SimpleNamespace
 import pytest
 
 from pegaprox.core.manager import PegaProxManager
-from pegaprox.core.xcpng import XcpngManager
 from test_ha_ui import CLUSTER, NODE_METRICS, NODE_PATH, NODE_READS, VM, _App, _FakeServer, browser
 
 
@@ -37,14 +36,6 @@ def test_pve_hosts_connection_and_request_failures():
     manager = _pve()
     manager._api_get = lambda _url: (_ for _ in ()).throw(ConnectionError('offline'))
     assert manager.get_node_hosts('pve1') is None
-
-
-def test_xcpng_hosts_distinguishes_empty_file_from_ssh_failure():
-    manager = object.__new__(XcpngManager)
-    manager._ssh_exec = lambda *_args: (0, '', '')
-    assert manager.get_node_hosts('host1') == ''
-    manager._ssh_exec = lambda *_args: (1, '', 'unavailable')
-    assert manager.get_node_hosts('host1') is None
 
 
 def test_hosts_route_reports_failure_without_losing_valid_empty_file(api, seed):

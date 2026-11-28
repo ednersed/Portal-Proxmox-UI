@@ -1,18 +1,16 @@
 """The reboot timeout of a rolling update is the one the wait uses.
 
-The update task always waited 600 s (300 s on XCP-ng) for the node, whatever the run asked
+The update task always waited 600 s for the node, whatever the run asked
 for, and the run's own update timeout kept counting during that wait. A server that takes
 20 minutes to boot failed even with reboot_timeout=1800.
 """
 import threading
 import time
-import types
 
 import pytest
 
 import pegaprox.core.manager as mgrmod
 from pegaprox.core.manager import PegaProxManager, UpdateTask
-from pegaprox.models.tasks import UpdateTask as ModelUpdateTask
 from test_rolling_update_reboot_953 import _FastTime, _updating_manager  # noqa: F401
 
 
@@ -109,17 +107,3 @@ def test_a_stuck_install_still_times_out(api, seed, monkeypatch):
     assert 'timed out' in logs, logs
 
 
-@pytest.mark.parametrize('rolling, expected', [({'status': 'running', 'current_node': 'h1', 'reboot_timeout': 1800}, 1800),
-                                              ({'status': 'running', 'current_node': 'h2', 'reboot_timeout': 60}, 300),
-                                              ({'status': 'completed', 'reboot_timeout': 60}, 300), ({}, 300)])
-def test_an_xcpng_host_waits_as_long_as_the_run_says(monkeypatch, rolling, expected):
-    from pegaprox.core import xcpng
-    monkeypatch.setattr(xcpng.time, 'sleep', lambda s: None)
-    out = types.SimpleNamespace(read=lambda *a: b'', channel=types.SimpleNamespace(recv_exit_status=lambda: 0))
-    ssh = types.SimpleNamespace(exec_command=lambda cmd, timeout=None: (None, out, out), close=lambda: None)
-    asked = []
-    mgr = types.SimpleNamespace(id='x1', _rolling_update=rolling, _get_host_ip=lambda n: '10.0.0.9',
-                                _ssh_connect=lambda ip: ssh,
-                                _wait_for_host_online=lambda n, timeout=300: asked.append(timeout) or True)
-    xcpng.XcpngManager._perform_node_update(mgr, 'h1', ModelUpdateTask('h1', True))
-    assert asked == [expected]

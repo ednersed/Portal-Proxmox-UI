@@ -39,20 +39,12 @@ def _require_vm_access(cluster_id, vmid, perm, vm_type=None):
     user = build_authz_user(request.session.get('user', ''), request.session)
     if not user_can_access_vm(user, cluster_id, vmid, perm, vm_type):
         return jsonify({'error': f'Access denied to this VM ({perm})'}), 403
-    return _xapi_refusal(cluster_id, user, perm)
-
-
-def _xapi_refusal(cluster_id, user, perm):
-    """403 when an XCP-ng pool also wants an xapi.vm.* permission the caller lacks (#1110)"""
-    missing = xapi_permission_missing(cluster_id, user, perm)
-    if missing:
-        return jsonify({'error': f'Permission denied: {missing}'}), 403
     return None
 from pegaprox.utils.realtime import broadcast_sse, broadcast_action, push_immediate_update, hold_websocket
 from pegaprox.core.config import save_config
 from pegaprox.api.helpers import get_connected_manager, check_cluster_access, register_task_user, safe_error, parse_pve_error, scope_vm_rows, require_unconfined, caller_is_scoped
 from pegaprox.api.helpers import node_shell_address, node_shell_refusal
-from pegaprox.api.helpers import xapi_permission_missing, upstream_failure, tenant_quota_gate, guest_size, quota_hold_alive
+from pegaprox.api.helpers import upstream_failure, tenant_quota_gate, guest_size, quota_hold_alive
 from pegaprox.api.helpers import UPSTREAM_AUTH, UPSTREAM_AUTH_STATUSES, pve_refusal
 from pegaprox.api.helpers import pve_read_failed, pve_unreachable, _checkbox
 from pegaprox.api.helpers import evacuation_options, evacuation_options_said, guest_storage_totals
@@ -166,34 +158,8 @@ def get_datacenter_status(cluster_id):
     if error:
         return error
 
-    # MK Oct 2026 - an ESXi connection has no datacenter status; it ran into the Proxmox
-    # branch below and answered 500 on every overview poll
-    if getattr(manager, 'cluster_type', 'proxmox') not in ('proxmox', 'xcpng'):
+    if getattr(manager, 'cluster_type', 'proxmox') != 'proxmox':
         return jsonify({'error': 'This connection has no datacenter status', 'code': 'UNSUPPORTED'}), 400
-
-    # MK: XCP-ng clusters build status from their own cached data
-    if getattr(manager, 'cluster_type', 'proxmox') == 'xcpng':
-        try:
-            st = manager.get_cluster_status()
-            nodes = manager.get_nodes()
-            vms = manager.get_vms()
-            storages = manager.get_storages()
-            nodes_online = sum(1 for n in nodes if n.get('status') == 'online')
-            used_disk, total_disk = guest_storage_totals(storages)
-            vms_running = len([v for v in vms if v.get('status') == 'running'])
-            vms_stopped = len([v for v in vms if v.get('status') == 'stopped'])
-            return jsonify({
-                'cluster': {'name': manager.config.name, 'quorate': None, 'standalone': False, 'version': 0, 'cluster_type': 'xcpng'},
-                'nodes': {'online': nodes_online, 'offline': len(nodes) - nodes_online, 'total': len(nodes)},
-                'guests': {'vms': {'running': vms_running, 'stopped': vms_stopped, 'total': len(vms)}, 'containers': {'running': 0, 'stopped': 0, 'total': 0}},
-                'resources': {
-                    'cpu': {'total': st.get('total_cpu', 0), 'used': 0, 'percent': 0},
-                    'memory': {'total': st.get('total_mem', 0), 'used': st.get('used_mem', 0), 'percent': round(st['used_mem'] / st['total_mem'] * 100, 1) if st.get('total_mem') else 0},
-                    'storage': {'total': total_disk, 'used': used_disk, 'percent': round(used_disk / total_disk * 100, 1) if total_disk else 0},
-                }
-            })
-        except Exception as e:
-            return jsonify({'error': safe_error(e, 'Failed to get XCP-ng status')}), 500
 
     try:
         host, port = manager.host, manager.api_port
@@ -375,16 +341,6 @@ def get_cluster_vms_list(cluster_id):
             return bool(_vmid) and _ucav(_authz_u, cluster_id, int(_vmid), 'vm.view', _vtype)
         except Exception:
             return False
-
-    # MK: XCP-ng clusters use their own get_vms()
-    if getattr(manager, 'cluster_type', 'proxmox') == 'xcpng':
-        try:
-            vms = manager.get_vms()
-            vms = [v for v in vms if _visible(v.get('vmid'), v.get('type'))]
-            vms.sort(key=lambda x: x.get('vmid', 0))
-            return jsonify({'vms': vms})
-        except Exception as e:
-            return jsonify({'error': safe_error(e, 'Failed to list XCP-ng VMs')}), 500
 
     # NS: use manager method instead of raw API call - handles timeouts gracefully
     resources = manager.get_vm_resources()
@@ -727,10 +683,6 @@ def get_storage_list(cluster_id):
     if error:
         return error
 
-    # XCP-ng storage list
-    if getattr(manager, 'cluster_type', 'proxmox') == 'xcpng':
-        return jsonify(manager.get_storages())
-
     try:
         host, port = manager.host, manager.api_port
         url = f"https://{host}:{port}/api2/json/storage"
@@ -770,11 +722,6 @@ def get_datastores(cluster_id):
     manager, error = get_connected_manager(cluster_id)
     if error:
         return error
-
-    # XCP-ng: return SR list as datastores
-    if getattr(manager, 'cluster_type', 'proxmox') == 'xcpng':
-        storages = manager.get_storages()
-        return jsonify({'shared': storages, 'local': {}})
 
     _dc = _datastores_cache.get(cluster_id)
     if _dc and (time.time() - _dc[0]) < _DATASTORES_TTL:
@@ -1320,18 +1267,6 @@ def upload_to_datastore(cluster_id, storage_name):
     manager, error = get_connected_manager(cluster_id)
     if error:
         return error
-
-    # XCP-ng upload handled separately
-    if getattr(manager, 'cluster_type', 'proxmox') == 'xcpng':
-        if 'file' not in request.files:
-            return jsonify({'error': 'No file provided'}), 400
-        file = request.files['file']
-        content_type = request.form.get('content', 'iso')
-        node = request.form.get('node') or ''
-        result = manager.upload_to_storage(node, storage_name, file.filename, file.stream, content_type)
-        if result.get('success'):
-            return jsonify(result)
-        return jsonify({'error': result.get('error', 'Upload failed')}), 500
 
     tmp_path = None
     try:
@@ -3491,11 +3426,6 @@ def maintenance_evacuation_plan(cluster_id, node_name):
         return jsonify({'error': safe_error(e, 'Failed to read the maintenance plan')}), 500
 
 
-def _maintenance_extras(mgr, **kw):
-    """#763, #954 - what only the Proxmox manager takes; the XCP-ng one has neither."""
-    return kw if getattr(mgr, 'cluster_type', 'proxmox') == 'proxmox' else {}
-
-
 @bp.route('/api/clusters/<cluster_id>/nodes/<node_name>/maintenance', methods=['PUT'])
 @require_auth(perms=['node.maintenance'])
 def set_maintenance_mode(cluster_id, node_name):
@@ -3527,8 +3457,8 @@ def set_maintenance_mode(cluster_id, node_name):
         # so behaviour is unchanged unless "Balance VMs with Local Disks" is enabled.
         task = mgr.enter_maintenance_mode(node_name, skip_evacuation=skip_evacuation,
                                           allow_local_disks=getattr(mgr.config, 'balance_local_disks', False),
-                                          **_maintenance_extras(mgr, migrate_templates=migrate_templates,
-                                                                relax_anti_affinity=relax_anti_affinity, who=usr))
+                                          migrate_templates=migrate_templates,
+                                          relax_anti_affinity=relax_anti_affinity, who=usr)
 
         if skip_evacuation:
             log_audit(usr, 'node.maintenance_entered', f"Node {node_name} entered maintenance mode (skip_evacuation=True)", cluster=mgr.config.name)
@@ -3545,7 +3475,7 @@ def set_maintenance_mode(cluster_id, node_name):
             'task': task.to_dict()
         })
     else:
-        success = mgr.exit_maintenance_mode(node_name, **_maintenance_extras(mgr, who=usr))
+        success = mgr.exit_maintenance_mode(node_name, who=usr)
         if success:
             log_audit(usr, 'node.maintenance_exited', f"Node {node_name} exited maintenance mode", cluster=mgr.config.name)
             broadcast_action('maintenance_exit', 'node', node_name, {}, cluster_id, usr)
@@ -3593,7 +3523,7 @@ def exit_maintenance_mode_api(cluster_id, node_name):
     
     mgr = cluster_managers[cluster_id]
     usr = getattr(request, 'session', {}).get('user', 'system')
-    success = mgr.exit_maintenance_mode(node_name, **_maintenance_extras(mgr, who=usr))
+    success = mgr.exit_maintenance_mode(node_name, who=usr)
 
     if success:
         log_audit(usr, 'node.maintenance_exited', f"Node {node_name} exited maintenance mode", cluster=mgr.config.name)
@@ -4622,7 +4552,7 @@ def get_node_progress(cluster_id):
     if cluster_id not in cluster_managers:
         return jsonify({'error': 'Cluster not found'}), 404
     mgr = cluster_managers[cluster_id]
-    # an ESXi cluster keeps a set here, and runs neither
+    # a manager without these dicts runs neither
     in_maintenance = getattr(mgr, 'nodes_in_maintenance', None)
     updating = getattr(mgr, 'nodes_updating', None)
     nodes = {}
@@ -4687,21 +4617,17 @@ def vm_action_api(cluster_id, node, vm_type, vmid, action):
     # check permission for action - now uses VM ACLs
     user = build_authz_user(request.session.get('user', ''), request.session)
     
-    # NS: xapi.vm.power covers all power actions for XCP-ng clusters
     manager = cluster_managers[cluster_id]
-    if getattr(manager, 'cluster_type', 'proxmox') == 'xcpng':
-        required_perm = 'xapi.vm.power'
-    else:
-        perm_map = {
-            'start': 'vm.start',
-            'stop': 'vm.stop',
-            'shutdown': 'vm.stop',
-            'reboot': 'vm.restart',
-            'reset': 'vm.restart',
-            'suspend': 'vm.stop',
-            'resume': 'vm.start'
-        }
-        required_perm = perm_map.get(action, 'vm.start')
+    perm_map = {
+        'start': 'vm.start',
+        'stop': 'vm.stop',
+        'shutdown': 'vm.stop',
+        'reboot': 'vm.restart',
+        'reset': 'vm.restart',
+        'suspend': 'vm.stop',
+        'resume': 'vm.start'
+    }
+    required_perm = perm_map.get(action, 'vm.start')
     
     # LW: Use VM-specific ACL check instead of general permission
     # MK: Added vm_type for pool permission check
@@ -5095,42 +5021,9 @@ def _rollback_growth(manager, node, vm_type, vmid, snapname):
     return {k: then[k] - now[k] for k in ('cores', 'memory_gb', 'disk_gb')}
 
 
-def _xcp_config_growth(manager, node, vm_type, vmid, updates):
-    """The same for XCP-ng, whose config change takes vcpus and memory (read as
-    xcpng.update_vm_config reads them), against the guest's XAPI record"""
-    from pegaprox.core.xcpng import xapi_memory_bytes
-    if 'vcpus' not in updates and 'memory' not in updates:
-        return None
-    got = manager.get_vm_config(node, vmid, vm_type) or {}
-    cur = (got.get('config') or {}) if isinstance(got, dict) else {}
-    adds = {}
-    if 'vcpus' in updates:
-        new = _int_or(updates.get('vcpus'), None)
-        if new is not None:
-            adds['cores'] = max(1, new) - _int_or(cur.get('vcpus'), 0)
-    if 'memory' in updates:
-        new = xapi_memory_bytes(updates.get('memory'))
-        if new is not None:
-            adds['memory_gb'] = (new - _int_or(cur.get('memory'), 0)) / 1024.0 ** 3
-    return adds or None
-
-
 def _resize_growth(manager, node, vm_type, vmid, disk, size):
-    """GB a disk resize adds: '+10G' adds ten, '50G' what lies above the disk's size now.
-    On XCP-ng as XAPI reads it (xcpng.xapi_resize_bytes): no unit below 4096 is GB, a '+'
-    changes nothing, and the size is always the new total."""
-    from pegaprox.utils.rbac import size_to_gb, QUOTA_SIZE_RE, raw_guest_config, GIB
-    if getattr(manager, 'cluster_type', 'proxmox') == 'xcpng':
-        from pegaprox.core.xcpng import xapi_resize_bytes
-        want = xapi_resize_bytes(size)
-        if want is None:
-            return None             # XAPI refuses it too
-        got = manager.get_vm_config(node, vmid, vm_type) or {}
-        disks = ((got.get('config') or {}).get('disks') or []) if isinstance(got, dict) else []
-        have = next((d for d in disks if isinstance(d, dict)
-                     and str(disk) in (str(d.get('id', '')), str(d.get('uuid', '')))), None)
-        # a disk whose size is not known grows by all of it at most
-        return {'disk_gb': (want - float((have or {}).get('size') or 0)) / GIB}
+    """GB a disk resize adds: '+10G' adds ten, '50G' what lies above the disk's size now."""
+    from pegaprox.utils.rbac import size_to_gb, QUOTA_SIZE_RE, raw_guest_config
     m = _RESIZE_RE.fullmatch(str(size).strip())
     if not m:
         return None                 # Proxmox refuses what it cannot read
@@ -5159,17 +5052,14 @@ def clone_vm_api(cluster_id, node, vm_type, vmid):
     user = build_authz_user(request.session.get('user', ''), request.session)
     if not user_can_access_vm(user, cluster_id, vmid, 'vm.clone', vm_type):
         return jsonify({'error': 'Permission denied: vm.clone'}), 403
-    denied = _xapi_refusal(cluster_id, user, 'vm.clone')
-    if denied: return denied
 
     manager = cluster_managers[cluster_id]
     data = request.json or {}
     # MK Nov 2026 - on Proxmox VE the target node goes into the Cloud-Init config path below:
-    # a node name only (XCP-ng takes no target and its host names may hold spaces)
+    # a node name only
     from pegaprox.utils.sanitization import validate_hostname
     _tn = data.get('target_node')
-    if _tn and getattr(manager, 'cluster_type', 'proxmox') not in ('xcpng', 'esxi') \
-            and not (isinstance(_tn, str) and validate_hostname(_tn)):
+    if _tn and not (isinstance(_tn, str) and validate_hostname(_tn)):
         return jsonify({'error': 'Invalid target node'}), 400
 
     # NS Oct 2026 - a clone is a new guest, so it keeps to what a restore into a new VMID
@@ -5226,10 +5116,7 @@ def clone_vm_api(cluster_id, node, vm_type, vmid):
             for ci_key in ('ciuser', 'cipassword', 'sshkeys', 'ipconfig0', 'ipconfig1', 'nameserver', 'searchdomain'):
                 if data.get(ci_key):
                     ci_params[ci_key] = data[ci_key]
-            if ci_params and getattr(manager, 'cluster_type', 'proxmox') != 'proxmox':
-                # NS Nov 2026 - an XCP-ng clone has no task id and no config endpoint to put these on
-                _ci_warn = 'The clone was started, but Cloud-Init settings are applied on Proxmox clusters only.'
-            elif ci_params:
+            if ci_params:
                 _ci_why = ''
                 try:
                     upid = result.get('data')
@@ -5331,7 +5218,7 @@ def get_console_ticket(cluster_id, node, vm_type, vmid):
         return jsonify({'error': 'Unauthorized', 'code': 'AUTH_REQUIRED'}), 401
 
     mgr = cluster_managers[cluster_id]
-    console_perm = 'xapi.vm.view' if getattr(mgr, 'cluster_type', 'proxmox') == 'xcpng' else 'vm.console'
+    console_perm = 'vm.console'
     if not user_can_access_vm(user, cluster_id, vmid, console_perm, vm_type):
         return jsonify({'error': f'Permission denied: {console_perm}'}), 403
 
@@ -5690,7 +5577,7 @@ def vnc_poll(cluster_id, node, vm_type, vmid):
     if not user:
         return jsonify({'error': 'Unauthorized', 'code': 'AUTH_REQUIRED'}), 401
     mgr = cluster_managers[cluster_id]
-    console_perm = 'xapi.vm.view' if getattr(mgr, 'cluster_type', 'proxmox') == 'xcpng' else 'vm.console'
+    console_perm = 'vm.console'
     if not user_can_access_vm(user, cluster_id, vmid, console_perm, vm_type):
         return jsonify({'error': f'Permission denied: {console_perm}'}), 403
 
@@ -5939,10 +5826,7 @@ def _resolve_vm_location(mgr, vmid, requested_node=None, requested_type=None):
         requested_type = 'lxc'
 
     try:
-        if getattr(mgr, 'cluster_type', 'proxmox') == 'xcpng':
-            resources = mgr.get_vms() or []
-        else:
-            resources = mgr.get_vm_resources() or []
+        resources = mgr.get_vm_resources() or []
     except Exception as e:
         logging.warning(f"[API] Failed to resolve VM {vmid} location: {e}")
         return None, None, jsonify({'error': safe_error(e, 'Failed to resolve VM location')}), 500
@@ -5975,7 +5859,7 @@ def _resolve_vm_location(mgr, vmid, requested_node=None, requested_type=None):
 
     node, vm_type = unique[0]
     if not node:
-        node = requested_node or 'xcpng'
+        return None, None, jsonify({'error': f'VM {vmid} has no node'}), 404
     return node, vm_type, None, None
 
 
@@ -6554,56 +6438,47 @@ def update_vm_config_api(cluster_id, node, vm_type, vmid):
 
     manager = cluster_managers[cluster_id]
 
-    # MK: Check pool permission for vm.config (+ xapi.vm.config for XCP-ng)
+    # MK: Check pool permission for vm.config
     user = build_authz_user(request.session.get('user', ''), request.session)
-
-    # NS Oct 2026 - an XCP-ng guest is checked per VM as well, not only by the pool-wide
-    # xapi.vm.config, or a caller confined to some guests edited every one (#1110)
     if not user_can_access_vm(user, cluster_id, vmid, 'vm.config', vm_type):
         return jsonify({'error': 'Permission denied: vm.config'}), 403
-    denied = _xapi_refusal(cluster_id, user, 'vm.config')
-    if denied: return denied
 
     config_updates = request.json or {}
     if not isinstance(config_updates, dict):
         return jsonify({'error': 'Expected an object of config keys'}), 400
 
-    if getattr(manager, 'cluster_type', 'proxmox') != 'xcpng':
-        for key in [k for k in config_updates if re.fullmatch(r'rng[0-9]+', str(k))]:
-            if vm_type != 'qemu':
-                return jsonify({'error': 'A container has no VirtIO RNG'}), 400
-            if key != 'rng0':
-                return jsonify({'error': 'Proxmox has one VirtIO RNG per VM, rng0'}), 400
-            value, why = _rng_value(config_updates[key])
-            if why:
-                return jsonify({'error': f'Invalid VirtIO RNG: {why}'}), 400
-            config_updates[key] = value
+    for key in [k for k in config_updates if re.fullmatch(r'rng[0-9]+', str(k))]:
+        if vm_type != 'qemu':
+            return jsonify({'error': 'A container has no VirtIO RNG'}), 400
+        if key != 'rng0':
+            return jsonify({'error': 'Proxmox has one VirtIO RNG per VM, rng0'}), 400
+        value, why = _rng_value(config_updates[key])
+        if why:
+            return jsonify({'error': f'Invalid VirtIO RNG: {why}'}), 400
+        config_updates[key] = value
 
     refused = _virtiofs_refusal(manager, cluster_id, node, vmid, vm_type, config_updates)
     if refused:
         return refused
 
-    if getattr(manager, 'cluster_type', 'proxmox') != 'xcpng':
-        # NS Oct 2026 - a list goes out as the same key twice, and which one PVE keeps is not
-        # the one checked below. Every PVE config value is a string or a number (#1102)
-        if any(isinstance(v, (list, dict)) for v in config_updates.values()):
-            return jsonify({'error': 'Config values are strings or numbers'}), 400
-        # a cluster connected with root@pam's own password takes QEMU args, a hookscript or
-        # a host device from us where PVE refuses every token (#1102)
-        if caller_is_scoped(user, cluster_id):
-            root_key = _root_only_config_key(manager, node, vmid, vm_type, config_updates)
-            if root_key:
-                return _confined_root_refusal(f'setting {root_key}')
-            pinned = _pin_out_of_reach(manager, cluster_id, node, vmid, vm_type, user, config_updates)
-            if pinned:
-                return pinned
+    # NS Oct 2026 - a list goes out as the same key twice, and which one PVE keeps is not
+    # the one checked below. Every PVE config value is a string or a number (#1102)
+    if any(isinstance(v, (list, dict)) for v in config_updates.values()):
+        return jsonify({'error': 'Config values are strings or numbers'}), 400
+    # a cluster connected with root@pam's own password takes QEMU args, a hookscript or
+    # a host device from us where PVE refuses every token (#1102)
+    if caller_is_scoped(user, cluster_id):
+        root_key = _root_only_config_key(manager, node, vmid, vm_type, config_updates)
+        if root_key:
+            return _confined_root_refusal(f'setting {root_key}')
+        pinned = _pin_out_of_reach(manager, cluster_id, node, vmid, vm_type, user, config_updates)
+        if pinned:
+            return pinned
 
     # MK Oct 2026 - more cores, memory or a new volume grow the tenant like a create does
-    _grow = (_xcp_config_growth if getattr(manager, 'cluster_type', 'proxmox') == 'xcpng'
-             else _config_growth)
     _qerr, _qwarn = tenant_quota_gate(
         user, f'config change of {vm_type} {vmid}',
-        lambda: _grow(manager, node, vm_type, vmid, config_updates),
+        lambda: _config_growth(manager, node, vm_type, vmid, config_updates),
         cluster=manager.config.name, hold={'cluster_id': cluster_id, 'vmid': vmid, 'grow': True})
     if _qerr:
         return _qerr
@@ -6614,7 +6489,7 @@ def update_vm_config_api(cluster_id, node, vm_type, vmid):
         # NS: Broadcast VM config change via SSE for live UI updates
         try:
             updated_config = manager.get_vm_config(node, vmid, vm_type)
-            # XCP-ng returns flat dict, Proxmox wraps in {'success': ..., 'config': ...}
+            # Proxmox wraps it in {'success': ..., 'config': ...}
             if isinstance(updated_config, dict):
                 cfg = updated_config.get('config', updated_config)
                 broadcast_sse('vm_config', {
@@ -6649,8 +6524,6 @@ def sanitize_boot_order_api(cluster_id, node, vm_type, vmid):
     user = build_authz_user(request.session.get('user', ''), request.session)
     if not user_can_access_vm(user, cluster_id, vmid, 'vm.config', vm_type):
         return jsonify({'error': 'Permission denied: vm.config'}), 403
-    denied = _xapi_refusal(cluster_id, user, 'vm.config')
-    if denied: return denied
 
     manager = cluster_managers[cluster_id]
     result = manager.sanitize_boot_order(node, vmid, vm_type)
@@ -8023,21 +7896,13 @@ def add_disk_api(cluster_id, node, vm_type, vmid):
     disk_config = request.json or {}
     if not isinstance(disk_config, dict):
         return jsonify({'error': 'Expected an object'}), 400
-    if getattr(manager, 'cluster_type', 'proxmox') != 'xcpng':
-        why = _add_disk_problem(vm_type, disk_config)
-        if why:
-            return jsonify({'error': why}), 400
+    why = _add_disk_problem(vm_type, disk_config)
+    if why:
+        return jsonify({'error': why}), 400
 
     # a new disk is new disk quota (MK Oct 2026); manager.add_disk takes 32 GB when none is
-    # given. The size is read the way the manager reads it, XCP-ng's included, so the quota
-    # counts what is created
-    if getattr(manager, 'cluster_type', 'proxmox') == 'xcpng':
-        from pegaprox.core.xcpng import xapi_add_disk_gb
-        _new_gb = xapi_add_disk_gb(disk_config.get('size', 32))
-        if _new_gb is None or _new_gb < 1:
-            return jsonify({'error': 'Disk size is a number of GB'}), 400
-    else:
-        _new_gb = float(str(disk_config.get('size', '32')).replace('G', '').replace('g', '') or 0)
+    # given. The size is read the way the manager reads it, so the quota counts what is created
+    _new_gb = float(str(disk_config.get('size', '32')).replace('G', '').replace('g', '') or 0)
     _qerr, _qwarn = tenant_quota_gate(
         build_authz_user(request.session.get('user', ''), request.session),
         f'new disk on {vm_type} {vmid}', {'disk_gb': _new_gb},
@@ -8165,17 +8030,16 @@ def set_cdrom_api(cluster_id, node, vmid):
         return jsonify({'error': 'Expected an object'}), 400
     iso_path = data.get('iso')  # None to eject
     drive = data.get('drive', 'ide2')
-    if getattr(manager, 'cluster_type', 'proxmox') != 'xcpng':
-        if not (isinstance(drive, str) and _CDROM_KEY_RE.fullmatch(drive)):
-            return jsonify({'error': 'drive names a CD-ROM drive: ide, sata or scsi and its number'}), 400
-        if iso_path and not (isinstance(iso_path, str) and ',' not in iso_path):
-            return jsonify({'error': 'iso is one volume id'}), 400
-        if iso_path and caller_is_scoped(build_authz_user(request.session.get('user', ''),
-                                                          request.session), cluster_id):
-            root_key = _root_only_config_key(manager, node, vmid, 'qemu',
-                                             {drive: f'{iso_path},media=cdrom'})
-            if root_key:
-                return _confined_root_refusal('mounting a file of the host')
+    if not (isinstance(drive, str) and _CDROM_KEY_RE.fullmatch(drive)):
+        return jsonify({'error': 'drive names a CD-ROM drive: ide, sata or scsi and its number'}), 400
+    if iso_path and not (isinstance(iso_path, str) and ',' not in iso_path):
+        return jsonify({'error': 'iso is one volume id'}), 400
+    if iso_path and caller_is_scoped(build_authz_user(request.session.get('user', ''),
+                                                      request.session), cluster_id):
+        root_key = _root_only_config_key(manager, node, vmid, 'qemu',
+                                         {drive: f'{iso_path},media=cdrom'})
+        if root_key:
+            return _confined_root_refusal('mounting a file of the host')
 
     result = manager.set_cdrom(node, vmid, iso_path, drive)
     
@@ -8360,8 +8224,6 @@ def create_snapshot_api(cluster_id, node, vm_type, vmid):
     user = build_authz_user(request.session.get('user', ''), request.session)
     if not user_can_access_vm(user, cluster_id, vmid, 'vm.snapshot', vm_type):
         return jsonify({'error': 'Permission denied: vm.snapshot'}), 403
-    denied = _xapi_refusal(cluster_id, user, 'vm.snapshot')
-    if denied: return denied
 
     mgr = cluster_managers[cluster_id]
     data = request.json or {}
@@ -8393,8 +8255,6 @@ def delete_snapshot_api(cluster_id, node, vm_type, vmid, snapname):
     user = build_authz_user(request.session.get('user', ''), request.session)
     if not user_can_access_vm(user, cluster_id, vmid, 'vm.snapshot', vm_type):
         return jsonify({'error': 'Permission denied: vm.snapshot'}), 403
-    denied = _xapi_refusal(cluster_id, user, 'vm.snapshot')
-    if denied: return denied
 
     mgr = cluster_managers[cluster_id]
     result = mgr.delete_snapshot(node, vmid, vm_type, snapname)
@@ -8420,21 +8280,17 @@ def rollback_snapshot_api(cluster_id, node, vm_type, vmid, snapname):
     user = build_authz_user(request.session.get('user', ''), request.session)
     if not user_can_access_vm(user, cluster_id, vmid, 'vm.snapshot', vm_type):
         return jsonify({'error': 'Permission denied: vm.snapshot'}), 403
-    denied = _xapi_refusal(cluster_id, user, 'vm.snapshot')
-    if denied: return denied
 
     mgr = cluster_managers[cluster_id]
 
     # MK Oct 2026 - a rollback brings the snapshot's config back: cores, memory and disks
     # taken from the guest since come back with it, past the tenant quota as on a resize
-    _qwarn = None
-    if getattr(mgr, 'cluster_type', 'proxmox') != 'xcpng':
-        _qerr, _qwarn = tenant_quota_gate(
-            user, f"rollback of {vm_type} {vmid} to '{snapname}'",
-            lambda: _rollback_growth(mgr, node, vm_type, vmid, snapname),
-            cluster=mgr.config.name, hold={'cluster_id': cluster_id, 'vmid': vmid, 'grow': True})
-        if _qerr:
-            return _qerr
+    _qerr, _qwarn = tenant_quota_gate(
+        user, f"rollback of {vm_type} {vmid} to '{snapname}'",
+        lambda: _rollback_growth(mgr, node, vm_type, vmid, snapname),
+        cluster=mgr.config.name, hold={'cluster_id': cluster_id, 'vmid': vmid, 'grow': True})
+    if _qerr:
+        return _qerr
 
     result = mgr.rollback_snapshot(node, vmid, vm_type, snapname)
 
@@ -8590,8 +8446,6 @@ def create_efficient_snapshot_api(cluster_id, node, vm_type, vmid):
     user = build_authz_user(request.session.get('user', ''), request.session)
     if not user_can_access_vm(user, cluster_id, vmid, 'vm.snapshot', vm_type):
         return jsonify({'error': 'Permission denied: vm.snapshot'}), 403
-    denied = _xapi_refusal(cluster_id, user, 'vm.snapshot')
-    if denied: return denied
 
     mgr = cluster_managers[cluster_id]
     data = request.json or {}
@@ -8631,8 +8485,6 @@ def delete_efficient_snapshot_api(cluster_id, node, vm_type, vmid, snap_id):
     user = build_authz_user(request.session.get('user', ''), request.session)
     if not user_can_access_vm(user, cluster_id, vmid, 'vm.snapshot', vm_type):
         return jsonify({'error': 'Permission denied: vm.snapshot'}), 403
-    denied = _xapi_refusal(cluster_id, user, 'vm.snapshot')
-    if denied: return denied
 
     mgr = cluster_managers[cluster_id]
     result = mgr.delete_efficient_snapshot(node, vmid, snap_id)
@@ -8659,8 +8511,6 @@ def rollback_efficient_snapshot_api(cluster_id, node, vm_type, vmid, snap_id):
     user = build_authz_user(request.session.get('user', ''), request.session)
     if not user_can_access_vm(user, cluster_id, vmid, 'vm.snapshot', vm_type):
         return jsonify({'error': 'Permission denied: vm.snapshot'}), 403
-    denied = _xapi_refusal(cluster_id, user, 'vm.snapshot')
-    if denied: return denied
 
     mgr = cluster_managers[cluster_id]
     result = mgr.rollback_efficient_snapshot(node, vmid, vm_type, snap_id)
@@ -8823,8 +8673,7 @@ def snapshots_overview_delete():
 
             # MK Nov 2026 - node, guest type, VMID and snapshot name all go into the path of
             # the delete, and the checks below ask about the VMID alone
-            if getattr(mgr, 'cluster_type', 'proxmox') not in ('xcpng', 'esxi') and not (
-                    isinstance(node, str) and validate_hostname(node) and vm_type in ('qemu', 'lxc')
+            if not (isinstance(node, str) and validate_hostname(node) and vm_type in ('qemu', 'lxc')
                     and str(vmid).isdigit() and validate_snapshot_name(snapname)):
                 errors.append('Invalid node, guest type, VMID or snapshot name')
                 continue
@@ -8836,10 +8685,6 @@ def snapshots_overview_delete():
             # MK Feb 2026 - VM-level ACL check for snapshot delete
             if not user_can_access_vm(user_data, cluster_id, vmid, 'vm.snapshot', vm_type):
                 errors.append(f"Permission denied: vm.snapshot for VM {vmid}")
-                continue
-            _missing = xapi_permission_missing(cluster_id, user_data, 'vm.snapshot')
-            if _missing:
-                errors.append(f"Permission denied: {_missing} for VM {vmid}")
                 continue
 
             guests.setdefault((cluster_id, str(vmid)), []).append(
@@ -11101,7 +10946,7 @@ def create_cross_cluster_replication():
                                    (target_cluster, 'target_node', validate_hostname, 'node'),
                                    (target_cluster, 'target_storage', validate_storage_name, 'storage')):
         _v = data.get(_key)
-        if _v in (None, '') or getattr(cluster_managers[_cid], 'cluster_type', 'proxmox') in ('xcpng', 'esxi'):
+        if _v in (None, ''):
             continue
         if not (isinstance(_v, str) and _ok(_v)):
             return jsonify({'error': f'Invalid {_what} name'}), 400
@@ -11497,9 +11342,8 @@ def get_hardware_options():
 
     MK Nov 2026 - ?cluster_id= answers from that cluster: the CPU models (and machine types) are
     read live from one of its nodes, so they follow its PVE version and its custom models. The
-    first registered cluster used to answer for every dialog, an XCP-ng pool with its two types
-    or an ESXi host with none. Without the parameter: the first Proxmox VE cluster the caller
-    may see.
+    first registered cluster used to answer for every dialog. Without the parameter: the first
+    Proxmox VE cluster the caller may see.
     """
     return _hardware_options_of(request.args.get('cluster_id'))
 
@@ -14296,42 +14140,34 @@ def migrate_vm_api(cluster_id, node, vm_type, vmid):
         if _nerr:
             return _nerr
 
-        # NS Mar 2026: xapi.vm.migrate for XCP-ng clusters
-        if getattr(manager, 'cluster_type', 'proxmox') == 'xcpng':
-            from pegaprox.utils.rbac import has_permission
-            if not has_permission(user, 'xapi.vm.migrate'):
-                return jsonify({'error': 'Permission denied: xapi.vm.migrate'}), 403
+        target_storage = data.get('targetstorage')
+        with_local_disks = data.get('with-local-disks', False)
+        force = data.get('force', False)  # For conntrack state in containers
 
-            result = manager.migrate_vm_manual(node, vmid, vm_type, target_node, online)
-        else:
-            target_storage = data.get('targetstorage')
-            with_local_disks = data.get('with-local-disks', False)
-            force = data.get('force', False)  # For conntrack state in containers
+        # NS: Feb 2026 - Affinity rule enforcement (Issue #73)
+        from pegaprox.api.history import check_affinity_violation
+        aff = check_affinity_violation(cluster_id, vmid, target_node)
+        if aff.get('violation'):
+            if aff.get('enforce'):
+                # the message names the rule's other guests, a confined caller gets the rule only
+                why = f"Migration blocked by affinity rule '{aff['rule']}'"
+                if not caller_is_scoped(user, cluster_id):
+                    why += f": {aff['message']}"
+                return jsonify({
+                    'error': why,
+                    'affinity_violation': True, 'rule': aff['rule']
+                }), 409
+            else:
+                # MK: just warn, don't block
+                logging.warning(f"Affinity warning for VMID {vmid} -> {target_node}: {aff['message']} (not enforced)")
 
-            # NS: Feb 2026 - Affinity rule enforcement (Issue #73)
-            from pegaprox.api.history import check_affinity_violation
-            aff = check_affinity_violation(cluster_id, vmid, target_node)
-            if aff.get('violation'):
-                if aff.get('enforce'):
-                    # the message names the rule's other guests, a confined caller gets the rule only
-                    why = f"Migration blocked by affinity rule '{aff['rule']}'"
-                    if not caller_is_scoped(user, cluster_id):
-                        why += f": {aff['message']}"
-                    return jsonify({
-                        'error': why,
-                        'affinity_violation': True, 'rule': aff['rule']
-                    }), 409
-                else:
-                    # MK: just warn, don't block
-                    logging.warning(f"Affinity warning for VMID {vmid} -> {target_node}: {aff['message']} (not enforced)")
-
-            migrate_options = {
-                'online': online,
-                'targetstorage': target_storage,
-                'with_local_disks': with_local_disks,
-                'force': force
-            }
-            result = manager.migrate_vm_manual(node, vmid, vm_type, target_node, online, migrate_options)
+        migrate_options = {
+            'online': online,
+            'targetstorage': target_storage,
+            'with_local_disks': with_local_disks,
+            'force': force
+        }
+        result = manager.migrate_vm_manual(node, vmid, vm_type, target_node, online, migrate_options)
 
         if result.get('success'):
             # Audit log
@@ -14451,8 +14287,6 @@ def delete_vm_api(cluster_id, node, vm_type, vmid):
     user = build_authz_user(request.session.get('user', ''), request.session)
     if not user_can_access_vm(user, cluster_id, vmid, 'vm.delete', vm_type):
         return jsonify({'error': 'Permission denied: vm.delete'}), 403
-    denied = _xapi_refusal(cluster_id, user, 'vm.delete')
-    if denied: return denied
 
     manager = cluster_managers[cluster_id]
     data = request.json or {}
@@ -14568,10 +14402,6 @@ def migration_preflight_api(cluster_id):
                                or not 2 <= parallel <= bulk.PARALLEL_MAX):
         return jsonify({'error': f'parallel is a number from 2 to {bulk.PARALLEL_MAX}'}), 400
     user = build_authz_user(request.session.get('user', ''), request.session)
-    if getattr(mgr, 'cluster_type', 'proxmox') == 'xcpng':
-        from pegaprox.utils.rbac import has_permission
-        if not has_permission(user, 'xapi.vm.migrate'):
-            return jsonify({'error': 'Permission denied: xapi.vm.migrate'}), 403
     _guests, refused = _scoped_guests(cluster_id, mgr, wanted, user)
     if refused:
         return refused
@@ -14641,11 +14471,6 @@ def bulk_migrate_api(cluster_id):
     if not vms:
         return jsonify({'error': 'No VMs specified'}), 400
 
-    # the single-guest route asks this of an XCP-ng pool, the bulk one never did
-    if getattr(mgr, 'cluster_type', 'proxmox') == 'xcpng':
-        from pegaprox.utils.rbac import has_permission
-        if not has_permission(build_authz_user(request.session.get('user', ''), request.session), 'xapi.vm.migrate'):
-            return jsonify({'error': 'Permission denied: xapi.vm.migrate'}), 403
     # MK Nov 2026 - the target of a confined caller, as on the single-guest route, for a run too
     _nerr = require_guest_node(cluster_id, target_node, max_age=0)
     if _nerr:
@@ -14667,8 +14492,7 @@ def bulk_migrate_api(cluster_id):
         return jsonify({'error': 'vms is a list of {vmid, node, type}'}), 400
     # MK Nov 2026 - each guest's node goes into the migrate call's path, and the checks below
     # look at its VMID only: 'n1/qemu/200/migrate?' moved guest 200 in the name of guest 100
-    if getattr(mgr, 'cluster_type', 'proxmox') not in ('xcpng', 'esxi') and not all(
-            isinstance(v['node'], str) and validate_hostname(v['node']) for v in vms):
+    if not all(isinstance(v['node'], str) and validate_hostname(v['node']) for v in vms):
         return jsonify({'error': 'Invalid node name'}), 400
     wanted = _vmid_list([v.get('vmid') for v in vms])
     if wanted is None:
@@ -15018,58 +14842,24 @@ def remote_migrate_vm_api(cluster_id, node, vm_type, vmid):
     
     user = build_authz_user(request.session.get('user', ''), request.session)
     _qwarn = None
-    if getattr(manager, 'cluster_type', 'proxmox') == 'xcpng':
-        # NS Oct 2026 (#1088, #1048) - an XCP-ng pool logs into the target with stored
-        # credentials, so the target is a registered pool, never a URL from the request
-        from pegaprox.utils.rbac import has_permission
-        if not has_permission(user, 'xapi.vm.migrate'):
-            return jsonify({'error': 'Permission denied: xapi.vm.migrate'}), 403
-        target_cluster = data.get('target_cluster')
-        if not isinstance(target_cluster, str) or not all([target_cluster, target_storage, target_bridge]):
-            return jsonify({'error': 'target_cluster (a registered XCP-ng pool), target_storage '
-                                     'and target_bridge are required'}), 400
-        target_mgr = cluster_managers.get(target_cluster)
-        if (target_cluster == cluster_id or target_mgr is None
-                or getattr(target_mgr, 'cluster_type', 'proxmox') != 'xcpng'):
-            return jsonify({'error': 'Target must be another XCP-ng pool registered in Portal Proxmox UI'}), 400
-        ok, err = check_cluster_access(target_cluster)
-        if not ok:
-            return err
-        if caller_is_scoped(user, target_cluster):
-            return jsonify({'error': 'Access denied to target cluster'}), 403
-        # MK Oct 2026 - the tenant quota, as for every other way a guest lands on a cluster;
-        # migrate_send moves it, so between two pools both counted for the tenant it adds nothing
-        from pegaprox.utils.rbac import landing_adds, quota_tenant
-        _qerr, _qwarn = tenant_quota_gate(
-            user, f'migration of {vm_type} {vmid} to another pool',
-            lambda: landing_adds(quota_tenant(user), target_cluster, guest_size(manager, node, vm_type, vmid),
-                                 source_cluster=cluster_id, source_removed=True),
-            cluster=getattr(target_mgr.config, 'name', target_cluster),
-            hold={'cluster_id': target_cluster, 'vmid': vmid})
-        if _qerr:
-            return _qerr
-        result = manager.remote_migrate_vm(
-            node, vmid, vm_type, None, target_storage, target_bridge,
-            target_vmid, online, delete_source, bwlimit, target_pool=target_mgr)
-    else:
-        if not all([target_endpoint, target_storage, target_bridge]):
-            return jsonify({'error': 'target_endpoint, target_storage, and target_bridge are required'}), 400
-        # same rule as XHM: removing the source guest is vm.delete, not vm.migrate
-        if delete_source and not user_can_access_vm(user, cluster_id, vmid, 'vm.delete', vm_type):
-            return jsonify({'error': 'Access denied: removing the source guest needs '
-                                     'vm.delete on it'}), 403
-        # MK Nov 2026 - the tunnel version of the target node when the caller read it there
-        # (a migration from another site, core/federation_migrate.py)
-        _tunnel = migration_tunnel.known(data.get('target_tunnel'))
-        if _tunnel is not None:
-            why = migration_tunnel.refusal_to(manager, node, vm_type, _tunnel, 'the target node')
-            if why:
-                return jsonify({'error': why, 'code': migration_tunnel.CODE}), 409
-        result = manager.remote_migrate_vm(
-            node, vmid, vm_type,
-            target_endpoint, target_storage, target_bridge,
-            target_vmid, online, delete_source, bwlimit
-        )
+    if not all([target_endpoint, target_storage, target_bridge]):
+        return jsonify({'error': 'target_endpoint, target_storage, and target_bridge are required'}), 400
+    # removing the source guest is vm.delete, not vm.migrate
+    if delete_source and not user_can_access_vm(user, cluster_id, vmid, 'vm.delete', vm_type):
+        return jsonify({'error': 'Access denied: removing the source guest needs '
+                                 'vm.delete on it'}), 403
+    # MK Nov 2026 - the tunnel version of the target node when the caller read it there
+    # (a migration from another site, core/federation_migrate.py)
+    _tunnel = migration_tunnel.known(data.get('target_tunnel'))
+    if _tunnel is not None:
+        why = migration_tunnel.refusal_to(manager, node, vm_type, _tunnel, 'the target node')
+        if why:
+            return jsonify({'error': why, 'code': migration_tunnel.CODE}), 409
+    result = manager.remote_migrate_vm(
+        node, vmid, vm_type,
+        target_endpoint, target_storage, target_bridge,
+        target_vmid, online, delete_source, bwlimit
+    )
     
     if result.get('success'):
         # NS: Register PegaProx user for this task
@@ -15303,8 +15093,7 @@ def cross_cluster_migrate_api():
     # 'n1/qemu/200/remote_migrate?' moved and deleted guest 200 in the name of guest 100
     if vm_type not in ('qemu', 'lxc'):
         return jsonify({'error': 'vm_type is qemu or lxc'}), 400
-    if getattr(cluster_managers[source_cluster_id], 'cluster_type', 'proxmox') not in ('xcpng', 'esxi') \
-            and not (isinstance(source_node, str) and validate_hostname(source_node)):
+    if not (isinstance(source_node, str) and validate_hostname(source_node)):
         return jsonify({'error': 'Invalid node name'}), 400
     # MK Feb 2026 - check access to BOTH source and target cluster
     ok, err = check_cluster_access(source_cluster_id)
@@ -15329,8 +15118,7 @@ def cross_cluster_migrate_api():
     if caller_is_scoped(_xu, target_cluster_id):
         return jsonify({'error': 'Access denied to the target cluster'}), 403
     # MK Nov 2026 - the migration writes on both clusters: neither may be one this instance
-    # holds no federation lease on. A dry run only reads (the preflight), as on the ESXi
-    # migrations
+    # holds no federation lease on. A dry run only reads (the preflight)
     _dry = str((data or {}).get('dry_run', '')).lower() in ('1', 'true', 'yes')
     if not _dry:
         from pegaprox.api.federation import refuse_unleased
@@ -15597,17 +15385,10 @@ def get_templates_api(cluster_id, node):
 
     manager = cluster_managers[cluster_id]
 
-    # LW: XCP-ng templates need xapi.template.view permission
-    if getattr(manager, 'cluster_type', 'proxmox') == 'xcpng':
-        from pegaprox.utils.rbac import has_permission
-        u = build_authz_user(request.session.get('user', ''), request.session)
-        if not has_permission(u, 'xapi.template.view'):
-            return jsonify({'error': 'Permission denied: xapi.template.view'}), 403
-
     templates = manager.get_templates(node) or []
     # sec (audit): VM template rows carry a vmid and are scoped per guest, twin of the scoped
-    # templates/existing route. Container templates are storage content (a volid, no vmid) and
-    # XCP-ng templates carry a uuid: scope_vm_rows drops a row without a vmid, which took every
+    # templates/existing route. Container templates are storage content (a volid, no vmid):
+    # scope_vm_rows drops a row without a vmid, which took every
     # container template away from everyone - they stay, as ISO and vztmpl rows of the storage
     # routes do (MK Oct 2026)
     guests = [t for t in templates if t.get('vmid') is not None]
@@ -15615,27 +15396,12 @@ def get_templates_api(cluster_id, node):
     return jsonify(scope_vm_rows(cluster_id, guests) + content)
 
 
-@bp.route('/api/clusters/<cluster_id>/xcp/os-types', methods=['GET'])
-@require_auth(perms=['cluster.view'])
-def get_xcp_os_types(cluster_id):
-    """OS types for XCP-ng VM creation from scratch"""
-    ok, err = check_cluster_access(cluster_id)
-    if not ok: return err
-    if cluster_id not in cluster_managers:
-        return jsonify({'error': 'Cluster not found'}), 404
-    mgr = cluster_managers[cluster_id]
-    if not hasattr(mgr, 'get_os_types'):
-        return jsonify([])
-    return jsonify(mgr.get_os_types())
-
-
 def _start_after_create_refused(config, manager):
     """403 when the new guest is to be started by someone who may create but not start.
-    The permission is the one the power route asks for: xapi.vm.power on XCP-ng, vm.start
-    elsewhere. NS Nov 2026"""
+    The permission is the one the power route asks for: vm.start. NS Nov 2026"""
     if not isinstance(config, dict) or not config.get('start'):
         return None
-    needed = 'xapi.vm.power' if getattr(manager, 'cluster_type', 'proxmox') == 'xcpng' else 'vm.start'
+    needed = 'vm.start'
     from pegaprox.utils.rbac import has_permission
     if has_permission(build_authz_user(request.session.get('user', ''), request.session), needed):
         return None
@@ -15659,13 +15425,6 @@ def create_vm_api(cluster_id, node):
         return jsonify({'error': 'Cluster not found'}), 404
 
     manager = cluster_managers[cluster_id]
-
-    # NS Mar 2026: XCP-ng clusters need xapi.vm.create permission
-    if getattr(manager, 'cluster_type', 'proxmox') == 'xcpng':
-        u = build_authz_user(request.session.get('user', ''), request.session)
-        from pegaprox.utils.rbac import has_permission
-        if not has_permission(u, 'xapi.vm.create'):
-            return jsonify({'error': 'Permission denied: xapi.vm.create'}), 403
 
     vm_config = request.json or {}
     if not isinstance(vm_config, dict):
@@ -15758,10 +15517,6 @@ def create_container_api(cluster_id, node):
         return jsonify({'error': 'Cluster not found'}), 404
     
     manager = cluster_managers[cluster_id]
-    # XCP-ng and ESXi have no containers, say that rather than ask for a root password
-    if getattr(manager, 'cluster_type', 'proxmox') in ('xcpng', 'esxi'):
-        return jsonify({'error': 'Containers can only be created on a Proxmox cluster',
-                        'code': 'UNSUPPORTED'}), 400
     ct_config = request.json or {}
     if not isinstance(ct_config, dict):
         return jsonify({'error': 'Expected a JSON object'}), 400

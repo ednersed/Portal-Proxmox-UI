@@ -25,10 +25,10 @@ import pytest
 
 from test_ha_api import _admin, ADMIN_PW  # noqa: F401
 from test_ha_members import group, _built, _watch, IDS, URLS  # noqa: F401
-from test_ha_forward import fwd, _forward_calls, _forward_as, _envelope, FORWARD  # noqa: F401
+from test_ha_forward import fwd, _forward_calls, FORWARD  # noqa: F401
 from test_ha_serving import _serve, _api_token
 
-CID, XID = 'c1', 'x1'
+CID = 'c1'
 PROGRESS = f'/api/clusters/{CID}/node-progress'
 
 
@@ -236,53 +236,19 @@ def test_the_node_progress_fields_are_the_ones_metrics_carries():
         assert f"'{key}': " in src, key
 
 
-# The task list of an XCP-ng pool
+# The task list of a Proxmox cluster (the XCP-ng pools, whose tasks were followed in the
+# process that started them, went with that cluster type)
 
-XTASK = {'upid': 'a1b2c3d4', 'type': 'start', 'status': 'running', 'vmid': 100,
-         'starttime': 1790000000, 'node': 'h1', 'user': 'xapi@xcpng'}
+XTASK = {'upid': 'UPID:n1:0001:task', 'type': 'start', 'status': 'running', 'vmid': 100,
+         'starttime': 1790000000, 'node': 'n1', 'user': 'root@pam'}
 
 
 @pytest.fixture
 def pools(fwd):
-    """An XCP-ng pool and a Proxmox cluster, each following its tasks the way it does."""
-    xcp = _PerProcess(fwd, cluster_type='xcpng', tasks=[XTASK])
-    pve = _PerProcess(fwd, tasks=[dict(XTASK, upid='UPID:n1:0001:task')])
-    fwd.api.set_manager(XID, xcp)
+    """A Proxmox cluster, following its tasks the way it does."""
+    pve = _PerProcess(fwd, tasks=[XTASK])
     fwd.api.set_manager(CID, pve)
-    return types.SimpleNamespace(xcp=xcp, pve=pve)
-
-
-XCP_READS = [f'/api/clusters/{XID}/tasks', f'/api/clusters/{XID}/nodes/h1/tasks?limit=50',
-             f'/api/clusters/{XID}/nodes/h1/tasks/a1b2c3d4/log']
-
-
-def test_an_xcpng_pool_lists_its_tasks_where_they_were_started(fwd, seed, pools):
-    """The gap: an XCP-ng pool lists the XAPI tasks of the process that started them, and
-    a member starts none (its users' actions run on the leader)."""
-    g = fwd
-    admin = _built(g, seed, 'b')
-    _serve(g, 'b')
-    with g.at('b') as ha:
-        ha.set_forward_writes(False)
-        assert admin.get(f'/api/clusters/{XID}/tasks').get_json() == []
-    with g.at('a'):
-        assert admin.get(f'/api/clusters/{XID}/tasks').get_json() == [XTASK]
-
-
-def test_a_member_reads_an_xcpng_pools_tasks_on_the_leader(fwd, seed, pools):
-    g = fwd
-    admin = _built(g, seed, 'b')
-    _serve(g, 'b')
-    for rule in g.ha.XCPNG_TASK_READS:
-        assert rule in g.ha.FORWARDED_READS and rule not in g.ha.LEADER_ONLY_READS
-    g.calls.clear()
-    with g.at('b'):
-        lists = [admin.get(path).get_json() for path in XCP_READS]
-    assert lists == [[XTASK], [XTASK], {'log': 'Action: start\nStatus: running',
-                                         'lines': ['Action: start', 'Status: running']}]
-    assert _forward_calls(g) == [('b', 'a', 'POST', FORWARD)] * 3
-    assert set(pools.xcp.asked) == {'active'}
-    assert g.pulls == []
+    return types.SimpleNamespace(pve=pve)
 
 
 def test_a_proxmox_clusters_tasks_stay_with_the_member(fwd, seed, pools):
@@ -298,32 +264,9 @@ def test_a_proxmox_clusters_tasks_stay_with_the_member(fwd, seed, pools):
         assert admin.get(f'/api/clusters/{CID}/nodes/n1/tasks/UPID:n1:0001:task/log').status_code == 200
         assert ha.forwards_read('/api/clusters/<cluster_id>/tasks', {'cluster_id': CID}) is False
         assert ha.forwards_read('/api/clusters/<cluster_id>/tasks', {'cluster_id': 'gone'}) is False
-        assert ha.forwards_read('/api/clusters/<cluster_id>/tasks', {'cluster_id': XID}) is True
-        assert ha.forwards_read('/api/xhm/migrations', {}) is True
-        assert ha.forwards_read('/api/clusters/<cluster_id>/metrics', {'cluster_id': XID}) is False
+        assert ha.forwards_read('/api/clusters/<cluster_id>/metrics', {'cluster_id': CID}) is False
     assert _forward_calls(g) == []
     assert set(pools.pve.asked) == {'standby'}
-
-
-def test_an_xcpng_task_read_falls_back_to_the_member(fwd, seed, pools):
-    g = fwd
-    admin = _built(g, seed, 'b')
-    _serve(g, 'b')
-    g.down.add('a')
-    with g.at('b') as ha:
-        ha._note_source_heard(IDS['a'], True)
-        r = admin.get(f'/api/clusters/{XID}/tasks')
-    assert r.status_code == 200 and r.get_json() == []
-
-
-def test_the_leader_takes_a_task_read_for_any_cluster(fwd, seed, pools):
-    """What the leader accepts goes by the rule: a member on another release may ask for
-    a Proxmox cluster's tasks as well, and gets them read with the user's rights."""
-    g = fwd
-    _built(g, seed, 'b')
-    for path in (f'/api/clusters/{XID}/tasks', f'/api/clusters/{CID}/tasks'):
-        r = _forward_as(g, 'b', _envelope(method='GET', path=path, body_b64=''))
-        assert r.status_code == 200 and r.get_json()['status'] == 200, (path, r.data)
 
 
 # --- 2. Force Password Reset on a member -----------------------------------------------------

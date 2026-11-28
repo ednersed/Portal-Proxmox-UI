@@ -122,12 +122,6 @@ def test_a_bad_node_name_reaches_no_cluster(api, admin, node):
     assert session.urls == []
 
 
-def test_an_xcpng_pool_has_no_pending_list(api, admin):
-    session = _manager(api, cluster_type='xcpng')
-    r = admin.get(URL)
-    assert r.status_code == 400 and session.urls == []
-
-
 def test_it_only_reads(api, admin):
     session = _manager(api)
     # a POST lands on the guest action route, which knows no action "pending"

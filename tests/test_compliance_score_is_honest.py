@@ -182,16 +182,6 @@ def test_verbose_marks_the_unread_control():
     assert res[ids[1]]['status'] is None and res[ids[1]]['not_checked']
 
 
-def test_xcpng_fills_unread_controls_with_none():
-    from pegaprox.core.xcpng import XcpngManager
-    m = XcpngManager.__new__(XcpngManager)
-    first = list(XcpngManager._CIS_CHECKS)[0]
-    m._ssh_exec = lambda node, cmd, timeout=60: (0, f'---{first}---\nOK\n', '')
-    res = XcpngManager.check_node_hardening(m, 'h1')
-    assert res[first] is True
-    assert all(v is None for k, v in res.items() if k != first)
-
-
 def test_the_route_counts_not_checked_apart(api, seed):
     seed.db.execute("INSERT INTO clusters (id, name, host, user, pass_encrypted) "
                     "VALUES ('cluster_1', 'cluster_1', '10.0.0.1', 'root@pam', 'x')")

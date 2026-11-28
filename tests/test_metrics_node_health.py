@@ -24,7 +24,7 @@ import pytest
 import pegaprox.api.metrics_exporter as mx
 from pegaprox.background import alert_events as E
 
-from test_metrics_exporter_breadth import (GUESTS, _Pve, _Xen, _find, _fresh, _fresh_now, _one,  # noqa: F401
+from test_metrics_exporter_breadth import (GUESTS, _Pve, _find, _fresh, _fresh_now, _one,  # noqa: F401
                                            _samples, _scrape)
 
 RRD = '/nodes/{}/rrddata?timeframe=hour&cf=AVERAGE'
@@ -199,15 +199,6 @@ def test_the_alert_and_the_exporter_share_one_clock_read(api):
     _clock_answers(c1, pve1=-7)
     _scrape(api)
     assert c1.count('/nodes/pve1/time') == 2 and -8 <= E.clock_reading('c1')['nodes']['pve1'][0] <= -6
-
-
-def test_an_xcpng_pool_gets_no_clock_or_pressure_reads(api):
-    api.set_manager('x1', _Xen('Xen', [], [
-        {'vmid': 301, 'type': 'qemu', 'node': 'xcp1', 'name': 'xen-vm', 'status': 'running', 'tags': ['lab']}]))
-    body = _scrape(api)
-    assert _find(body, 'pegaprox_cluster_source_up', cluster_id='x1', source='clock') == []
-    assert _find(body, 'pegaprox_node_clock_offset_seconds', cluster_id='x1') == []
-    assert _one(body, 'pegaprox_guest_tag_info', cluster_id='x1', vmid='301', tag='lab') == 1
 
 
 # --- dashboards and docs -----------------------------------------------------------------

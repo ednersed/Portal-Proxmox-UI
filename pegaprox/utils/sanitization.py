@@ -108,12 +108,9 @@ def valid_upid(value) -> bool:
     return isinstance(value, str) and bool(UPID_RE.fullmatch(value))
 
 
-def task_ref_ok(cluster_type, node, upid) -> bool:
-    """A node and task reference of a cluster as they may go into an API path: for XCP-ng
-    and ESXi a task reference without a slash, for any other a Proxmox VE node name and
-    UPID (a type nobody named here gets the strict check, not the loose one)."""
-    if cluster_type in ('xcpng', 'esxi'):
-        return isinstance(upid, str) and bool(re.fullmatch(r'[^/?#%\s]{1,400}', upid))
+def task_ref_ok(node, upid) -> bool:
+    """A node and task reference of a cluster as they may go into an API path: a Proxmox VE
+    node name and UPID."""
     return validate_hostname(node) and valid_upid(upid)
 
 
@@ -725,7 +722,7 @@ def install_log_record_sanitizer():
     MK Sep 2026 (follow-up) - the handler filter above was meant to be "at the sink
     instead of at seventy-five call sites", and it missed a sink. A logging Filter lives
     on a HANDLER, and install_log_injection_filter() walks the handlers that exist at the
-    moment it runs. core/manager.py and core/xcpng.py give every cluster its own logger
+    moment it runs. core/manager.py gives every cluster its own logger
     with its own file and console handler, added when that cluster is constructed - long
     after startup. Those handlers carry no filter, and a cluster logger emits through its
     own handlers BEFORE propagating to root, so the per-cluster log file got the raw line

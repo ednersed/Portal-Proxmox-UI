@@ -1195,15 +1195,7 @@ def guest_size(manager, node, vm_type, vmid):
     try:
         got = manager.get_vm_config(node or (row or {}).get('node'), vmid, kind)
         if isinstance(got, dict) and got.get('success', True) is not False:
-            if getattr(manager, 'cluster_type', 'proxmox') == 'xcpng':
-                # XAPI's record: vCPUs, memory and VDI sizes in bytes
-                c = got.get('config') or {}
-                cfg = {'cores': int(c.get('vcpus') or 0),
-                       'memory_gb': float(c.get('memory') or 0) / 1024.0 ** 3,
-                       'disk_gb': sum(float((d or {}).get('size') or 0) for d in (c.get('disks') or []))
-                       / 1024.0 ** 3}
-            else:
-                cfg = config_footprint(got, kind)
+            cfg = config_footprint(got, kind)
     except Exception as e:
         logging.debug(f"[quota] config of {vmid} unreadable: {e}")
     if row is not None:
@@ -1254,8 +1246,7 @@ def node_shell_address(mgr, node):
     if not node or not isinstance(node, str):
         return None
     try:
-        # an XCP-ng pool answers membership from XAPI itself, its nodes are a poll cache
-        if getattr(mgr, 'cluster_type', 'proxmox') != 'xcpng' and node not in (mgr.nodes or {}):
+        if node not in (mgr.nodes or {}):
             return None
         return mgr.member_node_ip(node) or None
     except Exception as e:
@@ -1281,23 +1272,6 @@ def node_shell_refusal(mgr):
     if mgr is not None and ssh_blocked_for(mgr) == 'SSH_DISABLED':
         return NODE_SHELL_SSH_OFF
     return None
-
-
-# NS Oct 2026 - an XCP-ng pool asks for its own xapi.vm.* permission next to the vm.* one,
-# as its power, config and migrate routes already did (#1110)
-XAPI_TWINS = {'vm.config': 'xapi.vm.config', 'vm.snapshot': 'xapi.vm.snapshot',
-              'vm.clone': 'xapi.vm.clone', 'vm.delete': 'xapi.vm.delete',
-              'vm.migrate': 'xapi.vm.migrate'}
-
-
-def xapi_permission_missing(cluster_id, user, perm):
-    """The xapi.vm.* permission `user` lacks for `perm` when `cluster_id` is an XCP-ng
-    pool, else None."""
-    twin = XAPI_TWINS.get(perm)
-    if not twin or getattr(cluster_managers.get(cluster_id), 'cluster_type', 'proxmox') != 'xcpng':
-        return None
-    from pegaprox.utils.rbac import has_permission
-    return None if has_permission(user, twin) else twin
 
 
 def safe_error(e, default_msg='An internal error occurred'):
@@ -1582,7 +1556,7 @@ def rolling_rules_back_on(mgr, who):
 
 def rolling_in_maintenance(mgr, node, node_status=None):
     """Whether a node is in maintenance as far as the manager knows: its own list, or the node
-    status (an XCP-ng host stays disabled through a restart of Portal Proxmox UI, its list does not)."""
+    status (which still says so after a restart of Portal Proxmox UI emptied the list)."""
     if node in (getattr(mgr, 'nodes_in_maintenance', None) or {}):
         return True
     if node_status is None:

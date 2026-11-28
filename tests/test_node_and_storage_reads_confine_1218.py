@@ -194,7 +194,7 @@ def test_the_fallbacks_of_metrics_are_cut_as_well(who, mgr, kind):
     assert _metrics_nodes(who['operator'].get(f'{BASE}/metrics')) == ALL
 
 
-@pytest.mark.parametrize('source', ['live', 'cached', 'ha_cache', 'xcpng'])
+@pytest.mark.parametrize('source', ['live', 'cached', 'ha_cache'])
 def test_every_answer_of_the_node_list_is_cut(who, mgr, source):
     if source != 'live':
         mgr._create_session.return_value.get.side_effect = ConnectionError('down')
@@ -202,9 +202,6 @@ def test_every_answer_of_the_node_list_is_cut(who, mgr, source):
         mgr._cached_nodes = [{'node': n, 'status': 'online'} for n in sorted(ALL)]
     elif source == 'ha_cache':
         mgr.ha_node_status = {n: {'status': 'online'} for n in sorted(ALL)}
-    elif source == 'xcpng':
-        mgr.cluster_type = 'xcpng'
-        mgr.get_nodes.return_value = [{'node': n, 'type': 'node'} for n in sorted(ALL)]
     for kind in CONFINED:
         r = who[kind].get(f'{BASE}/nodes')
         assert r.status_code == 200 and _list_nodes(r) == THEIRS, (kind, r.get_json())
