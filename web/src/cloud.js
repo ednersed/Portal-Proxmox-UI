@@ -451,6 +451,8 @@
                 ] },
                 { label: t('cloudNavMonitoring'), items: [{ id: 'monitoring', label: t('cloudNavMonitoring'), icon: 'Activity' }] },
                 { label: t('reports'), items: [
+                    // LW Nov 2026 - the cluster report of Modern: gauges, history, top guests, export
+                    { id: 'clusterreport', label: t('reportSummary'), icon: 'BarChart' },
                     { id: 'apihealth', label: t('apiHealth'), icon: 'Activity' },
                     { id: 'cve', label: t('cveScanner'), icon: 'Shield' },
                 ] },
@@ -2209,6 +2211,7 @@
             // the automation pages of Modern: the dashboard loads their data while one is shown
             const AUTOMATION = { alertrules: 'alerts', tags: 'tags', affinity: 'affinity', hardening: 'hardening' };
             React.useEffect(() => { actions?.automation?.show?.(AUTOMATION[section] || null); }, [section]);
+            React.useEffect(() => { actions?.report?.show?.(section === 'clusterreport'); }, [section]);
             const [detailRes, setDetailRes] = React.useState(null);
             const [collapsed, setCollapsed] = React.useState(false);
             const [theme, setTheme] = React.useState(() => {
@@ -2315,6 +2318,7 @@
                 clustersettings: T('clusterSettings') || 'Cluster Settings',
                 datacenter: T('datacenter') || 'Datacenter',
                 alertrules: T('cloudNavAlertRules') || 'Alert rules',
+                clusterreport: T('reportSummary') || 'Summary',
                 tags: T('tagsLabels') || 'Tags',
                 affinity: T('affinityRules') || 'Affinity Rules',
                 hardening: T('hardenNode') || 'Harden PVE Node',
@@ -2449,6 +2453,11 @@
                     case 'hardening':
                         body = cid && actions?.automation
                             ? <div className="cloud-mounted cloud-body" data-cloud-automation={AUTOMATION[section]}>{actions.automation.render(AUTOMATION[section])}</div>
+                            : <div className="cloud-body"><div className="cloud-card"><CloudEmpty icon="Cloud" title={T('cloud.noClusters') || 'No clusters configured'} /></div></div>;
+                        break;
+                    case 'clusterreport':
+                        body = cid && actions?.report
+                            ? <div className="cloud-mounted cloud-body" data-cloud-report>{actions.report.render()}</div>
                             : <div className="cloud-body"><div className="cloud-card"><CloudEmpty icon="Cloud" title={T('cloud.noClusters') || 'No clusters configured'} /></div></div>;
                         break;
                     case 'datacenter':

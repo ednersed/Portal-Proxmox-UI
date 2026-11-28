@@ -14719,6 +14719,7 @@
             // LW Nov 2026 - the automation page Cloud shows (tags, alerts, affinity, hardening), null
             // on any other: the loads below run for it as for the automation tab of Modern
             const [cloudAutomation, setCloudAutomation] = useState(null);
+            const [cloudReport, setCloudReport] = useState(false);
             const [clusterAlerts, setClusterAlerts] = useState([]);
             const [showAlertModal, setShowAlertModal] = useState(false);
             // NS Apr 2026 #213 — channels loaded lazily when modal opens
@@ -16435,12 +16436,12 @@
             // LW Oct 2026 - the Corporate Redesigned summary reads for itself while it is open, and
             // ranks from the guest list, so it needs no top-vms read
             useEffect(() => {
-                if ((activeTab === 'reports' && selectedCluster?.id)) {
+                if ((activeTab === 'reports' || cloudReport) && selectedCluster?.id) {
                     loadReportSummary(reportPeriod, selectedCluster.id);
                     loadTopVms('cpu', 10, selectedCluster.id);
                     loadTopVms('memory', 10, selectedCluster.id);
                 }
-            }, [activeTab, reportPeriod, selectedCluster?.id]);
+            }, [activeTab, cloudReport, reportPeriod, selectedCluster?.id]);
             
             // Load automation data when tab changes to automation OR cluster changes
             useEffect(() => {
@@ -24201,6 +24202,294 @@
                 </>
             );
 
+            // LW Nov 2026 - the cluster report (live gauges, history, top guests, PNG and PDF export)
+            // of the selected cluster. Cloud and Modern draw the same.
+            const renderReportSummary = () => (
+                <div className="space-y-6">
+                    <div className="flex justify-end">
+                        <div className="flex items-center gap-2">
+                            {reportData?.timestamps?.length > 2 && <ChartZoomBar zoom={reportZoom} />}
+                            {['hour', 'day', 'week'].map(p => (
+                                <button
+                                    key={p}
+                                    onClick={() => setReportPeriod(p)}
+                                    className={`px-3 py-1.5 rounded-lg text-sm ${
+                                            reportPeriod === p
+                                                ? 'bg-proxmox-orange text-white'
+                                                : 'bg-proxmox-dark text-gray-400 hover:text-white'
+                                        }`
+                                    }
+                                >
+                                    {p === 'hour' ? t('lastHour') || 'Last Hour' :
+                                     p === 'day' ? t('last24h') || 'Last 24h' :
+                                     t('lastWeek') || 'Last Week'}
+                                </button>
+                            ))}
+                            <button
+                                onClick={() => { loadReportSummary(reportPeriod); loadTopVms(); loadTopVms('memory'); }}
+                                className="p-2 hover:bg-proxmox-hover rounded-lg text-gray-400 hover:text-white"
+                                title={t('refresh') || 'Refresh'}
+                            >
+                                <Icons.RotateCw className={reportLoading ? 'animate-spin' : ''} />
+                            </button>
+                            <span className="w-px h-5 bg-proxmox-border" />
+                            <button
+                                onClick={() => {
+                                    const el = document.getElementById('report-summary-content');
+                                    if (!el) return;
+                                    const doCapture = () => {
+                                        window.html2canvas(el, {backgroundColor: '#111a21', scale: 2, useCORS: true}).then(canvas => {
+                                            const a = document.createElement('a');
+                                            a.download = `pegaprox-report-${selectedCluster?.name || 'cluster'}-${new Date().toISOString().slice(0,10)}.png`;
+                                            a.href = canvas.toDataURL('image/png');
+                                            a.click();
+                                        });
+                                    };
+                                    if (window.html2canvas) { doCapture(); return; }
+                                    const s = document.createElement('script');
+                                    s.src = '/static/js/html2canvas.min.js';
+                                    s.onload = doCapture;
+                                    s.onerror = () => {
+                                        const _ag = (() => { try { return localStorage.getItem('pegaprox-air-gap') === '1'; } catch(_) { return false; } })();
+                                        if (_ag) { console.error('[air-gap] html2canvas missing locally; PNG export disabled'); return; }
+                                        const s2 = document.createElement('script');
+                                        s2.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
+                                        s2.onload = doCapture;
+                                        document.head.appendChild(s2);
+                                    };
+                                    document.head.appendChild(s);
+                                }}
+                                className="px-2.5 py-1 text-xs rounded border border-proxmox-border text-gray-400 hover:text-white hover:border-gray-500"
+                                title={t('exportPng') || 'Export as PNG'}
+                            >
+                                PNG
+                            </button>
+                            <button
+                                onClick={() => {
+                                    const period = reportPeriod === 'hour' ? 'Last Hour' : reportPeriod === 'day' ? 'Last 24h' : 'Last Week';
+                                    // a list or figure that was not read says so, it is no 0 and no empty list
+                                    const unreadRow = [['-', 'Could not be read', '-']];
+                                    const said = (v, unit = '') => v == null ? '-' : `${v}${unit}`;
+                                    const topCpuRows = Array.isArray(topVms) ? topVms.slice(0,10).map((vm,i) => [i+1, vm.name||vm.vmid, `${((vm.cpu||0)*100).toFixed(1)}%`]) : unreadRow;
+                                    const topMemRows = Array.isArray(topVmsMem) ? topVmsMem.slice(0,10).map((vm,i) => [i+1, vm.name||vm.vmid, `${(vm.mem_percent||0).toFixed(1)}%`]) : unreadRow;
+                                    generatePegaProxPDF({
+                                        title: 'Cluster Report',
+                                        subtitle: period,
+                                        clusterName: selectedCluster?.name,
+                                        filename: `pegaprox-report-${selectedCluster?.name || 'cluster'}.pdf`,
+                                        content: [
+                                            { type: 'stats', data: [
+                                                { label: 'CPU', value: said(reportNow?.cpu, '%'), color: '#3b82f6' },
+                                                { label: 'Memory', value: said(reportNow?.memory, '%'), color: '#22c55e' },
+                                                { label: 'VMs', value: said(reportNow?.vms), color: '#f97316' },
+                                                { label: 'Containers', value: said(reportNow?.cts), color: '#a855f7' },
+                                            ]},
+                                            { type: 'spacer', height: 4 },
+                                            { type: 'table', title: 'Top VMs by CPU', columns: ['#', 'VM', 'CPU'], rows: topCpuRows },
+                                            { type: 'table', title: 'Top VMs by Memory', columns: ['#', 'VM', 'Memory'], rows: topMemRows },
+                                        ]
+                                    });
+                                }}
+                                className="px-2.5 py-1 text-xs rounded border border-proxmox-border text-gray-400 hover:text-white hover:border-gray-500"
+                                title={t('exportPdf') || 'Export as PDF'}
+                            >
+                                PDF
+                            </button>
+                        </div>
+                    </div>
+
+                    {reportLoading ? (
+                        <div className="flex items-center justify-center py-12">
+                            <Icons.RotateCw className="animate-spin w-8 h-8 text-gray-500" />
+                        </div>
+                    ) : (
+                        <div id="report-summary-content" className="space-y-6">
+                            {/* a summary that could not be read shows no 0 % and no 0 VMs */}
+                            {reportFailed && (
+                                <div data-report-unread="summary" className="bg-proxmox-card border border-yellow-500/30 rounded-xl p-4 flex flex-wrap items-center gap-3 text-sm text-yellow-400">
+                                    <Icons.AlertTriangle className="w-4 h-4 flex-shrink-0" />
+                                    <span className="flex-1 min-w-0">{t('reportUnread')}</span>
+                                    <button onClick={() => loadReportSummary(reportPeriod)}
+                                        className="px-3 py-1 text-xs rounded border border-proxmox-border text-gray-300 hover:text-white hover:border-gray-500">
+                                        {t('retry') || 'Retry'}
+                                    </button>
+                                </div>
+                            )}
+                            {/* Live Metrics — Gauge circles + counters */}
+                            {reportNow && <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                                {/* CPU Gauge */}
+                                <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4 flex flex-col items-center">
+                                    {reportNow.cpu != null
+                                        ? <Gauge value={reportNow.cpu} label="CPU" color="#3b82f6" />
+                                        : reportUnreadGauge('CPU', 'cpu')}
+                                    {reportData?.data_points > 0 && reportData?.cpu?.avg != null && (
+                                        <div className="text-[11px] text-gray-500 mt-1">
+                                            avg {reportData?.cpu?.avg || 0}% &middot; {reportData?.cpu?.min || 0}%-{reportData?.cpu?.max || 0}%
+                                        </div>
+                                    )}
+                                    {reportData?.cpu?.samples?.length > 2 && (
+                                        <div className="mt-1"><Sparkline data={reportData.cpu.samples} width={80} height={20} color="#3b82f6" /></div>
+                                    )}
+                                </div>
+                                {/* Memory Gauge */}
+                                <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4 flex flex-col items-center">
+                                    {reportNow.memory != null
+                                        ? <Gauge value={reportNow.memory} label="Memory" color="#22c55e" />
+                                        : reportUnreadGauge('Memory', 'memory')}
+                                    {reportData?.data_points > 0 && reportData?.memory?.avg != null && (
+                                        <div className="text-[11px] text-gray-500 mt-1">
+                                            avg {reportData?.memory?.avg || 0}% &middot; {reportData?.memory?.min || 0}%-{reportData?.memory?.max || 0}%
+                                        </div>
+                                    )}
+                                    {reportData?.memory?.samples?.length > 2 && (
+                                        <div className="mt-1"><Sparkline data={reportData.memory.samples} width={80} height={20} color="#22c55e" /></div>
+                                    )}
+                                </div>
+                                {/* VMs count */}
+                                <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4 flex flex-col items-center justify-center">
+                                    <div className={`text-4xl font-bold ${reportNow.vms == null ? 'text-gray-500' : 'text-orange-400'}`} data-report-unread={reportNow.vms == null ? 'vms' : undefined}>{reportNow.vms ?? '-'}</div>
+                                    <div className="text-sm text-gray-500 mt-1">VMs {t('running').toLowerCase()}</div>
+                                    {reportNow.vms == null && <div className="text-[11px] text-gray-500 mt-0.5">{t('reportValueUnread')}</div>}
+                                    {reportData?.vms_running?.samples?.length > 2 && (
+                                        <div className="mt-2"><Sparkline data={reportData.vms_running.samples} width={80} height={20} color="#f97316" /></div>
+                                    )}
+                                </div>
+                                {/* Container count */}
+                                <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4 flex flex-col items-center justify-center">
+                                    <div className={`text-4xl font-bold ${reportNow.cts == null ? 'text-gray-500' : 'text-purple-400'}`} data-report-unread={reportNow.cts == null ? 'cts' : undefined}>{reportNow.cts ?? '-'}</div>
+                                    <div className="text-sm text-gray-500 mt-1">Container</div>
+                                    {reportNow.cts == null && <div className="text-[11px] text-gray-500 mt-0.5">{t('reportValueUnread')}</div>}
+                                </div>
+                            </div>}
+
+                            {/* Timeline Charts — CPU & Memory over time */}
+                            {reportData?.timestamps?.length > 2 && reportData?.cpu?.samples?.length > 2 && (
+                                <ChartZoomContext.Provider value={reportZoom}>
+                                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                                    <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4">
+                                        <h3 className="text-sm font-semibold text-gray-400 mb-2 flex items-center gap-2">
+                                            <Icons.Cpu className="w-4 h-4 text-blue-400" /> CPU {t('overTime') || 'over Time'}
+                                        </h3>
+                                        <LineChart
+                                            {...reportZoom.series('cpu')}
+                                            label="CPU" color="#3b82f6" unit="%"
+                                            yMin={0} yMax={100}
+                                            formatValue={v => v.toFixed(1)}
+                                        />
+                                    </div>
+                                    <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4">
+                                        <h3 className="text-sm font-semibold text-gray-400 mb-2 flex items-center gap-2">
+                                            <Icons.HardDrive className="w-4 h-4 text-green-400" /> Memory {t('overTime') || 'over Time'}
+                                        </h3>
+                                        <LineChart
+                                            {...reportZoom.series('memory')}
+                                            label="Memory" color="#22c55e" unit="%"
+                                            yMin={0} yMax={100}
+                                            formatValue={v => v.toFixed(1)}
+                                        />
+                                    </div>
+                                </div>
+                                </ChartZoomContext.Provider>
+                            )}
+                            {/* data points info */}
+                            {reportData?.data_points > 0 && (
+                                <div className="text-xs text-gray-600 text-center">
+                                    {reportData.data_points} {t('dataPoints') || 'data points'} &middot; {reportData.period === 'hour' ? t('lastHour') || 'Last Hour' : reportData.period === 'day' ? t('last24h') || 'Last 24h' : t('lastWeek') || 'Last Week'}
+                                </div>
+                            )}
+
+                            {/* Top VMs - CPU and Memory side by side */}
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                                {/* Top VMs by CPU */}
+                                <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4">
+                                    <h3 className="font-semibold mb-3 flex items-center gap-2 text-sm">
+                                        <Icons.Cpu className="text-blue-400 w-4 h-4" />
+                                        {t('topVmsCpu') || 'Highest CPU Usage'}
+                                    </h3>
+                                    <div className="space-y-1.5">
+                                        {topVms === false ? (
+                                            <p className="text-gray-500 text-center py-4 text-sm" data-report-unread="top-cpu">{t('reportValueUnread')}</p>
+                                        ) : topVms?.length > 0 ? topVms.slice(0, 5).map((vm, idx) => {
+                                            const cpuPct = Math.min((vm.cpu || 0) * 100, 100);
+                                            const barColor = cpuPct > 80 ? '#ef4444' : cpuPct > 50 ? '#eab308' : '#3b82f6';
+                                            return (
+                                            <div key={idx} className="flex items-center gap-2 p-2 bg-proxmox-dark rounded-lg text-sm hover:bg-proxmox-hover transition-colors">
+                                                <span className="text-xs font-bold w-5 text-center" style={{color: barColor}}>{idx + 1}</span>
+                                                <Icons.Monitor className="w-3.5 h-3.5 text-gray-500 flex-shrink-0" />
+                                                <span className="flex-1 truncate text-gray-300">{vm.name || `VM ${vm.vmid}`}</span>
+                                                <span className="text-[10px] text-gray-600 hidden md:inline">{vm.node}</span>
+                                                <div className="w-20 h-2 bg-proxmox-hover rounded-full overflow-hidden flex-shrink-0">
+                                                    <div className="h-full rounded-full transition-all" style={{ width: `${cpuPct}%`, background: barColor }} />
+                                                </div>
+                                                <span className="font-mono text-xs w-10 text-right font-bold" style={{color: barColor}}>{cpuPct.toFixed(0)}%</span>
+                                            </div>);
+                                        }) : topVms && (
+                                            <p className="text-gray-500 text-center py-4 text-sm">{t('noRunningVms') || 'No running VMs'}</p>
+                                        )}
+                                    </div>
+                                </div>
+
+                                {/* Top VMs by Memory */}
+                                <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4">
+                                    <h3 className="font-semibold mb-3 flex items-center gap-2 text-sm">
+                                        <Icons.HardDrive className="text-green-400 w-4 h-4" />
+                                        {t('topVmsMem') || 'Highest Memory Usage'}
+                                    </h3>
+                                    <div className="space-y-1.5">
+                                        {topVmsMem === false ? (
+                                            <p className="text-gray-500 text-center py-4 text-sm" data-report-unread="top-mem">{t('reportValueUnread')}</p>
+                                        ) : topVmsMem?.length > 0 ? topVmsMem.slice(0, 5).map((vm, idx) => {
+                                            const memPct = Math.min(vm.mem_percent || 0, 100);
+                                            const barColor = memPct > 80 ? '#ef4444' : memPct > 50 ? '#eab308' : '#22c55e';
+                                            return (
+                                            <div key={idx} className="flex items-center gap-2 p-2 bg-proxmox-dark rounded-lg text-sm hover:bg-proxmox-hover transition-colors">
+                                                <span className="text-xs font-bold w-5 text-center" style={{color: barColor}}>{idx + 1}</span>
+                                                <Icons.Monitor className="w-3.5 h-3.5 text-gray-500 flex-shrink-0" />
+                                                <span className="flex-1 truncate text-gray-300">{vm.name || `VM ${vm.vmid}`}</span>
+                                                <span className="text-[10px] text-gray-600 hidden md:inline">{vm.node}</span>
+                                                <div className="w-20 h-2 bg-proxmox-hover rounded-full overflow-hidden flex-shrink-0">
+                                                    <div className="h-full rounded-full transition-all" style={{ width: `${memPct}%`, background: barColor }} />
+                                                </div>
+                                                <span className="font-mono text-xs w-10 text-right font-bold" style={{color: barColor}}>{memPct.toFixed(0)}%</span>
+                                            </div>);
+                                        }) : topVmsMem && (
+                                            <p className="text-gray-500 text-center py-4 text-sm">{t('noRunningVms') || 'No running VMs'}</p>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Node Storage Overview */}
+                            {Object.keys(clusterMetrics).length > 0 && (
+                                <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4">
+                                    <h3 className="font-semibold mb-3 flex items-center gap-2 text-sm">
+                                        <Icons.HardDrive className="text-yellow-400 w-4 h-4" />
+                                        {t('storageOverview') || 'Node Storage'}
+                                    </h3>
+                                    {/* Name column is one grid track, so the longest node name sets its
+                                        width for every row instead of a fixed w-28 clipping them all. */}
+                                    {/* LW Oct 2026 - gap-2 then gap-x-4: gap-y-2 is not in the static Tailwind build */}
+                                    <div className="grid items-center gap-2 gap-x-4 text-sm" style={{gridTemplateColumns: 'minmax(0, max-content) minmax(6rem, 1fr) max-content'}}>
+                                        {Object.entries(clusterMetrics).filter(([, m]) => m && m.disk_percent != null && m.disk_total > 0).map(([name, m]) => (
+                                            <React.Fragment key={name}>
+                                                <span className="truncate text-gray-400" title={name}>{name}</span>
+                                                <div className="h-2.5 bg-proxmox-dark rounded-full overflow-hidden">
+                                                    <div className="h-full rounded-full" style={{
+                                                        width: `${m.disk_percent}%`,
+                                                        background: m.disk_percent > 90 ? '#ef4444' : m.disk_percent > 70 ? '#eab308' : '#22c55e'
+                                                    }} />
+                                                </div>
+                                                <span className="font-mono text-xs text-gray-400 w-14 text-right">{m.disk_percent?.toFixed(1)}%</span>
+                                            </React.Fragment>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    )}
+                </div>
+            );
+
             // NS 2026-06-05 — Cloud skin (Preview): the whole console layout is its own
             // self-contained shell (cloud.js). Mount it instead of the Modern/Corporate
             // chrome.
@@ -24244,6 +24533,7 @@
                     // the tags, alerts, affinity and hardening pages; what acts on them is held back
                     // on a standby inside, as in Modern
                     automation: { show: setCloudAutomation, render: renderAutomation },
+                    report: { show: setCloudReport, render: renderReportSummary },
                     // the Backup Servers page: the list the dashboard polls, and the PBS view of Modern
                     pbs: {
                         servers: pbsServers,
@@ -26550,291 +26840,7 @@
 
 
                                                 {/* Summary Sub-Tab */}
-                                                {reportSubTab === 'summary' && (
-                                                    <div className="space-y-6">
-                                                        <div className="flex justify-end">
-                                                            <div className="flex items-center gap-2">
-                                                                {reportData?.timestamps?.length > 2 && <ChartZoomBar zoom={reportZoom} />}
-                                                                {['hour', 'day', 'week'].map(p => (
-                                                                    <button
-                                                                        key={p}
-                                                                        onClick={() => setReportPeriod(p)}
-                                                                        className={`px-3 py-1.5 rounded-lg text-sm ${
-                                                                                reportPeriod === p
-                                                                                    ? 'bg-proxmox-orange text-white'
-                                                                                    : 'bg-proxmox-dark text-gray-400 hover:text-white'
-                                                                            }`
-                                                                        }
-                                                                    >
-                                                                        {p === 'hour' ? t('lastHour') || 'Last Hour' :
-                                                                         p === 'day' ? t('last24h') || 'Last 24h' :
-                                                                         t('lastWeek') || 'Last Week'}
-                                                                    </button>
-                                                                ))}
-                                                                <button
-                                                                    onClick={() => { loadReportSummary(reportPeriod); loadTopVms(); loadTopVms('memory'); }}
-                                                                    className="p-2 hover:bg-proxmox-hover rounded-lg text-gray-400 hover:text-white"
-                                                                    title={t('refresh') || 'Refresh'}
-                                                                >
-                                                                    <Icons.RotateCw className={reportLoading ? 'animate-spin' : ''} />
-                                                                </button>
-                                                                <span className="w-px h-5 bg-proxmox-border" />
-                                                                <button
-                                                                    onClick={() => {
-                                                                        const el = document.getElementById('report-summary-content');
-                                                                        if (!el) return;
-                                                                        const doCapture = () => {
-                                                                            window.html2canvas(el, {backgroundColor: '#111a21', scale: 2, useCORS: true}).then(canvas => {
-                                                                                const a = document.createElement('a');
-                                                                                a.download = `pegaprox-report-${selectedCluster?.name || 'cluster'}-${new Date().toISOString().slice(0,10)}.png`;
-                                                                                a.href = canvas.toDataURL('image/png');
-                                                                                a.click();
-                                                                            });
-                                                                        };
-                                                                        if (window.html2canvas) { doCapture(); return; }
-                                                                        const s = document.createElement('script');
-                                                                        s.src = '/static/js/html2canvas.min.js';
-                                                                        s.onload = doCapture;
-                                                                        s.onerror = () => {
-                                                                            const _ag = (() => { try { return localStorage.getItem('pegaprox-air-gap') === '1'; } catch(_) { return false; } })();
-                                                                            if (_ag) { console.error('[air-gap] html2canvas missing locally; PNG export disabled'); return; }
-                                                                            const s2 = document.createElement('script');
-                                                                            s2.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
-                                                                            s2.onload = doCapture;
-                                                                            document.head.appendChild(s2);
-                                                                        };
-                                                                        document.head.appendChild(s);
-                                                                    }}
-                                                                    className="px-2.5 py-1 text-xs rounded border border-proxmox-border text-gray-400 hover:text-white hover:border-gray-500"
-                                                                    title={t('exportPng') || 'Export as PNG'}
-                                                                >
-                                                                    PNG
-                                                                </button>
-                                                                <button
-                                                                    onClick={() => {
-                                                                        const period = reportPeriod === 'hour' ? 'Last Hour' : reportPeriod === 'day' ? 'Last 24h' : 'Last Week';
-                                                                        // a list or figure that was not read says so, it is no 0 and no empty list
-                                                                        const unreadRow = [['-', 'Could not be read', '-']];
-                                                                        const said = (v, unit = '') => v == null ? '-' : `${v}${unit}`;
-                                                                        const topCpuRows = Array.isArray(topVms) ? topVms.slice(0,10).map((vm,i) => [i+1, vm.name||vm.vmid, `${((vm.cpu||0)*100).toFixed(1)}%`]) : unreadRow;
-                                                                        const topMemRows = Array.isArray(topVmsMem) ? topVmsMem.slice(0,10).map((vm,i) => [i+1, vm.name||vm.vmid, `${(vm.mem_percent||0).toFixed(1)}%`]) : unreadRow;
-                                                                        generatePegaProxPDF({
-                                                                            title: 'Cluster Report',
-                                                                            subtitle: period,
-                                                                            clusterName: selectedCluster?.name,
-                                                                            filename: `pegaprox-report-${selectedCluster?.name || 'cluster'}.pdf`,
-                                                                            content: [
-                                                                                { type: 'stats', data: [
-                                                                                    { label: 'CPU', value: said(reportNow?.cpu, '%'), color: '#3b82f6' },
-                                                                                    { label: 'Memory', value: said(reportNow?.memory, '%'), color: '#22c55e' },
-                                                                                    { label: 'VMs', value: said(reportNow?.vms), color: '#f97316' },
-                                                                                    { label: 'Containers', value: said(reportNow?.cts), color: '#a855f7' },
-                                                                                ]},
-                                                                                { type: 'spacer', height: 4 },
-                                                                                { type: 'table', title: 'Top VMs by CPU', columns: ['#', 'VM', 'CPU'], rows: topCpuRows },
-                                                                                { type: 'table', title: 'Top VMs by Memory', columns: ['#', 'VM', 'Memory'], rows: topMemRows },
-                                                                            ]
-                                                                        });
-                                                                    }}
-                                                                    className="px-2.5 py-1 text-xs rounded border border-proxmox-border text-gray-400 hover:text-white hover:border-gray-500"
-                                                                    title={t('exportPdf') || 'Export as PDF'}
-                                                                >
-                                                                    PDF
-                                                                </button>
-                                                            </div>
-                                                        </div>
-
-                                                        {reportLoading ? (
-                                                            <div className="flex items-center justify-center py-12">
-                                                                <Icons.RotateCw className="animate-spin w-8 h-8 text-gray-500" />
-                                                            </div>
-                                                        ) : (
-                                                            <div id="report-summary-content" className="space-y-6">
-                                                                {/* a summary that could not be read shows no 0 % and no 0 VMs */}
-                                                                {reportFailed && (
-                                                                    <div data-report-unread="summary" className="bg-proxmox-card border border-yellow-500/30 rounded-xl p-4 flex flex-wrap items-center gap-3 text-sm text-yellow-400">
-                                                                        <Icons.AlertTriangle className="w-4 h-4 flex-shrink-0" />
-                                                                        <span className="flex-1 min-w-0">{t('reportUnread')}</span>
-                                                                        <button onClick={() => loadReportSummary(reportPeriod)}
-                                                                            className="px-3 py-1 text-xs rounded border border-proxmox-border text-gray-300 hover:text-white hover:border-gray-500">
-                                                                            {t('retry') || 'Retry'}
-                                                                        </button>
-                                                                    </div>
-                                                                )}
-                                                                {/* Live Metrics — Gauge circles + counters */}
-                                                                {reportNow && <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                                                                    {/* CPU Gauge */}
-                                                                    <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4 flex flex-col items-center">
-                                                                        {reportNow.cpu != null
-                                                                            ? <Gauge value={reportNow.cpu} label="CPU" color="#3b82f6" />
-                                                                            : reportUnreadGauge('CPU', 'cpu')}
-                                                                        {reportData?.data_points > 0 && reportData?.cpu?.avg != null && (
-                                                                            <div className="text-[11px] text-gray-500 mt-1">
-                                                                                avg {reportData?.cpu?.avg || 0}% &middot; {reportData?.cpu?.min || 0}%-{reportData?.cpu?.max || 0}%
-                                                                            </div>
-                                                                        )}
-                                                                        {reportData?.cpu?.samples?.length > 2 && (
-                                                                            <div className="mt-1"><Sparkline data={reportData.cpu.samples} width={80} height={20} color="#3b82f6" /></div>
-                                                                        )}
-                                                                    </div>
-                                                                    {/* Memory Gauge */}
-                                                                    <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4 flex flex-col items-center">
-                                                                        {reportNow.memory != null
-                                                                            ? <Gauge value={reportNow.memory} label="Memory" color="#22c55e" />
-                                                                            : reportUnreadGauge('Memory', 'memory')}
-                                                                        {reportData?.data_points > 0 && reportData?.memory?.avg != null && (
-                                                                            <div className="text-[11px] text-gray-500 mt-1">
-                                                                                avg {reportData?.memory?.avg || 0}% &middot; {reportData?.memory?.min || 0}%-{reportData?.memory?.max || 0}%
-                                                                            </div>
-                                                                        )}
-                                                                        {reportData?.memory?.samples?.length > 2 && (
-                                                                            <div className="mt-1"><Sparkline data={reportData.memory.samples} width={80} height={20} color="#22c55e" /></div>
-                                                                        )}
-                                                                    </div>
-                                                                    {/* VMs count */}
-                                                                    <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4 flex flex-col items-center justify-center">
-                                                                        <div className={`text-4xl font-bold ${reportNow.vms == null ? 'text-gray-500' : 'text-orange-400'}`} data-report-unread={reportNow.vms == null ? 'vms' : undefined}>{reportNow.vms ?? '-'}</div>
-                                                                        <div className="text-sm text-gray-500 mt-1">VMs {t('running').toLowerCase()}</div>
-                                                                        {reportNow.vms == null && <div className="text-[11px] text-gray-500 mt-0.5">{t('reportValueUnread')}</div>}
-                                                                        {reportData?.vms_running?.samples?.length > 2 && (
-                                                                            <div className="mt-2"><Sparkline data={reportData.vms_running.samples} width={80} height={20} color="#f97316" /></div>
-                                                                        )}
-                                                                    </div>
-                                                                    {/* Container count */}
-                                                                    <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4 flex flex-col items-center justify-center">
-                                                                        <div className={`text-4xl font-bold ${reportNow.cts == null ? 'text-gray-500' : 'text-purple-400'}`} data-report-unread={reportNow.cts == null ? 'cts' : undefined}>{reportNow.cts ?? '-'}</div>
-                                                                        <div className="text-sm text-gray-500 mt-1">Container</div>
-                                                                        {reportNow.cts == null && <div className="text-[11px] text-gray-500 mt-0.5">{t('reportValueUnread')}</div>}
-                                                                    </div>
-                                                                </div>}
-
-                                                                {/* Timeline Charts — CPU & Memory over time */}
-                                                                {reportData?.timestamps?.length > 2 && reportData?.cpu?.samples?.length > 2 && (
-                                                                    <ChartZoomContext.Provider value={reportZoom}>
-                                                                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                                                                        <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4">
-                                                                            <h3 className="text-sm font-semibold text-gray-400 mb-2 flex items-center gap-2">
-                                                                                <Icons.Cpu className="w-4 h-4 text-blue-400" /> CPU {t('overTime') || 'over Time'}
-                                                                            </h3>
-                                                                            <LineChart
-                                                                                {...reportZoom.series('cpu')}
-                                                                                label="CPU" color="#3b82f6" unit="%"
-                                                                                yMin={0} yMax={100}
-                                                                                formatValue={v => v.toFixed(1)}
-                                                                            />
-                                                                        </div>
-                                                                        <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4">
-                                                                            <h3 className="text-sm font-semibold text-gray-400 mb-2 flex items-center gap-2">
-                                                                                <Icons.HardDrive className="w-4 h-4 text-green-400" /> Memory {t('overTime') || 'over Time'}
-                                                                            </h3>
-                                                                            <LineChart
-                                                                                {...reportZoom.series('memory')}
-                                                                                label="Memory" color="#22c55e" unit="%"
-                                                                                yMin={0} yMax={100}
-                                                                                formatValue={v => v.toFixed(1)}
-                                                                            />
-                                                                        </div>
-                                                                    </div>
-                                                                    </ChartZoomContext.Provider>
-                                                                )}
-                                                                {/* data points info */}
-                                                                {reportData?.data_points > 0 && (
-                                                                    <div className="text-xs text-gray-600 text-center">
-                                                                        {reportData.data_points} {t('dataPoints') || 'data points'} &middot; {reportData.period === 'hour' ? t('lastHour') || 'Last Hour' : reportData.period === 'day' ? t('last24h') || 'Last 24h' : t('lastWeek') || 'Last Week'}
-                                                                    </div>
-                                                                )}
-
-                                                                {/* Top VMs - CPU and Memory side by side */}
-                                                                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                                                                    {/* Top VMs by CPU */}
-                                                                    <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4">
-                                                                        <h3 className="font-semibold mb-3 flex items-center gap-2 text-sm">
-                                                                            <Icons.Cpu className="text-blue-400 w-4 h-4" />
-                                                                            {t('topVmsCpu') || 'Highest CPU Usage'}
-                                                                        </h3>
-                                                                        <div className="space-y-1.5">
-                                                                            {topVms === false ? (
-                                                                                <p className="text-gray-500 text-center py-4 text-sm" data-report-unread="top-cpu">{t('reportValueUnread')}</p>
-                                                                            ) : topVms?.length > 0 ? topVms.slice(0, 5).map((vm, idx) => {
-                                                                                const cpuPct = Math.min((vm.cpu || 0) * 100, 100);
-                                                                                const barColor = cpuPct > 80 ? '#ef4444' : cpuPct > 50 ? '#eab308' : '#3b82f6';
-                                                                                return (
-                                                                                <div key={idx} className="flex items-center gap-2 p-2 bg-proxmox-dark rounded-lg text-sm hover:bg-proxmox-hover transition-colors">
-                                                                                    <span className="text-xs font-bold w-5 text-center" style={{color: barColor}}>{idx + 1}</span>
-                                                                                    <Icons.Monitor className="w-3.5 h-3.5 text-gray-500 flex-shrink-0" />
-                                                                                    <span className="flex-1 truncate text-gray-300">{vm.name || `VM ${vm.vmid}`}</span>
-                                                                                    <span className="text-[10px] text-gray-600 hidden md:inline">{vm.node}</span>
-                                                                                    <div className="w-20 h-2 bg-proxmox-hover rounded-full overflow-hidden flex-shrink-0">
-                                                                                        <div className="h-full rounded-full transition-all" style={{ width: `${cpuPct}%`, background: barColor }} />
-                                                                                    </div>
-                                                                                    <span className="font-mono text-xs w-10 text-right font-bold" style={{color: barColor}}>{cpuPct.toFixed(0)}%</span>
-                                                                                </div>);
-                                                                            }) : topVms && (
-                                                                                <p className="text-gray-500 text-center py-4 text-sm">{t('noRunningVms') || 'No running VMs'}</p>
-                                                                            )}
-                                                                        </div>
-                                                                    </div>
-
-                                                                    {/* Top VMs by Memory */}
-                                                                    <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4">
-                                                                        <h3 className="font-semibold mb-3 flex items-center gap-2 text-sm">
-                                                                            <Icons.HardDrive className="text-green-400 w-4 h-4" />
-                                                                            {t('topVmsMem') || 'Highest Memory Usage'}
-                                                                        </h3>
-                                                                        <div className="space-y-1.5">
-                                                                            {topVmsMem === false ? (
-                                                                                <p className="text-gray-500 text-center py-4 text-sm" data-report-unread="top-mem">{t('reportValueUnread')}</p>
-                                                                            ) : topVmsMem?.length > 0 ? topVmsMem.slice(0, 5).map((vm, idx) => {
-                                                                                const memPct = Math.min(vm.mem_percent || 0, 100);
-                                                                                const barColor = memPct > 80 ? '#ef4444' : memPct > 50 ? '#eab308' : '#22c55e';
-                                                                                return (
-                                                                                <div key={idx} className="flex items-center gap-2 p-2 bg-proxmox-dark rounded-lg text-sm hover:bg-proxmox-hover transition-colors">
-                                                                                    <span className="text-xs font-bold w-5 text-center" style={{color: barColor}}>{idx + 1}</span>
-                                                                                    <Icons.Monitor className="w-3.5 h-3.5 text-gray-500 flex-shrink-0" />
-                                                                                    <span className="flex-1 truncate text-gray-300">{vm.name || `VM ${vm.vmid}`}</span>
-                                                                                    <span className="text-[10px] text-gray-600 hidden md:inline">{vm.node}</span>
-                                                                                    <div className="w-20 h-2 bg-proxmox-hover rounded-full overflow-hidden flex-shrink-0">
-                                                                                        <div className="h-full rounded-full transition-all" style={{ width: `${memPct}%`, background: barColor }} />
-                                                                                    </div>
-                                                                                    <span className="font-mono text-xs w-10 text-right font-bold" style={{color: barColor}}>{memPct.toFixed(0)}%</span>
-                                                                                </div>);
-                                                                            }) : topVmsMem && (
-                                                                                <p className="text-gray-500 text-center py-4 text-sm">{t('noRunningVms') || 'No running VMs'}</p>
-                                                                            )}
-                                                                        </div>
-                                                                    </div>
-                                                                </div>
-
-                                                                {/* Node Storage Overview */}
-                                                                {Object.keys(clusterMetrics).length > 0 && (
-                                                                    <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-4">
-                                                                        <h3 className="font-semibold mb-3 flex items-center gap-2 text-sm">
-                                                                            <Icons.HardDrive className="text-yellow-400 w-4 h-4" />
-                                                                            {t('storageOverview') || 'Node Storage'}
-                                                                        </h3>
-                                                                        {/* Name column is one grid track, so the longest node name sets its
-                                                                            width for every row instead of a fixed w-28 clipping them all. */}
-                                                                        {/* LW Oct 2026 - gap-2 then gap-x-4: gap-y-2 is not in the static Tailwind build */}
-                                                                        <div className="grid items-center gap-2 gap-x-4 text-sm" style={{gridTemplateColumns: 'minmax(0, max-content) minmax(6rem, 1fr) max-content'}}>
-                                                                            {Object.entries(clusterMetrics).filter(([, m]) => m && m.disk_percent != null && m.disk_total > 0).map(([name, m]) => (
-                                                                                <React.Fragment key={name}>
-                                                                                    <span className="truncate text-gray-400" title={name}>{name}</span>
-                                                                                    <div className="h-2.5 bg-proxmox-dark rounded-full overflow-hidden">
-                                                                                        <div className="h-full rounded-full" style={{
-                                                                                            width: `${m.disk_percent}%`,
-                                                                                            background: m.disk_percent > 90 ? '#ef4444' : m.disk_percent > 70 ? '#eab308' : '#22c55e'
-                                                                                        }} />
-                                                                                    </div>
-                                                                                    <span className="font-mono text-xs text-gray-400 w-14 text-right">{m.disk_percent?.toFixed(1)}%</span>
-                                                                                </React.Fragment>
-                                                                            ))}
-                                                                        </div>
-                                                                    </div>
-                                                                )}
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                )}
+                                                {reportSubTab === 'summary' && renderReportSummary()}
 
                                                 {/* CVE Scanner Sub-Tab */}
                                                 {reportSubTab === 'cve' && (
