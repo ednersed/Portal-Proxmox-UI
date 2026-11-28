@@ -1161,7 +1161,7 @@ def test_a_standby_says_why_its_cluster_list_is_empty():
     """(#625 live test) An empty list on a standby used to say "No clusters configured"
     and offer Add First Cluster and the automated install, both refused there. In v2 it
     is empty until the next sync, or for good while its live view is off, and it says
-    which. Sidebar card, Corporate and Modern overview."""
+    which. Sidebar card and the overview."""
     dash = _read('web', 'src', 'dashboard.js')
     card = dash[dash.index("{t('noClusterSelected')}") - 400:dash.index("{t('noClusterSelected')}")]
     assert "haStandby ? (" in card
@@ -1177,8 +1177,8 @@ def test_a_standby_says_why_its_cluster_list_is_empty():
             "                : haInfo.serving === true ? t('pgHaNoClustersServing') : t('pgHaNoClustersHere');") in body
     # t has to exist before the text is picked
     assert body.index('const { t } = useTranslation();') < body.index('const haNoClusters =')
-    assert body.count('{haStandby ? haNoClusters : (') == 2
-    assert body.count('{onAutoInstall && !haStandby && (') == 2
+    assert body.count('{haStandby ? haNoClusters : (') == 1
+    assert body.count('{onAutoInstall && !haStandby && (') == 1
 
 
 # -- v2: a live standby is a read-only view (#625) --------------------------------------------
@@ -1398,7 +1398,6 @@ def test_the_node_modal_has_no_shell_and_locks_what_changes_on_a_standby():
 @pytest.mark.parametrize('name,component', [
     ('tables.js', 'function ResourceTable('),
     ('vm_modals.js', 'function VmDetailPanel('),
-    ('vm_modals.js', 'function CorporateVmDetailView('),
 ])
 def test_the_action_surfaces_read_the_flag(name, component):
     src = _read('web', 'src', name)
@@ -1408,18 +1407,6 @@ def test_the_action_surfaces_read_the_flag(name, component):
     head = body[:body.index('const acts = !haReadOnly;') + 40]
     assert re.search(r'const \{[^}]*\bhaReadOnly\b[^}]*\} = useAuth\(\);', head)
     assert body.count('acts &&') + body.count('!acts ?') + body.count('consoles &&') >= 5
-
-
-def test_the_corporate_detail_view_leaves_the_node_alone_on_a_standby():
-    """The console preview grabs a frame on the node, and ?refresh=true runs lvs and can
-    lvextend there and write the table; a standby reads what is stored."""
-    src = _read('web', 'src', 'vm_modals.js')
-    body = _block(src, 'function CorporateVmDetailView(', 'function AllClustersOverview(')
-    # on every standby, forwarding or not: a GET is not forwarded and would run here. A
-    # serving member grabs the preview itself, the refresh stays off every standby
-    assert 'const consoles = !haConsolesElsewhere;' in body
-    assert 'if (!isQemu || !isRunning || !consoles) { setConsoleShot(null); return; }' in body
-    assert "authFetch(`${base}/efficient-snapshots${haStandby ? '' : '?refresh=true'}`)" in body
 
 
 def test_the_sidebar_leaves_cluster_changes_to_the_active(dash):
@@ -1772,35 +1759,11 @@ def test_the_node_handlers_refuse_on_a_standby(dash):
 
 def test_the_node_cards_show_but_do_not_change_on_a_standby():
     src = _read('web', 'src', 'tables.js')
-    card = src[src.index('function NodeCard('):src.index('function NodeCompactRow(')]
+    card = _function(src, 'NodeCard')
     assert 'const { getAuthHeaders, haReadOnly } = useAuth();' in card
     assert '{!haReadOnly && !isInMaintenance && !isUpdating && (' in card
     assert "{!haReadOnly && (maintenanceTask?.status === 'completed' ||" in card
     assert "{!haReadOnly && (updateTask.status === 'completed' || updateTask.status === 'failed') && (" in card
-    row = src[src.index('function NodeCompactRow('):src.index('function ResourceTable(')]
-    assert 'const { getAuthHeaders, haReadOnly } = useAuth();' in row
-    bar = row[row.index('{/* Action Buttons */}'):row.index('{/* Confirmation Modals */}')]
-    assert bar.index('{!haReadOnly && (<>') < bar.index('setShowMaintenanceConfirm(true)')
-    assert bar.index('setShowShutdownConfirm(true)') < bar.index('</>)}')
-    assert '{!haReadOnly && !metrics.maintenance_acknowledged &&' in row
-
-
-def test_the_corporate_node_view_shows_but_does_not_change_on_a_standby():
-    src = _read('web', 'src', 'node_modals.js')
-    body = src[src.index('function CorporateNodeDetailView('):]
-    assert 'const { getAuthHeaders, reverseProxyEnabled, haReadOnly, haConsolesElsewhere } = useAuth();' in body
-    assert "['summary', 'monitor', 'configure', 'hardware', 'vms', 'shell', 'subscription'].map(tab => (" in body
-    assert "{activeDetailTab === 'shell' && haConsolesElsewhere && <HaConsoleOnActive />}" in body
-    assert "{activeDetailTab === 'shell' && !haConsolesElsewhere && (" in body
-    menu = body[body.index('<div className="corp-dropdown absolute right-0 top-full'):]
-    assert menu.index('{!haReadOnly && (<>') < menu.index('onMaintenanceToggle(node, !isMaint)')
-    assert menu.index("onNodeAction(node, 'shutdown')") < menu.index('</>)}') < menu.index('onOpenNodeConfig(node)')
-    configure = body[body.index("{activeDetailTab === 'configure' && ("):body.index("{activeDetailTab === 'vms' && (")]
-    # the sub navigation reads and stays outside the disabled part
-    assert configure.index('corp-subnav-item') < configure.index('<fieldset disabled={haReadOnly} className="contents">')
-    hw = body[body.index("{activeDetailTab === 'hardware' && ("):]
-    # Corporate Redesigned gives the same fieldset a class of its own
-    assert hw.index('<fieldset disabled={haReadOnly} className=') < hw.index('<HardwareMonitoringPanel')
 
 
 def test_no_efficient_snapshot_refresh_from_a_standby():
@@ -1843,30 +1806,13 @@ def _guarded_before(body, *later):
     assert first and body.index(GUARD) < min(first), body[:120]
 
 
-def test_the_corporate_header_leaves_cluster_changes_to_the_active(dash):
-    """verify:frontend:5 - the Corporate overview header had its own rename, re-configure
-    and delete next to the read-only context menu."""
-    header = _block(dash, '<div className="corp-content-header">', "{t('refreshData')")
-    gate = header.index('{!haReadOnly && (<>')
-    for action in ('setRenamingCluster(selectedCluster)', 'setReconfigureCluster(selectedCluster)',
-                   'handleDeleteCluster(selectedCluster.id)'):
-        assert gate < header.index(action) < header.index('</>)}'), action
-    # the online badge and the health pill still read
-    assert header.index('</>)}') < header.index('<ClusterHealthBadge')
-    _guarded_before(_block(dash, 'const handleDeleteCluster = async (clusterId) => {', '\n            };'),
-                    'confirm(', 'authFetch(')
-    _guarded_before(_block(dash, 'const handleRenameCluster = async () => {', '\n            };'),
-                    'confirm(', 'authFetch(')
-    _guarded_before(_block(dash, 'const handleReconfigureAuth = async () => {', '\n            };'),
-                    'setReconfigureLoading(', 'authFetch(')
-
-
 def test_esxi_pbs_and_the_add_buttons_stay_on_the_active(dash):
     """verify:frontend:4"""
     # a forwarding standby adds through the active, so these follow the read-only flag
-    assert '{!isCorporate && isAdmin && !haReadOnly && (' in dash                 # header Add Cluster
-    assert '{!isCorporate && pbsServers.length === 0 && isAdmin && !haReadOnly && (' in dash
-    assert '{!isCorporate && vmwareServers.length === 0 && isAdmin && !haReadOnly && (' in dash
+    add = dash.index('onClick={() => setShowAddDropdown(!showAddDropdown)}')     # header Add Cluster
+    assert '{isAdmin && !haReadOnly && (' in dash[add - 200:add]
+    assert '{pbsServers.length === 0 && isAdmin && !haReadOnly && (' in dash
+    assert '{vmwareServers.length === 0 && isAdmin && !haReadOnly && (' in dash
     for opener in ('<button onClick={() => setShowAddPBS(true)} className="p-1',
                    "<button onClick={() => { setEditingVMware(null); setVmwareForm({ name: '', host: '', port: 443, "
                    "username: 'root', password: '', ssl_verify: false, notes: '' }); setShowAddVMware(true); }} className=\"p-1"):
@@ -1945,7 +1891,7 @@ def test_the_snapshot_overview_deletes_only_for_who_may_and_reads_the_answer(das
     ov = ov[:ov.index('</table>')]
     assert 'return canDeleteSnaps && selCount > 0 ? (' in ov
     assert ov.count('{canDeleteSnaps && (') == 3            # select-all, row checkbox, row delete
-    assert ov.count("{canDeleteSnaps && <th className={isCorporate ? 'corp-snap-action'") == 1
+    assert ov.count('{canDeleteSnaps && <th className="px-4 py-3 text-right w-12">') == 1
     for head in ('const deleteSelectedSnapshots = async (clusterId) => {',
                  'const deleteGlobalSnapshot = async (snap, clusterId) => {'):
         body = _block(dash, head, '\n            };')
@@ -1982,7 +1928,8 @@ def test_a_snapshot_delete_answered_after_a_cluster_switch_stays_out_of_the_new_
     # a slow read of the list itself writes nothing once another cluster is open
     read = _block(dash, 'const fetchGlobalSnapshots = async (clusterId = null, filterDate = null) => {', '\n            };')
     assert 'const elsewhere = () => clusterId && selectedClusterRef.current?.id !== clusterId;' in read
-    for setter in ('setGlobalSnapshots(data.snapshots', 'setSnapshotsReadErr({ why: [d', 'setSnapshotsReadErr({ why: err'):
+    # (the read error it also kept was shown by Corporate only and went with it)
+    for setter in ('setGlobalSnapshots(data.snapshots',):
         at = read.index(setter)
         assert read.rindex('if (elsewhere()) return;', 0, at) > read.rindex('await ', 0, at), setter
     # and a switch drops the selection with the list
@@ -2088,8 +2035,7 @@ def test_the_vm_configuration_locks_on_a_standby():
     # the tab strip and the retry after a load error stay outside
     assert modal.index('onClick={() => setActiveTab(tab.id)}') < fs
     assert modal.index('onClick={() => { setConfigError(null); fetchConfig(); }}') < fs
-    # no Save (footer) and no Apply (corporate header) on a standby
-    assert '{hasChanges && !haReadOnly && (' in modal
+    # no Save (footer) on a standby
     assert ('{!haReadOnly && <button\n                                    onClick={handleSave}\n'
             '                                    disabled={!hasChanges || saving}') in modal
 
@@ -2127,13 +2073,10 @@ def test_compliance_stays_a_reading_tab_on_a_standby(dash):
             '&& user.permissions.includes(permission));') in dash
     assert ("if (tab.id === 'compliance') return holds('admin.audit') || holds('node.maintenance') "
             "|| holds('changes.view');") in dash
-    # holds() decides this tab (and the sub tabs of it, with the change plans' request button),
-    # whether a standby offers a console on the active, the console entries of a member
-    # that opens them itself, whether the Corporate Redesigned dashboard reads the audit trail,
-    # and whether its template sub tab reads the blueprints, the one of Modern too (#1220; writing them asks can())
-    assert len(re.findall(r'\bholds\(', dash)) == 12
-    assert 'const onActiveItems = (permission, search, disabled = false) => !holds(permission) ? [] : [{' in dash
-    assert 'const menuAllows = (i) => !i.perm || (i.console ? holds(i.perm) : can(i.perm));' in dash
+    # holds() decides this tab (and the sub tabs of it, with the change plans' request button)
+    # and whether the template sub tab reads the blueprints (#1220; writing them asks can()).
+    # The console entries and the audit feed it decided were Corporate's, removed with it
+    assert len(re.findall(r'\bholds\(', dash)) == 8
     drift = _function(dash, 'DriftTab')
     assert 'const canAct = isAdmin && !haReadOnly;' in drift and '{isAdmin && (' not in drift
 
@@ -2203,13 +2146,7 @@ def test_the_cloud_pages_change_nothing_from_a_standby(cloud):
     assert '{s.pending && mut.acts ? (' in cloud
     assert cloud.count('right: mut.acts ? <button type="button" className="cloud-link-btn" onClick={() => setModal(') == 2
     assert 'right: vnets.length && mut.acts ? <button' in cloud
-    # plugin rescan, reload and disable: refused on every standby, forwarding or not (v3)
-    plugins = _function(cloud, 'CloudPlugins')
-    assert 'const { haStandby } = useAuth();' in plugins
-    line = plugins[plugins.rindex('\n', 0, plugins.index("mut.run('rescan'")):plugins.index("mut.run('rescan'")]
-    assert '{!haStandby && <button' in line
-    assert 'right: !haStandby && (\n' in plugins
-    assert 'mut.acts' not in plugins
+    # (the plugin page, unreachable since plugins were removed, went with the dead Cloud parts)
     cve = _function(cloud, 'CloudCVE')
     assert 'const { haReadOnly } = useAuth();' in cve
     assert '{!haReadOnly && <button type="button" className="cloud-btn-primary" onClick={scan}' in cve
@@ -3342,9 +3279,8 @@ CONSOLE_OPENERS = ('{consoles && ', '{acts && ', '{!acts ? ', '{consoleShot ? ('
 
 
 @pytest.mark.parametrize('name,component,links', [
-    ('tables.js', 'ResourceTable', 3),
+    ('tables.js', 'ResourceTable', 2),
     ('vm_modals.js', 'VmDetailPanel', 1),
-    ('vm_modals.js', 'CorporateVmDetailView', 2),
 ])
 def test_every_console_button_asks_the_standby_flag(name, component, links):
     """Forwarding brings the actions back, not the consoles: each console and SPICE button
@@ -3365,12 +3301,7 @@ def test_every_console_button_asks_the_standby_flag(name, component, links):
 
 
 def test_the_dashboard_sends_every_console_to_the_active(dash):
-    # the context menus: node shell and guest console become the way to the active
-    assert "...(haConsolesElsewhere ? onActiveItems('node.shell', '', !online) : [" in dash
-    assert "...(haConsolesElsewhere ? onActiveItems('vm.console', haConsoleSearch(vm), !isRunning) : [" in dash
-    items = _block(dash, 'const onActiveItems = (permission, search, disabled = false) =>', '}];')
-    assert "label: t('pgHaOpenOnActive')" in items
-    assert "if (!haOpenOnActive(ha?.peer_url, search)) haRefusedRef.current?.(false, 'console');" in items
+    # (the context menu that also led to the active was Corporate's and went with it)
     # the ESXi console: its button and handler on every standby, the link in its place
     vmrc = _block(dash, 'const openVmwareConsole = async (vmId) => {', '\n            };')
     assert vmrc.index("if (haConsolesElsewhere) { haRefusedRef.current?.(false, 'console'); return; }") < vmrc.index('authFetch(')
@@ -4051,17 +3982,13 @@ def test_the_link_stands_in_for_a_console_only_where_none_opens():
 # the console surfaces and the flag each asks, by file
 CONSOLE_GATES = [
     ('dashboard.js', "if (haConsolesElsewhere) { haRefusedRef.current?.(false, 'console'); return; }", 3),
-    ('dashboard.js', "...(haConsolesElsewhere ? onActiveItems('node.shell', '', !online) : [", 1),
-    ('dashboard.js', "...(haConsolesElsewhere ? onActiveItems('vm.console', haConsoleSearch(vm), !isRunning) : [", 1),
     ('dashboard.js', '{isOn && !haConsolesElsewhere && (', 1),
     ('dashboard.js', '{isOn && haConsolesElsewhere && (', 1),
     ('dashboard.js', '}, [consoleKey, haConsolesElsewhere]);', 1),
     ('node_modals.js', "{activeTab === 'shell' && haConsolesElsewhere && <HaConsoleOnActive />}", 1),
     ('node_modals.js', "{activeTab === 'shell' && !haConsolesElsewhere && (", 1),
-    ('node_modals.js', "{activeDetailTab === 'shell' && haConsolesElsewhere && <HaConsoleOnActive />}", 1),
-    ('node_modals.js', "{activeDetailTab === 'shell' && !haConsolesElsewhere && (", 1),
     ('tables.js', 'const consoles = !haConsolesElsewhere;', 1),
-    ('vm_modals.js', 'const consoles = !haConsolesElsewhere;', 2),
+    ('vm_modals.js', 'const consoles = !haConsolesElsewhere;', 1),
     ('cloud.js', 'consoleOnActive: haConsolesElsewhere ? (r) => haOpenOnActive(', 1),
 ]
 
@@ -4086,8 +4013,8 @@ def test_no_console_surface_asks_the_standby_flag_any_more():
                     '!haStandby && data.shellFullscreen', 'consoleOnActive: haStandby'):
             assert old not in src, (name, old)
     # what runs on the node and is not forwarded still asks haStandby: the snapshot refresh
-    vm = _read('web', 'src', 'vm_modals.js')
-    assert "authFetch(`${base}/efficient-snapshots${haStandby ? '' : '?refresh=true'}`)" in vm
+    cfg = _read('web', 'src', 'vm_config.js')
+    assert "efficient-snapshots${haStandby ? '' : '?refresh=true'}`" in cfg
 
 
 # the per-instance rows that are forwarded now: they follow haReadOnly again (v6)
@@ -4484,25 +4411,6 @@ def test_the_serving_flag_answers_as_agreed(ctx):
         # on a standby the two are each other's opposite
         if role == 'standby':
             assert flag != elsewhere
-
-
-def test_a_console_entry_in_the_menu_asks_what_the_account_holds(dash):
-    raw = _block(dash, 'const buildContextMenuItemsRaw = ', 'const buildContextMenuItems = ')
-    # the three that open something here: the node shell, the console and SPICE
-    shell = raw[raw.index("{ perm: 'node.shell', label: t('sshConsole')"):]
-    assert shell[:shell.index('\n')].endswith('disabled: !online, console: true },')
-    con = raw[raw.index("{ perm: 'vm.console', label: t('console')"):]
-    assert con[:con.index('\n')].endswith('disabled: !isRunning, console: true },')
-    spice = raw[raw.index("[{ perm: 'vm.console', label: t('spiceConsole')"):]
-    assert spice[:spice.index('\n')].endswith('disabled: !isRunning, console: true }] : []),')
-    assert len(re.findall(r'console: true', raw)) == 3
-    menu = _block(dash, 'const buildContextMenuItems = ', 'while (out.length')
-    assert '.filter(menuAllows);' in menu and 'item.submenu.filter(menuAllows);' in menu
-    assert 'can(i.perm)' not in menu
-    # only on a member that serves users are they in the menu at all; elsewhere the way to
-    # the active stands in their place
-    assert "...(haConsolesElsewhere ? onActiveItems('node.shell', '', !online) : [" in raw
-    assert "...(haConsolesElsewhere ? onActiveItems('vm.console', haConsoleSearch(vm), !isRunning) : [" in raw
 
 
 def test_the_leader_only_lists_say_when_the_leader_is_away(ctx, dash):

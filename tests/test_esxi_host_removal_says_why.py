@@ -89,13 +89,3 @@ def test_a_host_removed_elsewhere_already_leaves_the_list_quietly():
     got = _remove({'status': 404, 'body': {'error': 'ESXi storage not found'}})
     assert got['said'] == []
     assert got['hosts'] == ['h2']
-
-
-def test_corporate_redesigned_removes_through_the_same_handler():
-    with open(os.path.join(ROOT, 'web', 'src', 'storage.js'), encoding='utf-8') as fh:
-        src = fh.read()
-    assert src.count('const disconnectEsxiHost = ') == 1
-    assert 'disconnect: disconnectEsxiHost,' in src
-    with open(os.path.join(ROOT, 'web', 'src', 'cr_datastore.js'), encoding='utf-8') as fh:
-        cr = fh.read()
-    assert 'esxi-hosts' not in cr.replace('ds-esxi-hosts', '')

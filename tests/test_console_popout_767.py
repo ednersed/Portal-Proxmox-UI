@@ -107,12 +107,12 @@ def test_the_label_on_the_console_comes_from_the_cluster_not_the_link(dash, moda
 
 
 def test_the_popup_does_not_offer_to_pop_itself_out_again(modals):
-    """Both header rows — corporate and modern — guard the button on !standalone."""
+    """The header row guards the button on !standalone (the Corporate row went with Corporate)."""
     console = modals[modals.index('function ConsoleModal('):]
     console = console[:console.index('\n        function ', 10)]
 
-    assert console.count('onClick={popOutConsole}') == 2
-    assert console.count('{!standalone && (') == 2
+    assert console.count('onClick={popOutConsole}') == 1
+    assert console.count('{!standalone && (') == 1
     assert 'standalone = false }' in modals[modals.index('function ConsoleModal('):][:400]
 
 

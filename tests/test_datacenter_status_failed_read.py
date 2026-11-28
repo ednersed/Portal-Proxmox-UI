@@ -25,11 +25,17 @@ import types
 import pytest
 
 from test_ha_ui import CLUSTER, SSE_TOKEN, VM, _App, _FakeServer, browser  # noqa: F401
-from test_storage_totals_leave_backups_out_1159 import METRICS as NODE_ROWS
 
 CID = 'c1'
 SHOTS = os.environ.get('PEGAPROX_SHOTS', '')
 GiB = 1024 ** 3
+# the node rows of /metrics the runtime tests draw with
+_M = {'status': 'online', 'cpu_percent': 5.0, 'mem_percent': 20.0, 'disk_percent': 10.0, 'score': 42.0,
+      'uptime': 86400, 'loadavg': [0.1, 0.2, 0.3], 'netin': 0, 'netout': 0, 'mem_used': 8 * GiB,
+      'mem_total': 32 * GiB, 'disk_used': 10 * GiB, 'disk_total': 100 * GiB, 'pveversion': 'pve-manager/9.0.3',
+      'kversion': 'Linux 6.14.8-2-pve', 'cpuinfo': {'cpus': 8, 'cores': 4, 'sockets': 1},
+      'maintenance_mode': False, 'is_updating': False}
+NODE_ROWS = {'pve1': dict(_M), 'pve2': dict(_M)}
 
 NODES = [{'id': f'node/{n}', 'type': 'node', 'node': n, 'status': 'online',
           'maxcpu': 8, 'cpu': 0.25, 'maxmem': 64 * GiB, 'mem': 16 * GiB} for n in ('pve1', 'pve2')]

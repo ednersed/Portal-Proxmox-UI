@@ -19,12 +19,6 @@ def _component():
     return src[start:end]
 
 
-def test_the_panel_stays_out_of_the_frozen_corporate_layout():
-    comp = _component()
-    assert 'const { layout } = useLayout();' in comp
-    assert '{canManage && layout !== \'corporate\' && (' in comp
-
-
 def test_the_peers_field_is_not_filled_silently():
     comp = _component()
     body = comp[comp.index('const runPrereqs'):comp.index('// another cluster selection')]

@@ -18,10 +18,11 @@ from tests.conftest import _seed_user
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'web', 'src')
 # the files of the preview, in build order
-CR_FILES = ('cr.js', 'cr_views.js', 'cr_topology.js', 'cr_compliance.js', 'cr_tasks.js', 'cr_datastore.js', 'cr_drift.js',
-            'cr_storage.js', 'cr_vm.js', 'cr_reports.js', 'cr_whatif.js', 'cr_harden.js', 'cr_alerts.js', 'cr_datacenter.js',
-            'cr_updates.js', 'cr_perf.js', 'cr_vmcfg.js', 'cr_node.js', 'cr_nodecfg.js', 'cr_nodestore.js', 'cr_nodemisc.js', 'cr_modules.js',
-            'cr_recovery.js', 'cr_sla.js', 'cr_isosync.js', 'cr_blueprints.js', 'cr_images.js')
+# (Portal Proxmox UI: the views of the Corporate layouts are gone; what Modern and Cloud
+# still draw with stays here)
+CR_FILES = ('cr.js', 'cr_views.js', 'cr_tasks.js', 'cr_drift.js', 'cr_storage.js', 'cr_isosync.js',
+            'cr_reports.js', 'cr_alerts.js', 'cr_perf.js', 'cr_vmcfg.js', 'cr_node.js', 'cr_nodecfg.js',
+            'cr_blueprints.js')
 
 
 def _read(*parts):
@@ -64,25 +65,6 @@ def _function(src, name):
     start = src.index(f'        function {name}(')
     end = src.find('\n        function ', start + 10)
     return src[start:end]
-
-
-def test_use_layout_reports_corporate_plus_the_variant():
-    hook = _function(_read('web', 'src', 'contexts.js'), 'useLayout')
-    assert "const isCorpRedesigned = layout === 'corporate-redesigned';" in hook
-    assert "const isCorporate = layout === 'corporate' || isCorpRedesigned;" in hook
-    assert "document.body.setAttribute('data-layout', isCorpRedesigned ? 'corporate' : layout);" in hook
-    assert "else delete document.body.dataset.corpVariant;" in hook
-    assert 'isCorpRedesigned, isCloud' in hook
-
-
-def test_the_theme_choice_treats_the_preview_as_corporate():
-    ctx = _read('web', 'src', 'contexts.js')
-    for who in ('d', 'data'):
-        assert ctx.count(f"({who}.user?.ui_layout === 'corporate' || {who}.user?.ui_layout === 'corporate-redesigned')"
-                         " && userTheme !== 'system'") == 1, who
-    dash = _read('web', 'src', 'dashboard.js')
-    assert ("if (layoutLocked && user?.ui_layout !== 'corporate' && user?.ui_layout !== 'corporate-redesigned') return;"
-            in dash)
 
 
 def test_the_new_file_is_built_and_shipped():

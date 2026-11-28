@@ -515,29 +515,26 @@
         // what a zoom shows beside the preset picker: the range and the way back to the preset
         function ChartZoomBar({ zoom }) {
             const { t } = useTranslation();
-            const { isCorporate } = useLayout();
             if (!zoom) return null;
-            const muted = isCorporate ? { color: 'var(--corp-text-muted)' } : undefined;
             if (!zoom.range) {
-                return <span className="hidden md:inline-flex text-xs text-gray-500 whitespace-nowrap" style={muted}>{t('chartDragToZoom')}</span>;
+                return <span className="hidden md:inline-flex text-xs text-gray-500 whitespace-nowrap">{t('chartDragToZoom')}</span>;
             }
             const { from, to } = zoom.range;
             const dated = to - from > 86400 || new Date(from * 1000).toDateString() !== new Date().toDateString();
             const fmt = s => fmtClock(s, dated ? { month: 'short', day: 'numeric' } : null);
             return (
                 <span className="flex items-center gap-2 text-xs whitespace-nowrap" data-chart-zoom="">
-                    <span className="flex items-center gap-1 text-gray-300" style={isCorporate ? { color: 'var(--corp-text-secondary)' } : undefined}>
+                    <span className="flex items-center gap-1 text-gray-300">
                         <Icons.ZoomIn className="w-3.5 h-3.5" />
                         <span className="font-mono" data-chart-zoom-range="">{fmt(from)} - {fmt(to)}</span>
                     </span>
-                    {zoom.busy && <span title={t('chartLoadingFiner')} className="text-gray-400" style={muted}><Icons.RotateCw /></span>}
+                    {zoom.busy && <span title={t('chartLoadingFiner')} className="text-gray-400"><Icons.RotateCw /></span>}
                     {zoom.fromHistory && !zoom.busy && (
-                        <span className="hidden md:inline-flex text-gray-500" style={muted} data-chart-zoom-history="">{t('chartZoomFromHistory')}</span>
+                        <span className="hidden md:inline-flex text-gray-500" data-chart-zoom-history="">{t('chartZoomFromHistory')}</span>
                     )}
                     <button type="button" onClick={zoom.reset} data-chart-zoom-reset=""
-                        className={isCorporate ? 'flex items-center gap-1 px-2 py-0.5 text-[11px]'
-                            : 'flex items-center gap-1 px-2 py-1 rounded-lg bg-proxmox-dark border border-proxmox-border text-gray-300 hover:text-white'}
-                        style={isCorporate ? { color: 'var(--corp-text-secondary)', border: '1px solid var(--corp-border-medium)' } : undefined}>
+                        className="flex items-center gap-1 px-2 py-1 rounded-lg bg-proxmox-dark border border-proxmox-border text-gray-300 hover:text-white"
+                       >
                         <Icons.ZoomOut className="w-3.5 h-3.5" />{t('resetZoom')}
                     </button>
                 </span>
@@ -1766,130 +1763,6 @@
             );
         }
 
-        // NS: Mar 2026 - context menu for corporate sidebar (right-click actions)
-        function ContextMenu({ items, position, onClose }) {
-            const menuRef = React.useRef(null);
-            const [adjusted, setAdjusted] = React.useState(position);
-            const [hoveredSub, setHoveredSub] = React.useState(null);
-            const [focusIdx, setFocusIdx] = React.useState(-1);
-
-            // boundary check - flip if menu would go off screen
-            React.useLayoutEffect(() => {
-                if (!menuRef.current) return;
-                const rect = menuRef.current.getBoundingClientRect();
-                let x = position.x, y = position.y;
-                if (x + rect.width > window.innerWidth - 8) x = position.x - rect.width;
-                if (y + rect.height > window.innerHeight - 8) y = Math.max(8, window.innerHeight - rect.height - 8);
-                if (x !== position.x || y !== position.y) setAdjusted({ x, y });
-            }, [position]);
-
-            // NS: auto-focus menu on mount so keyboard nav works immediately
-            React.useEffect(() => { menuRef.current?.focus(); }, []);
-
-            // esc to close
-            React.useEffect(() => {
-                const onKey = (e) => {
-                    // a menu that just closed is gone from the page before this listener is removed,
-                    // and its Escape belongs to whatever the menu opened (the task log of a row)
-                    if (e.key === 'Escape' && menuRef.current) { e.stopPropagation(); onClose(); }
-                };
-                document.addEventListener('keydown', onKey, true);
-                return () => document.removeEventListener('keydown', onKey, true);
-            }, [onClose]);
-
-            // keyboard nav
-            const actionableItems = items.map((item, i) => ({ ...item, _idx: i })).filter(it => !it.separator);
-            const handleKeyDown = (e) => {
-                if (e.key === 'ArrowDown') {
-                    e.preventDefault();
-                    setFocusIdx(prev => {
-                        const next = prev + 1;
-                        return next >= actionableItems.length ? 0 : next;
-                    });
-                } else if (e.key === 'ArrowUp') {
-                    e.preventDefault();
-                    setFocusIdx(prev => {
-                        const next = prev - 1;
-                        return next < 0 ? actionableItems.length - 1 : next;
-                    });
-                } else if (e.key === 'Enter' && focusIdx >= 0 && focusIdx < actionableItems.length) {
-                    const item = actionableItems[focusIdx];
-                    if (item.onClick && !item.disabled && !item.submenu) {
-                        item.onClick();
-                        onClose();
-                    }
-                }
-            };
-
-            const renderSubmenu = (submenu, parentRect) => {
-                // MK: position submenu to the right, flip if no space
-                let sx = parentRect.right + 2;
-                let sy = parentRect.top;
-                if (sx + 200 > window.innerWidth) sx = parentRect.left - 202;
-                if (sy + submenu.length * 30 > window.innerHeight) sy = Math.max(8, window.innerHeight - submenu.length * 30 - 8);
-
-                return (
-                    <div className="corp-context-menu fixed rounded z-[1000]" style={{ left: sx, top: sy }} onClick={(e) => e.stopPropagation()}>
-                        {submenu.map((sub, si) => sub.separator ? (
-                            <div key={`sep-${si}`} className="corp-ctx-separator" />
-                        ) : (
-                            <button
-                                key={sub.label}
-                                className={`corp-ctx-item${sub.danger ? ' ctx-danger' : ''}`}
-                                disabled={sub.disabled}
-                                onClick={() => { if (sub.onClick) sub.onClick(); onClose(); }}
-                            >
-                                {sub.icon && <span className="w-4 h-4 flex items-center justify-center flex-shrink-0">{sub.icon}</span>}
-                                <span>{sub.label}</span>
-                            </button>
-                        ))}
-                    </div>
-                );
-            };
-
-            return (
-                <>
-                    {/* backdrop */}
-                    <div className="fixed inset-0 z-[998]" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} />
-                    {/* menu */}
-                    <div
-                        ref={menuRef}
-                        className="corp-context-menu fixed rounded z-[999]"
-                        style={{ left: adjusted.x, top: adjusted.y }}
-                        tabIndex={-1}
-                        onKeyDown={handleKeyDown}
-                    >
-                        {items.map((item, idx) => {
-                            if (item.separator) return <div key={`sep-${idx}`} className="corp-ctx-separator" />;
-
-                            const isFocused = actionableItems[focusIdx]?._idx === idx;
-                            const hasSubmenu = item.submenu && item.submenu.length > 0;
-
-                            return (
-                                <div key={item.label || idx} className="relative"
-                                    onMouseEnter={(e) => { if (hasSubmenu) setHoveredSub({ idx, rect: e.currentTarget.getBoundingClientRect() }); else setHoveredSub(null); }}
-                                >
-                                    <button
-                                        className={`corp-ctx-item${item.danger ? ' ctx-danger' : ''}${isFocused ? ' bg-[#29414e] !text-[#e9ecef]' : ''}`}
-                                        disabled={item.disabled}
-                                        onClick={() => {
-                                            if (hasSubmenu) return;
-                                            if (item.onClick) item.onClick();
-                                            onClose();
-                                        }}
-                                    >
-                                        {item.icon && <span className="w-4 h-4 flex items-center justify-center flex-shrink-0">{item.icon}</span>}
-                                        <span className="flex-1">{item.label}</span>
-                                        {hasSubmenu && <Icons.ChevronRight className="w-3 h-3 corp-ctx-submenu-arrow" />}
-                                    </button>
-                                    {hasSubmenu && hoveredSub?.idx === idx && renderSubmenu(item.submenu, hoveredSub.rect)}
-                                </div>
-                            );
-                        })}
-                    </div>
-                </>
-            );
-        }
 
         // LW May 2026 — small one-click copy. Pure UI, no deps.
         // Used wherever the user might want to grab an ID, IP, hostname, ticket.
@@ -2105,7 +1978,6 @@
         function ApiReferenceModal({ onClose }) {
             const { t } = useTranslation();
             const { getAuthHeaders } = useAuth();
-            const { isCorporate } = useLayout();
             const [doc, setDoc] = useState(apiRefDoc);
             const [failed, setFailed] = useState(false);
             const [query, setQuery] = useState('');
@@ -2256,7 +2128,7 @@
                 rows.push(
                     <div key={op.key} data-api-op={op.key} className="border-t border-proxmox-border">
                         <button type="button" onClick={() => toggle(op.key)} aria-expanded={isOpen}
-                            className={`w-full flex items-center gap-3 px-4 ${isCorporate ? 'py-1.5' : 'py-2'} text-left hover:bg-proxmox-hover transition-colors`}>
+                            className={`w-full flex items-center gap-3 px-4 py-2 text-left hover:bg-proxmox-hover transition-colors`}>
                             <Icons.ChevronRight className={`w-3 h-3 flex-shrink-0 text-gray-500 transition-transform ${isOpen ? 'rotate-90' : ''}`} />
                             <span className={`w-16 flex-shrink-0 text-center text-[11px] font-bold font-mono py-0.5 rounded border ${API_REF_METHOD_CLS[op.method] || 'text-gray-400 border-proxmox-border'}`}>{op.method}</span>
                             <span className="font-mono text-sm break-all">{op.path}</span>
@@ -2500,69 +2372,6 @@
             );
         }
 
-        // NS — opt-in pre-action snapshot pref. Stored in localStorage so it survives reload.
-        // Read by destructive flows (delete VM, restore, change boot, migrate to other cluster).
-        const AUTO_SNAPSHOT_KEY = 'pegaprox-auto-snapshot-before-destructive';
-        function getAutoSnapshotPref() {
-            try { return localStorage.getItem(AUTO_SNAPSHOT_KEY) === '1'; } catch (_) { return false; }
-        }
-        function setAutoSnapshotPref(v) {
-            try { localStorage.setItem(AUTO_SNAPSHOT_KEY, v ? '1' : '0'); } catch (_) {}
-        }
-        try {
-            window.PegaProxAutoSnap = { get: getAutoSnapshotPref, set: setAutoSnapshotPref };
-        } catch (_) {}
-
-        // MK — quick filter chip row. Drop above any list. Fully controlled.
-        // chips: [{ id, label, count }, ...]; selected: array of chip ids; onChange(newSelection)
-        function FilterChips({ chips, selected, onChange, multiSelect = true, className = '' }) {
-            const sel = new Set(selected || []);
-            const toggle = (id) => {
-                let next;
-                if (multiSelect) {
-                    next = new Set(sel);
-                    next.has(id) ? next.delete(id) : next.add(id);
-                } else {
-                    next = sel.has(id) && sel.size === 1 ? new Set() : new Set([id]);
-                }
-                onChange(Array.from(next));
-            };
-            return (
-                <div className={`flex flex-wrap items-center gap-1.5 ${className}`}>
-                    {chips.map(c => {
-                        const active = sel.has(c.id);
-                        return (
-                            <button
-                                key={c.id}
-                                type="button"
-                                onClick={() => toggle(c.id)}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-full transition-all"
-                                style={{
-                                    background: active ? 'var(--corp-accent, #0078a8)' : 'var(--corp-surface-2, #29414e)',
-                                    color: active ? '#fff' : 'var(--corp-text, #e9ecef)',
-                                    border: '1px solid ' + (active ? 'var(--corp-accent, #0078a8)' : 'var(--corp-border, #485764)'),
-                                    fontWeight: active ? 600 : 500,
-                                }}
-                            >
-                                {c.icon && <span className="opacity-80">{c.icon}</span>}
-                                <span>{c.label}</span>
-                                {typeof c.count === 'number' && (
-                                    <span className="opacity-70 ml-0.5">{c.count}</span>
-                                )}
-                            </button>
-                        );
-                    })}
-                    {(sel.size > 0) && (
-                        <button
-                            type="button"
-                            onClick={() => onChange([])}
-                            className="text-xs opacity-60 hover:opacity-100 ml-1"
-                            style={{ background: 'transparent', color: 'var(--corp-text, #e9ecef)' }}
-                        >Clear</button>
-                    )}
-                </div>
-            );
-        }
 
         // LW May 2026 — at-a-glance number tile. Used on the overview header.
         function StatTile({ label, value, sub, color, icon: IconC, onClick }) {
@@ -2612,92 +2421,6 @@
             return promise;
         }
 
-        // NS May 2026 — single-number cluster health pill. Polls /health every 60s.
-        // Hover for factor breakdown, click for full modal.
-        function ClusterHealthBadge({ clusterId, authFetch, apiUrl }) {
-            const { user } = useAuth();
-            const who = user?.username || '';
-            const [data, setData] = React.useState(null);
-            const [loading, setLoading] = React.useState(false);
-            const [showDetails, setShowDetails] = React.useState(false);
-            const [hovering, setHovering] = React.useState(false);
-
-            const fetchHealth = React.useCallback(async () => {
-                if (!clusterId || !authFetch) return;
-                setLoading(true);
-                try {
-                    const d = await readClusterHealth(clusterId, authFetch, apiUrl, who);
-                    if (d) setData(d);
-                } catch (_) { /* keep last */ }
-                finally { setLoading(false); }
-            }, [clusterId, authFetch, apiUrl, who]);
-
-            React.useEffect(() => {
-                fetchHealth();
-                const id = setInterval(fetchHealth, 60000);
-                return () => clearInterval(id);
-            }, [fetchHealth]);
-
-            if (!clusterId) return null;
-            if (!data && loading) {
-                return <span className="corp-badge" style={{ background: 'rgba(150,150,150,0.15)', color: '#999', border: '1px solid rgba(150,150,150,0.3)' }}>… score</span>;
-            }
-            if (!data) return null;
-
-            const colors = {
-                excellent: { bg: 'rgba(96,181,21,0.18)', fg: '#60b515', bd: 'rgba(96,181,21,0.4)' },
-                good:      { bg: 'rgba(151,189,52,0.18)', fg: '#97bd34', bd: 'rgba(151,189,52,0.4)' },
-                warning:   { bg: 'rgba(247,180,40,0.18)', fg: '#f7b428', bd: 'rgba(247,180,40,0.4)' },
-                degraded:  { bg: 'rgba(238,142,38,0.18)', fg: '#ee8e26', bd: 'rgba(238,142,38,0.4)' },
-                critical:  { bg: 'rgba(245,79,71,0.18)', fg: '#f54f47', bd: 'rgba(245,79,71,0.4)' },
-            };
-            const c = colors[data.band] || colors.warning;
-
-            return (
-                <>
-                    <span
-                        className="corp-badge"
-                        style={{
-                            background: c.bg, color: c.fg, border: `1px solid ${c.bd}`,
-                            cursor: 'pointer', position: 'relative', userSelect: 'none',
-                            display: 'inline-flex', alignItems: 'center', gap: '4px',
-                        }}
-                        onClick={() => setShowDetails(true)}
-                        onMouseEnter={() => setHovering(true)}
-                        onMouseLeave={() => setHovering(false)}
-                        title="Cluster health — click for breakdown"
-                    >
-                        <span style={{ fontWeight: 700, letterSpacing: '0.02em' }}>{data.score}</span>
-                        <span style={{ opacity: 0.75, fontSize: '0.7rem' }}>health</span>
-                        {hovering && Array.isArray(data.factors) && data.factors.length > 0 && (
-                            <div style={{
-                                position: 'absolute', top: '100%', right: 0, marginTop: '4px',
-                                background: 'var(--corp-surface, #1c2733)',
-                                border: '1px solid var(--corp-border, #29414e)',
-                                borderRadius: '4px', padding: '8px 10px',
-                                color: 'var(--corp-text, #e9ecef)',
-                                fontSize: '0.72rem', minWidth: '220px', zIndex: 200,
-                                boxShadow: '0 4px 12px rgba(0,0,0,0.3)', textAlign: 'left',
-                                whiteSpace: 'nowrap',
-                            }}>
-                                {data.factors.map((f, i) => (
-                                    <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', padding: '2px 0' }}>
-                                        <span style={{ opacity: 0.8 }}>{f.label}</span>
-                                        <span style={{
-                                            color: f.delta < 0 ? '#f54f47' : f.severity === 'unknown' ? '#999' : '#60b515',
-                                            fontVariantNumeric: 'tabular-nums',
-                                        }}>{f.delta < 0 ? f.delta : f.severity === 'unknown' ? '?' : 'ok'}</span>
-                                    </div>
-                                ))}
-                            </div>
-                        )}
-                    </span>
-                    {showDetails && (
-                        <ClusterHealthModal data={data} onClose={() => setShowDetails(false)} />
-                    )}
-                </>
-            );
-        }
 
         function ClusterHealthModal({ data, onClose }) {
             React.useEffect(() => {
@@ -2764,7 +2487,6 @@
                 </div>
             );
         }
-        try { window.PegaProxClusterHealthBadge = ClusterHealthBadge; } catch (_) {}
 
         // MK May 2026 — Proxmox API latency dashboard. Polls every 10s while open.
         // Shows P50/P95/P99 + sparkline + per-endpoint breakdown.
@@ -2895,168 +2617,6 @@
         }
         try { window.PegaProxApiLatencyDashboard = ApiLatencyDashboard; } catch (_) {}
 
-        // LW May 2026 — VM snapshot comparison modal. Opens with one snap pre-selected,
-        // user picks the other via dropdown; backend returns the diff.
-        function SnapshotCompareModal({ vm, clusterId, snapshots, initialA, initialB, onClose, authFetch, apiUrl }) {
-            // Build options list — include 'current' as a synthetic entry
-            const opts = React.useMemo(() => {
-                const names = (snapshots || [])
-                    .map(s => s.name)
-                    .filter(n => n && n !== 'current');
-                return [{ value: 'current', label: 'current (live config)' },
-                        ...names.map(n => ({ value: n, label: n }))];
-            }, [snapshots]);
-
-            const [a, setA] = React.useState(initialA || 'current');
-            const [b, setB] = React.useState(initialB || (opts[1]?.value || 'current'));
-            const [diff, setDiff] = React.useState(null);
-            const [loading, setLoading] = React.useState(false);
-            const [error, setError] = React.useState(null);
-            const [showSame, setShowSame] = React.useState(false);
-
-            React.useEffect(() => {
-                if (!a || !b || a === b) { setDiff(null); setError(a === b ? 'Pick two different snapshots' : null); return; }
-                setLoading(true); setError(null);
-                (async () => {
-                    try {
-                        const url = `${apiUrl}/clusters/${clusterId}/vms/${vm.node}/${vm.type}/${vm.vmid}/snapshots/diff?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`;
-                        const r = await authFetch(url);
-                        if (!r || !r.ok) {
-                            const msg = r ? (await r.json().catch(() => ({}))).error || `HTTP ${r.status}` : 'Network error';
-                            setError(msg); setDiff(null);
-                        } else {
-                            setDiff(await r.json());
-                        }
-                    } catch (e) {
-                        setError(e.message || String(e));
-                    } finally { setLoading(false); }
-                })();
-            }, [a, b, vm.node, vm.type, vm.vmid, clusterId, apiUrl, authFetch]);
-
-            React.useEffect(() => {
-                const onKey = (e) => { if (e.key === 'Escape') onClose(); };
-                window.addEventListener('keydown', onKey);
-                return () => window.removeEventListener('keydown', onKey);
-            }, [onClose]);
-
-            const colorFor = (k) => k === 'added' ? '#60b515' : k === 'removed' ? '#f54f47' : k === 'changed' ? '#f7b428' : '#728b9a';
-            const symbolFor = (k) => k === 'added' ? '+' : k === 'removed' ? '−' : k === 'changed' ? '~' : '=';
-            const fmtVal = (v) => {
-                if (v === undefined || v === null) return <span style={{ opacity: 0.5 }}>—</span>;
-                if (typeof v === 'object') return JSON.stringify(v);
-                return String(v);
-            };
-            const filteredDiffs = (diff?.diffs || []).filter(d => showSame || d.kind !== 'same');
-
-            return (
-                <div className="fixed inset-0 z-[10010] flex items-center justify-center p-4" style={{ background: 'rgba(8,14,24,0.72)' }} onClick={onClose}>
-                    <div
-                        className="rounded-lg shadow-2xl flex flex-col"
-                        style={{
-                            background: 'var(--corp-surface, #1c2733)',
-                            color: 'var(--corp-text, #e9ecef)',
-                            border: '1px solid var(--corp-border, #29414e)',
-                            width: 'min(960px, 100vw - 32px)',
-                            maxHeight: 'min(85vh, 800px)',
-                        }}
-                        onClick={(e) => e.stopPropagation()}
-                    >
-                        <div className="px-5 py-3 flex items-center justify-between flex-shrink-0" style={{ borderBottom: '1px solid var(--corp-border, #29414e)' }}>
-                            <div>
-                                <div className="text-base font-semibold flex items-center gap-2">
-                                    <Icons.Camera className="w-4 h-4" style={{ color: 'var(--corp-accent, #49afd9)' }} />
-                                    Snapshot Compare — {vm.name || `${vm.type === 'qemu' ? 'VM' : 'CT'} ${vm.vmid}`}
-                                </div>
-                                {diff?.summary && (
-                                    <div className="text-xs opacity-70 mt-0.5">
-                                        <span style={{ color: '#60b515' }}>+{diff.summary.added}</span>{' '}
-                                        <span style={{ color: '#f54f47' }}>−{diff.summary.removed}</span>{' '}
-                                        <span style={{ color: '#f7b428' }}>~{diff.summary.changed}</span>{' '}
-                                        <span className="opacity-60">·  {diff.summary.same} unchanged</span>
-                                    </div>
-                                )}
-                            </div>
-                            <button onClick={onClose} className="opacity-60 hover:opacity-100 text-lg leading-none" aria-label="close">×</button>
-                        </div>
-
-                        <div className="px-5 py-3 flex flex-wrap items-center gap-3 flex-shrink-0" style={{ borderBottom: '1px solid var(--corp-border, #29414e)' }}>
-                            <label className="flex items-center gap-2 text-sm">
-                                <span className="opacity-70">A:</span>
-                                <select
-                                    value={a}
-                                    onChange={(e) => setA(e.target.value)}
-                                    className="px-2 py-1 text-sm"
-                                    style={{ background: 'var(--corp-surface-2, #29414e)', color: 'var(--corp-text, #e9ecef)', border: '1px solid var(--corp-border, #485764)' }}
-                                >
-                                    {opts.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-                                </select>
-                            </label>
-                            <button
-                                onClick={() => { const tmp = a; setA(b); setB(tmp); }}
-                                className="px-2 py-1 text-xs rounded"
-                                style={{ background: 'var(--corp-surface-2, #29414e)', color: 'var(--corp-text)', border: '1px solid var(--corp-border, #485764)' }}
-                                title="Swap A and B"
-                            >⇆</button>
-                            <label className="flex items-center gap-2 text-sm">
-                                <span className="opacity-70">B:</span>
-                                <select
-                                    value={b}
-                                    onChange={(e) => setB(e.target.value)}
-                                    className="px-2 py-1 text-sm"
-                                    style={{ background: 'var(--corp-surface-2, #29414e)', color: 'var(--corp-text, #e9ecef)', border: '1px solid var(--corp-border, #485764)' }}
-                                >
-                                    {opts.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-                                </select>
-                            </label>
-                            <div className="flex-grow" />
-                            <label className="flex items-center gap-2 text-xs opacity-80 cursor-pointer">
-                                <input type="checkbox" checked={showSame} onChange={(e) => setShowSame(e.target.checked)} />
-                                Show unchanged
-                            </label>
-                        </div>
-
-                        <div className="flex-1 overflow-auto" style={{ minHeight: 200 }}>
-                            {loading && <div className="p-6 text-center opacity-70">Loading diff…</div>}
-                            {error && <div className="p-6 text-center" style={{ color: '#f54f47' }}>{error}</div>}
-                            {!loading && !error && diff && (
-                                <table className="w-full text-sm" style={{ tableLayout: 'fixed', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}>
-                                    <thead style={{ position: 'sticky', top: 0, background: 'var(--corp-surface-2, #29414e)' }}>
-                                        <tr>
-                                            <th className="px-3 py-2 text-left" style={{ width: '24px' }}></th>
-                                            <th className="px-3 py-2 text-left" style={{ width: '20%' }}>Key</th>
-                                            <th className="px-3 py-2 text-left">{a}</th>
-                                            <th className="px-3 py-2 text-left">{b}</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {filteredDiffs.map((d, i) => (
-                                            <tr key={i} style={{
-                                                borderTop: '1px solid var(--corp-border, #29414e)',
-                                                background: d.kind === 'same' ? 'transparent'
-                                                            : d.kind === 'added' ? 'rgba(96,181,21,0.06)'
-                                                            : d.kind === 'removed' ? 'rgba(245,79,71,0.06)'
-                                                            : 'rgba(247,180,40,0.06)',
-                                            }}>
-                                                <td className="px-3 py-1.5 text-center" style={{ color: colorFor(d.kind), fontWeight: 700 }}>
-                                                    {symbolFor(d.kind)}
-                                                </td>
-                                                <td className="px-3 py-1.5" style={{ wordBreak: 'break-all' }}>{d.key}</td>
-                                                <td className="px-3 py-1.5" style={{ wordBreak: 'break-all', color: d.kind === 'removed' || d.kind === 'changed' ? '#f54f47' : 'inherit' }}>{fmtVal(d.a)}</td>
-                                                <td className="px-3 py-1.5" style={{ wordBreak: 'break-all', color: d.kind === 'added' || d.kind === 'changed' ? '#60b515' : 'inherit' }}>{fmtVal(d.b)}</td>
-                                            </tr>
-                                        ))}
-                                        {filteredDiffs.length === 0 && (
-                                            <tr><td colSpan="4" className="px-3 py-6 text-center opacity-60">{showSame ? 'No keys' : 'No differences (toggle "Show unchanged" to see all)'}</td></tr>
-                                        )}
-                                    </tbody>
-                                </table>
-                            )}
-                        </div>
-                    </div>
-                </div>
-            );
-        }
-        try { window.PegaProxSnapshotCompareModal = SnapshotCompareModal; } catch (_) {}
 
         // ============================================================
         // NS May 2026 — PBS UX kit. All components self-contained, drop-in.
@@ -3616,31 +3176,6 @@
 
         function BackupFrame({ icon, title, meta, onClose, footer, children, testId }) {
             const { t } = useTranslation();
-            const { isCorporate } = useLayout();
-            if (isCorporate) {
-                return (
-                    <div className="corp-vm-modal-overlay" onClick={onClose}>
-                        <div className="corp-vm-modal" data-testid={testId} role="dialog" aria-modal="true"
-                            style={{ maxWidth: '920px', width: '100%', alignSelf: 'center', maxHeight: '90vh' }}
-                            onClick={e => e.stopPropagation()}>
-                            <div className="corp-vm-modal-header">
-                                <div className="flex items-center gap-3 min-w-0 flex-1">
-                                    <span className="flex flex-shrink-0" style={{ color: 'var(--corp-accent, #49afd9)' }}>{icon}</span>
-                                    <div className="min-w-0">
-                                        <div className="corp-vm-modal-title truncate">{title}</div>
-                                        {meta && <div className="corp-vm-modal-meta">{meta}</div>}
-                                    </div>
-                                </div>
-                                <div className="corp-vm-modal-actions">
-                                    <button onClick={onClose} className="corp-vm-btn corp-vm-btn-ghost" title={t('close')}><Icons.X /></button>
-                                </div>
-                            </div>
-                            <div className="corp-vm-modal-body">{children}</div>
-                            {footer && <div className="corp-vm-modal-footer"><div className="flex items-center gap-2 ml-auto">{footer}</div></div>}
-                        </div>
-                    </div>
-                );
-            }
             return (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80" onClick={onClose}>
                     <div className="w-full max-w-4xl max-h-[90vh] flex flex-col bg-proxmox-card border border-proxmox-border rounded-xl animate-scale-in"
@@ -3668,7 +3203,6 @@
         function BackupJobRunsModal({ clusterId, job, onClose }) {
             const { t } = useTranslation();
             const { getAuthHeaders } = useAuth();
-            const { isCorporate } = useLayout();
             const [days, setDays] = useState(14);
             const [data, setData] = useState(null);
             const [loading, setLoading] = useState(true);
@@ -3748,7 +3282,7 @@
                 running: t('bkpRunsStateRunning'), unknown: t('bkpRunsStateUnknown') })[s] || s;
             const selection = Number(job.all) === 1 ? t('all') : (job.pool ? `pool ${job.pool}` : (job.vmid || '-'));
             const meta = [job.schedule, job.storage, selection].filter(Boolean).join(' - ');
-            const selectCls = isCorporate ? '' : 'px-2 py-1 bg-proxmox-dark border border-proxmox-border rounded-lg text-white text-sm';
+            const selectCls = 'px-2 py-1 bg-proxmox-dark border border-proxmox-border rounded-lg text-white text-sm';
             const logBox = (entry) => (
                 <div className="mt-1" data-bkp-logbox>
                     {entry.loading && <div className="text-xs text-gray-400">{t('loading')}</div>}
@@ -3830,7 +3364,7 @@
 
             const runsList = (data && data.runs) || [];
             const footer = (
-                <button onClick={onClose} className={guestBulkButton(isCorporate, 'ghost')} data-bkp-close>{t('close')}</button>
+                <button onClick={onClose} className={guestBulkButton('ghost')} data-bkp-close>{t('close')}</button>
             );
             return (
                 <BackupFrame testId="bkp-runs-modal" icon={<Icons.Clock />} onClose={onClose} footer={footer}
@@ -3906,7 +3440,6 @@
         function BatchRestoreModal({ clusterId, storage, items, nodes, datastores, defaultNode, startRunId, onClose }) {
             const { t } = useTranslation();
             const { getAuthHeaders, haReadOnly, haServing } = useAuth();
-            const { isCorporate } = useLayout();
             const headers = useRef(getAuthHeaders);
             headers.current = getAuthHeaders;
             const call = (url, opts = {}) => fetch(url, { ...opts, credentials: 'include', headers: { ...(opts.headers || {}), ...headers.current() } });
@@ -4043,11 +3576,10 @@
                 cancelled: t('batchRestoreStateCancelled'), unknown: t('bkpRunsStateUnknown') })[s] || s;
             const runText = (s) => ({ running: t('bkpRunsStateRunning'), done: t('batchRestoreStateDone'),
                 cancelled: t('batchRestoreRunCancelled'), stopped: t('batchRestoreRunStopped') })[s] || s;
-            const inputCls = isCorporate ? 'w-full' : 'w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg text-white text-sm';
+            const inputCls = 'w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg text-white text-sm';
             const labelCls = 'block text-sm text-gray-400 mb-1';
             const optionCls = (on) => `w-full px-3 py-2 rounded-lg text-sm text-left border ${on ? 'border-blue-500 bg-blue-500/10' : 'border-proxmox-border'}`;
-            const optionStyle = (on) => (isCorporate ? { borderColor: on ? 'var(--corp-accent, #49afd9)' : 'var(--corp-border-medium, #485764)',
-                background: on ? 'var(--corp-selection, #324f61)' : 'transparent', color: 'var(--corp-text, #e9ecef)' } : undefined);
+            const optionStyle = (on) => (undefined);
 
             let body = null;
             let footer = null;
@@ -4075,7 +3607,7 @@
                                         <span className="font-mono text-xs text-gray-400 w-16">{g.vmid}</span>
                                         <span className="text-xs text-gray-500 w-8">{g.type === 'lxc' ? 'CT' : 'VM'}</span>
                                         <select value={picked[g.vmid] || g.backups[0].volid} disabled={!on}
-                                            onChange={e => choose(g, e.target.value)} className={isCorporate ? 'flex-1 min-w-0 text-xs' : 'flex-1 min-w-0 px-2 py-1 bg-proxmox-dark border border-proxmox-border rounded-lg text-white text-xs'}
+                                            onChange={e => choose(g, e.target.value)} className="flex-1 min-w-0 px-2 py-1 bg-proxmox-dark border border-proxmox-border rounded-lg text-white text-xs"
                                             data-br-backup={g.vmid}>
                                             {g.backups.map(b => (
                                                 <option key={b.volid} value={b.volid}>
@@ -4096,8 +3628,8 @@
                     </div>
                 );
                 footer = (<>
-                    <button onClick={onClose} className={guestBulkButton(isCorporate, 'ghost')}>{t('cancel')}</button>
-                    <button onClick={() => setPhase('options')} disabled={!count} className={guestBulkButton(isCorporate, 'primary')} data-br-next>
+                    <button onClick={onClose} className={guestBulkButton('ghost')}>{t('cancel')}</button>
+                    <button onClick={() => setPhase('options')} disabled={!count} className={guestBulkButton('primary')} data-br-next>
                         {bkpFill(t('batchRestoreNext'), { n: count })}
                     </button>
                 </>);
@@ -4108,7 +3640,7 @@
                             {['new', 'overwrite'].map(m => (
                                 <button key={m} type="button" onClick={() => { setMode(m); setConfirmed(false); }} className={optionCls(mode === m)}
                                     style={optionStyle(mode === m)} data-br-mode={m} data-on={mode === m ? '1' : '0'}>
-                                    <div className={`font-medium ${isCorporate ? '' : 'text-white'}`}>{m === 'new' ? t('batchRestoreModeNew') : t('batchRestoreModeOverwrite')}</div>
+                                    <div className={`font-medium text-white`}>{m === 'new' ? t('batchRestoreModeNew') : t('batchRestoreModeOverwrite')}</div>
                                     <div className="text-xs text-gray-400">{m === 'new' ? t('batchRestoreModeNewDesc') : t('batchRestoreModeOverwriteDesc')}</div>
                                 </button>
                             ))}
@@ -4162,8 +3694,8 @@
                     </div>
                 );
                 footer = (<>
-                    <button onClick={() => setPhase('pick')} disabled={busy} className={guestBulkButton(isCorporate, 'ghost')}>{t('batchRestoreBack')}</button>
-                    <button onClick={start} disabled={!canStart} className={guestBulkButton(isCorporate, mode === 'overwrite' ? 'danger' : 'primary')} data-br-start>
+                    <button onClick={() => setPhase('pick')} disabled={busy} className={guestBulkButton('ghost')}>{t('batchRestoreBack')}</button>
+                    <button onClick={start} disabled={!canStart} className={guestBulkButton(mode === 'overwrite' ? 'danger' : 'primary')} data-br-start>
                         {busy && <span className="flex animate-spin"><Icons.RotateCw /></span>}
                         {bkpFill(t('batchRestoreStart'), { n: count })}
                     </button>
@@ -4189,7 +3721,7 @@
                         })}
                     </div>
                 );
-                footer = <button onClick={onClose} className={guestBulkButton(isCorporate, 'ghost')}>{t('close')}</button>;
+                footer = <button onClick={onClose} className={guestBulkButton('ghost')}>{t('close')}</button>;
             } else {
                 const c = (run && run.counts) || {};
                 if (run) {
@@ -4235,12 +3767,12 @@
                 );
                 footer = (<>
                     {running && run.may_cancel && !haReadOnly && (asking ? (<>
-                        <button onClick={() => setAsking(false)} disabled={busy} className={guestBulkButton(isCorporate, 'ghost')}>{t('batchRestoreKeep')}</button>
-                        <button onClick={cancelRest} disabled={busy} className={guestBulkButton(isCorporate, 'danger')} data-br-cancel-yes>{t('batchRestoreCancelYes')}</button>
+                        <button onClick={() => setAsking(false)} disabled={busy} className={guestBulkButton('ghost')}>{t('batchRestoreKeep')}</button>
+                        <button onClick={cancelRest} disabled={busy} className={guestBulkButton('danger')} data-br-cancel-yes>{t('batchRestoreCancelYes')}</button>
                     </>) : (
-                        <button onClick={() => setAsking(true)} className={guestBulkButton(isCorporate, 'danger')} data-br-cancel>{t('batchRestoreCancel')}</button>
+                        <button onClick={() => setAsking(true)} className={guestBulkButton('danger')} data-br-cancel>{t('batchRestoreCancel')}</button>
                     ))}
-                    <button onClick={onClose} className={guestBulkButton(isCorporate, 'ghost')} data-br-close>{t('close')}</button>
+                    <button onClick={onClose} className={guestBulkButton('ghost')} data-br-close>{t('close')}</button>
                 </>);
             }
             return (
@@ -4555,7 +4087,6 @@ pre{white-space:pre-wrap;word-break:break-all;border:1px solid #ccc;padding:12px
         // how recoverable each guest looks from the last one that passed. One read of the report
         // for the whole cluster; the tests of a guest only once its row is opened.
         const RT_PAGE = 100;
-        const RT_STATES = ['ok', 'stale', 'failing', 'never', 'rto_missed'];
         const RT_STATE_CLS = {
             ok: 'bg-green-500/20 text-green-400', stale: 'bg-yellow-500/20 text-yellow-400',
             failing: 'bg-red-500/20 text-red-400', never: 'bg-orange-500/20 text-orange-400',
@@ -4769,7 +4300,6 @@ pre{white-space:pre-wrap;word-break:break-all;border:1px solid #ccc;padding:12px
         function RestoreTestsPanel({ clusterId, addToast }) {
             const { t } = useTranslation();
             const { getAuthHeaders, isAdmin, haReadOnly, haServing } = useAuth();
-            const { isCorporate } = useLayout();
             const headers = useRef(getAuthHeaders);
             headers.current = getAuthHeaders;
             const call = useCallback((url, opts = {}) => fetch(url, { ...opts, credentials: 'include',
@@ -4884,7 +4414,7 @@ pre{white-space:pre-wrap;word-break:break-all;border:1px solid #ccc;padding:12px
             const runText = (s) => ({ done: t('rtestRunDone'), running: t('rtestRunRunning'), starting: t('rtestRunRunning'),
                 stopped: t('rtestRunStopped'), missed: t('rtestRunMissed'), error: t('rtestRunError') })[s] || s;
             const field = 'w-full px-2 py-1 bg-proxmox-dark border border-proxmox-border rounded text-white text-sm';
-            const card = isCorporate ? 'p-3 bg-proxmox-dark border border-proxmox-border' : 'p-4 bg-proxmox-dark border border-proxmox-border rounded-lg';
+            const card = 'p-4 bg-proxmox-dark border border-proxmox-border rounded-lg';
             // LW Oct 2026 - a command check comes without its command for anybody but an admin, as in the settings
             const checkText = (c) => (c.check === 'agent' ? t('rtestCheckAgent') : c.check === 'port' ? bkpFill(t('rtestCheckPort'), { port: c.target })
                 : c.check === 'booted' ? t('rtestCheckBooted') : `${t('rtestCheckCommand')}: ${c.target || '***'}`);

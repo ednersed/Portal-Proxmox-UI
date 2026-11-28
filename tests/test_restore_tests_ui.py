@@ -39,7 +39,6 @@ def _blocks():
         _between(ui, "<div className=\"opacity-70 mb-1\">{t('rtestMaxAge')}</div>", "{t('rtestIsoNote')}</p>"),
         _between(ui, '// LW Oct 2026 - real restores of real backups', "{t('rtestConsentConfirm')}"),
         _between(ui, '// LW Oct 2026 - switched on, or on without a yes on record', 'const decline = () =>'),
-        _between(storage, '{/* LW Oct 2026 - restore tests: the weekly run', '</button>'),
         _between(storage, "onClick={() => setActiveTab('recovery')} data-rtest-tab", '</button>'),
         _between(storage, ") : activeTab === 'recovery' ? (", '<RestoreTestsPanel clusterId={clusterId} addToast={addToast} />'),
         _between(cloud, '// LW Oct 2026 - the restore tests of the cluster under', 'function CloudBackups('),

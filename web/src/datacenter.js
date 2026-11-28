@@ -127,7 +127,6 @@
         function ResourceMappingsSection({ clusterId, addToast }) {
             const { t } = useTranslation();
             const { getAuthHeaders, haReadOnly } = useAuth();
-            const { isCorporate } = useLayout();
             const empty = { loading: false, error: '', supported: true, mappings: [], nodes: [], digest: '' };
             const [dirs, setDirs] = useState({ ...empty, loading: true });
             const [devices, setDevices] = useState({ pci: null, usb: null });
@@ -205,24 +204,14 @@
                 }
             };
 
-            const panel = (key, icon, title, extra, children) => isCorporate ? (
-                <div style={{ background: 'var(--corp-header-bg)', border: '1px solid var(--corp-border)', borderRadius: 4 }} data-rm-panel={key}>
-                    <div className="flex justify-between items-center gap-2 px-3 py-2" style={{ borderBottom: '1px solid var(--corp-border)' }}>
-                        <span className="text-xs font-semibold" style={{ color: 'var(--corp-text)' }}>{title}</span>
-                        {extra}
-                    </div>
-                    {children}
-                </div>
-            ) : (
-                <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden" data-rm-panel={key}>
+            const panel = (key, icon, title, extra, children) => (<div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden" data-rm-panel={key}>
                     <div className="p-4 border-b border-proxmox-border flex justify-between items-center gap-4">
                         <h3 className="font-semibold flex items-center gap-2">{icon}{title}</h3>
                         {extra}
                     </div>
                     {children}
-                </div>
-            );
-            const pad = isCorporate ? 'px-3 py-2' : 'px-4 py-3';
+                </div>);
+            const pad = 'px-4 py-3';
             const spinner = (
                 <div className="flex justify-center p-4"><div className="animate-spin rounded-full h-5 w-5 border-b-2 border-proxmox-orange"></div></div>
             );
@@ -294,14 +283,14 @@
 
             const addButton = !haReadOnly && dirs.supported && !dirs.error && !dirs.loading && (
                 <button onClick={() => setDialog({ mapping: null })} data-dm-add
-                    className={isCorporate ? 'corp-action-btn' : 'text-xs px-3 py-1.5 bg-proxmox-orange/20 text-proxmox-orange rounded hover:bg-proxmox-orange/30 flex items-center gap-1'}>
+                    className="text-xs px-3 py-1.5 bg-proxmox-orange/20 text-proxmox-orange rounded hover:bg-proxmox-orange/30 flex items-center gap-1">
                     <Icons.Plus className="w-3 h-3" />
-                    {!isCorporate && t('dmAdd')}
+                    {t('dmAdd')}
                 </button>
             );
 
             return (
-                <div className={isCorporate ? 'space-y-2' : 'space-y-4'} data-rm-section>
+                <div className="space-y-4" data-rm-section>
                     <p className="text-sm text-gray-400">{t('rmIntro')}</p>
                     {panel('dir', <Icons.FolderOpen />, t('dmTitle'), addButton, (
                         <>
@@ -403,10 +392,9 @@
         }
 
         // Datacenter Tab Component
-        function DatacenterTab({ clusterId, addToast, initialSection, onSectionShown, crDc }) {
+        function DatacenterTab({ clusterId, addToast, initialSection, onSectionShown }) {
             const { t } = useTranslation();
             const { getAuthHeaders } = useAuth();
-            const { isCorporate, isCorpRedesigned } = useLayout();
             const [activeSection, setActiveSection] = useState(initialSection || 'summary');
             // LW Oct 2026 - opened from an overview on one section (the Ceph one): that once,
             // the next visit starts where the user left it
@@ -420,7 +408,6 @@
             const [dcStatusError, setDcStatusError] = useState(null);
             const [clusterNodes, setClusterNodes] = useState([]);
             const [joinInfo, setJoinInfo] = useState(null);
-            const [showJoinInfo, setShowJoinInfo] = useState(false);
             const [dcOptions, setDcOptions] = useState({});
             const [showEditOptions, setShowEditOptions] = useState(false);
             const [editingOptions, setEditingOptions] = useState({});
@@ -472,8 +459,6 @@
             const [availableVmsForHa, setAvailableVmsForHa] = useState([]);
             const [showAddHaResource, setShowAddHaResource] = useState(false);
             const [showAddHaGroup, setShowAddHaGroup] = useState(false);
-            const [showEditHaResource, setShowEditHaResource] = useState(null);
-            const [showEditHaGroup, setShowEditHaGroup] = useState(null);
             const [newHaResource, setNewHaResource] = useState({ sid: '', state: 'started', group: '', max_restart: 1, max_relocate: 1, comment: '', auto_rebalance: null });
             const [newHaGroup, setNewHaGroup] = useState({ group: '', nodes: '', restricted: 0, nofailback: 0 });
             
@@ -500,8 +485,6 @@
             const [showNodeJoinWizard, setShowNodeJoinWizard] = useState(false);
             const [showRemoveNodeModal, setShowRemoveNodeModal] = useState(false);
             const [nodeToRemove, setNodeToRemove] = useState(null);
-            const [showMoveNodeModal, setShowMoveNodeModal] = useState(false);
-            const [nodeToMove, setNodeToMove] = useState(null);
             
             // LW: SDN State - Feb 2026, GitHub Issue #38
             const [sdnData, setSdnData] = useState({ available: false, zones: [], vnets: [], subnets: [], controllers: [], ipams: [], dns: [], pending: false, debug: {} });
@@ -515,14 +498,12 @@
             const [sdn92Loaded, setSdn92Loaded] = useState(false);
             const [sdn92AddType, setSdn92AddType] = useState(null);  // null | 'fabric' | 'routemap' | 'prefixlist'
             const [sdn92Form, setSdn92Form] = useState({ name: '', protocol: 'openfabric', comment: '' });
-            const [sdnLoading, setSdnLoading] = useState(false);
             const [showAddZone, setShowAddZone] = useState(false);
             const [showAddVnet, setShowAddVnet] = useState(false);
             const [showAddSubnet, setShowAddSubnet] = useState(null); // vnet name when adding subnet
             const [showAddController, setShowAddController] = useState(false);
             const [showAddIpam, setShowAddIpam] = useState(false);
             const [showAddDns, setShowAddDns] = useState(false);
-            const [showEditZone, setShowEditZone] = useState(null);
             const [newZone, setNewZone] = useState({ zone: '', type: 'simple', bridge: '', mtu: '', nodes: '', ipam: '', dns: '', dnszone: '', reversedns: '' });
             const [newVnet, setNewVnet] = useState({ vnet: '', zone: '', tag: '', alias: '' });
             const [newSubnet, setNewSubnet] = useState({ subnet: '', gateway: '', snat: 0, dhcp: 'none', 'dhcp-range': '' });
@@ -1156,8 +1137,6 @@
                     ]);
                     
                     const [r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14] = results;
-                    // LW Nov 2026 - what this cluster's status read answered, for the redesigned summary
-                    crDcRead.current = { cid: clusterId, code: r1 ? r1.status : 0, at: Date.now() };
 
                     // NS Nov 2026 - a status read that failed left the figures of the cluster
                     // shown before on screen: show that it was not read instead
@@ -1171,10 +1150,7 @@
                     }
                     // LW Nov 2026 - the variant takes the corosync list as it is; the per-node summaries only
                     // feed CPU Compatibility and are read when that section opens (crCpu below), not on every open
-                    if (r2?.ok && isCorpRedesigned && crDc) {
-                        const tmp = await r2.json();
-                        setClusterNodes((Array.isArray(tmp) ? tmp : []).map(node => ({ ...node, summary: null, name: node.node || node.name })));
-                    } else if (r2?.ok) {
+                    if (r2?.ok) {
                         const tmp = await r2.json();
                         
                         // Fetch summary for each node - NS Jan 2026
@@ -1266,16 +1242,6 @@
                 }
             };
 
-            const fetchJoinInfo = async () => {
-                try {
-                    const res = await authFetch(`${API_URL}/clusters/${clusterId}/datacenter/join-info`);
-                    if (res && res.ok) {
-                        const data = await res.json();
-                        setJoinInfo(data);
-                        setShowJoinInfo(true);
-                    }
-                } catch(e) { console.error(e); }
-            };
 
             const fetchCephData = async () => {
                 setCephLoading(true);
@@ -1607,36 +1573,6 @@
             // NS: Scan storage targets (iSCSI, NFS, CIFS, etc.)
             const [scanning, setScanning] = useState(false);
             const [scanResults, setScanResults] = useState([]);
-            const crDcRead = useRef(null);
-            // the variant: the node summaries for CPU Compatibility, once per cluster when the section opens
-            const crCpu = useRef({ cid: null, seq: 0 });
-            useEffect(() => {
-                if (!(isCorpRedesigned && crDc) || activeSection !== 'cpucompat' || loading) return undefined;
-                const online = (clusterNodes || []).filter(n => n.online !== 0 && n.name);
-                if (!online.length || crCpu.current.cid === clusterId) return undefined;
-                const seq = ++crCpu.current.seq;
-                crCpu.current.cid = clusterId;
-                setCpuInfo([]);
-                setRecommendedCpu(null);
-                (async () => {
-                    const got = await Promise.all(online.map(async (node) => {
-                        try {
-                            const res = await authFetch(`${API_URL}/clusters/${clusterId}/nodes/${node.name}/summary`);
-                            if (!res?.ok) return null;
-                            const s = await res.json();
-                            const cpuModel = s.cpuinfo?.model || 'Unknown';
-                            const detected = detectCpuGeneration(cpuModel);
-                            return { node: node.name, model: cpuModel, cores: s.cpuinfo?.cores || 0, sockets: s.cpuinfo?.sockets || 1,
-                                     detectedLevel: detected.level, generation: detected.generation };
-                        } catch (e) { return null; }
-                    }));
-                    if (seq !== crCpu.current.seq) return;
-                    const list = got.filter(Boolean);
-                    setCpuInfo(list);
-                    setRecommendedCpu(calculateRecommendedCpu(list));
-                })();
-                return undefined;
-            }, [isCorpRedesigned, crDc ? 1 : 0, activeSection, loading, clusterId, clusterNodes]);
             
             const scanStorage = async (type) => {
                 setScanning(true);
@@ -1979,29 +1915,7 @@
                 } catch(e) { console.error(e); addToast(t('connectionError'), 'error'); }
             };
 
-            // LW Nov 2026 - the redesigned summary draws from what the dashboard holds: it does not wait for the reads below.
-            // Another section still waits for them, with the section list kept so the summary stays one click away
-            const crSummary = isCorpRedesigned && !!crDc;
-            if (loading && crSummary && activeSection !== 'summary') {
-                return (
-                    <div className="flex gap-0" data-cr-dc-wait="">
-                        <div className="corp-subnav" style={{position: 'sticky', top: 0, alignSelf: 'flex-start'}}>
-                            {sections.map(section => (
-                                <button key={section.id} type="button" onClick={() => setActiveSection(section.id)}
-                                    className={`corp-subnav-item ${activeSection === section.id ? 'active' : ''}`} style={{display: 'flex', alignItems: 'center', gap: 6}}>
-                                    <section.icon style={{width: 14, height: 14, flexShrink: 0}} />
-                                    <span>{t(section.labelKey)}</span>
-                                </button>
-                            ))}
-                        </div>
-                        <div className="flex-1 flex items-center justify-center h-64">
-                            <Icons.RotateCw />
-                            <span className="ml-2">{t('loadingDatacenter') || 'Loading datacenter data / Lade Datacenter Daten...'}</span>
-                        </div>
-                    </div>
-                );
-            }
-            if (loading && !(crSummary && activeSection === 'summary')) {
+            if (loading) {
                 return (
                     <div className="flex items-center justify-center h-64">
                         <Icons.RotateCw />
@@ -2087,23 +2001,8 @@
             );
 
             return (
-                <div className={`flex ${isCorporate ? 'gap-0' : 'gap-6'}`}>
+                <div className={`flex gap-6`}>
                     {/* Sidebar */}
-                    {isCorporate ? (
-                        <div className="corp-subnav" style={{position: 'sticky', top: 0, alignSelf: 'flex-start'}}>
-                            {sections.map(section => (
-                                <button
-                                    key={section.id}
-                                    onClick={() => setActiveSection(section.id)}
-                                    className={`corp-subnav-item ${activeSection === section.id ? 'active' : ''}`}
-                                    style={{display: 'flex', alignItems: 'center', gap: 6}}
-                                >
-                                    <section.icon style={{width: 14, height: 14, flexShrink: 0}} />
-                                    <span>{t(section.labelKey)}</span>
-                                </button>
-                            ))}
-                        </div>
-                    ) : (
                     <div className="w-48 flex-shrink-0">
                         <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-3 sticky top-6">
                             <nav className="space-y-1">
@@ -2124,35 +2023,18 @@
                             </nav>
                         </div>
                     </div>
-                    )}
 
                     {/* Content */}
-                    <div className={`flex-1 ${isCorporate ? 'space-y-3 p-3' : 'space-y-6'}`}>
+                    <div className={`flex-1 space-y-6`}>
                         {/* LW: Mar 2026 - corporate section header for active section */}
-                        {isCorporate && (() => {
-                            const sec = sections.find(s => s.id === activeSection);
-                            if (!sec) return null;
-                            const SIcon = sec.icon;
-                            return (
-                                <div className="corp-dc-section-header">
-                                    <SIcon className="corp-dc-section-icon" style={{width: 16, height: 16}} />
-                                    <span className="corp-dc-section-title">{t(sec.labelKey)}</span>
-                                </div>
-                            );
-                        })()}
                         {/* Summary */}
-                        {activeSection === 'summary' && crSummary && (
-                            <CrBoundary key={clusterId} id="dc-summary">
-                                <CrDcSummary clusterId={clusterId} {...crDc} read={crDcRead.current} clusterNodes={clusterNodes} nodesLoading={loading} />
-                            </CrBoundary>
-                        )}
-                        {activeSection === 'summary' && !crSummary && !dcStatus && dcStatusError && (
+                        {activeSection === 'summary' && !dcStatus && dcStatusError && (
                             <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-4 text-sm">
                                 <div className="text-red-400">{t('dcStatusNotRead') || 'The cluster status could not be read. No figures are shown until a read succeeds.'}</div>
                                 {dcStatusError.detail && <div className="text-xs text-gray-400 mt-1">{dcStatusError.detail}</div>}
                             </div>
                         )}
-                        {activeSection === 'summary' && !crSummary && dcStatus && (
+                        {activeSection === 'summary' && dcStatus && (
                             <>
                                 <div className="grid grid-cols-2 gap-6">
                                     <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-6">
@@ -2585,39 +2467,8 @@
 
                         {/* Storage */}
                         {activeSection === 'storage' && (
-                            <div className={isCorporate ? 'space-y-2' : 'space-y-4'}>
+                            <div className="space-y-4">
                                 {/* NS: corporate storage cards variant */}
-                                {isCorporate && (
-                                    <div style={{background: 'var(--corp-header-bg)', border: '1px solid var(--corp-border-medium)'}}>
-                                        <div className="flex justify-between items-center" style={{padding: '6px 12px', borderBottom: '1px solid var(--corp-divider)'}}>
-                                            <span className="text-[12px] font-medium" style={{color: 'var(--corp-text-secondary)'}}>Storage Configuration</span>
-                                            <div className="flex gap-1">
-                                                <button onClick={refreshStorage} className="corp-action-btn" title="Refresh"><Icons.RefreshCw style={{width: 14, height: 14}} /></button>
-                                                <button onClick={() => setShowAddStorage(true)} className="corp-action-btn" style={{color: 'var(--corp-accent)'}} title={t('add')}><Icons.Plus style={{width: 14, height: 14}} /></button>
-                                            </div>
-                                        </div>
-                                        {(!storage || storage.length === 0) ? (
-                                            <div className="p-4 text-center text-[12px]" style={{color: 'var(--corp-text-muted)'}}>No storage configured</div>
-                                        ) : storage.map((s, idx) => {
-                                            const isShared = s.shared || ['nfs', 'cifs', 'rbd', 'cephfs', 'iscsi', 'pbs', 'starlvm'].includes(s.type);
-                                            const typeColor = isShared ? {bg: 'rgba(73,175,217,0.12)', color: '#49afd9'} : s.type === 'lvm' || s.type === 'lvmthin' || s.type === 'zfspool' ? {bg: 'rgba(155,89,182,0.12)', color: '#9b59b6'} : {bg: 'rgba(114,139,154,0.12)', color: '#728b9a'};
-                                            return (
-                                                <div key={idx} className="corp-storage-card">
-                                                    <span className={`w-2 h-2 rounded-full flex-shrink-0 ${s.disable ? 'bg-gray-500' : 'bg-green-500'}`}></span>
-                                                    <span className="font-medium text-[13px] w-28 truncate" style={{color: 'var(--color-text)'}}>{s.storage}</span>
-                                                    <span className="corp-storage-type-badge" style={{background: typeColor.bg, color: typeColor.color, border: `1px solid ${typeColor.color}33`}}>{s.type}</span>
-                                                    {isShared && <span className="corp-storage-type-badge" style={{background: 'rgba(96,181,21,0.1)', color: '#60b515', border: '1px solid rgba(96,181,21,0.2)'}}>shared</span>}
-                                                    <span className="text-[11px] flex-1 truncate" style={{color: 'var(--corp-text-muted)'}}>{s.path || s.server || s.pool || s.portal || s.export || ''}</span>
-                                                    <div className="flex gap-0.5 ml-auto">
-                                                        <button onClick={() => { setNewStorage({...s, enabled: !s.disable}); setShowAddStorage(true); }} className="corp-action-btn" title="Edit"><Icons.Cog style={{width: 13, height: 13}} /></button>
-                                                        <button onClick={() => deleteStorage(s.storage)} className="corp-action-btn danger" title={t('delete')}><Icons.Trash style={{width: 13, height: 13}} /></button>
-                                                    </div>
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                )}
-                                {!isCorporate && (
                                 <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
                                     <div className="p-4 border-b border-proxmox-border flex justify-between items-center">
                                         <h3 className="font-semibold flex items-center gap-2">
@@ -2728,12 +2579,11 @@
                                         </table>
                                     </div>
                                 </div>
-                                )}
 
                                 {/* Multipath Easy Setup */}
-                                <div className={isCorporate ? '' : 'bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden'} style={isCorporate ? {background: 'var(--corp-header-bg)', border: '1px solid var(--corp-border-medium)'} : undefined}>
-                                    <div className={isCorporate ? 'flex justify-between items-center' : 'p-4 border-b border-proxmox-border flex justify-between items-center'} style={isCorporate ? {padding: '6px 12px', borderBottom: '1px solid var(--corp-divider)'} : undefined}>
-                                        <h3 className={isCorporate ? 'text-[12px] font-medium flex items-center gap-2' : 'font-semibold flex items-center gap-2'} style={isCorporate ? {color: 'var(--corp-text-secondary)'} : undefined}>
+                                <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
+                                    <div className="p-4 border-b border-proxmox-border flex justify-between items-center">
+                                        <h3 className="font-semibold flex items-center gap-2">
                                             <Icons.Layers className="text-purple-400" />
                                             Multipath Redundancy
                                         </h3>
@@ -8570,28 +8420,8 @@
 
                         {/* Metric Server Sub-Tab */}
                         {activeSection === 'metricserver' && (
-                            <div className={isCorporate ? 'space-y-2' : 'space-y-4'}>
-                                {isCorporate ? (
-                                    <div style={{ background: 'var(--corp-header-bg)', border: '1px solid var(--corp-border)', borderRadius: 4 }}>
-                                        <div className="flex justify-between items-center px-3 py-2" style={{ borderBottom: '1px solid var(--corp-border)' }}>
-                                            <span className="text-xs font-semibold" style={{ color: 'var(--corp-text)' }}>Metric Servers</span>
-                                            <button onClick={loadMetricServers} className="corp-action-btn" title="Refresh">
-                                                <Icons.RefreshCw style={{ width: 14, height: 14 }} />
-                                            </button>
-                                        </div>
-                                        {metricServers.length === 0 ? (
-                                            <div className="p-4 text-center text-xs text-gray-500">No metric servers configured</div>
-                                        ) : metricServers.map((s, idx) => (
-                                            <div key={idx} className="px-3 py-2 flex items-center gap-3 text-xs" style={{ borderBottom: idx < metricServers.length - 1 ? '1px solid var(--corp-border)' : 'none' }}>
-                                                <span className={`px-1.5 py-0.5 rounded text-xs font-medium ${s.type === 'influxdb' ? 'bg-blue-500/20 text-blue-400' : 'bg-green-500/20 text-green-400'}`}>{s.type}</span>
-                                                <span className="font-medium" style={{ color: 'var(--corp-text)' }}>{s.id}</span>
-                                                <span className="text-gray-400">{s.server}:{s.port}</span>
-                                                <span className={`ml-auto px-1.5 py-0.5 rounded text-xs ${s.disable ? 'bg-red-500/20 text-red-400' : 'bg-green-500/20 text-green-400'}`}>{s.disable ? 'Disabled' : 'Enabled'}</span>
-                                            </div>
-                                        ))}
-                                    </div>
-                                ) : (
-                                    <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
+                            <div className="space-y-4">
+                                <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
                                         <div className="p-4 border-b border-proxmox-border flex justify-between items-center">
                                             <h3 className="font-semibold flex items-center gap-2">
                                                 <Icons.BarChart className="w-5 h-5 text-proxmox-orange" />
@@ -8638,7 +8468,6 @@
                                             </div>
                                         )}
                                     </div>
-                                )}
                             </div>
                         )}
                     </div>

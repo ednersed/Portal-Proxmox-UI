@@ -982,324 +982,6 @@
             );
         }
 
-        // LW: Feb 2026 - compact node row for corporate overview
-        // NS: Mar 2026 - added sparkline history + detail cards
-        function NodeCompactRow({ name, metrics, clusterId, nodeUiSuffix, onOpenNodeConfig, onMaintenanceToggle, onStartUpdate, onNodeAction, onRemoveNode, onMoveNode }) {
-            const { t } = useTranslation();
-            const { getAuthHeaders, haReadOnly } = useAuth();  // #625: read-only on a standby
-            const [expanded, setExpanded] = useState(false);
-            const [showMaintenanceConfirm, setShowMaintenanceConfirm] = useState(false);
-            const [maintOptions, setMaintOptions] = useState({});  // #763, #954
-            const [showRebootConfirm, setShowRebootConfirm] = useState(false);
-            const [showShutdownConfirm, setShowShutdownConfirm] = useState(false);
-            const [showUpdateConfirm, setShowUpdateConfirm] = useState(false);
-            const [updateWithReboot, setUpdateWithReboot] = useState(true);
-            const [actionLoading, setActionLoading] = useState(null);
-            // sparkline history buffer - 20 pts like NodeCard
-            const histRef = useRef({ cpu: Array(20).fill(0), mem: Array(20).fill(0) });
-            const lastValRef = useRef(null);
-            const [, bump] = useState(0);
-
-            useEffect(() => {
-                if (metrics && metrics !== lastValRef.current) {
-                    lastValRef.current = metrics;
-                    histRef.current = {
-                        cpu: [...histRef.current.cpu.slice(1), metrics.cpu_percent || 0],
-                        mem: [...histRef.current.mem.slice(1), metrics.mem_percent || (metrics.memory ? (metrics.memory.used / metrics.memory.total) * 100 : 0)]
-                    };
-                    bump(n => n + 1);
-                }
-            }, [metrics?.cpu_percent, metrics?.mem_percent]);
-
-            const isOffline = !metrics || metrics.status === 'offline';
-            const cpuPercent = metrics?.cpu_percent?.toFixed(1) || (metrics?.cpu ? (metrics.cpu * 100).toFixed(1) : '0');
-            const ramPercent = metrics?.mem_percent?.toFixed(1) || (metrics?.memory ? ((metrics.memory.used / metrics.memory.total) * 100).toFixed(1) : '0');
-            // an HA cache entry sends 0 for what nobody could read: '-' as in NodeCard
-            const unread = !!metrics?.from_ha_cache;
-            const isInMaintenance = metrics?.maintenance_mode;
-            const maintenanceTask = metrics?.maintenance_task;
-            const isUpdating = metrics?.is_updating;
-            const updateTask = metrics?.update_task;
-            const canUpdate = isInMaintenance && maintenanceTask?.status && (['completed', 'completed_with_errors'].includes(maintenanceTask.status) || metrics?.maintenance_acknowledged) && !isUpdating;
-            const proxmoxTarget = { ...metrics, kind: 'node', name, node: name, node_ui_suffix: nodeUiSuffix || '' };  // #689
-            const proxmoxUrl = getProxmoxObjectUrl(proxmoxTarget);
-
-            const formatBytes = (bytes) => { if(!bytes)return'0 B';const k=1024,s=['B','KB','MB','GB','TB','PB'],i=Math.floor(Math.log(bytes)/Math.log(k));return(bytes/Math.pow(k,i)).toFixed(1)+' '+s[i]; };
-            const formatUptime = (uptime) => {
-                if(!uptime) return '-';
-                const days = Math.floor(uptime / 86400);
-                const hours = Math.floor((uptime % 86400) / 3600);
-                const mins = Math.floor((uptime % 3600) / 60);
-                if(days > 0) return `${days}d ${hours}h`;
-                if(hours > 0) return `${hours}h ${mins}m`;
-                return `${mins}m`;
-            };
-
-            // Status colors - Clarity dark theme
-            const statusDotStyle = isOffline ? {background: '#f54f47'} : isInMaintenance ? {background: '#efc006'} : isUpdating ? {background: '#49afd9'} : {background: '#60b515'};
-            const statusLabel = isOffline ? '' : isInMaintenance ? t('maintenance') : isUpdating ? (updateTask?.phase || t('updating')) : '';
-
-            const nodeStatusCls = isOffline ? 'node-offline' : isInMaintenance ? 'node-maintenance' : 'node-online';
-            return (
-                <div className={`corp-node-row ${nodeStatusCls}`}>
-                    {/* Main Row */}
-                    <div className={`flex items-center gap-3 px-3 py-2 text-[13px] cursor-pointer ${isOffline ? 'opacity-50' : ''}`} onClick={() => !isOffline && setExpanded(!expanded)}>
-                        {!isOffline && <Icons.ChevronRight className="w-3 h-3 flex-shrink-0 transition-transform" style={{color: '#728b9a', transform: expanded ? 'rotate(90deg)' : 'none'}} />}
-                        <span className="w-2 h-2 rounded-full flex-shrink-0" style={statusDotStyle}></span>
-                        <span className="font-medium w-32 truncate" style={{color: '#e9ecef'}}>{name}</span>
-                        {!isOffline ? (
-                            <>
-                                {statusLabel && <span className={`corp-badge ${isInMaintenance ? 'corp-badge-locked' : 'corp-badge-ha'}`}>{statusLabel}</span>}
-                                {isUpdating && updateTask && !isInMaintenance && (
-                                    <span className="corp-badge" style={{
-                                        background: updateTask.status === 'failed' ? 'rgba(245,79,71,0.15)' : updateTask.status === 'completed' ? 'rgba(96,181,21,0.15)' : 'rgba(73,175,217,0.15)',
-                                        color: updateTask.status === 'failed' ? '#f54f47' : updateTask.status === 'completed' ? '#60b515' : '#49afd9',
-                                        border: `1px solid ${updateTask.status === 'failed' ? 'rgba(245,79,71,0.3)' : updateTask.status === 'completed' ? 'rgba(96,181,21,0.3)' : 'rgba(73,175,217,0.3)'}`
-                                    }}>
-                                        {updateTask.status === 'completed' ? '✓ ' : updateTask.status === 'failed' ? '✕ ' : '⟳ '}
-                                        {updateTask.status === 'failed' ? t('updateFailed') : updateTask.status === 'completed' ? t('updateCompleted') : `${t('updating') || 'Updating'}: ${updateTask.phase || '...'}`}
-                                    </span>
-                                )}
-                                <span className="w-8" style={{color: '#728b9a'}}>CPU</span>
-                                <div className="w-20 h-1.5 flex-shrink-0 overflow-hidden" style={{background: 'var(--corp-bar-track)', borderRadius: '1px'}}>
-                                    <div className="h-full" style={{width: `${unread ? 0 : Math.min(cpuPercent, 100)}%`, background: '#49afd9', borderRadius: '1px'}}></div>
-                                </div>
-                                <span className="w-12 text-right" style={{color: '#adbbc4'}}>{unread ? '-' : `${cpuPercent}%`}</span>
-                                {(() => { const d = histRef.current.cpu; const mx = Math.max(...d, 1); const pts = d.map((v,i) => `${(i/19)*40},${12-((v/mx)*12)}`).join(' '); return <svg width="40" height="12" className="corp-sparkline-inline"><polyline fill="none" stroke="#49afd9" strokeWidth="1" points={pts} /><circle cx="40" cy={12-((d[19]/mx)*12)} r="1.5" fill="#49afd9" /></svg>; })()}
-                                <span className="w-8 ml-2" style={{color: '#728b9a'}}>RAM</span>
-                                <div className="w-20 h-1.5 flex-shrink-0 overflow-hidden" style={{background: 'var(--corp-bar-track)', borderRadius: '1px'}}>
-                                    <div className="h-full" style={{width: `${unread ? 0 : Math.min(ramPercent, 100)}%`, background: '#9b59b6', borderRadius: '1px'}}></div>
-                                </div>
-                                <span className="w-12 text-right" style={{color: '#adbbc4'}}>{unread ? '-' : `${ramPercent}%`}</span>
-                                {(() => { const d = histRef.current.mem; const mx = Math.max(...d, 1); const pts = d.map((v,i) => `${(i/19)*40},${12-((v/mx)*12)}`).join(' '); return <svg width="40" height="12" className="corp-sparkline-inline"><polyline fill="none" stroke="#9b59b6" strokeWidth="1" points={pts} /><circle cx="40" cy={12-((d[19]/mx)*12)} r="1.5" fill="#9b59b6" /></svg>; })()}
-                                {metrics.score != null && !unread && <span className="ml-3 w-16" style={{color: '#728b9a'}}>{t('score')}: <span style={{color: '#adbbc4'}}>{Number(metrics.score).toFixed(1)}</span></span>}
-                                <span className="ml-3" style={{color: '#728b9a'}}>{formatUptime(metrics.uptime)}</span>
-                                <span className="flex-1"></span>
-                                {isInMaintenance && maintenanceTask && maintenanceTask.status === 'running' && (
-                                    <span className="text-[11px] mr-2" style={{color: '#efc006'}}>{maintenanceTask.migrated_count || 0}/{maintenanceTask.total_vms || '?'} VMs</span>
-                                )}
-                                {proxmoxUrl && (
-                                    <button onClick={(e) => { e.stopPropagation(); openProxmoxObject(proxmoxTarget); }} className="p-0.5 hover:text-white" style={{color: '#49afd9'}} title={t('openInProxmox') || 'Open in Proxmox'}>
-                                        <Icons.ExternalLink className="w-3.5 h-3.5" />
-                                    </button>
-                                )}
-                                <button onClick={(e) => { e.stopPropagation(); onOpenNodeConfig && onOpenNodeConfig(name); }} className="p-0.5 hover:text-white" style={{color: '#728b9a'}} title={t('settings') || 'Settings'}>
-                                    <Icons.Settings className="w-3.5 h-3.5" />
-                                </button>
-                            </>
-                        ) : (
-                            <span className="text-[12px]" style={{color: '#f54f47'}}>{t('nodeUnreachable') || 'Node unreachable'}</span>
-                        )}
-                    </div>
-
-                    {/* Expanded Detail Panel */}
-                    {expanded && !isOffline && metrics && (
-                        <div className="px-3 pb-3 pt-1 ml-5" style={{borderTop: '1px solid var(--corp-divider)'}}>
-                            {/* Update Banner */}
-                            {isUpdating && updateTask && (
-                                <div className="mb-2 p-2 text-[12px]" style={{
-                                    background: updateTask.status === 'failed' ? 'rgba(245,79,71,0.08)' : updateTask.status === 'completed' ? 'rgba(96,181,21,0.08)' : 'rgba(73,175,217,0.08)',
-                                    border: `1px solid ${updateTask.status === 'failed' ? 'rgba(245,79,71,0.2)' : updateTask.status === 'completed' ? 'rgba(96,181,21,0.2)' : 'rgba(73,175,217,0.2)'}`
-                                }}>
-                                    <div className="flex items-center justify-between">
-                                        <div className="flex items-center gap-2" style={{color: updateTask.status === 'failed' ? '#f54f47' : updateTask.status === 'completed' ? '#60b515' : '#49afd9'}}>
-                                            {updateTask.status === 'completed' ? <Icons.CheckCircle className="w-3 h-3" /> : updateTask.status === 'failed' ? <Icons.XCircle className="w-3 h-3" /> : <Icons.Download className="w-3 h-3" />}
-                                            <span className="font-medium">{
-                                                updateTask.status === 'failed' ? t('updateFailed') :
-                                                updateTask.status === 'completed' ? t('updateCompleted') :
-                                                t('updateRunning')
-                                            }: {updateTask.phase || '...'}</span>
-                                        </div>
-                                        {!haReadOnly && (updateTask.status === 'completed' || updateTask.status === 'failed') && (
-                                            <button onClick={(e) => { e.stopPropagation();
-                                                fetch(`${API_URL}/clusters/${clusterId}/nodes/${name}/update`, { method: 'DELETE', credentials: 'include', headers: getAuthHeaders() }).catch(() => {});
-                                            }} className="text-[10px] px-1.5 py-0.5 hover:text-white" style={{color: '#728b9a'}}>✕</button>
-                                        )}
-                                    </div>
-                                    {updateTask.output && updateTask.output.length > 0 && (
-                                        <pre className="mt-1 text-[10px] font-mono max-h-16 overflow-y-auto" style={{color: '#728b9a'}}>{(updateTask.output_lines || updateTask.output).slice(-3).map(l => typeof l === 'object' ? l.text : l).join('\n')}</pre>
-                                    )}
-                                    {updateTask.status === 'completed' && updateTask.packages_upgraded && (
-                                        <div className="mt-1" style={{color: '#60b515'}}>{t('updateCompleted')} - {updateTask.packages_upgraded} {t('packagesUpdated')}</div>
-                                    )}
-                                    {updateTask.status === 'failed' && updateTask.error && (
-                                        <div className="mt-1" style={{color: '#f54f47'}}>{updateTask.error}</div>
-                                    )}
-                                </div>
-                            )}
-
-                            {/* Maintenance Banner */}
-                            {isInMaintenance && maintenanceTask && (
-                                <div className="mb-2 p-2 text-[12px]" style={{background: 'rgba(239, 192, 6, 0.08)', border: '1px solid rgba(239, 192, 6, 0.2)'}}>
-                                    <div className="flex items-center justify-between">
-                                        <div className="flex items-center gap-2" style={{color: '#efc006'}}>
-                                            <Icons.Wrench className="w-3 h-3" />
-                                            <span className="font-medium">{t('maintenance')}</span>
-                                            <span style={{color: '#728b9a'}}>- {
-                                                maintenanceTask.status === 'completed' ? t('ready') :
-                                                maintenanceTask.status === 'completed_with_errors' ? t('completedWithErrors') :
-                                                maintenanceTask.status === 'evacuating' ? t('evacuating') :
-                                                maintenanceTask.status === 'failed' ? t('failed') :
-                                                maintenanceTask.status === 'running' ? t('running') || 'Running' :
-                                                maintenanceTask.status
-                                            }</span>
-                                        </div>
-                                        {(maintenanceTask.status === 'running' || maintenanceTask.status === 'evacuating') && maintenanceTask.total_vms > 0 && (
-                                            <div className="flex items-center gap-2">
-                                                <div className="w-16 h-1 overflow-hidden" style={{background: 'var(--corp-bar-track)', borderRadius: '1px'}}>
-                                                    <div className="h-full" style={{width: `${(((maintenanceTask.migrated_count || maintenanceTask.migrated_vms || 0)) / maintenanceTask.total_vms) * 100}%`, background: '#efc006', borderRadius: '1px'}}></div>
-                                                </div>
-                                                <span style={{color: '#efc006'}}>{maintenanceTask.migrated_count || maintenanceTask.migrated_vms || 0}/{maintenanceTask.total_vms}</span>
-                                            </div>
-                                        )}
-                                    </div>
-                                    {maintenanceTask.failed_vms && maintenanceTask.failed_vms.length > 0 && (
-                                        <div className="mt-1" style={{color: '#f54f47'}}>
-                                            {t('failedToMigrate')}: {maintenanceTask.failed_vms.map(v => v.name || v.vmid).join(', ')}
-                                        </div>
-                                    )}
-                                    {/* NS: force/exit buttons - only when NOT yet acknowledged */}
-                                    {!haReadOnly && !metrics.maintenance_acknowledged && (maintenanceTask.status === 'completed_with_errors' || (maintenanceTask.failed_vms && maintenanceTask.failed_vms.length > 0)) && (
-                                        <div className="mt-1.5 flex items-center gap-2">
-                                            <button onClick={(e) => { e.stopPropagation();
-                                                if (confirm(t('forceMaintenanceWarning') || 'Proceeding may stop remaining VMs. Continue?')) {
-                                                    fetch(`${API_URL}/clusters/${clusterId}/nodes/${name}/maintenance/acknowledge`, { method: 'POST', credentials: 'include', headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' } }).catch(() => {});
-                                                }
-                                            }} className="px-2 py-0.5 text-[11px] font-medium" style={{background: 'rgba(239,192,6,0.15)', color: '#efc006', border: '1px solid rgba(239,192,6,0.3)'}}>
-                                                <Icons.AlertTriangle className="w-2.5 h-2.5 inline mr-1" />{t('proceedAnyway')}
-                                            </button>
-                                            <button onClick={(e) => { e.stopPropagation(); onMaintenanceToggle && onMaintenanceToggle(name, false); }}
-                                                className="px-2 py-0.5 text-[11px] font-medium" style={{background: 'rgba(96,181,21,0.1)', color: '#60b515', border: '1px solid rgba(96,181,21,0.3)'}}>
-                                                {t('exitMaintenance')}
-                                            </button>
-                                        </div>
-                                    )}
-                                    {/* after acknowledge: show warning + unlocked actions like modern */}
-                                    {metrics.maintenance_acknowledged && maintenanceTask.failed_vms && maintenanceTask.failed_vms.length > 0 && (
-                                        <div className="mt-1.5 text-[11px]" style={{color: '#efc006'}}>
-                                            <Icons.AlertTriangle className="w-2.5 h-2.5 inline mr-1" />
-                                            {maintenanceTask.failed_vms.length} {t('vmsWillBeStopped') || 'VM(s) will be stopped during reboot'}
-                                        </div>
-                                    )}
-                                </div>
-                            )}
-
-                            {/* NS Mar 2026 - property cards instead of flat text grid */}
-                            <div className="corp-node-detail-grid">
-                                <div className="corp-node-detail-card">
-                                    <div className="corp-node-detail-label">{t('disk')}</div>
-                                    <div className="corp-node-detail-value">{unread ? '-' : `${metrics.disk_percent?.toFixed(1) || '-'}%`}</div>
-                                    <div className="corp-node-detail-sub">{metrics.disk_total ? `${formatBytes(metrics.disk_used || 0)} / ${formatBytes(metrics.disk_total)}` : '-'}</div>
-                                </div>
-                                <div className="corp-node-detail-card">
-                                    <div className="corp-node-detail-label">Load</div>
-                                    <div className="corp-node-detail-value">{
-                                        Array.isArray(metrics.loadavg) ? metrics.loadavg.map(l => typeof l === 'number' ? l.toFixed(2) : l).join(' / ') :
-                                        typeof metrics.loadavg === 'number' ? metrics.loadavg.toFixed(2) : (metrics.loadavg || '-')
-                                    }</div>
-                                    <div className="corp-node-detail-sub">{t('cpuCores')}: {metrics.cpus || metrics.cpu_count || (metrics.cpuinfo ? `${metrics.cpuinfo.cores || metrics.cpuinfo.cpus || '-'} × ${metrics.cpuinfo.sockets || 1}` : '-')}</div>
-                                </div>
-                                <div className="corp-node-detail-card">
-                                    <div className="corp-node-detail-label">{t('uptime')}</div>
-                                    <div className="corp-node-detail-value">{formatUptime(metrics.uptime)}</div>
-                                    <div className="corp-node-detail-sub">{(metrics.kernel_version || metrics.kversion) ? (metrics.kernel_version || metrics.kversion.split(' ')[0]) : ''}</div>
-                                </div>
-                                <div className="corp-node-detail-card">
-                                    <div className="corp-node-detail-label">{(metrics.pveversion || '').startsWith('XCP') ? 'XCP-ng' : 'PVE'}</div>
-                                    <div className="corp-node-detail-value" style={{fontSize: 13}}>{metrics.pve_version || metrics.pveversion || '-'}</div>
-                                    <div className="corp-node-detail-sub">{metrics.kernel_version || (metrics.kversion ? metrics.kversion.split(' ')[0] : '')}</div>
-                                </div>
-                            </div>
-
-                    {/* Action Buttons */}
-                    <div className="corp-toolbar flex flex-wrap items-center gap-1 pt-1" style={{borderTop: '1px solid var(--corp-divider)'}}>
-                        {proxmoxUrl && (
-                            <button onClick={() => openProxmoxObject(proxmoxTarget)}>
-                                <Icons.ExternalLink className="w-3 h-3" style={{color: '#49afd9'}} /> {t('openInProxmox') || 'Open in Proxmox'}
-                            </button>
-                        )}
-                        {!haReadOnly && (<>
-                        {!isInMaintenance ? (
-                            <button onClick={() => { setMaintOptions({}); setShowMaintenanceConfirm(true); }}>
-                                <Icons.Wrench className="w-3 h-3" style={{color: '#efc006'}} /> {t('enterMaintenance') || t('maintenance')}
-                                    </button>
-                                ) : (
-                                    <>
-                                        <button onClick={() => onMaintenanceToggle && onMaintenanceToggle(name, false)}>
-                                            <Icons.X className="w-3 h-3" style={{color: '#60b515'}} /> {t('exitMaintenance')}
-                                        </button>
-                                        {canUpdate && (
-                                            <button onClick={() => setShowUpdateConfirm(true)}>
-                                                <Icons.Download className="w-3 h-3" style={{color: '#49afd9'}} /> {t('startUpdate')}
-                                            </button>
-                                        )}
-                                        {maintenanceTask?.status && (['completed', 'completed_with_errors'].includes(maintenanceTask.status) || metrics?.maintenance_acknowledged) && (
-                                            <>
-                                                {onRemoveNode && <button onClick={() => onRemoveNode(name)}><Icons.Trash className="w-3 h-3" style={{color: '#f54f47'}} /> {t('removeNodeFromCluster')}</button>}
-                                                {onMoveNode && <button onClick={() => onMoveNode(name)}><Icons.ArrowRight className="w-3 h-3" /> {t('moveNodeToCluster')}</button>}
-                                            </>
-                                        )}
-                                    </>
-                                )}
-                                <button onClick={() => setShowRebootConfirm(true)}>
-                                    <Icons.RotateCw className="w-3 h-3" style={{color: '#efc006'}} /> {t('reboot')}
-                                </button>
-                                <button onClick={() => setShowShutdownConfirm(true)}>
-                                    <Icons.Power className="w-3 h-3" style={{color: '#f54f47'}} /> {t('shutdown')}
-                                </button>
-                                </>)}
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Confirmation Modals */}
-                    {showMaintenanceConfirm && (
-                        <MaintenanceDialog clusterId={clusterId} node={name} options={maintOptions} onOptions={setMaintOptions}
-                            onCancel={() => setShowMaintenanceConfirm(false)}
-                            onConfirm={() => { onMaintenanceToggle && onMaintenanceToggle(name, true, maintOptions); setShowMaintenanceConfirm(false); }} />
-                    )}
-                    {showUpdateConfirm && (
-                        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60">
-                            <div className="w-full max-w-sm bg-proxmox-card border border-proxmox-border p-5">
-                                <h3 className="text-[14px] font-semibold mb-2" style={{color: '#e9ecef'}}>{t('startUpdate') || 'Start Update'}</h3>
-                                <label className="flex items-center gap-2 text-[13px] mb-4" style={{color: '#adbbc4'}}>
-                                    <input type="checkbox" checked={updateWithReboot} onChange={(e) => setUpdateWithReboot(e.target.checked)} />
-                                    {t('rebootAfterUpdate') || 'Reboot after update'}
-                                </label>
-                                <div className="flex justify-end gap-2">
-                                    <button onClick={() => setShowUpdateConfirm(false)} className="px-3 py-1.5 text-[13px] border border-proxmox-border hover:text-white" style={{color: '#adbbc4'}}>{t('cancel')}</button>
-                                    <button onClick={() => { onStartUpdate && onStartUpdate(name, updateWithReboot); setShowUpdateConfirm(false); }} className="px-3 py-1.5 text-[13px] text-white" style={{background: '#49afd9', border: '1px solid #3d9bc2'}}>{t('startUpdate') || 'Start'}</button>
-                                </div>
-                            </div>
-                        </div>
-                    )}
-                    {showRebootConfirm && (
-                        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60">
-                            <div className="w-full max-w-sm bg-proxmox-card border border-proxmox-border p-5">
-                                <h3 className="text-[14px] font-semibold mb-2" style={{color: '#e9ecef'}}>{t('rebootNode') || `Reboot ${name}`}</h3>
-                                <p className="text-[13px] mb-4" style={{color: '#adbbc4'}}>{t('rebootWarning') || 'This will reboot the node. All VMs will be affected.'}</p>
-                                <div className="flex justify-end gap-2">
-                                    <button onClick={() => setShowRebootConfirm(false)} className="px-3 py-1.5 text-[13px] border border-proxmox-border hover:text-white" style={{color: '#adbbc4'}}>{t('cancel')}</button>
-                                    <button onClick={() => { onNodeAction && onNodeAction(name, 'reboot'); setShowRebootConfirm(false); }} className="px-3 py-1.5 text-[13px] text-white" style={{background: '#efc006', border: '1px solid #d4a905'}}>{t('reboot')}</button>
-                                </div>
-                            </div>
-                        </div>
-                    )}
-                    {showShutdownConfirm && (
-                        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60">
-                            <div className="w-full max-w-sm bg-proxmox-card border border-proxmox-border p-5">
-                                <h3 className="text-[14px] font-semibold mb-2" style={{color: '#e9ecef'}}>{t('shutdownNode') || `Shutdown ${name}`}</h3>
-                                <p className="text-[13px] mb-4" style={{color: '#adbbc4'}}>{t('shutdownWarning') || 'This will shut down the node.'}</p>
-                                <div className="flex justify-end gap-2">
-                                    <button onClick={() => setShowShutdownConfirm(false)} className="px-3 py-1.5 text-[13px] border border-proxmox-border hover:text-white" style={{color: '#adbbc4'}}>{t('cancel')}</button>
-                                    <button onClick={() => { onNodeAction && onNodeAction(name, 'shutdown'); setShowShutdownConfirm(false); }} className="px-3 py-1.5 text-[13px] text-white" style={{background: '#f54f47', border: '1px solid #d4433d'}}>{t('shutdown')}</button>
-                                </div>
-                            </div>
-                        </div>
-                    )}
-                </div>
-            );
-        }
 
         // LW Oct 2026 - optional columns of the guest table, in this order. Both come from what
         // the list already carries, no call per guest: the agent from the server's agent sweep,
@@ -1347,11 +1029,11 @@
             // standby that serves users: elsewhere a link opens the guest's console on the active
             const acts = !haReadOnly;
             const consoles = !haConsolesElsewhere;
-            const { isCorporate } = useLayout(); // LW: Feb 2026 - corporate defaults to table view
+             // LW: Feb 2026 - corporate defaults to table view
             // NS Mar 2026 - per-VM sparkline history for table view
             const vmHistRef = useRef({});
             useEffect(() => {
-                if (!resources || !isCorporate) return;
+                if (!resources || !false) return;
                 const buf = vmHistRef.current;
                 resources.forEach(r => {
                     if (r.status !== 'running') return;
@@ -1442,7 +1124,7 @@
             // the rates re-sort the list only while it is sorted by them
             const ioSortRates = sortBy === 'diskio' ? ioRates : null;
             const agentRank = (r) => r.agent_running === true ? 2 : r.agent_running === false ? 1 : 0;
-            const [viewMode, setViewMode] = useState(isCorporate ? 'table' : 'cards'); // LW: corporate defaults to table
+            const [viewMode, setViewMode] = useState('cards'); // LW: corporate defaults to table
             const [actionLoading, setActionLoading] = useState({});
             const [selectedVms, setSelectedVms] = useState([]);
             const [showMigrateModal, setShowMigrateModal] = useState(null);
@@ -1528,7 +1210,7 @@
             const [showCrossClusterMigrate, setShowCrossClusterMigrate] = useState(null);
             const [showMetricsModal, setShowMetricsModal] = useState(null); // For VM metrics
             const [openDropdown, setOpenDropdown] = useState(null); // action dropdown menu
-            const prevResources = useRef(resources);  // for comparison, not really used
+              // for comparison, not really used
 
             // NS: #127 - lazy-load IPs from guest agent for running qemu VMs
             const ipCache = useRef({});
@@ -1897,65 +1579,8 @@
             ];
 
             return(
-                <div className={isCorporate ? 'space-y-0' : 'space-y-4'}>
+                <div className="space-y-4">
                     {/* LW: Mar 2026 - corporate flat toolbar vs modern rounded pills */}
-                    {isCorporate ? (
-                        <div className="corp-vm-toolbar" style={{flexWrap: 'wrap'}}>
-                            <div className="relative">
-                                <Icons.Search className="w-3.5 h-3.5 absolute left-2 top-1/2 -translate-y-1/2" style={{color: '#728b9a'}} />
-                                <input
-                                    type="text"
-                                    placeholder={t('searchByNameOrId')}
-                                    value={search}
-                                    onChange={(e) => setSearch(e.target.value)}
-                                    className="pr-3 py-1 text-[13px] bg-transparent border text-white placeholder-gray-600 focus:outline-none w-56"
-                                    style={{paddingLeft: '28px', borderColor: 'var(--corp-border-medium)', borderRadius: '2px'}}
-                                />
-                            </div>
-                            <span className="corp-toolbar-divider" />
-                            {['all', 'running', 'stopped', 'vm', 'lxc'].map(f => (
-                                <button key={f} onClick={() => setFilter(f)}
-                                    className={`corp-toolbar-filter ${filter === f ? 'active' : ''}`}>
-                                    {filterLabels[f]}
-                                </button>
-                            ))}
-                            <span className="corp-toolbar-divider" />
-                            <span className="text-[11px]" style={{color: '#728b9a'}}>
-                                {filteredResources.length} {t('items') || 'items'}
-                            </span>
-                            {viewMode === 'table' && (<>
-                                <span className="corp-toolbar-divider" />
-                                {colPicker(true)}
-                            </>)}
-                            <div style={{flex: 1}} />
-                            {selectedVms.length > 0 && (
-                                <>
-                                    <span className="text-[11px]" style={{color: '#49afd9'}}>
-                                        {selectedVms.length} {t('selectedItems') || 'selected'}
-                                    </span>
-                                    {/* LW Sep 2026 (#798) - the bulk bar below is suppressed in corporate
-                                        because it was meant to live up here, but only the count ever made
-                                        it across, so selecting rows in this layout did nothing at all. */}
-                                    {acts && (<>
-                                    {bulkButtons.map(b => (
-                                        <button key={b.action} onClick={() => openBulk(b.action)} data-bulk={b.action}
-                                            className="corp-toolbar-filter" style={b.action === 'stop' ? {color: '#f54f47'} : undefined}>
-                                            {b.label}
-                                        </button>
-                                    ))}
-                                    <button onClick={() => setShowBulkMigrate(true)} data-bulk="migrate"
-                                        className="corp-toolbar-filter" style={{color: '#49afd9'}}>
-                                        {t('migrate')}
-                                    </button>
-                                    </>)}
-                                    <button onClick={() => setSelectedVms([])}
-                                        className="corp-toolbar-filter">
-                                        {t('clearSelection') || 'Clear selection'}
-                                    </button>
-                                </>
-                            )}
-                        </div>
-                    ) : (
                     <div className="flex flex-wrap items-center gap-3">
                         <div className="relative flex-1 min-w-[200px]">
                             <input
@@ -1969,14 +1594,12 @@
                                 <Icons.Search />
                             </div>
                         </div>
-                        <div className={`flex items-center gap-2 ${isCorporate ? 'corp-toolbar-filter-group' : ''}`}>
+                        <div className={`flex items-center gap-2 `}>
                             {['all', 'running', 'stopped', 'vm', 'lxc'].map(f => (
                                 <button
                                     key={f}
                                     onClick={() => setFilter(f)}
-                                    className={isCorporate
-                                        ? `corp-toolbar-filter ${filter === f ? 'active' : ''}`
-                                        : `px-3 py-1.5 text-xs font-medium rounded-lg transition-all ${
+                                    className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all ${
                                             filter === f
                                                 ? 'bg-proxmox-orange text-white'
                                                 : 'bg-proxmox-dark text-gray-400 hover:text-white border border-proxmox-border'
@@ -1989,9 +1612,7 @@
                                 <select
                                     value={nodeFilter}
                                     onChange={e => setNodeFilter(e.target.value)}
-                                    className={isCorporate
-                                        ? `corp-toolbar-filter ${nodeFilter !== 'all' ? 'active' : ''}`
-                                        : `px-3 py-1.5 text-xs font-medium rounded-lg transition-all cursor-pointer ${
+                                    className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all cursor-pointer ${
                                             nodeFilter !== 'all'
                                                 ? 'bg-proxmox-orange text-white'
                                                 : 'bg-proxmox-dark text-gray-400 border border-proxmox-border'
@@ -2005,9 +1626,7 @@
                                 <select
                                     value={tagFilter}
                                     onChange={e => setTagFilter(e.target.value)}
-                                    className={isCorporate
-                                        ? `corp-toolbar-filter ${tagFilter !== 'all' ? 'active' : ''}`
-                                        : `px-3 py-1.5 text-xs font-medium rounded-lg transition-all cursor-pointer ${
+                                    className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all cursor-pointer ${
                                             tagFilter !== 'all'
                                                 ? 'bg-proxmox-orange text-white'
                                                 : 'bg-proxmox-dark text-gray-400 border border-proxmox-border'
@@ -2019,19 +1638,6 @@
                             )}
                         </div>
                         {viewMode === 'table' && colPicker(false)}
-                        {isCorporate ? (
-                        <div className="corp-toolbar-group">
-                            <button onClick={() => setViewMode('cards')} className={`p-1.5 ${viewMode === 'cards' ? 'bg-proxmox-orange text-white' : 'bg-proxmox-dark text-gray-400 hover:text-white'}`} title={t('gridView')}>
-                                <Icons.Grid />
-                            </button>
-                            <button onClick={() => setViewMode('table')} className={`p-1.5 ${viewMode === 'table' ? 'bg-proxmox-orange text-white' : 'bg-proxmox-dark text-gray-400 hover:text-white'}`} title={t('listView')}>
-                                <Icons.List />
-                            </button>
-                            <button onClick={() => setViewMode('detail')} className={`p-1.5 ${viewMode === 'detail' ? 'bg-proxmox-orange text-white' : 'bg-proxmox-dark text-gray-400 hover:text-white'}`} title={t('compactView')}>
-                                <Icons.Eye />
-                            </button>
-                        </div>
-                        ) : (
                         <div className="flex items-center gap-1 p-1 bg-proxmox-dark rounded-lg border border-proxmox-border">
                             <button
                                 onClick={() => setViewMode('cards')}
@@ -2055,12 +1661,10 @@
                                 <Icons.Eye />
                             </button>
                         </div>
-                        )}
                     </div>
-                    )}
 
                     {/* Bulk Actions Bar (hidden in corporate - integrated in toolbar) */}
-                    {!isCorporate && acts && selectedVms.length > 0 && (
+                    {acts && selectedVms.length > 0 && (
                         <div className="flex flex-wrap items-center gap-2 p-3 bg-proxmox-orange/10 border border-proxmox-orange/30 rounded-lg">
                             <span className="text-sm text-proxmox-orange font-medium mr-1">
                                 {selectedVms.length} {t('selectedItems')}
@@ -2426,11 +2030,11 @@
                     {/* LW: Feb 2026 - table view, corporate data-grid */}
                     {viewMode === 'table' && (
                         // JB Nov 2026 (#1225) - scroll, not clip: at common window widths the table is wider than its pane and the actions column was cut off
-                        <div className={isCorporate ? 'overflow-x-auto border border-proxmox-border' : 'overflow-x-auto rounded-xl border border-proxmox-border'}>
-                            <table className={`w-full ${isCorporate ? 'corp-datagrid corp-datagrid-striped' : ''}`}>
+                        <div className="overflow-x-auto rounded-xl border border-proxmox-border">
+                            <table className={`w-full `}>
                                 <thead>
-                                    <tr className={isCorporate ? 'text-left' : 'bg-proxmox-dark text-left'} style={isCorporate ? {background: 'var(--corp-header-bg)'} : undefined}>
-                                        <th className={isCorporate ? 'px-2 py-1.5 w-8' : 'px-4 py-3 w-10'}>
+                                    <tr className="bg-proxmox-dark text-left">
+                                        <th className="px-4 py-3 w-10">
                                             <input
                                                 type="checkbox"
                                                 checked={selectedVms.length === filteredResources.length && filteredResources.length > 0}
@@ -2443,34 +2047,23 @@
                                                 key={col.key}
                                                 data-col={col.key}
                                                 onClick={() => col.key !== 'actions' && !col.noSort && handleSort(col.key)}
-                                                className={isCorporate
-                                                    ? `text-xs font-semibold uppercase tracking-wider ${col.key !== 'actions' && !col.noSort ? 'cursor-pointer hover:text-white' : ''}`
-                                                    : `px-4 py-3 text-xs font-semibold text-gray-400 uppercase tracking-wider ${col.key !== 'actions' && !col.noSort ? 'cursor-pointer hover:text-white' : ''} transition-colors`
+                                                className={`px-4 py-3 text-xs font-semibold text-gray-400 uppercase tracking-wider ${col.key !== 'actions' && !col.noSort ? 'cursor-pointer hover:text-white' : ''} transition-colors`
                                                 }
-                                                style={isCorporate ? {color: '#adbbc4', padding: '6px 8px', fontSize: '12px'} : undefined}
                                             >
                                                 <div className="flex items-center gap-1">
                                                     {col.label}
-                                                    {isCorporate ? (
-                                                        sortBy === col.key ? (
-                                                            <svg className="corp-sort-icon" viewBox="0 0 8 8"><path d={sortDir === 'asc' ? 'M4 1L7 6H1z' : 'M4 7L1 2h6z'} /></svg>
-                                                        ) : col.key !== 'actions' && !col.noSort ? (
-                                                            <svg className="corp-sort-icon corp-sort-hint" viewBox="0 0 8 8"><path d="M4 1L7 6H1z" /></svg>
-                                                        ) : null
-                                                    ) : (
-                                                        sortBy === col.key && (
+                                                    {(sortBy === col.key && (
                                                             <span className="text-proxmox-orange">{sortDir === 'asc' ? '↑' : '↓'}</span>
-                                                        )
-                                                    )}
+                                                        ))}
                                                 </div>
                                             </th>
                                         ))}
                                     </tr>
                                 </thead>
-                                <tbody className={isCorporate ? '' : 'divide-y divide-proxmox-border'}>
+                                <tbody className="divide-y divide-proxmox-border">
                                     {paginatedResources.length === 0 ? (
                                         <tr>
-                                            <td colSpan={tableCols.length + 1} className={isCorporate ? 'px-2 py-4 text-center text-gray-500' : 'px-4 py-8 text-center text-gray-500'}>
+                                            <td colSpan={tableCols.length + 1} className="px-4 py-8 text-center text-gray-500">
                                                 {t('noResults')}
                                             </td>
                                         </tr>
@@ -2479,11 +2072,9 @@
                                             <tr
                                                 key={resource.vmid}
                                                 ref={highlightedVm?.vmid === resource.vmid ? highlightedRowRef : null}
-                                                className={isCorporate
-                                                    ? `table-row-hover ${selectedVms.find(v => v.vmid === resource.vmid) ? 'corp-row-selected' : ''} ${highlightedVm?.vmid === resource.vmid ? 'corp-row-selected' : ''}`
-                                                    : `table-row-hover bg-proxmox-card animate-fade-in ${selectedVms.find(v => v.vmid === resource.vmid) ? 'bg-proxmox-orange/5' : ''} ${highlightedVm?.vmid === resource.vmid ? 'ring-2 ring-proxmox-orange bg-proxmox-orange/20' : ''}`
+                                                className={`table-row-hover bg-proxmox-card animate-fade-in ${selectedVms.find(v => v.vmid === resource.vmid) ? 'bg-proxmox-orange/5' : ''} ${highlightedVm?.vmid === resource.vmid ? 'ring-2 ring-proxmox-orange bg-proxmox-orange/20' : ''}`
                                                 }
-                                                style={isCorporate ? undefined : { animationDelay: `${idx * 30}ms` }}
+                                                style={{ animationDelay: `${idx * 30}ms` }}
                                             >
                                                 <td className="px-4 py-3">
                                                     <input 
@@ -2559,13 +2150,6 @@
                                                             </div>
                                                         </div>
                                                         <span className="text-xs text-gray-400 font-mono">{(resource.cpu_percent || 0).toFixed(0)}%</span>
-                                                        {isCorporate && resource.status === 'running' && (() => {
-                                                            const h = (vmHistRef.current[resource.vmid] || {}).cpu;
-                                                            if (!h || h.length < 2) return null;
-                                                            const mx = Math.max(...h, 1);
-                                                            const pts = h.map((v,i) => `${(i/14)*30},${10-((v/mx)*10)}`).join(' ');
-                                                            return <svg width="30" height="10" className="corp-vm-sparkline"><polyline fill="none" stroke="#49afd9" strokeWidth="1" points={pts} /></svg>;
-                                                        })()}
                                                     </div>
                                                 </td>
                                                 <td className="px-4 py-3">
@@ -2584,13 +2168,6 @@
                                                         <span className="text-xs text-gray-400 font-mono whitespace-nowrap">
                                                             {formatBytes(resource.mem)} / {formatBytes(resource.maxmem)}
                                                         </span>
-                                                        {isCorporate && resource.status === 'running' && (() => {
-                                                            const h = (vmHistRef.current[resource.vmid] || {}).mem;
-                                                            if (!h || h.length < 2) return null;
-                                                            const mx = Math.max(...h, 1);
-                                                            const pts = h.map((v,i) => `${(i/14)*30},${10-((v/mx)*10)}`).join(' ');
-                                                            return <svg width="30" height="10" className="corp-vm-sparkline"><polyline fill="none" stroke="#9b59b6" strokeWidth="1" points={pts} /></svg>;
-                                                        })()}
                                                     </div>
                                                 </td>
                                                 <td className="px-4 py-3">
@@ -2630,63 +2207,6 @@
                                                     </span>
                                                 </td>
                                                 <td className="px-4 py-3" style={{whiteSpace:'nowrap'}}>
-                                                    {isCorporate ? (
-                                                    <div className="flex items-center gap-0">
-                                                        {getProxmoxObjectUrl(getVmProxmoxTarget(resource)) && (
-                                                            <>
-                                                                <button onClick={() => openProxmoxObject(getVmProxmoxTarget(resource))} className="corp-action-btn" title={t('openInProxmox') || 'Open in Proxmox'}><Icons.ExternalLink className="w-3.5 h-3.5" /></button>
-                                                                <span className="corp-toolbar-divider" style={{margin: '0 3px'}} />
-                                                            </>
-                                                        )}
-                                                        {/* power group */}
-                                                        {acts && (<>
-                                                        <div className="corp-action-group">
-                                                            {resource.status === 'stopped' ? (
-                                                                <button onClick={() => handleAction(resource, 'start')} disabled={actionLoading[`${resource.vmid}-start`]} className="corp-action-btn" title={t('start')}>
-                                                                    {actionLoading[`${resource.vmid}-start`] ? <Icons.RotateCw className="w-3.5 h-3.5 animate-spin" /> : <Icons.PlayCircle className="w-3.5 h-3.5" />}
-                                                                </button>
-                                                            ) : (
-                                                                <>
-                                                                    <button onClick={() => handleAction(resource, 'shutdown')} disabled={actionLoading[`${resource.vmid}-shutdown`]} className="corp-action-btn" title={t('shutdown')}>
-                                                                        {actionLoading[`${resource.vmid}-shutdown`] ? <Icons.RotateCw className="w-3.5 h-3.5 animate-spin" /> : <Icons.Power className="w-3.5 h-3.5" />}
-                                                                    </button>
-                                                                    <button onClick={() => handleAction(resource, 'reboot')} disabled={actionLoading[`${resource.vmid}-reboot`]} className="corp-action-btn" title={t('reboot')}>
-                                                                        {actionLoading[`${resource.vmid}-reboot`] ? <Icons.RotateCw className="w-3.5 h-3.5 animate-spin" /> : <Icons.RefreshCw className="w-3.5 h-3.5" />}
-                                                                    </button>
-                                                                </>
-                                                            )}
-                                                        </div>
-                                                        <span className="corp-toolbar-divider" style={{margin: '0 3px'}} />
-                                                        </>)}
-                                                        {/* management group */}
-                                                        <div className="corp-action-group">
-                                                            {consoles && resource.status === 'running' && (
-                                                                <button onClick={() => onOpenConsole(resource)} className="corp-action-btn" title={t('openConsole')}><Icons.Monitor className="w-3.5 h-3.5" /></button>
-                                                            )}
-                                                            {!consoles && resource.status === 'running' && (
-                                                                <HaOnActiveLink vm={resource} clusterId={clusterId} iconOnly className="corp-action-btn" iconClass="w-3.5 h-3.5" />
-                                                            )}
-                                                            {consoles && resource.status === 'running' && resource.type === 'qemu' && onOpenSpice && (
-                                                                <button onClick={() => onOpenSpice(resource)} className="corp-action-btn" title={t('spiceConsole') || 'SPICE'}><Icons.ExternalLink className="w-3.5 h-3.5" /></button>
-                                                            )}
-                                                            <button onClick={() => onOpenConfig(resource)} className="corp-action-btn" title={t('configuration')}><Icons.Cog className="w-3.5 h-3.5" /></button>
-                                                            {canStar && (
-                                                                <button onClick={() => onToggleFavorite(resource)} className="corp-action-btn" data-fav={isFav(resource) ? 'on' : 'off'}
-                                                                    title={isFav(resource) ? t('favRemove') : t('favAdd')}>
-                                                                    <Icons.Star className={`w-3.5 h-3.5 ${isFav(resource) ? 'fill-yellow-400 text-yellow-400' : ''}`} />
-                                                                </button>
-                                                            )}
-                                                            {acts && (<>
-                                                            <button onClick={() => setShowMigrateModal(resource)} className="corp-action-btn" title={t('migrate')}><Icons.ArrowRight className="w-3.5 h-3.5" /></button>
-                                                            <button onClick={() => setShowCloneModal(resource)} className="corp-action-btn" title={t('clone')}><Icons.Copy className="w-3.5 h-3.5" /></button>
-                                                            </>)}
-                                                        </div>
-                                                        {acts && (<>
-                                                        <span className="corp-toolbar-divider" style={{margin: '0 3px'}} />
-                                                        <button onClick={() => setShowDeleteConfirm(resource)} className="corp-action-btn danger" title={t('delete')}><Icons.Trash className="w-3.5 h-3.5" /></button>
-                                                        </>)}
-                                                    </div>
-                                                    ) : (
                                                     <div className="flex items-center gap-1">
                                                         {getProxmoxObjectUrl(getVmProxmoxTarget(resource)) && (
                                                             <button
@@ -2832,7 +2352,6 @@
                                                                 className="p-1.5 rounded-lg bg-proxmox-dark hover:bg-blue-500/20 text-gray-400 hover:text-blue-400 transition-all" />
                                                         )}
                                                     </div>
-                                                    )}
                                                 </td>
                                             </tr>
                                         ))
@@ -3138,7 +2657,6 @@
         function AllGuestsView({ clusters, remoteGuests, authFetch, addToast, onOpenGuest, onBulkMigrate }) {
             const { t, language } = useTranslation();
             const { haReadOnly } = useAuth();
-            const { isCorporate } = useLayout();
             const acts = !haReadOnly;
             const [query, setQuery] = useState('');
             const [view, setView] = useState(() => {
@@ -3317,14 +2835,13 @@
                     <span className={`inline-flex ${loading ? 'animate-spin' : ''}`}><Icons.RefreshCw /></span>
                 </button>
             );
-            const selectCls = isCorporate ? 'corp-toolbar-filter' : 'px-3 py-1.5 text-xs bg-proxmox-dark text-gray-300 border border-proxmox-border rounded-lg cursor-pointer';
+            const selectCls = 'px-3 py-1.5 text-xs bg-proxmox-dark text-gray-300 border border-proxmox-border rounded-lg cursor-pointer';
             const filters = (<>
                 <div className="relative">
                     <Icons.Search className="w-3.5 h-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-gray-500" />
                     <input type="text" data-all-guests-search value={query} maxLength={200} onChange={e => setQuery(e.target.value)} placeholder={t('allGuestsSearch')}
-                        className={isCorporate ? 'pr-2 py-1 text-[13px] bg-transparent border text-white placeholder-gray-500 focus:outline-none w-56'
-                            : 'pr-2 py-1.5 text-sm bg-proxmox-dark border border-proxmox-border rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-proxmox-orange w-64'}
-                        style={isCorporate ? { paddingLeft: '28px', borderColor: 'var(--corp-border-medium)', borderRadius: '2px' } : { paddingLeft: '1.75rem' }} />
+                        className="pr-2 py-1.5 text-sm bg-proxmox-dark border border-proxmox-border rounded-lg text-white placeholder-gray-500 focus:outline-none focus:border-proxmox-orange w-64"
+                        style={{ paddingLeft: '1.75rem' }} />
                 </div>
                 <SearchSyntaxHelp t={t} align="left" onPick={setQuery} />
                 <select data-all-guests-cluster value={view.cluster} onChange={e => refine({ cluster: e.target.value })} className={selectCls}>
@@ -3363,7 +2880,7 @@
                         <label className="flex items-center gap-1.5">
                             {t('perPage')}
                             <select data-all-guests-size value={view.size} onChange={e => setSize(parseInt(e.target.value, 10))}
-                                className={isCorporate ? 'corp-toolbar-filter' : 'px-2 py-1 text-xs bg-proxmox-dark border border-proxmox-border rounded-lg text-gray-300'}>
+                                className="px-2 py-1 text-xs bg-proxmox-dark border border-proxmox-border rounded-lg text-gray-300">
                                 {ALL_GUESTS_SIZES.map(n => <option key={n} value={n}>{n}</option>)}
                             </select>
                         </label>
@@ -3409,89 +2926,6 @@
                     className="w-4 h-4 rounded border-proxmox-border bg-proxmox-dark" />
             );
 
-            if (isCorporate) {
-                const dot = { running: '#60b515', stopped: '#728b9a', other: '#efc006' };
-                return (
-                    <div data-all-guests>
-                        <div className="corp-content-header">
-                            <div className="flex items-center gap-2">
-                                <span className="flex" style={{color: 'var(--corp-accent)'}}><Icons.Monitor /></span>
-                                <span className="corp-header-title">{t('allGuestsTitle')}</span>
-                                {data && !data.failed && <span data-all-guests-total className="text-[11px]" style={{color: '#728b9a'}}>{num(data.count)}</span>}
-                            </div>
-                            <div className="flex items-center gap-3 text-[12px]">
-                                {chip('running', t('running'), 'hover:underline capitalize', { color: dot.running })}
-                                {chip('stopped', t('stopped'), 'hover:underline capitalize', { color: dot.stopped })}
-                                {counts && counts.other > 0 && chip('other', t('allGuestsOther'), 'hover:underline capitalize', { color: dot.other })}
-                                {refreshButton}
-                            </div>
-                        </div>
-                        <div className="corp-vm-toolbar" style={{flexWrap: 'wrap'}}>
-                            {filters}
-                            <div style={{flex: 1}} />
-                            {acts && pickedList.length > 0 && (<>
-                                <span data-all-guests-picked className="text-[11px]" style={{color: '#49afd9'}}>{pickedList.length} {t('selectedItems')}</span>
-                                {actions.map(a => (
-                                    <button key={a.action} type="button" data-all-guests-action={a.action} onClick={() => runAction(a)} disabled={blocked(a)} title={hint(a)}
-                                        className="corp-toolbar-filter disabled:opacity-40"
-                                        style={a.action === 'stop' ? {color: '#f54f47'} : a.action === 'migrate' ? {color: '#49afd9'} : undefined}>
-                                        {a.label}
-                                    </button>
-                                ))}
-                                <button type="button" data-all-guests-clear onClick={() => setPicked({})} className="corp-toolbar-filter">{t('clearSelection')}</button>
-                            </>)}
-                        </div>
-                        {notes}
-                        {rows.length > 0 && (
-                            <table className="corp-datagrid corp-datagrid-striped">
-                                <thead>
-                                    <tr>
-                                        {acts && <th style={{width: '28px'}}>{pageBox}</th>}
-                                        {columns.map((c, i) => (
-                                            <th key={i} data-all-guests-sort={c.by || undefined} className={c.by ? 'cursor-pointer' : ''} style={{textAlign: 'left'}}
-                                                onClick={c.by ? () => sortOn(c.by) : undefined}>
-                                                {c.label} {c.by && view.by === c.by && <span className="sort-indicator">{view.dir === 'asc' ? '▲' : '▼'}</span>}
-                                            </th>
-                                        ))}
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {rows.map(g => (
-                                        <tr key={keyOf(g)} data-all-guests-row={keyOf(g)} className={picked[keyOf(g)] ? 'corp-row-selected' : ''}>
-                                            {acts && <td>{pickBox(g)}</td>}
-                                            <td style={{color: '#728b9a'}}>{g.vmid}</td>
-                                            <td>
-                                                <button type="button" data-all-guests-open={keyOf(g)} onClick={() => openGuest(g)} title={t('allGuestsOpen')}
-                                                    className="inline-flex items-center gap-1.5 hover:underline" style={{fontWeight: 500}}>
-                                                    <span className="flex" style={{color: g.type === 'qemu' ? '#49afd9' : '#a178d9'}}>{g.type === 'qemu' ? <Icons.Monitor /> : <Icons.Layers />}</span>
-                                                    {g.name || `${g.type === 'lxc' ? 'CT' : 'VM'} ${g.vmid}`}
-                                                </button>
-                                                {g.template && <span className="ml-2 text-[10px] uppercase" style={{color: '#728b9a'}}>{t('template')}</span>}
-                                            </td>
-                                            <td>{label(g.cluster_id, g.cluster_name)}</td>
-                                            <td style={{color: '#adbbc4'}}>{g.node || '-'}</td>
-                                            <td>
-                                                <span className="inline-flex items-center gap-1">
-                                                    <span className="w-1.5 h-1.5 rounded-full inline-block" style={{background: dot[stateOf(g)]}} />
-                                                    <span className="capitalize" style={{color: dot[stateOf(g)], fontSize: '12px'}}>{statusText(g)}</span>
-                                                </span>
-                                            </td>
-                                            <td title={`${g.vcpus} vCPU`}>{cpuText(g)}</td>
-                                            <td>{memText(g)}</td>
-                                            <td>{diskText(g)}</td>
-                                            <td style={{color: '#adbbc4'}}>{g.status === 'running' ? allGuestsUptime(g.uptime) : '-'}</td>
-                                            <td style={{color: '#adbbc4'}} title={(g.ip_addresses || []).join(', ')}>{ipText(g)}</td>
-                                            <td style={{color: '#728b9a', fontSize: '12px'}}>{(g.tags || []).join(', ')}</td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        )}
-                        <div className="p-2">{pager}</div>
-                        {modals}
-                    </div>
-                );
-            }
 
             const badge = { running: 'bg-green-500/20 text-green-400', stopped: 'bg-gray-500/20 text-gray-400', other: 'bg-yellow-500/20 text-yellow-400' };
             const pill = (s) => `px-2 py-1 rounded-lg text-xs font-medium capitalize border ${view.status === s ? 'border-proxmox-orange text-white' : 'border-proxmox-border text-gray-400 hover:text-white'}`;

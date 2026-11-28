@@ -1084,24 +1084,24 @@ def _read(*parts):
         return fh.read()
 
 
-def test_modern_mounts_the_section_and_classic_corporate_does_not():
+def test_modern_mounts_the_section():
     dash = _read('web', 'src', 'dashboard.js')
     mounts = [m.start() for m in re.finditer(r'<Blueprints\b', dash)]
     assert len(mounts) == 1
     head = dash[dash.rindex('{automationSubTab', 0, mounts[0]):mounts[0]]
-    assert "automationSubTab === 'templates' && !isCorporate && selectedCluster?.id" in head
+    assert "automationSubTab === 'templates' && selectedCluster?.id" in head
     assert "canRead={holds('vm.create')} canWrite={siteCan('vm.create')} nav={mdBpNav} />" in dash[mounts[0]:]
-    # above the library, which every layout but the redesign keeps
+    # above the library
     assert mounts[0] < dash.index('<TemplatesLibraryTab\n')
-    assert ("label: isCorpRedesigned ? t('crBpNavTab') : isCorporate ? (t('templateLibrary') || 'Templates') : t('bpNavTab')") in dash
-    # the ways there: the Resources button of Modern, Ctrl+K for the redesign and Modern
+    assert "{ id: 'templates', label: t('bpNavTab'), icon: Icons.Package }," in dash
+    # the ways there: the Resources button and Ctrl+K
     btn = dash.index('data-bp-nav="resources"')
-    assert ("{!isCorporate && siteCan('vm.create') && (!selectedCluster.cluster_type || selectedCluster.cluster_type === 'proxmox') && ("
+    assert ("{siteCan('vm.create') && (!selectedCluster.cluster_type || selectedCluster.cluster_type === 'proxmox') && ("
             in dash[btn - 400:btn])
-    assert "extraActions={(isCorpRedesigned || !isCorporate) && can('vm.create') && " in dash
-    assert "if (c) (crTaskNav || mdBpNav).openBlueprints(c.id);" in dash
+    assert "extraActions={can('vm.create') && " in dash
+    assert "if (c) mdBpNav.openBlueprints(c.id);" in dash
     nav = dash[dash.index('const mdBpNav = '):dash.index('const crGlobalView = ')]
-    assert nav.startswith('const mdBpNav = !isCorporate ? {') and 'openGuest: (cid, guest) =>' in nav and 'nodesOf: (cid) =>' in nav
+    assert nav.startswith('const mdBpNav = {') and 'openGuest: (cid, guest) =>' in nav and 'nodesOf: (cid) =>' in nav
 
 
 def test_cloud_mounts_the_section_above_the_library_and_names_the_page():
@@ -1146,11 +1146,12 @@ def test_one_set_of_rules_for_both_looks():
     cr = _read('web', 'src', 'cr_blueprints.js')
     for fn in ('function crBpUseEditor(', 'function crBpUseDeploy(', 'function crBpUseProgress('):
         assert cr.count(fn) == 1, fn
-    # each look calls each of them once: the redesign's dialogs and these
+    # blueprints.js calls each of them once (the dialogs of the Corporate redesign that called
+    # them as well are gone)
     for call in ('crBpUseEditor({ bp, templateId, authFetch, t, onSaved })', 'crBpUseDeploy({ bp, clusters, clusterId, authFetch, t, onStarted })',
                  'crBpUseProgress(dep, onRow, t)'):
         calls = lambda text: len(re.findall(r'(?<!function )' + re.escape(call), text))
-        assert calls(cr) == 1 and calls(src) == 1, call
+        assert calls(cr) == 0 and calls(src) == 1, call
     # it sends only the delete itself (the save and the deploy are the hooks'), and polls no interval
     sends = [ln for ln in src.split('\n') if 'crBpSend(authFetch' in ln]
     assert len(sends) == 1 and "${API_URL}/blueprints/${encodeURIComponent(del.id)}`, 'DELETE'" in sends[0], sends
@@ -1180,7 +1181,7 @@ def test_the_module_is_built_shipped_and_has_no_dash():
     src = _read('web', 'src', 'blueprints.js')
     assert not any(d in src for d in DASHES)
     build = _read('web', 'Dev', 'build.sh')
-    assert build.index('    cr_images.js\n') < build.index('    blueprints.js\n') < build.index('    dashboard.js\n')
+    assert build.index('    cr_blueprints.js\n') < build.index('    blueprints.js\n') < build.index('    dashboard.js\n')
     assert 'web/src/blueprints.js' in json.loads(_read('version.json'))['update_files']
     assert 'function BpSection(' in _read('web', 'index.html')
 

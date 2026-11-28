@@ -1346,7 +1346,7 @@
         function AutoInstallWizard({ isOpen, onClose, onCreated, onOpenInEditor, clusters, addToast, initialTargetClusterId }) {
             const { t, language } = useTranslation();
             const { getAuthHeaders } = useAuth();
-            const { isCorporate, isCloud } = useLayout();
+            const { isCloud } = useLayout();
 
             const [activeStep, setActiveStep] = useState(0);
             // the Corporate stepper scrolls sideways with a hidden scrollbar; keep the
@@ -2281,94 +2281,6 @@
             // dashboard has single-letter shortcuts on document
             const contain = { onClick: e => e.stopPropagation(), onKeyDown: e => e.stopPropagation() };
 
-            if (isCorporate) {
-                return ReactDOM.createPortal(
-                    <div className="corp-vm-modal-overlay" style={{ zIndex: 70 }} {...contain}>
-                        <div className="corp-vm-modal" style={{ maxWidth: '820px' }} role="dialog" aria-modal="true" aria-labelledby="aiw-title">
-                            <div className="corp-vm-modal-header">
-                                <div className="corp-vm-modal-header-left">
-                                    <span className="corp-vm-type-pill">PVE</span>
-                                    <div className="corp-vm-modal-title-block">
-                                        <h2 id="aiw-title" className="corp-vm-modal-title">{t('autoInstallGuided')}</h2>
-                                        <div className="corp-vm-modal-meta">
-                                            <span>{t('autoInstall')}</span>
-                                            <span className="corp-meta-sep">·</span>
-                                            <span>{stepMeta}</span>
-                                        </div>
-                                    </div>
-                                </div>
-                                <div className="corp-vm-modal-actions">
-                                    <button onClick={requestClose} disabled={creating} className="corp-vm-btn corp-vm-btn-ghost">
-                                        {t('close')}
-                                    </button>
-                                </div>
-                            </div>
-
-                            {!result && (
-                                <div className="corp-vm-stepper" ref={stepperRef}>
-                                    {steps.map((s, i) => {
-                                        const cls = i === activeStep ? 'active' : (i < activeStep ? 'done' : 'todo');
-                                        const bad = badSteps.has(i) && i !== activeStep;
-                                        return (
-                                            <button key={i} type="button" onClick={() => goTo(i)} className={`corp-vm-step ${cls}`}
-                                                disabled={i > activeStep} aria-current={i === activeStep ? 'step' : undefined}>
-                                                <span className="corp-vm-step-num"
-                                                    style={bad ? { background: '#c92100', borderColor: '#c92100', color: '#fff' } : undefined}>
-                                                    {bad ? '!' : (i < activeStep ? '✓' : i + 1)}
-                                                </span>
-                                                <span className="corp-vm-step-label">{s}</span>
-                                                {i < steps.length - 1 && <span className="corp-vm-step-line" />}
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            )}
-
-                            <div className="corp-vm-modal-body" style={{ minHeight: '320px' }}>
-                                {body}
-                            </div>
-
-                            <div className="corp-vm-modal-footer">
-                                {result ? <span /> : (
-                                    <button onClick={requestClose} disabled={creating} className="corp-vm-btn corp-vm-btn-ghost">
-                                        {t('cancel')}
-                                    </button>
-                                )}
-                                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                                    {result ? (
-                                        <button onClick={requestClose} className="corp-vm-btn corp-vm-btn-primary">{t('done')}</button>
-                                    ) : (
-                                        <>
-                                            <button onClick={() => goTo(activeStep - 1)} disabled={activeStep === 0 || busy}
-                                                className="corp-vm-btn corp-vm-btn-ghost">
-                                                {t('back')}
-                                            </button>
-                                            {activeStep < lastStep ? (
-                                                <button onClick={goNext} disabled={busy} className="corp-vm-btn corp-vm-btn-primary">
-                                                    {busy && <Icons.RotateCw />}
-                                                    {t('next')}
-                                                </button>
-                                            ) : (
-                                                <>
-                                                    <button onClick={() => onOpenInEditor(profileDraft(), compose)} disabled={!compose || !compose.answer || stale || busy}
-                                                        className="corp-vm-btn corp-vm-btn-ghost">
-                                                        {t('autoInstallOpenInEditor')}
-                                                    </button>
-                                                    <button onClick={create} disabled={!canCreate} className="corp-vm-btn corp-vm-btn-create">
-                                                        {creating && <Icons.RotateCw />}
-                                                        {t('autoInstallCreateProfile')}
-                                                    </button>
-                                                </>
-                                            )}
-                                        </>
-                                    )}
-                                </div>
-                            </div>
-                        </div>
-                    </div>,
-                    document.body
-                );
-            }
 
             return ReactDOM.createPortal(
                 <div className={`fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/80${isCloud ? ' cloud-mounted' : ''}`} {...contain}>
@@ -2698,7 +2610,7 @@
             const { t, loadUiLock } = useTranslation();
             // haStandby: the saves below that no standby carries out, forwarding or not (#625)
             const { getAuthHeaders, user: currentUser, isAdmin, haStandby } = useAuth();
-            const { isCorporate } = useLayout(); // LW: Feb 2026 - Corporate styling
+             // LW: Feb 2026 - Corporate styling
             const layerRef = useRef(null);
             useEscapeToClose(isOpen, onClose, layerRef);
             const [activeTab, setActiveTab] = useState('users');
@@ -2802,7 +2714,7 @@
             const [showAddRole, setShowAddRole] = useState(false);
             const [newRole, setNewRole] = useState({ id: '', name: '', permissions: [], tenant_id: '' });
             const [editingRole, setEditingRole] = useState(null);
-            const [selectedTenantForPerms, setSelectedTenantForPerms] = useState('');  // for per-tenant user perms
+              // for per-tenant user perms
             
             // Pool Permissions state - MK Jan 2026
             const [permSubTab, setPermSubTab] = useState('users');  // users, vms, pools
@@ -2823,9 +2735,6 @@
             const [vmsWithoutPool, setVmsWithoutPool] = useState([]);
             const [showAddVmToPool, setShowAddVmToPool] = useState(null); // pool_id when open
             
-            const [filterDate, setFilterDate] = useState('');
-            const [snapshotsSubTab, setSnapshotsTab] = useState('overview');
-            const [snapshots, setSnapshots] = useState([]);
             
             // Server settings state
             const [serverSettings, setServerSettings] = useState({
@@ -4319,50 +4228,8 @@
             };
             
             
-            const fetchSnapshots = async (body = null) => {
-                try {
-                    const res = await fetch(`${API_URL}/snapshots/overview`, {
-                        method: body ? 'POST' : 'GET',
-                        headers: body ? { 'Content-Type': 'application/json', ...getAuthHeaders() } : getAuthHeaders(),
-                        credentials: 'include',
-                        body: body ? JSON.stringify(body) : undefined
-                    });
-                    if (!res.ok) {
-                        throw new Error(`HTTP ${res.status}`);
-                    }
-                    const data = await res.json();
-                    setSnapshots(data.snapshots ?? data ?? []);
-                } catch (err) {
-                    console.error('Snapshot fetch failed:', err);
-                    setSnapshots([]);
-                }
-            };
             
-            const applySnapshotFilter = async () => {
-                await fetchSnapshots({
-                    date: filterDate,
-                    tab: snapshotsSubTab
-                });
-            };
             
-            const deleteSnapshot = async (snap) => {
-                if (!window.confirm(`Delete snapshot "${snap.snapshot_name}" from VM ${snap.vmid}?`)) {
-                    return;
-                }
-                try {
-                    await fetch(`${API_URL}/snapshots/delete`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-                        credentials: 'include',
-                        body: JSON.stringify({ snapshots: [snap] })
-                    });
-                    addToast('Snapshot deleted', 'success');
-                    await fetchSnapshots(filterDate ? { date: filterDate, tab: snapshotsSubTab } : null);
-                } catch (err) {
-                    console.error('Snapshot delete failed:', err);
-                    addToast('Failed to delete snapshot', 'error');
-                }
-            };
             
             const handleResetPassword = async (username) => {
                 if (!newPasswordValue || newPasswordValue.length < 4) {
@@ -4619,33 +4486,14 @@
                 <>
                 <div
                     ref={layerRef}
-                    className={isCorporate ? "corp-vm-modal-overlay" : "fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80"}
+                    className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80"
                     onClick={onClose}
                 >
                     <div
-                        className={isCorporate
-                            ? 'corp-vm-modal'
-                            : 'w-full max-w-5xl max-h-[90vh] bg-proxmox-card border border-proxmox-border overflow-hidden flex flex-col rounded-2xl shadow-2xl'}
-                        style={isCorporate ? {maxWidth: '1100px', width: '100%'} : undefined}
+                        className="w-full max-w-5xl max-h-[90vh] bg-proxmox-card border border-proxmox-border overflow-hidden flex flex-col rounded-2xl shadow-2xl"
                         onClick={e => e.stopPropagation()}
                     >
                         {/* Header - LW: corporate uses unified corporate chrome (matches VM Configure) */}
-                        {isCorporate ? (
-                        <div className="corp-vm-modal-header">
-                            <div className="flex items-center gap-3 min-w-0 flex-1">
-                                <Icons.Settings className="w-5 h-5" style={{color:'var(--corp-accent, #49afd9)'}} />
-                                <div className="min-w-0">
-                                    <div className="corp-vm-modal-title truncate">{t('pegaproxSettings')}</div>
-                                    <div className="corp-vm-modal-meta">Portal Proxmox UI {PEGAPROX_VERSION}</div>
-                                </div>
-                            </div>
-                            <div className="corp-vm-modal-actions">
-                                <button onClick={onClose} className="corp-vm-btn corp-vm-btn-ghost" title={t('close') || 'Close'}>
-                                    <Icons.X />
-                                </button>
-                            </div>
-                        </div>
-                        ) : (
                         <div className="border-b border-proxmox-border flex items-center justify-between p-6">
                             <div className="flex items-center gap-3">
                                 <div className="w-10 h-10 rounded-xl bg-proxmox-orange/20 flex items-center justify-center">
@@ -4662,7 +4510,6 @@
                                 <Icons.X />
                             </button>
                         </div>
-                        )}
                         
                         {/* Settings tabs */}
                         {/* Multi-tenancy was requested on r/selfhosted - turns out MSPs really need this */}
@@ -4670,9 +4517,9 @@
                         <div className="flex flex-wrap border-b border-proxmox-border">
                             <button
                                 onClick={() => setActiveTab('users')}
-                                className={`flex items-center gap-2 ${isCorporate ? 'px-3 py-1.5 text-[13px]' : 'px-4 py-2.5 text-sm'} font-medium transition-colors whitespace-nowrap ${
+                                className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
                                     activeTab === 'users'
-                                        ? (isCorporate ? 'text-white border-b-2 border-[#49afd9] font-medium' : 'text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
+                                        ? ('text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
                                         : 'text-gray-400 hover:text-white hover:bg-proxmox-dark/30'
                                 }`}
                             >
@@ -4682,9 +4529,9 @@
                             </button>
                             <button
                                 onClick={() => setActiveTab('tenants')}
-                                className={`flex items-center gap-2 ${isCorporate ? 'px-3 py-1.5 text-[13px]' : 'px-4 py-2.5 text-sm'} font-medium transition-colors whitespace-nowrap ${
+                                className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
                                     activeTab === 'tenants'
-                                        ? (isCorporate ? 'text-white border-b-2 border-[#49afd9] font-medium' : 'text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
+                                        ? ('text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
                                         : 'text-gray-400 hover:text-white hover:bg-proxmox-dark/30'
                                 }`}
                             >
@@ -4693,9 +4540,9 @@
                             </button>
                             <button
                                 onClick={() => setActiveTab('groups')}
-                                className={`flex items-center gap-2 ${isCorporate ? 'px-3 py-1.5 text-[13px]' : 'px-4 py-2.5 text-sm'} font-medium transition-colors whitespace-nowrap ${
+                                className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
                                     activeTab === 'groups'
-                                        ? (isCorporate ? 'text-white border-b-2 border-[#49afd9] font-medium' : 'text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
+                                        ? ('text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
                                         : 'text-gray-400 hover:text-white hover:bg-proxmox-dark/30'
                                 }`}
                             >
@@ -4705,9 +4552,9 @@
                             </button>
                             <button
                                 onClick={() => setActiveTab('permissions')}
-                                className={`flex items-center gap-2 ${isCorporate ? 'px-3 py-1.5 text-[13px]' : 'px-4 py-2.5 text-sm'} font-medium transition-colors whitespace-nowrap ${
+                                className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
                                     activeTab === 'permissions'
-                                        ? (isCorporate ? 'text-white border-b-2 border-[#49afd9] font-medium' : 'text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
+                                        ? ('text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
                                         : 'text-gray-400 hover:text-white hover:bg-proxmox-dark/30'
                                 }`}
                             >
@@ -4716,9 +4563,9 @@
                             </button>
                             <button
                                 onClick={() => setActiveTab('roles')}
-                                className={`flex items-center gap-2 ${isCorporate ? 'px-3 py-1.5 text-[13px]' : 'px-4 py-2.5 text-sm'} font-medium transition-colors whitespace-nowrap ${
+                                className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
                                     activeTab === 'roles'
-                                        ? (isCorporate ? 'text-white border-b-2 border-[#49afd9] font-medium' : 'text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
+                                        ? ('text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
                                         : 'text-gray-400 hover:text-white hover:bg-proxmox-dark/30'
                                 }`}
                             >
@@ -4727,9 +4574,9 @@
                             </button>
                             <button
                                 onClick={() => setActiveTab('security')}
-                                className={`flex items-center gap-2 ${isCorporate ? 'px-3 py-1.5 text-[13px]' : 'px-4 py-2.5 text-sm'} font-medium transition-colors whitespace-nowrap ${
+                                className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
                                     activeTab === 'security'
-                                        ? (isCorporate ? 'text-white border-b-2 border-[#49afd9] font-medium' : 'text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
+                                        ? ('text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
                                         : 'text-gray-400 hover:text-white hover:bg-proxmox-dark/30'
                                 }`}
                             >
@@ -4739,9 +4586,9 @@
                             </button>
                             <button
                                 onClick={() => setActiveTab('ldap')}
-                                className={`flex items-center gap-2 ${isCorporate ? 'px-3 py-1.5 text-[13px]' : 'px-4 py-2.5 text-sm'} font-medium transition-colors whitespace-nowrap ${
+                                className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
                                     activeTab === 'ldap'
-                                        ? (isCorporate ? 'text-white border-b-2 border-[#49afd9] font-medium' : 'text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
+                                        ? ('text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
                                         : 'text-gray-400 hover:text-white hover:bg-proxmox-dark/30'
                                 }`}
                             >
@@ -4750,9 +4597,9 @@
                             </button>
                             <button
                                 onClick={() => setActiveTab('oidc')}
-                                className={`flex items-center gap-2 ${isCorporate ? 'px-3 py-1.5 text-[13px]' : 'px-4 py-2.5 text-sm'} font-medium transition-colors whitespace-nowrap ${
+                                className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
                                     activeTab === 'oidc'
-                                        ? (isCorporate ? 'text-white border-b-2 border-[#49afd9] font-medium' : 'text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
+                                        ? ('text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
                                         : 'text-gray-400 hover:text-white hover:bg-proxmox-dark/30'
                                 }`}
                             >
@@ -4761,9 +4608,9 @@
                             </button>
                             <button
                                 onClick={() => setActiveTab('compliance')}
-                                className={`flex items-center gap-2 ${isCorporate ? 'px-3 py-1.5 text-[13px]' : 'px-4 py-2.5 text-sm'} font-medium transition-colors whitespace-nowrap ${
+                                className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
                                     activeTab === 'compliance'
-                                        ? (isCorporate ? 'text-white border-b-2 border-[#49afd9] font-medium' : 'text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
+                                        ? ('text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
                                         : 'text-gray-400 hover:text-white hover:bg-proxmox-dark/30'
                                 }`}
                             >
@@ -4773,9 +4620,9 @@
                             </button>
                             <button
                                 onClick={() => setActiveTab('server')}
-                                className={`flex items-center gap-2 ${isCorporate ? 'px-3 py-1.5 text-[13px]' : 'px-4 py-2.5 text-sm'} font-medium transition-colors whitespace-nowrap ${
+                                className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
                                     activeTab === 'server'
-                                        ? (isCorporate ? 'text-white border-b-2 border-[#49afd9] font-medium' : 'text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
+                                        ? ('text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
                                         : 'text-gray-400 hover:text-white hover:bg-proxmox-dark/30'
                                 }`}
                             >
@@ -4785,9 +4632,9 @@
                             {isAdmin && (
                             <button
                                 onClick={() => setActiveTab('banners')}
-                                className={`flex items-center gap-2 ${isCorporate ? 'px-3 py-1.5 text-[13px]' : 'px-4 py-2.5 text-sm'} font-medium transition-colors whitespace-nowrap ${
+                                className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
                                     activeTab === 'banners'
-                                        ? (isCorporate ? 'text-white border-b-2 border-[#49afd9] font-medium' : 'text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
+                                        ? ('text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
                                         : 'text-gray-400 hover:text-white hover:bg-proxmox-dark/30'
                                 }`}
                             >
@@ -4798,9 +4645,9 @@
                             {isAdmin && (
                             <button
                                 onClick={() => setActiveTab('ha')}
-                                className={`flex items-center gap-2 ${isCorporate ? 'px-3 py-1.5 text-[13px]' : 'px-4 py-2.5 text-sm'} font-medium transition-colors whitespace-nowrap ${
+                                className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
                                     activeTab === 'ha'
-                                        ? (isCorporate ? 'text-white border-b-2 border-[#49afd9] font-medium' : 'text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
+                                        ? ('text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
                                         : 'text-gray-400 hover:text-white hover:bg-proxmox-dark/30'
                                 }`}
                             >
@@ -4810,9 +4657,9 @@
                             )}
                             <button
                                 onClick={() => setActiveTab('audit')}
-                                className={`flex items-center gap-2 ${isCorporate ? 'px-3 py-1.5 text-[13px]' : 'px-4 py-2.5 text-sm'} font-medium transition-colors whitespace-nowrap ${
+                                className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
                                     activeTab === 'audit'
-                                        ? (isCorporate ? 'text-white border-b-2 border-[#49afd9] font-medium' : 'text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
+                                        ? ('text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
                                         : 'text-gray-400 hover:text-white hover:bg-proxmox-dark/30'
                                 }`}
                             >
@@ -4822,9 +4669,9 @@
                             </button>
                             <button
                                 onClick={() => setActiveTab('siem')}
-                                className={`flex items-center gap-2 ${isCorporate ? 'px-3 py-1.5 text-[13px]' : 'px-4 py-2.5 text-sm'} font-medium transition-colors whitespace-nowrap ${
+                                className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
                                     activeTab === 'siem'
-                                        ? (isCorporate ? 'text-white border-b-2 border-[#49afd9] font-medium' : 'text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
+                                        ? ('text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
                                         : 'text-gray-400 hover:text-white hover:bg-proxmox-dark/30'
                                 }`}
                             >
@@ -4833,9 +4680,9 @@
                             </button>
                             <button
                                 onClick={() => setActiveTab('about')}
-                                className={`flex items-center gap-2 ${isCorporate ? 'px-3 py-1.5 text-[13px]' : 'px-4 py-2.5 text-sm'} font-medium transition-colors whitespace-nowrap ${
+                                className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
                                     activeTab === 'about'
-                                        ? (isCorporate ? 'text-white border-b-2 border-[#49afd9] font-medium' : 'text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
+                                        ? ('text-proxmox-orange border-b-2 border-proxmox-orange bg-proxmox-dark/50')
                                         : 'text-gray-400 hover:text-white hover:bg-proxmox-dark/30'
                                 }`}
                             >
@@ -4845,7 +4692,7 @@
                         </div>
                         
                         {/* Content - LW: corporate uses corp-vm-modal-body wrapper */}
-                        <div className={isCorporate ? 'corp-vm-modal-body' : 'flex-1 overflow-auto p-6'}>
+                        <div className="flex-1 overflow-auto p-6">
                             {activeTab === 'users' && (
                                 <div className="space-y-4">
                                     {/* Add User Button + Folder Management */}
@@ -6067,22 +5914,6 @@
                                     </div>
                                     
                                     {/* Sub-tabs for permissions */}
-                                    {isCorporate ? (
-                                    <div className="corp-tab-strip">
-                                        <button onClick={() => setPermSubTab('users')} className={permSubTab === 'users' ? 'active' : ''}>
-                                            <Icons.User style={{width: 14, height: 14, display: 'inline', marginRight: 6}} />
-                                            {t('userPermissions') || 'User Permissions'}
-                                        </button>
-                                        <button onClick={() => setPermSubTab('vms')} className={permSubTab === 'vms' ? 'active' : ''}>
-                                            <Icons.VM style={{width: 14, height: 14, display: 'inline', marginRight: 6}} />
-                                            {t('vmPermissions') || 'VM Permissions'}
-                                        </button>
-                                        <button onClick={() => setPermSubTab('pools')} className={permSubTab === 'pools' ? 'active' : ''}>
-                                            <Icons.Layers style={{width: 14, height: 14, display: 'inline', marginRight: 6}} />
-                                            {t('poolPermissions') || 'Pool Permissions'}
-                                        </button>
-                                    </div>
-                                    ) : (
                                     <div className="flex gap-2 border-b border-proxmox-border pb-2">
                                         <button
                                             onClick={() => setPermSubTab('users')}
@@ -6124,7 +5955,6 @@
                                             </div>
                                         </button>
                                     </div>
-                                    )}
                                     
                                     {/* User Permissions Sub-Tab */}
                                     {permSubTab === 'users' && (

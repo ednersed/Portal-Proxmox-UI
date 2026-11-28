@@ -63,10 +63,6 @@ def _mounts():
         _between(dash, '{/* LW Oct 2026 - the flight recorder of the cluster */}', "{activeTab === 'compliance' && ("),
         _between(nodes, "{ id: 'timeline', label: t('tlTab')", '\n'),
         _between(nodes, "{activeTab === 'timeline' && (", "{activeTab === 'subscription' && ("),
-        _between(nodes, "<button className={`corp-subnav-item ${monitorSubTab === 'timeline'", '\n'),
-        _between(nodes, '{/* LW Oct 2026 - what happened on this node', "{monitorSubTab === 'tasks' && ("),
-        _between(vms, "<button className={activeDetailTab === 'timeline'", '</button>'),
-        _between(vms, '{/* LW Oct 2026 - what happened to this guest and its host */}', '{/* NS: Mar 2026 - inline snapshots tab */}'),
         _between(vms, '{/* Timeline of this guest and its host */}', '{/* Tags */}'),
         _between(cloud, "// LW Oct 2026 - the flight recorder of the selected cluster", '] },'),
         _between(cloud, "case 'timeline':", 'break;'),
@@ -124,7 +120,7 @@ def test_every_class_is_in_the_static_tailwind_build():
 
 def test_the_icons_exist():
     icons = _read('web', 'src', 'icons.js')
-    used = set(re.findall(r'Icons\.(\w+)', _all())) | set(re.findall(r"icon: '(\w+)'", _mounts()[9]))
+    used = set(re.findall(r'Icons\.(\w+)', _all())) | set(re.findall(r"icon: '(\w+)'", _mounts()[-2]))
     assert {'Clock', 'Bell', 'Server', 'Monitor'} <= used
     for name in used:
         assert re.search(r'^ +%s: \(' % name, icons, re.M), name
@@ -139,8 +135,7 @@ def test_the_timeline_only_reads_and_is_never_locked():
 
 def test_the_bundle_carries_it():
     bundle = _read('web', 'index.html')
-    for needle in ('function TimelineView(', '/timeline?', 'data-tl-row', 'tlShortlyBeforeNote', 'data-vm-timeline',
-                   'data-corp-node-timeline', 'data-corp-vm-timeline'):
+    for needle in ('function TimelineView(', '/timeline?', 'data-tl-row', 'tlShortlyBeforeNote', 'data-vm-timeline'):
         assert needle in bundle, needle
 
 

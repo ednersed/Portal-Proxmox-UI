@@ -92,8 +92,9 @@ def test_the_console_window_leaves_room_for_it():
     modals = _read('node_modals.js')
     dash = _read('dashboard.js')
 
+    # the overlay stops above the strip; the window inside it fills the rest (h-full). The
+    # calc() height was the Corporate window's and went with it
     assert 'bottom: LEGAL_STRIP_H' in modals
-    assert 'calc(100vh - ${LEGAL_STRIP_H}px)' in modals
     assert 'height: LEGAL_STRIP_H' in dash
 
 

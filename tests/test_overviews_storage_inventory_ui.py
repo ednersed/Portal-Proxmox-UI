@@ -48,7 +48,7 @@ def _panel():
 
 def _export():
     return _block(_read('web', 'src', 'ui.js'), '// LW Oct 2026 - the guest inventory as CSV',
-                  '\n        // NS')
+                  '\n        // LW May 2026')
 
 
 def _mounts():
@@ -109,7 +109,7 @@ def test_every_class_is_in_the_static_tailwind_build():
     have = {m.group(1).replace('\\', '') for m in re.finditer(r'\.((?:\\.|[A-Za-z0-9_-])+)', css)}
     body, button = _mounts()
     mounts = '\n'.join(re.findall(r'<InventoryCsvButton[^>]*/>', body))
-    assert mounts.count('className=') == 2
+    assert mounts.count('className=') == 1
     names = _classes(_panel()) | _classes(_export()) | _classes(button) | _classes(mounts)
     missing = sorted(n for n in names if n not in have)
     assert not missing, f'not in static/css/tailwind.min.css: {missing}'
@@ -125,10 +125,11 @@ def test_both_only_read():
     assert _export().count('fetch(`${API_URL}/inventory/guests${q}`') == 1
 
 
-def test_both_are_on_the_overview_in_both_layouts():
+def test_both_are_on_the_overview():
+    # (the second mount of each was the Corporate overview, removed with it)
     body, button = _mounts()
-    assert body.count('<StorageOverview clusters={clusters} />') == 2
-    assert body.count("<InventoryCsvButton clusters={clusters} addToast={addToast} label={t('inventoryCsv')}") == 2
+    assert body.count('<StorageOverview clusters={clusters} />') == 1
+    assert body.count("<InventoryCsvButton clusters={clusters} addToast={addToast} label={t('inventoryCsv')}") == 1
     # the cluster's own export goes to the same route for its cluster
     assert '<InventoryCsvButton' in button and 'clusterId={selectedCluster.id}' in button
     assert 'addToast={addToast}' in _block(_read('web', 'src', 'dashboard.js'), '<AllClustersOverview', '/>')

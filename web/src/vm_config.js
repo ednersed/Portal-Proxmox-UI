@@ -846,24 +846,7 @@
             );
         }
 
-        // LW Nov 2026 - Corporate Redesigned names the reads of a tab that failed, with Retry, so an empty list
-        // below it is not taken for the guest's own (parts: { name: HTTP code, 0 for no answer })
-        function CrVcTabFail({ id, what, parts, onRetry }) {
-            const { t } = useTranslation();
-            const { isCorpRedesigned } = useLayout();
-            const bad = Object.entries(parts || {}).filter(([, v]) => v !== null && v !== undefined);
-            if (!isCorpRedesigned || !bad.length) return null;
-            const why = bad.map(([k, v]) => `${k}: ${v ? `HTTP ${v}` : t('crVmNoAnswer')}`).join(', ');
-            return (
-                <div className="cr-callout cr-callout-error" role="alert" data-cr-vc-tabfail={id} data-cr-vc-tabfail-parts={bad.map(([k]) => k).join(' ')}>
-                    <Icons.AlertCircle className="w-4 h-4" />
-                    <div><p>{crFill(t('crVcTabFailed'), { what, why })}</p></div>
-                    <button type="button" className="cr-btn cr-btn-xs" onClick={onRetry} data-cr-vc-tabfail-retry={id}>{t('retry')}</button>
-                </div>
-            );
-        }
-
-        function ConfigModal({ vm, clusterId, allClusters = [], dashboardAuthFetch, onClose, addToast, isCorporate = false, initialTab = 'general' }) {
+        function ConfigModal({ vm, clusterId, allClusters = [], dashboardAuthFetch, onClose, addToast, initialTab = 'general' }) {
             const { t } = useTranslation();
             const { getAuthHeaders, haReadOnly, haStandby } = useAuth();
             // LW Nov 2026 - the guest view reads its config again once this dialog is gone
@@ -872,10 +855,6 @@
             useEffect(() => () => {
                 window.dispatchEvent(new CustomEvent('pegaprox-vm-config-closed', { detail: closedRef.current }));
             }, []);
-            // LW Nov 2026 - the tab reads that failed, by tab and part (a code, 0 for no answer); shown by the redesign
-            const [crFail, setCrFail] = useState({});
-            const crFailed = (tab, part, res) => setCrFail(f => ({ ...f, [tab]: { ...(f[tab] || {}), [part]: res && res.ok ? null : (res ? res.status : 0) } }));
-            const crAnyFail = (tab) => Object.values(crFail[tab] || {}).some(v => v !== null && v !== undefined);
             const [config, setConfig] = useState(null);
             const [configError, setConfigError] = useState(null);  // MK: Track config load errors
             const [loading, setLoading] = useState(true);
@@ -1034,19 +1013,9 @@
             const [showAddFwIpset, setShowAddFwIpset] = useState(false);
             const [newFwIpset, setNewFwIpset] = useState({ name: '', comment: '' });
             const [expandedIpset, setExpandedIpset] = useState(null);
-            const [newIpsetCidr, setNewIpsetCidr] = useState('');
             const [fwSubTab, setFwSubTab] = useState('rules');
 
             const isQemu = vm.type === 'qemu';
-            // LW Nov 2026 - Corporate Redesigned: a QEMU VM's dialog hands its changes to cr_vmcfg.js
-            // (restart classes, the pending changes panel, the General tab in sections)
-            // (a Proxmox VE cluster only: the restart rules are those of qemu-server)
-            const { isCorpRedesigned } = useLayout();
-            const crVcCluster = allClusters.find(c => c.id === clusterId);
-            const crVc = isCorpRedesigned && isQemu && !['xcpng', 'esxi'].includes(crVcCluster?.cluster_type);
-            // LW Nov 2026 - the redesign's edits of network devices, saved from the review with the classic request
-            const [crNets, setCrNets] = useState({});
-            const crv = useCrVc({ on: crVc, vm, clusterId, authFetch, config, changes, nets: crNets });
 
             // NS Jul 2026 (modal-perf): fire the ~14 open-time fetches ONLY when the
             // target VM/cluster changes. This effect previously ALSO depended on
@@ -1113,15 +1082,12 @@
                                 ...newConfig.raw
                             }
                         }));
-                        // LW Nov 2026 - the redesign reads what waits for the next start again, the
-                        // running config its prediction compares with comes from it
-                        if (crVc) crv.refresh();
                     }
                 };
 
                 window.addEventListener('pegaprox-vm-config', handleVmConfigUpdate);
                 return () => window.removeEventListener('pegaprox-vm-config', handleVmConfigUpdate);
-            }, [vm, clusterId, hasChanges, saving, crVc]);
+            }, [vm, clusterId, hasChanges, saving]);
 
             // MK: Auto-fetch history when history tab is selected
             useEffect(() => {
@@ -1312,7 +1278,6 @@
                         setSelectedPciDevice(null);
                         setSelectedPciMapping('');
                         fetchPassthrough();
-                        if (crVc) crv.refresh();
                         await ptAdded(response);
                     }else{
                         await ptRefused(response);
@@ -1341,7 +1306,6 @@
                         setSelectedUsbDevice(null);
                         setSelectedUsbMapping('');
                         fetchPassthrough();
-                        if (crVc) crv.refresh();
                         await ptAdded(response);
                     }else{
                         await ptRefused(response);
@@ -1363,7 +1327,6 @@
                     if (response && response.ok) {
                         setShowAddSerial(false);
                         fetchPassthrough();
-                        if (crVc) crv.refresh();
                         addToast(t('deviceAdded'));
                     }else{
                         const err = await response.json();
@@ -1385,7 +1348,6 @@
                     );
                     if (response && response.ok) {
                         fetchPassthrough();
-                        if (crVc) crv.refresh();
                         addToast(t('deviceRemoved'));
                     }else{
                         await ptRefused(response);
@@ -1476,13 +1438,11 @@
             const fetchSnapshots = async () => {
                 try {
                     const response = await authFetch(`${API_URL}/clusters/${clusterId}/vms/${vm.node}/${vm.type}/${vm.vmid}/snapshots`);
-                    crFailed('snapshots', 'snapshots', response);
                     if (response && response.ok) {
                         setSnapshots(await response.json());
                     }
                 } catch (error) {
                     console.error('to load snapshots:', error);
-                    crFailed('snapshots', 'snapshots', null);
                 }
             };
 
@@ -1515,7 +1475,6 @@
             const fetchReplications = async () => {
                 try {
                     const response = await authFetch(`${API_URL}/clusters/${clusterId}/replication?vmid=${vm.vmid}`);
-                    crFailed('replication', 'replication', response);
                     if (response && response.ok) {
                         setReplications(await response.json());
                     }
@@ -1528,7 +1487,6 @@
             const fetchCrossClusterRepls = async () => {
                 try {
                     const response = await authFetch(`${API_URL}/cross-cluster-replications?vmid=${vm.vmid}`);
-                    crFailed('replication', 'cross-cluster', response);
                     if (response && response.ok) {
                         setCrossClusterRepls(await response.json());
                     }
@@ -1591,13 +1549,11 @@
                 setBackupLoading(true);
                 try {
                     const response = await authFetch(`${API_URL}/clusters/${clusterId}/vms/${vm.node}/${vm.type}/${vm.vmid}/backups`);
-                    crFailed('backups', 'backups', response);
                     if (response && response.ok) {
                         setVmBackups(await response.json());
                     }
                 } catch (error) {
                     console.error('failed to load backups:', error);
-                    crFailed('backups', 'backups', null);
                 } finally {
                     setBackupLoading(false);
                 }
@@ -1609,14 +1565,12 @@
                 try {
                     // Fetch Proxmox tasks for this VM
                     const tasksRes = await authFetch(`${API_URL}/clusters/${clusterId}/nodes/${vm.node}/tasks?vmid=${vm.vmid}&limit=50`);
-                    crFailed('history', 'tasks', tasksRes);
                     if (tasksRes && tasksRes.ok) {
                         setVmProxmoxTasks(await tasksRes.json());
                     }
                     
                     // Fetch PegaProx audit log for this VM
                     const auditRes = await authFetch(`${API_URL}/clusters/${clusterId}/audit?vmid=${vm.vmid}&limit=50`);
-                    crFailed('history', 'audit', auditRes);
                     if (auditRes && auditRes.ok) {
                         setVmPegaproxActions(await auditRes.json());
                     }
@@ -1638,8 +1592,6 @@
                         authFetch(`${base}/ipset`),
                         authFetch(`${base}/refs`)
                     ]);
-                    setCrFail(f => ({ ...f, firewall: Object.fromEntries([['options', optRes], ['rules', rulesRes], ['aliases', aliasRes], ['ipset', ipsetRes], ['refs', refsRes]]
-                        .map(([k, r]) => [k, r && r.ok ? null : (r ? r.status : 0)])) }));
                     if (optRes?.ok) setFwOptions(await optRes.json());
                     if (rulesRes?.ok) setFwRules(await rulesRes.json());
                     if (aliasRes?.ok) setFwAliases(await aliasRes.json());
@@ -2215,32 +2167,8 @@
                 }
             };
 
-            // LW Nov 2026 - one change taken back (key null: all of them)
-            const crVcRevert = (key) => {
-                if (key == null) setCrNets({});
-                else if (crNets[key]) {
-                    const n = { ...crNets };
-                    delete n[key];
-                    setCrNets(n);
-                    return;
-                }
-                const next = { ...changes };
-                if (key == null) Object.keys(next).forEach(k => { delete next[k]; });
-                else delete next[key];
-                setChanges(next);
-                setHasChanges(Object.keys(next).length > 0);
-            };
-
-            // LW Nov 2026 - an edit of the redesign's Hardware tab: several keys and the delete list in one go
-            const crVcSet = (patch) => {
-                const next = crVcPatch(changes, patch, config?.raw);
-                setChanges(next);
-                setHasChanges(Object.keys(next).length > 0);
-            };
 
             const handleChange = (section, key, value) => {
-                // in the redesign a value set back to what the config holds is no change any more
-                if (crVc && crVcSame(config?.raw?.[key], value)) return crVcRevert(key);
                 setChanges(prev => ({
                     ...prev,
                     [key]: value
@@ -2301,39 +2229,6 @@
                 return saved;
             };
 
-            // the redesign saves only from its review; the rows are the prediction PVE's answer goes next to
-            const crVcSave = async () => {
-                const sent = crv.rows;
-                crv.beginSave();
-                let ok = true;
-                // a network device goes through the classic dialog's request, one per device; the
-                // panel's save stays disabled meanwhile
-                const left = { ...crNets };
-                // the keys of the requests that failed: only those can be "not saved"
-                const failed = [];
-                if (Object.keys(crNets).length) setSaving(true);
-                for (const id of Object.keys(crNets)) {
-                    if (await handleUpdateNetwork(id, crNets[id])) delete left[id];
-                    else { ok = false; failed.push(id); }
-                }
-                setCrNets(left);
-                setSaving(false);
-                let after = null;
-                if (Object.keys(changes).length && !(await handleSave())) {
-                    ok = false;
-                    failed.push(...Object.keys(changes).filter(k => k !== 'delete'), ...crVcDelList(changes));
-                    // PVE applies and writes what it can before it raises the error (API2/Qemu.pm 2641):
-                    // read the config once (the classic form does not after a failure), keep the rest
-                    const data = await fetchConfig();
-                    after = (data && data.raw) || null;
-                    if (after) {
-                        const next = crVcUnstored(changes, after);
-                        setChanges(next);
-                        setHasChanges(Object.keys(next).length > 0);
-                    }
-                }
-                await crv.afterSave(sent, ok, failed, after);
-            };
 
             // LW Nov 2026 - the delete buttons of EFI disk, TPM and cloud-init drive, out of the classic
             // Hardware tab so the redesign's tab sends the same requests
@@ -2851,13 +2746,6 @@
                                                             const applySmbiosPreset = (values) => handleChange('options', 'smbios1', smbios1Value({ uuid: smbios.uuid, ...values }));
                                                             const presetSerial = (prefix) => prefix + Math.random().toString(36).substr(2, 8).toUpperCase();
                                                             
-                                                            const generateUuid = () => {
-                                                                return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
-                                                                    const r = Math.random() * 16 | 0;
-                                                                    const v = c === 'x' ? r : (r & 0x3 | 0x8);
-                                                                    return v.toString(16);
-                                                                });
-                                                            };
                                                             
                                                             return (
                                                                 <div className="space-y-3">
@@ -3023,61 +2911,11 @@
             );
 
             return(
-                <CrVcBadgeOff.Provider value={crVc}>
-                <div className={isCorporate
-                    ? 'corp-vm-modal-overlay'
-                    : 'fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop bg-black/80'}>
-                    <div className={isCorporate
-                        ? 'corp-vm-modal'
-                        : 'w-full max-w-4xl max-h-[90vh] bg-proxmox-card border border-proxmox-border rounded-2xl shadow-2xl animate-scale-in overflow-hidden flex flex-col'}>
+                <>
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop bg-black/80">
+                    <div className="w-full max-w-4xl max-h-[90vh] bg-proxmox-card border border-proxmox-border rounded-2xl shadow-2xl animate-scale-in overflow-hidden flex flex-col">
                         {/* Header */}
-                        {isCorporate ? (
-                            <div className="corp-vm-modal-header">
-                                <div className="corp-vm-modal-header-left">
-                                    <span className={`corp-vm-type-pill ${isQemu ? '' : 'lxc'}`}>{isQemu ? 'VM' : 'CT'}</span>
-                                    <div className="corp-vm-modal-title-block">
-                                        <h2 className="corp-vm-modal-title">{vm.name || `${isQemu ? 'VM' : 'CT'} ${vm.vmid}`}</h2>
-                                        <div className="corp-vm-modal-meta">
-                                            <span>ID {vm.vmid}</span>
-                                            <span className="corp-meta-sep">·</span>
-                                            <span>{vm.node}</span>
-                                            <span className="corp-meta-sep">·</span>
-                                            <span>{isQemu ? 'QEMU' : 'LXC'}</span>
-                                            {vm.status && (
-                                                <>
-                                                    <span className="corp-meta-sep">·</span>
-                                                    <span className={`corp-badge corp-badge-${vm.status === 'running' ? 'running' : 'stopped'}`}>
-                                                        {vm.status}
-                                                    </span>
-                                                </>
-                                            )}
-                                        </div>
-                                    </div>
-                                </div>
-                                <div className="corp-vm-modal-actions">
-                                    {hasChanges && !crVc && (
-                                        <span className="corp-unsaved-pill">{t('unsavedChanges') || 'Unsaved Changes'}</span>
-                                    )}
-                                    {hasChanges && !haReadOnly && (crVc ? null :
-                                        <button
-                                            onClick={handleSave}
-                                            disabled={saving}
-                                            className="corp-vm-btn corp-vm-btn-primary"
-                                            title={t('save') || 'Apply changes'}
-                                        >
-                                            {saving ? (t('saving') || 'Saving...') : (t('apply') || 'Apply')}
-                                        </button>
-                                    )}
-                                    <button
-                                        onClick={onClose}
-                                        className="corp-vm-btn corp-vm-btn-ghost"
-                                    >
-                                        {t('close') || 'Close'}
-                                    </button>
-                                </div>
-                            </div>
-                        ) : (
-                            <div className="flex items-center justify-between px-6 py-4 border-b border-proxmox-border bg-proxmox-dark">
+                        <div className="flex items-center justify-between px-6 py-4 border-b border-proxmox-border bg-proxmox-dark">
                                 <div className="flex items-center gap-3">
                                     <div className={`p-2 rounded-lg ${isQemu ? 'bg-blue-500/10' : 'bg-purple-500/10'}`}>
                                         {isQemu ? <Icons.VM /> : <Icons.Container />}
@@ -3103,24 +2941,9 @@
                                     </button>
                                 </div>
                             </div>
-                        )}
 
                         {/* Tabs */}
-                        {isCorporate ? (
-                            <div className="corp-vm-modal-tabs">
-                                {tabs.map(tab => (
-                                    <button
-                                        key={tab.id}
-                                        onClick={() => setActiveTab(tab.id)}
-                                        className={`corp-vm-modal-tab ${activeTab === tab.id ? 'active' : ''}`}
-                                    >
-                                        <tab.icon className="w-3.5 h-3.5" />
-                                        {t(tab.labelKey)}
-                                    </button>
-                                ))}
-                            </div>
-                        ) : (
-                            <div className="flex flex-wrap items-center gap-1 px-6 py-3 border-b border-proxmox-border bg-proxmox-dark/50">
+                        <div className="flex flex-wrap items-center gap-1 px-6 py-3 border-b border-proxmox-border bg-proxmox-dark/50">
                                 {tabs.map(tab => (
                                     <button
                                         key={tab.id}
@@ -3136,39 +2959,16 @@
                                     </button>
                                 ))}
                             </div>
-                        )}
 
                         {/* Content */}
-                        <div className={isCorporate ? 'corp-vm-modal-body' : 'flex-1 overflow-y-auto p-6'}>
+                        <div className="flex-1 overflow-y-auto p-6">
                             {loading ? (
-                                isCorporate ? (
-                                    <div className="corp-vm-modal-state">
-                                        <div className="corp-vm-spinner"></div>
-                                    </div>
-                                ) : (
-                                    <div className="flex items-center justify-center h-64">
+                                (<div className="flex items-center justify-center h-64">
                                         <div className="animate-spin w-8 h-8 border-2 border-proxmox-orange border-t-transparent rounded-full"></div>
-                                    </div>
-                                )
+                                    </div>)
                             ) : configError ? (
                                 /* MK: Show error when config fails to load */
-                                isCorporate ? (
-                                    <div className="corp-vm-modal-state">
-                                        <Icons.AlertTriangle className="w-10 h-10 mb-3" style={{color: '#f54f47'}} />
-                                        <p style={{color: '#f54f47', fontWeight: 500, marginBottom: '6px'}}>{configError}</p>
-                                        <p style={{fontSize: '12px', color: 'var(--corp-text-muted)', marginBottom: '14px'}}>
-                                            {t('checkConnectionAndRetry') || 'Please check your connection and try again.'}
-                                        </p>
-                                        <button
-                                            onClick={() => { setConfigError(null); fetchConfig(); }}
-                                            className="corp-vm-btn corp-vm-btn-primary"
-                                        >
-                                            <Icons.RotateCw className="w-3.5 h-3.5" />
-                                            {t('retry') || 'Retry'}
-                                        </button>
-                                    </div>
-                                ) : (
-                                    <div className="flex flex-col items-center justify-center h-64 text-center">
+                                (<div className="flex flex-col items-center justify-center h-64 text-center">
                                         <Icons.AlertTriangle className="w-12 h-12 text-red-400 mb-4" />
                                         <p className="text-red-400 font-medium mb-2">{configError}</p>
                                         <p className="text-gray-500 text-sm mb-4">{t('checkConnectionAndRetry') || 'Please check your connection and try again.'}</p>
@@ -3179,20 +2979,13 @@
                                             <Icons.RotateCw className="w-4 h-4" />
                                             {t('retry') || 'Retry'}
                                         </button>
-                                    </div>
-                                )
+                                    </div>)
                             ) : config ? (
                                 // #625 v2 - a standby shows the configuration and changes none of
                                 // it: every tab but History renders its controls disabled
                                 <fieldset disabled={lockedTab} className="contents" data-ha-locked={lockedTab ? '' : undefined}>
                                     {/* General Tab */}
-                                    {activeTab === 'general' && (crVc ? (
-                                        <CrVcGeneral t={t} vm={vm} config={config} changes={changes} rows={crv.rows}
-                                            clusterName={crVcCluster?.display_name || crVcCluster?.name || clusterId}
-                                            onChange={(k, v) => handleChange('general', k, v)} onRevert={crVcRevert}
-                                            clusterTags={clusterTags} onUnlock={handleUnlockVm} />
-                                    ) : (
-                                        <div className="space-y-6">
+                                    {activeTab === 'general' && ((<div className="space-y-6">
                                             <div className="grid grid-cols-2 gap-4">
                                                 <ConfigInputField
                                                     label={isQemu ? t('name') : t('hostname')}
@@ -3352,29 +3145,10 @@
                                                     </div>
                                                 </div>
                                             )}
-                                        </div>
-                                    ))}
+                                        </div>))}
 
                                     {/* Hardware/Resources Tab */}
-                                    {(activeTab === 'hardware' || activeTab === 'resources') && (crVc ? (
-                                        <CrVcHardware t={t} vm={vm} config={config} changes={changes} crv={crv}
-                                            hardwareOptions={hardwareOptions} onSet={crVcSet} onRevert={crVcRevert}
-                                            dev={{ passthrough, ptMappedLine, onAddPassthrough: openAddPassthrough,
-                                                   onRemovePassthrough: handleRemovePassthrough, onAddSerial: () => setShowAddSerial(true),
-                                                   onAddEfi: () => setShowAddEfiDisk(true), onDeleteEfi: handleDeleteEfiDisk,
-                                                   onAddTpm: () => setShowAddTpm(true), onDeleteTpm: handleDeleteTpm,
-                                                   onAddCloudInit: () => setShowAddCloudInit(true), onDeleteCloudInit: handleDeleteCloudInit }}
-                                            rngCard={
-                                                // running only draws the yellow restart pill; the device row's pending chip says it in the redesign
-                                                <VirtioRngCard value={config?.raw?.rng0} running={false}
-                                                    onAdd={() => setShowRngDialog(true)} onEdit={() => setShowRngDialog(true)} onRemove={removeRng} t={t} />
-                                            }
-                                            vfsCard={
-                                                <VirtiofsCard raw={config?.raw} running={false} info={ptMappings.dir} node={vm.node}
-                                                    onAdd={() => openVirtiofs(null)} onEdit={openVirtiofs} onRemove={removeVirtiofs} t={t} />
-                                            } />
-                                    ) : (
-                                        <div className="space-y-6">
+                                    {(activeTab === 'hardware' || activeTab === 'resources') && ((<div className="space-y-6">
                                             <div className="grid grid-cols-2 gap-4">
                                                 <ConfigInputField
                                                     label={t('cpuCores')}
@@ -3971,20 +3745,10 @@
                                                     </div>
                                                 </>
                                             )}
-                                        </div>
-                                    ))}
+                                        </div>))}
 
                                     {/* Disks Tab */}
-                                    {activeTab === 'disks' && (crVc ? (
-                                        <CrVcDisks t={t} config={config} changes={changes} crv={crv} onSet={crVcSet} onRevert={crVcRevert}
-                                            act={{ onMountIso: () => setShowMountISO(true), onAddDisk: () => setShowAddDisk(true),
-                                                   onImportDisk: () => setShowImportDisk(true),
-                                                   onChangeIso: (id) => { setMountIsoInitialDrive(id); setShowMountISO(true); },
-                                                   onEject: (id) => handleMountISO(null, id), onEditBus: setShowEditDisk, onResize: setShowResizeDisk,
-                                                   onMove: setShowMoveDisk, onReassign: setShowReassignOwner, onDetach: handleDetachDisk,
-                                                   onRemove: handleRemoveDisk, onReattach: setShowReattachDisk, onDeleteUnused: handleDeleteUnusedDisk }} />
-                                    ) : (
-                                        <div className="space-y-4">
+                                    {activeTab === 'disks' && ((<div className="space-y-4">
                                             <div className="flex justify-between items-center">
                                                 <h3 className="font-medium text-white">{t('disks')}</h3>
                                                 <div className="flex gap-2">
@@ -4201,16 +3965,10 @@
                                                     ))}
                                                 </div>
                                             )}
-                                        </div>
-                                    ))}
+                                        </div>))}
 
                                     {/* Network Tab */}
-                                    {activeTab === 'network' && (crVc ? (
-                                        <CrVcNetwork t={t} config={config} crv={crv} nets={crNets} onNets={setCrNets} netInitial={vcNetEditInitial}
-                                            bridgeList={bridgeList} hardwareOptions={hardwareOptions} generateMAC={generateMAC}
-                                            onAdd={() => setShowAddNetwork(true)} onToggleLink={handleToggleNetworkLink} onRemove={handleRemoveNetwork} />
-                                    ) : (
-                                        <div className="space-y-4">
+                                    {activeTab === 'network' && ((<div className="space-y-4">
                                             <div className="flex justify-between items-center">
                                                 <h3 className="font-medium text-white">{t('networkInterfaces')}</h3>
                                                 <button
@@ -4307,8 +4065,7 @@
                                                     {t('noNetworksConfigured')}
                                                 </div>
                                             )}
-                                        </div>
-                                    ))}
+                                        </div>))}
 
                                     {/* Snapshots Tab */}
                                     {activeTab === 'snapshots' && (
@@ -4324,7 +4081,6 @@
                                                 </button>
                                             </div>
                                             
-                                            <CrVcTabFail id="snapshots" what={t('snapshotsTab')} parts={crFail.snapshots} onRetry={fetchSnapshots} />
                                             {snapshots.length > 0 ? (
                                                 <div className="space-y-3">
                                                     {snapshots.map(snap => (
@@ -4367,12 +4123,10 @@
                                                         </div>
                                                     ))}
                                                 </div>
-                                            ) : crAnyFail('snapshots') && isCorpRedesigned ? null : (
-                                                <div className="text-center py-8 text-gray-500">
+                                            ) : (<div className="text-center py-8 text-gray-500">
                                                     <Icons.Clock />
                                                     <p className="mt-2">{t('noSnapshots')}</p>
-                                                </div>
-                                            )}
+                                                </div>)}
 
                                             {/* NS: Feb 2026 - Space-Efficient Snapshots Section */}
                                             {efficientSnapshots.length > 0 && (
@@ -4516,7 +4270,6 @@
                                                 </div>
                                             </div>
                                             
-                                            <CrVcTabFail id="backups" what={t('backupsTab')} parts={crFail.backups} onRetry={fetchBackups} />
                                             {backupLoading ? (
                                                 <div className="flex items-center justify-center py-8">
                                                     <Icons.RotateCw className="animate-spin text-gray-400" />
@@ -4629,13 +4382,11 @@
                                                         </div>
                                                     ))}
                                                 </div>
-                                            ) : crAnyFail('backups') && isCorpRedesigned ? null : (
-                                                <div className="text-center py-8 text-gray-500">
+                                            ) : (<div className="text-center py-8 text-gray-500">
                                                     <Icons.Database className="mx-auto opacity-50" />
                                                     <p className="mt-2">{t('noBackups') || 'No backups found'}</p>
                                                     <p className="text-xs mt-1">{t('noBackupsHint') || 'Create a backup or check your backup storages'}</p>
-                                                </div>
-                                            )}
+                                                </div>)}
                                             
                                             {/* MK: Create Backup Modal */}
                                             {showCreateBackup && (
@@ -4952,8 +4703,6 @@
                                                 </div>
                                             )}
                                             
-                                            <CrVcTabFail id="replication" what={t('replicationJobs')} parts={crFail.replication}
-                                                onRetry={() => { fetchReplications(); fetchCrossClusterRepls(); }} />
                                             {replications.length > 0 ? (
                                                 <div className="space-y-3">
                                                     {replications.map(job => (
@@ -5001,12 +4750,10 @@
                                                         </div>
                                                     ))}
                                                 </div>
-                                            ) : (crFail.replication || {}).replication != null && isCorpRedesigned ? null : (
-                                                <div className="text-center py-8 text-gray-500">
+                                            ) : (<div className="text-center py-8 text-gray-500">
                                                     <Icons.RefreshCw />
                                                     <p className="mt-2">{t('noReplicationJobs')}</p>
-                                                </div>
-                                            )}
+                                                </div>)}
 
                                             {/* Create Replication Modal */}
                                             {showCreateReplication && (
@@ -5034,8 +4781,7 @@
                                                     </button>
                                                 </div>
 
-                                                {crossClusterRepls.length === 0 ? ((crFail.replication || {})['cross-cluster'] != null && isCorpRedesigned ? null :
-                                                    <div className="text-center py-6 text-gray-500 text-sm">
+                                                {crossClusterRepls.length === 0 ? (<div className="text-center py-6 text-gray-500 text-sm">
                                                         {t('noReplicationJobs')}
                                                     </div>
                                                 ) : (
@@ -5239,8 +4985,6 @@
                                                 </button>
                                             </div>
 
-                                            <CrVcTabFail id="history" what={historySubTab === 'proxmox' ? t('proxmoxTasks') : t('pegaproxActions')}
-                                                parts={historySubTab === 'proxmox' ? { tasks: (crFail.history || {}).tasks } : { audit: (crFail.history || {}).audit }} onRetry={fetchHistory} />
                                             {historyLoading ? (
                                                 <div className="flex items-center justify-center py-8">
                                                     <Icons.RotateCw className="w-6 h-6 animate-spin text-proxmox-orange" />
@@ -5290,12 +5034,10 @@
                                                                         </tbody>
                                                                     </table>
                                                                 </div>
-                                                            ) : (crFail.history || {}).tasks != null && isCorpRedesigned ? null : (
-                                                                <div className="text-center py-8 text-gray-500">
+                                                            ) : (<div className="text-center py-8 text-gray-500">
                                                                     <Icons.List className="w-8 h-8 mx-auto mb-2 opacity-50" />
                                                                     <p>No Proxmox tasks found for this {isQemu ? 'VM' : 'Container'}</p>
-                                                                </div>
-                                                            )}
+                                                                </div>)}
                                                         </div>
                                                     )}
 
@@ -5334,12 +5076,10 @@
                                                                         </tbody>
                                                                     </table>
                                                                 </div>
-                                                            ) : (crFail.history || {}).audit != null && isCorpRedesigned ? null : (
-                                                                <div className="text-center py-8 text-gray-500">
+                                                            ) : (<div className="text-center py-8 text-gray-500">
                                                                     <Icons.List className="w-8 h-8 mx-auto mb-2 opacity-50" />
                                                                     <p>No Portal Proxmox UI actions found for this {isQemu ? 'VM' : 'Container'}</p>
-                                                                </div>
-                                                            )}
+                                                                </div>)}
                                                         </div>
                                                     )}
                                                 </>
@@ -5355,7 +5095,6 @@
                                                 </div>
                                             ) : (
                                                 <>
-                                                    <CrVcTabFail id="firewall" what={t('firewall')} parts={crFail.firewall} onRetry={fetchFirewallData} />
                                                     {/* Sub-tabs for firewall sections */}
                                                     <div className="flex gap-1 border-b border-proxmox-border pb-2">
                                                         {['rules', 'options', 'aliases', 'ipsets', 'log'].map(st => (
@@ -5408,7 +5147,7 @@
                                                                     </thead>
                                                                     <tbody>
                                                                         {(!fwRules || fwRules.length === 0) ? (
-                                                                            <tr><td colSpan="11" className="p-8 text-center text-gray-500">{(crFail.firewall || {}).rules != null && isCorpRedesigned ? t('crVmNotRead') : (t('noFirewallRules') || 'No firewall rules configured')}</td></tr>
+                                                                            <tr><td colSpan="11" className="p-8 text-center text-gray-500">{(t('noFirewallRules') || 'No firewall rules configured')}</td></tr>
                                                                         ) : (Array.isArray(fwRules) ? fwRules : []).map((rule, idx) => { const problems = fwRuleProblems(rule); return (
                                                                             <React.Fragment key={idx}>
                                                                             <tr className="border-t border-proxmox-border hover:bg-proxmox-dark/50" data-fw-rule={rule.pos}>
@@ -5508,8 +5247,6 @@
                                                                 <div className="bg-proxmox-dark rounded-lg p-4">
                                                                     <div className="text-sm text-gray-400 mb-2">{t('fwEnable') || 'Firewall'}</div>
                                                                     <button
-                                                                        disabled={(crFail.firewall || {}).options != null && isCorpRedesigned}
-                                                                        data-cr-vc-fw-switch={!isCorpRedesigned ? undefined : (crFail.firewall || {}).options != null ? 'unread' : fwOptions.enable ? 'on' : 'off'}
                                                                         onClick={async () => {
                                                                             const newVal = fwOptions.enable ? 0 : 1;
                                                                             try {
@@ -5532,7 +5269,7 @@
                                                                                 : 'bg-red-500/20 text-red-400 hover:bg-red-500/30'
                                                                         }`}
                                                                     >
-                                                                        {(crFail.firewall || {}).options != null && isCorpRedesigned ? t('crVmNotRead') : fwOptions.enable ? t('enabled') || 'Enabled' : t('disabled') || 'Disabled'}
+                                                                        {(fwOptions.enable ? t('enabled') || 'Enabled' : t('disabled') || 'Disabled')}
                                                                     </button>
                                                                 </div>
                                                                 <div className="bg-proxmox-dark rounded-lg p-4">
@@ -6238,11 +5975,7 @@
                                     )}
 
                                     {/* Options Tab */}
-                                    {activeTab === 'options' && (crVc ? (
-                                        <CrVcOptions t={t} config={config} changes={changes} crv={crv} onSet={crVcSet} onRevert={crVcRevert}
-                                            bootModel={vcBootModel} smbiosCard={renderSmbiosCard()} onGoto={setActiveTab} />
-                                    ) : (
-                                        <div className="space-y-6">
+                                    {activeTab === 'options' && ((<div className="space-y-6">
                                             <div className="space-y-4">
                                                 {/* General Options Card */}
                                                 <div className="p-4 bg-proxmox-dark rounded-lg border border-proxmox-border space-y-3">
@@ -6537,9 +6270,7 @@
                                                     />
                                                 </div>
                                             )}
-                                        </div>
-                                    ))}
-                                    {activeTab === 'options' && crVc && <CrVcOther t={t} config={config} />}
+                                        </div>))}
                                 </fieldset>
                             ) : (
                                 <div className="text-center py-8 text-red-400">
@@ -6549,11 +6280,6 @@
                         </div>
 
                         {/* Footer - the redesign has its pending changes panel there */}
-                        {crVc && (
-                            <CrVcPanel t={t} crv={crv} changesCount={Object.keys(changes).length + Object.keys(crNets).length} saving={saving}
-                                readOnly={haReadOnly} onSave={crVcSave} onRevert={crVcRevert} />
-                        )}
-                        {!crVc && (
                         <div className="flex items-center justify-between px-6 py-4 border-t border-proxmox-border bg-proxmox-dark">
                             <div className="text-xs text-gray-500">
                                 {vm.status === 'running' && (
@@ -6583,7 +6309,6 @@
                                 </button>}
                             </div>
                         </div>
-                        )}
                     </div>
 
                     {/* Sub-Modals */}
@@ -7409,7 +7134,7 @@
                         </div>
                     )}
                 </div>
-                </CrVcBadgeOff.Provider>
+                </>
             );
         }
 

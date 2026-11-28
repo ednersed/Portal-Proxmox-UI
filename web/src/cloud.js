@@ -78,16 +78,6 @@
             return [];
         }
 
-        // status -> token colour (used by mini-meters / fallbacks)
-        function cloudStatusColor(status) {
-            switch (status) {
-                case 'running': return 'var(--cloud-success)';
-                case 'stopped': return 'var(--cloud-text-muted)';
-                case 'paused':
-                case 'suspended': return 'var(--cloud-warning)';
-                default: return 'var(--cloud-info)';
-            }
-        }
 
         // status -> filled-chip palette (text + tinted bg + border). rgba literals so the
         // tint reads right on both the dark and light cloud themes. -- MK
@@ -1084,47 +1074,6 @@
             );
         }
 
-        // ── networks ───────────────────────────────────────────────
-        function CloudNetworks({ networks, t }) {
-            const list = Array.isArray(networks) ? networks : [];
-            const [query, setQuery] = React.useState('');
-            const q = query.trim().toLowerCase();
-            const view = q ? list.filter(n => (n.name || '').toLowerCase().includes(q) || (n.type || '').toLowerCase().includes(q)) : list;
-            return (
-                <div className="cloud-body">
-                    <CloudPageHeader title={t('cloud.networks') || 'Networks'} sub={`${list.length} ${t('cloud.networks') || 'networks'}`} />
-                    <div className="cloud-card cloud-table-card">
-                        <div className="cloud-toolbar">
-                            <div className="cloud-toolbar-left"><span className="cloud-toolbar-icon"><Icons.Network /></span><span className="cloud-toolbar-title">{t('cloud.networks') || 'Networks'}</span><span className="cloud-count-chip">{view.length}</span></div>
-                            <div className="cloud-toolbar-right"><CloudSearch value={query} onChange={setQuery} placeholder={t('cloud.searchNet') || 'Search bridge…'} /></div>
-                        </div>
-                        {view.length === 0 ? <CloudEmpty icon="Network" title={t('cloud.noNetworks') || 'No networks'} /> : (
-                            <div className="cloud-table-scroll">
-                                <table className="cloud-table">
-                                    <thead><tr>
-                                        <th>{t('cloud.colName') || 'Name'}</th><th>{t('cloud.colType') || 'Type'}</th><th>{t('cloud.colCidr') || 'CIDR'}</th>
-                                        <th>{t('cloud.colGateway') || 'Gateway'}</th><th>{t('cloud.colGuests') || 'Guests'}</th><th>{t('cloud.colNodes') || 'Hosts'}</th><th>{t('cloud.colStatus') || 'Status'}</th>
-                                    </tr></thead>
-                                    <tbody>
-                                        {view.map((nw, i) => (
-                                            <tr className="cloud-table-row cloud-table-row-static" key={(nw.name || 'nw') + '-' + i}>
-                                                <td><span className="cloud-table-name"><span className="cloud-table-name-icon"><Icons.Network /></span>{nw.name || '—'}</span></td>
-                                                <td className="cloud-table-mono">{nw.type || 'bridge'}</td>
-                                                <td className="cloud-table-mono">{nw.cidr || nw.address || '—'}</td>
-                                                <td className="cloud-table-mono">{nw.gateway || '—'}</td>
-                                                <td>{Array.isArray(nw.vms) ? nw.vms.length : 0}</td>
-                                                <td className="cloud-cell-muted">{Array.isArray(nw.nodes) ? nw.nodes.join(', ') : '—'}</td>
-                                                <td>{nw.active ? <CloudConnChip connected={true} t={t} /> : <CloudConnChip connected={false} t={t} />}</td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                            </div>
-                        )}
-                    </div>
-                </div>
-            );
-        }
 
         // ── clusters ───────────────────────────────────────────────
         function CloudClusters({ clusters, resources, allClusterMetrics, t }) {
@@ -1602,42 +1551,6 @@
             );
         }
 
-        // ── Storage (datacenter config) ────────────────────────────
-        function CloudStorage({ clusterId, t }) {
-            const { data, loading, err, reload } = useCloudData(clusterId ? `/api/clusters/${clusterId}/datacenter/storage` : null);
-            const list = Array.isArray(data) ? data : [];
-            const shared = list.filter(s => Number(s.shared) === 1 || s.shared === true).length;
-            const types = new Set(list.map(s => s.type).filter(Boolean));
-            const kpis = [
-                { icon: 'Database', value: list.length, label: t('cloud.stStorages') || 'Storages', accent: '#6366f1' },
-                { icon: 'Layers', value: shared, label: t('cloud.stShared') || 'Shared', accent: '#14b8a6' },
-                { icon: 'HardDrive', value: types.size, label: t('cloud.stTypes') || 'Types', accent: '#a855f7' },
-            ];
-            return (
-                <div className="cloud-body">
-                    <CloudPageHeader title={t('cloud.storageConfig') || 'Storage'} sub={t('cloud.storageConfigSub') || 'Datacenter storage configuration'}>
-                        <button type="button" className="cloud-link-btn" onClick={reload}><Icons.RefreshCw /> {t('refresh') || 'Refresh'}</button>
-                    </CloudPageHeader>
-                    <CloudSectionState loading={loading} err={err} empty={!list.length} emptyIcon="Database" emptyTitle={t('cloud.noStorage') || 'No storage configured'} t={t}>
-                        <div className="cloud-kpi-grid">{kpis.map((k, i) => <CloudKpiCard key={i} icon={k.icon} value={k.value} label={k.label} accent={k.accent} />)}</div>
-                        <div className="cloud-card cloud-table-card">
-                            {cloudHead({ icon: <Icons.Database />, title: t('cloud.storageConfig') || 'Storage', count: list.length })}
-                            <div className="cloud-table-scroll"><table className="cloud-table">
-                                <thead><tr><th>{t('cloud.colName') || 'Name'}</th><th>{t('cloud.colType') || 'Type'}</th><th>{t('cloud.colContent') || 'Content'}</th><th>{t('cloud.colTarget') || 'Target'}</th><th>{t('cloud.colShared') || 'Shared'}</th><th>{t('cloud.colState') || 'State'}</th></tr></thead>
-                                <tbody>{list.map((s, i) => (<tr className="cloud-table-row cloud-table-row-static" key={s.storage || i}>
-                                    <td><span className="cloud-table-name"><span className="cloud-table-name-icon"><Icons.HardDrive /></span>{s.storage || '—'}</span></td>
-                                    <td className="cloud-table-mono">{s.type || '—'}</td>
-                                    <td className="cloud-cell-muted">{s.content || '—'}</td>
-                                    <td className="cloud-table-mono">{s.path || s.export || s.target || s.pool || s.server || '—'}</td>
-                                    <td>{(Number(s.shared) === 1 || s.shared === true) ? <span className="cloud-chip cloud-chip-soft">Shared</span> : <span className="cloud-cell-muted">local</span>}</td>
-                                    <td>{(Number(s.disable) === 1 || s.disable === true) ? <CloudConnChip connected={false} t={t} /> : <CloudConnChip connected={true} t={t} />}</td>
-                                </tr>))}</tbody>
-                            </table></div>
-                        </div>
-                    </CloudSectionState>
-                </div>
-            );
-        }
 
         // ── PBS (backup servers) ───────────────────────────────────
         function CloudPBS({ t }) {
@@ -1674,41 +1587,6 @@
             );
         }
 
-        // ── Site Recovery (DR plans) ───────────────────────────────
-        function CloudSiteRecovery({ t }) {
-            const { data, loading, err, reload } = useCloudData('/api/site-recovery/plans');
-            const list = Array.isArray(data) ? data : [];
-            const auto = list.filter(p => p.auto_failover).length;
-            const kpis = [
-                { icon: 'LifeBuoy', value: list.length, label: t('cloud.srPlans') || 'Recovery plans', accent: '#6366f1' },
-                { icon: 'RefreshCw', value: auto, label: t('cloud.srAuto') || 'Auto-failover', accent: '#f59e0b' },
-            ];
-            return (
-                <div className="cloud-body">
-                    <CloudPageHeader title={t('cloud.siteRecovery') || 'Site Recovery'} sub={t('cloud.siteRecoverySub') || 'Disaster-recovery plans'}>
-                        <button type="button" className="cloud-link-btn" onClick={reload}><Icons.RefreshCw /> {t('refresh') || 'Refresh'}</button>
-                    </CloudPageHeader>
-                    <CloudSectionState loading={loading} err={err} empty={!list.length} emptyIcon="LifeBuoy" emptyTitle={t('cloud.noSrPlans') || 'No recovery plans'} t={t}>
-                        <div className="cloud-kpi-grid">{kpis.map((k, i) => <CloudKpiCard key={i} icon={k.icon} value={k.value} label={k.label} accent={k.accent} />)}</div>
-                        <div className="cloud-card-grid">{list.map((p, i) => (
-                            <div className="cloud-card" key={p.id || i}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                                    <span style={{ display: 'inline-flex' }}><Icons.LifeBuoy /></span>
-                                    <strong>{p.name || ('plan-' + i)}</strong>
-                                    {p.auto_failover ? <span className="cloud-chip cloud-chip-soft" style={{ marginLeft: 'auto' }}>{t('cloud.srAuto') || 'Auto'}</span> : null}
-                                </div>
-                                <div className="cloud-util-breakdown">
-                                    <div className="cloud-util-row"><span>{t('cloud.colSource') || 'Source'}</span><span className="cloud-table-mono">{p.source_cluster || '—'}</span></div>
-                                    <div className="cloud-util-row"><span>{t('cloud.srTimeout') || 'Failover timeout'}</span><span>{p.failover_timeout != null ? p.failover_timeout + 's' : '—'}</span></div>
-                                    <div className="cloud-util-row"><span>{t('cloud.srLastTest') || 'Last test'}</span><span>{p.last_test ? cloudRelTime(p.last_test) : (t('cloud.never') || 'never')}</span></div>
-                                    <div className="cloud-util-row"><span>{t('cloud.srLastFailover') || 'Last failover'}</span><span>{p.last_failover ? cloudRelTime(p.last_failover) : (t('cloud.never') || 'never')}</span></div>
-                                </div>
-                            </div>
-                        ))}</div>
-                    </CloudSectionState>
-                </div>
-            );
-        }
 
         // ── Ceph ───────────────────────────────────────────────────
         function CloudCeph({ clusterId, t }) {
@@ -2008,88 +1886,6 @@
             );
         }
 
-        // ── High Availability (cloud-native) ───────────────────────
-        // NS 2026-06-11 — Cloud-skin per-cluster feature parity, phase 1. Reads the
-        // same /ha/status the classic layout uses, rendered as cloud cards + the
-        // fence-strategy banner. Self-fetches (HA isn't in the shell's prop bundle).
-        function CloudHA({ clusterId, t }) {
-            const { getAuthHeaders } = useAuth();
-            const [ha, setHa] = React.useState(null);
-            const [loading, setLoading] = React.useState(true);
-            const [err, setErr] = React.useState(null);
-            const load = React.useCallback(() => {
-                if (!clusterId) { setLoading(false); return; }
-                setLoading(true); setErr(null);
-                fetch(`/api/clusters/${clusterId}/ha/status`, { headers: getAuthHeaders() })
-                    .then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)))
-                    .then(d => { setHa(d); setLoading(false); })
-                    .catch(e => { setErr(String(e && e.message || e)); setLoading(false); });
-            }, [clusterId]);
-            React.useEffect(() => { load(); }, [load]);
-
-            const sbp = (ha && ha.split_brain_prevention) || {};
-            const fs = sbp.fence_strategy || {};
-            const strat = fs.strategy || 'unknown';
-            const enabled = !!(ha && ha.enabled);
-            const health = (ha && ha.cluster_health) || {};
-            const installed = !!(ha && ha.self_fence_installed);
-            const bannerStyle = strat === 'wait'
-                ? { borderLeft: '3px solid #f59e0b', background: 'rgba(245,158,11,0.08)' }
-                : strat === 'quorum'
-                    ? { borderLeft: '3px solid #14b8a6', background: 'rgba(20,184,166,0.08)' }
-                    : { borderLeft: '3px solid #64748b', background: 'rgba(100,116,139,0.08)' };
-            const stratIcon = strat === 'wait' ? <Icons.AlertTriangle /> : strat === 'quorum' ? <Icons.Shield /> : <Icons.Activity />;
-            const kpis = [
-                { icon: enabled ? 'Shield' : 'XCircle', value: enabled ? (t('haEnabled') || 'Enabled') : (t('haDisabled') || 'Disabled'), label: t('cloud.haState') || 'HA state', accent: enabled ? '#22c55e' : '#64748b' },
-                { icon: sbp.have_quorum ? 'CheckCircle' : 'XCircle', value: sbp.have_quorum ? (t('quorumOk') || 'Quorum OK') : (t('quorumLost') || 'No quorum'), label: t('cloud.quorum') || 'Quorum', accent: sbp.have_quorum ? '#14b8a6' : '#ef4444' },
-                { icon: 'Server', value: installed ? (t('running') || 'Installed') : (t('notInstalled') || 'Not installed'), label: t('cloud.fenceAgents') || 'Self-fence agents', accent: installed ? '#6366f1' : '#f59e0b' },
-                { icon: 'Activity', value: `${health.online_nodes != null ? health.online_nodes : '—'} / ${health.total_nodes != null ? health.total_nodes : '—'}`, label: t('cloud.nodesOnline') || 'Hosts online', accent: '#0ea5e9' },
-            ];
-            return (
-                <div className="cloud-body">
-                    <CloudPageHeader
-                        title={t('cloud.ha') || 'High Availability'}
-                        sub={enabled ? (t('cloud.haOn') || 'Split-brain protection active') : (t('cloud.haOff') || 'High availability is disabled for this cluster')}
-                    >
-                        <button type="button" className="cloud-link-btn" onClick={load}><Icons.RefreshCw /> {t('refresh') || 'Refresh'}</button>
-                    </CloudPageHeader>
-                    {loading ? (
-                        <div className="cloud-card"><div className="cloud-empty">{t('loading') || 'Loading…'}</div></div>
-                    ) : err ? (
-                        <div className="cloud-card"><CloudEmpty icon="AlertTriangle" title={t('cloud.haLoadFail') || 'Could not load HA status'} text={err} /></div>
-                    ) : (
-                        <React.Fragment>
-                            {(fs.strategy || fs.reason) && (
-                                <div className="cloud-card" style={bannerStyle}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-                                        <span style={{ display: 'inline-flex' }}>{stratIcon}</span>
-                                        <strong>{t('fenceStrategyLabel') || 'Fence strategy'}: <span style={{ textTransform: 'uppercase' }}>{strat}</span></strong>
-                                        {fs.expected_votes != null && <span style={{ marginLeft: 'auto', opacity: 0.7, fontSize: 12 }}>{fs.expected_votes} votes · qdevice: {fs.has_qdevice ? 'yes' : 'no'}</span>}
-                                    </div>
-                                    {sbp.fence_strategy_warning && <p style={{ fontSize: 13, margin: '4px 0' }}>{sbp.fence_strategy_warning}</p>}
-                                    {fs.reason && <p style={{ fontSize: 12, opacity: 0.8, margin: '2px 0' }}>{fs.reason}</p>}
-                                    {fs.detected_at && <p style={{ fontSize: 12, opacity: 0.7, margin: '2px 0' }}>{t('detectedAt') || 'Detected at'}: {fs.detected_at}</p>}
-                                </div>
-                            )}
-                            <div className="cloud-kpi-grid">
-                                {kpis.map((k, i) => <CloudKpiCard key={i} icon={k.icon} value={k.value} label={k.label} accent={k.accent} />)}
-                            </div>
-                            <div className="cloud-card">
-                                <CloudSectionTitle>{t('cloud.haConfig') || 'Configuration'}</CloudSectionTitle>
-                                <div className="cloud-util-breakdown">
-                                    <div className="cloud-util-row"><span>{t('quorumEnabled') || 'Quorum check'}</span><span>{sbp.quorum_enabled ? (t('enabled') || 'Enabled') : (t('disabled') || 'Disabled')}</span></div>
-                                    <div className="cloud-util-row"><span>{t('selfFence') || 'Self-fencing'}</span><span>{sbp.self_fence_enabled ? (t('enabled') || 'Enabled') : (t('disabled') || 'Disabled')}</span></div>
-                                    <div className="cloud-util-row"><span>{t('twoNodeMode') || '2-node mode'}</span><span>{sbp.two_node_mode ? 'Yes' : 'No'}</span></div>
-                                    <div className="cloud-util-row"><span>{t('storageHeartbeat') || 'Storage heartbeat'}</span><span>{sbp.storage_heartbeat_enabled ? (sbp.storage_heartbeat_path || (t('enabled') || 'Enabled')) : (t('disabled') || 'Disabled')}</span></div>
-                                    <div className="cloud-util-row"><span>{t('recoveryDelay') || 'Recovery delay'}</span><span>{sbp.recovery_delay != null ? sbp.recovery_delay + 's' : '—'}</span></div>
-                                    {sbp.pegaprox_vmid ? <div className="cloud-util-row"><span>Portal Proxmox UI VM</span><span>#{sbp.pegaprox_vmid}</span></div> : null}
-                                </div>
-                            </div>
-                        </React.Fragment>
-                    )}
-                </div>
-            );
-        }
 
         // LW Oct 2026 (#625) - the HA page of this layout shows the Proxmox HA groups
         // (ProxmoxHaSection, since aed792d CloudHA above is no longer mounted). What the
@@ -2159,58 +1955,6 @@
             );
         }
 
-        // ═══ NS 2026-07 — cloud-native parity views (features that are inline in
-        //     dashboard.js with no mountable component). Same useCloudData/useCloudMutate
-        //     pattern as CloudBackups; list + core actions (create/edit → follow-up). ═══
-        function CloudPlugins({ clusterId, t }) {
-            const { data, loading, err, reload } = useCloudData('/api/plugins');
-            const mut = useCloudMutate(reload);
-            // a process loads its own plugins: no standby rescans, reloads or switches them,
-            // forwarding or not (#625)
-            const { haStandby } = useAuth();
-            // #642 - a plugin limited to other clusters has nothing to say about this one
-            const list = (Array.isArray(data) ? data : [])
-                .filter(p => p && p.enabled)
-                .filter(p => pluginAppliesToCluster(p, clusterId));
-            const [sel, setSel] = React.useState(null);
-            const cur = list.find(p => p.id === sel) || null;
-            return (
-                <div className="cloud-body">
-                    <CloudPageHeader title={t('plugins') || 'Plugins'} sub={list.length + ' ' + (t('plugins') || 'plugins')}>
-                        {!haStandby && <button type="button" className="cloud-link-btn" onClick={() => mut.run('rescan', 'POST', '/api/plugins/rescan')}><Icons.Search /> {t('rescan') || 'Rescan'}</button>}
-                        <button type="button" className="cloud-link-btn" onClick={reload}><Icons.RefreshCw /> {t('refresh') || 'Refresh'}</button>
-                    </CloudPageHeader>
-                    <CloudSectionState loading={loading} err={err} empty={!list.length} emptyIcon="Box" emptyTitle={t('noPlugins') || 'No plugins enabled'} emptyText={t('cloud.pluginsHint') || 'Enable plugins in Settings → Plugins.'} t={t}>
-                        <div className="cloud-kpi-grid">
-                            {list.map(p => (
-                                <CloudKpiCard key={p.id} icon="Box" value={p.name || p.id}
-                                    label={'v' + (p.version || '?') + (p.author ? ' · ' + p.author : '')}
-                                    sub={p.loaded ? (t('loaded') || 'Loaded') : (p.error ? (t('error') || 'Error') : (t('unloaded') || 'Unloaded'))}
-                                    accent={(cur && cur.id === p.id) ? 'var(--cloud-accent)' : (p.loaded ? '#22c55e' : '#ef4444')}
-                                    onClick={() => setSel(p.id)} />
-                            ))}
-                        </div>
-                        {cur && (
-                            <div className="cloud-card cloud-table-card" style={{ padding: 0, overflow: 'hidden' }}>
-                                {cloudHead({ icon: <Icons.Box />, title: cur.name || cur.id, count: (cur.routes && cur.routes.length) || null, right: !haStandby && (
-                                    <div style={{ display: 'flex', gap: 4 }}>
-                                        <CloudIconBtn icon="RotateCw" title={t('reload') || 'Reload'} onClick={() => mut.run('rl' + cur.id, 'POST', `/api/plugins/${cur.id}/reload`)} />
-                                        <CloudIconBtn icon="Power" danger title={t('disable') || 'Disable'} onClick={() => mut.run('ds' + cur.id, 'POST', `/api/plugins/${cur.id}/disable`)} />
-                                    </div>
-                                ) })}
-                                {cur.has_frontend && cur.frontend_route
-                                    ? <iframe title={cur.name || cur.id} src={cur.frontend_route + (cur.frontend_route.indexOf('?') >= 0 ? '&' : '?') + 'cluster=' + encodeURIComponent(clusterId || '')} style={{ width: '100%', height: '70vh', border: 'none', background: '#fff', display: 'block' }} sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads" referrerPolicy="same-origin" />
-                                    : <div style={{ padding: 16 }}>
-                                        {cur.description && <p className="cloud-cell-muted" style={{ marginBottom: 8 }}>{cur.description}</p>}
-                                        {cur.error && <div className="cloud-chip cloud-chip-err" style={{ marginBottom: 8 }}>{cur.error}</div>}
-                                        <div className="cloud-cell-muted" style={{ fontSize: '.8rem' }}>{(cur.routes || []).length ? 'Routes: ' + cur.routes.join(', ') : (t('cloud.pluginNoUi') || 'This plugin has no frontend UI.')}</div>
-                                    </div>}
-                            </div>
-                        )}
-                    </CloudSectionState>
-                </div>
-            );
-        }
 
         function CloudScripts({ clusterId, t }) {
             const { data, loading, err, reload } = useCloudData(clusterId ? `/api/clusters/${clusterId}/scripts` : null);
@@ -2702,7 +2446,7 @@
                     case 'compliance':
                         body = (
                             <div className="cloud-mounted">
-                                <ComplianceDashboardTab clusters={safeClusters} selectedCluster={selectedCluster} authFetch={authFetch} addToast={addToast} t={T} isCorporate={false} user={currentUser} />
+                                <ComplianceDashboardTab clusters={safeClusters} selectedCluster={selectedCluster} authFetch={authFetch} addToast={addToast} t={T} user={currentUser} />
                             </div>
                         );
                         break;
@@ -2721,7 +2465,7 @@
                                     <Blueprints key={cid} cluster={selectedCluster} clusters={safeClusters} authFetch={authFetch} addToast={addToast}
                                         canRead={canBp} canWrite={canBp && !haReadOnly} nav={bpNav} cloud />
                                 )}
-                                <TemplatesLibraryTab clusterId={cid} clusterName={selectedCluster && selectedCluster.name} authFetch={authFetch} addToast={addToast} t={T} isAdmin={isAdmin} isCorporate={false} />
+                                <TemplatesLibraryTab clusterId={cid} clusterName={selectedCluster && selectedCluster.name} authFetch={authFetch} addToast={addToast} t={T} isAdmin={isAdmin} />
                             </div>
                         );
                         break;

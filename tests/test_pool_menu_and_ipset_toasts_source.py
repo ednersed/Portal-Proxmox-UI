@@ -25,9 +25,7 @@ def test_the_ui_moves_guests_through_the_members_routes_only():
         if name.endswith('.js'):
             src = _read(name)
             assert 'add_members' not in src and 'remove_members' not in src, name
-    dash = _read('dashboard.js')
-    assert re.search(r"/pools/\$\{[^}]+\}/members`, \{\s*method: 'POST'", dash), 'no POST .../members in the menu'
-    assert re.search(r"/pools/\$\{[^}]+\}/members/\$\{[^}]+\}`, \{\s*method: 'DELETE'", dash), 'no DELETE .../members/<vmid>'
+    # (the pool entries of the Corporate context menu that called them went with Corporate)
 
 
 # the handlers a dialog hands its parts; none of them is a global in the bundle

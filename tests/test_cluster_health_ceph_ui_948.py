@@ -40,7 +40,7 @@ def _widget():
 
 
 def _shared_read():
-    return _block(_read('web', 'src', 'ui.js'), '        const _clusterHealthReads', '        // NS May 2026')
+    return _block(_read('web', 'src', 'ui.js'), '        const _clusterHealthReads', '        function ClusterHealthModal(')
 
 
 # --- source --------------------------------------------------------------------------------
@@ -76,11 +76,9 @@ def test_every_class_is_in_the_static_tailwind_build_and_the_icon_takes_one():
     assert re.search(r'^\s{12}HardDrive: \(\{[^}]*className', icons, re.M)
 
 
-def test_the_card_and_the_pill_share_one_read_of_the_route():
+def test_the_card_reads_the_route_through_the_shared_read():
+    # (the pill that shared it, ClusterHealthBadge, was the Corporate header's and went with it)
     assert _shared_read().count('authFetch(`${apiUrl}/clusters/${clusterId}/health`)') == 1
-    ui = _read('web', 'src', 'ui.js')
-    badge = _block(ui, 'function ClusterHealthBadge(', 'function ClusterHealthModal(')
-    assert 'readClusterHealth(clusterId, authFetch, apiUrl, who)' in badge and '/health`' not in badge
     assert 'readClusterHealth(clusterId, authFetch, API_URL, who)' in _widget()
     mount = _block(_read('web', 'src', 'dashboard.js'), '<ClusterHealth metrics=', '/>')
     assert 'authFetch={authFetch}' in mount and 'selectedCluster.connected' in mount
@@ -93,10 +91,9 @@ def test_the_shared_read_is_kept_per_signed_in_account():
     assert 'function readClusterHealth(clusterId, authFetch, apiUrl, who)' in read
     key = re.search(r'const key = `([^`]*)`;', read).group(1)
     assert '${who' in key and '${clusterId}' in key and '${apiUrl}' in key, key
-    badge = _block(_read('web', 'src', 'ui.js'), '        function ClusterHealthBadge(', '        try { window.')
-    for name, body in (('card', _widget()), ('pill', badge)):
-        assert "const who = user?.username || '';" in body, name
-        assert re.search(r'readClusterHealth\(clusterId, authFetch, (apiUrl|API_URL), who\)', body), name
+    body = _widget()
+    assert "const who = user?.username || '';" in body
+    assert re.search(r'readClusterHealth\(clusterId, authFetch, (apiUrl|API_URL), who\)', body)
 
 
 def test_the_bundle_was_rebuilt():
