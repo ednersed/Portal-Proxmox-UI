@@ -10561,7 +10561,6 @@
                 crIsoUnreadNodes: 'The server could not read {n} online node(s), they are left out of the list: {list}',
                 // LW Nov 2026 (#1220) - the Blueprints & Images sub tab of Corporate Redesigned: the library images, the recent deploys, the ways there
                 crBpNavDeploy: "Deploy VM from blueprint",
-                crBpNavTab: "Blueprints & Images",
                 crImgAdd: "Add custom image",
                 crImgAddDesc: "An image of your own for the library: any cloud image a node can download and import as a disk (qcow2 or img). Every account sees it.",
                 crImgAddGo: "Add image",
@@ -22031,7 +22030,6 @@
                 crIsoDsStale: 'Последнее чтение списка хранилищ не удалось ({why}): хранилища нод из предыдущего чтения.',
                 crIsoUnreadNodes: 'Сервер не смог прочитать онлайн-ноды ({n}), они не включены в список: {list}',
                 crBpNavDeploy: "Развернуть VM из блюпринта",
-                crBpNavTab: "Блюпринты и образы",
                 crImgAdd: "Добавить свой образ",
                 crImgAddDesc: "Собственный образ для библиотеки: любой cloud-образ, который нода может скачать и импортировать как диск (qcow2 или img). Его видят все учётные записи.",
                 crImgAddGo: "Добавить образ",

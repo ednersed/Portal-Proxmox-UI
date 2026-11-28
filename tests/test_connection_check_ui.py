@@ -105,11 +105,8 @@ def test_every_class_is_in_the_static_tailwind_build(modal, dash):
     assert not missing, f'not in static/css/tailwind.min.css: {missing}'
 
 
-def test_the_menu_and_the_button_respect_the_standby_and_the_type(dash):
-    menu = dash[dash.index("...(cluster.cluster_type === 'xcpng' ? [] : ["):]
-    menu = menu[:menu.index(']),') + 3]
-    # perm: can() keeps only what reads on a read-only standby (contexts.js)
-    assert "perm: 'cluster.config'" in menu and 'setConnCheckCluster(cluster)' in menu
+def test_the_button_respects_the_standby(dash):
+    # (the context menu entry was Corporate's and went with it)
     item = dash[dash.index('function ClusterSidebarItem('):dash.index('// LW Oct 2026 - the connection check of one PVE cluster')]
     btn = item.index('{isAdmin && onCheckConnection')
     # inside the !haReadOnly block of the Modern card

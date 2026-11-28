@@ -6,20 +6,15 @@ showed up as 84 TB. Only a storage whose content names images or rootdir counts 
 places add storage up: GET /api/clusters/<id>/datacenter/status (the All Clusters overview,
 the cluster group view, the Datacenter summary and the Cloud dashboard read it), which also
 counted a shared storage once per node, and the Cluster Storage card of the Corporate cluster
-overview, which adds up the /datastores answer in the browser. Lists of storages and the
+overview (removed with Corporate, and its runtime test with it). Lists of storages and the
 per-storage Prometheus series keep every storage.
-The runtime test drives the built bundle in headless Chromium against the fake server of
-tests/test_ha_ui.py and skips where Playwright is not installed.
 """
 import os
-import re
 import types
 
 import pytest
 
 from pegaprox.api.helpers import guest_storage_totals, holds_guest_disks
-
-from test_ha_ui import CLUSTER, SSE_TOKEN, VM, _App, _FakeServer, browser  # noqa: F401
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GiB = 1024 ** 3
@@ -147,101 +142,9 @@ def test_a_cluster_with_backup_storage_only_has_no_room_for_guests(api, seed):
 
 # --- the source and the bundle ---------------------------------------------------------------
 
-def test_one_rule_in_the_frontend_and_the_corporate_card_uses_it():
-    consts = _read('web', 'src', 'constants.js')
-    assert 'function holdsGuestDisks(ds) {' in consts
-    assert 'function guestStorageTotals(datastores) {' in consts
-    dash = _read('web', 'src', 'dashboard.js')
-    card = dash[dash.index("<div className=\"corp-overview-label\">{t('clusterStorage')}</div>") - 6000:
-                dash.index("<div className=\"corp-overview-label\">{t('clusterStorage')}</div>")]
-    assert 'const guestDs = guestStorageTotals(clusterDatastores);' in card
-    # no second sum of the datastores beside it
-    assert not re.search(r'allDs\.reduce\(', card)
-    bundle = _read('web', 'index.html')
-    for needle in ('function holdsGuestDisks(', 'function guestStorageTotals(', 'guestStorageTotals(clusterDatastores)'):
-        assert needle in bundle, needle
-
-
 def test_no_em_dash_in_the_new_code():
-    consts = _read('web', 'src', 'constants.js')
-    start = consts.index('// LW Oct 2026 (#1159)')
-    block = consts[start:consts.index('// ====', start)]
+    # (the frontend half, holdsGuestDisks and guestStorageTotals, served only the Corporate card)
     helpers = _read('pegaprox', 'api', 'helpers.py')
     start = helpers.index('# MK Oct 2026 (#1159)')
-    block += helpers[start:helpers.index('def node_shell_address(', start)]
+    block = helpers[start:helpers.index('def node_shell_address(', start)]
     assert '\u2014' not in block and '\u2013' not in block
-
-
-# --- runtime: the Cluster Storage card of the Corporate cluster overview ------------------------
-
-def _ds(storage, used, total, stype, content, shared, node=None):
-    d = {'storage': storage, 'type': stype, 'content': content, 'shared': shared, 'active': 1, 'enabled': 1,
-         'used': used * GiB, 'total': total * GiB, 'avail': (total - used) * GiB, 'used_fraction': used / total,
-         'path': '', 'nodes': ''}
-    if shared:
-        d.update(active_on=['pve1', 'pve2'], inactive_on=[])
-    return d
-
-
-# what GET /api/clusters/<id>/datastores answers: a shared storage once, local ones per node
-DATASTORES = {
-    'shared': [
-        _ds('ceph-vm', 300, 1000, 'rbd', 'images,rootdir', True),
-        _ds('san-lvm', 100, 500, 'lvm', 'images,rootdir', True),
-        _ds('pbs-backup', 2000, 8000, 'pbs', 'backup', True),
-        _ds('nfs-backup', 1000, 4000, 'nfs', 'backup,iso,vztmpl', True),
-    ],
-    'local': {
-        'pve1': [_ds('local-lvm', 50, 200, 'lvmthin', 'images,rootdir', False),
-                 _ds('local', 10, 100, 'dir', 'vztmpl,import,backup,iso', False)],
-        'pve2': [_ds('local-lvm', 70, 200, 'lvmthin', 'rootdir,images', False),
-                 _ds('local', 20, 100, 'dir', 'iso,vztmpl,backup,images', False)],
-    },
-    'nodes': ['pve1', 'pve2'],
-    'offline_nodes': [],
-}
-_M = {'status': 'online', 'cpu_percent': 5.0, 'mem_percent': 20.0, 'disk_percent': 10.0, 'score': 42.0,
-      'uptime': 86400, 'loadavg': [0.1, 0.2, 0.3], 'netin': 0, 'netout': 0, 'mem_used': 8 * GiB,
-      'mem_total': 32 * GiB, 'disk_used': 10 * GiB, 'disk_total': 100 * GiB, 'pveversion': 'pve-manager/9.0.3',
-      'kversion': 'Linux 6.14.8-2-pve', 'cpuinfo': {'cpus': 8, 'cores': 4, 'sockets': 1},
-      'maintenance_mode': False, 'is_updating': False}
-METRICS = {'pve1': dict(_M), 'pve2': dict(_M)}
-
-CARD_JS = '''() => {
-    const card = Array.from(document.querySelectorAll('.corp-overview-card'))
-        .find(c => (c.querySelector('.corp-overview-label') || {}).textContent === 'Cluster Storage');
-    if (!card) return null;
-    return {value: card.querySelector('.corp-overview-value').textContent.trim(),
-            sub: card.querySelector('.corp-overview-sub').textContent.trim()};
-}'''
-
-
-@pytest.fixture
-def open_app(browser):
-    apps = []
-
-    def _open(**kw):
-        extra = {('GET', f'/api/clusters/{CID}/datastores'): (200, DATASTORES)}
-        extra.update(SSE_TOKEN)
-        app = _App(browser, _FakeServer(clusters=[CLUSTER], resources=[VM], metrics=METRICS, extra=extra, **kw))
-        apps.append(app)
-        return app
-    yield _open
-    for app in apps:
-        app.ctx.close()
-
-
-def test_runtime_the_corporate_card_counts_the_room_for_guests(open_app):
-    app = open_app(role='standalone', layout='corporate')
-    page = app.page
-    page.locator('.corp-tree-item', has_text='Testi').first.click()
-    page.wait_for_function(f'() => {{ const c = ({CARD_JS})(); return c && c.sub !== "0 / 0"; }}', timeout=10000)
-    # wait for the datastores to replace the node disk fallback
-    page.wait_for_function(f'() => ({CARD_JS})().sub.endsWith("2000.0 GB") || ({CARD_JS})().sub.endsWith("14100.0 GB")',
-                           timeout=10000)
-    card = page.evaluate(CARD_JS)
-    # ceph-vm 1000 + san-lvm 500 + local-lvm 2x 200 + the local dir of pve2, which takes images;
-    # not the PBS datastore, the NFS backup share or the local dir of pve1
-    assert card == {'value': '27.0%', 'sub': '540.0 GB / 2000.0 GB'}, card
-    assert ('GET', f'/api/clusters/{CID}/datastores') in app.server.calls
-    assert not app.errors, app.errors

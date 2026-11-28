@@ -48,11 +48,6 @@ def _modern_card(nm):
     return _between(nm, '{/* ZFS Pools - LW Oct 2026', '{/* APT Repos tab */}')
 
 
-def _corporate_tab(nm):
-    return _between(nm, '{/* LW Oct 2026 - the pools and the pool view only read',
-                    '                                </div>\n                            </div>\n                        )}')
-
-
 def _added_blocks():
     """The pieces this change wrote into code that is older."""
     nm = _read('web', 'src', 'node_modals.js')
@@ -60,7 +55,6 @@ def _added_blocks():
     return [
         _component(),
         _modern_card(nm),
-        _corporate_tab(nm),
         _between(dash, "{alertMetricSel === 'zfs_health' && (", "{alertMetricSel !== 'rolling_update' && ("),
         _between(dash, "if (alert.metric === 'zfs_health')", 'return `${alert.metric?.toUpperCase()}'),
     ]
@@ -147,15 +141,6 @@ def test_the_pool_views_sit_outside_the_standby_locks():
     locked = _between(card, '<fieldset {...haLock}', '</fieldset>')
     assert "openDiskModal('zfs')" in locked and "openDiskModal('directory')" in locked
     assert 'data-zfs-open' not in locked and 'fieldset' not in _between(card, '{z.name && (', '</button>')
-    corp = nm[:nm.index('{/* LW Oct 2026 - the pools and the pool view only read')]
-    assert corp.rstrip().endswith('</fieldset>')
-    assert '<fieldset' not in _corporate_tab(nm)
-
-
-def test_the_corporate_selection_ends_with_the_node():
-    nm = _read('web', 'src', 'node_modals.js')
-    reset = _between(nm, '// LW: Feb 2026 - reset data and load summary when node changes', 'useEffect(() => {\n                let cancelled')
-    assert 'setZfsPool(null)' in reset
 
 
 def test_the_bundle_was_rebuilt():

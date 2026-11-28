@@ -157,16 +157,3 @@ def test_runtime_the_pane_of_a_node_tab_is_no_scroll_box_in_the_redesign_and_abo
                 assert panes, 'the pane of a node tab is gone'
         finally:
             app.close()
-
-
-def test_the_pane_is_the_scroll_box_and_no_grid_is_one():
-    """CI has no browser, so the runtime tests above skip there: a grid of classic Corporate that is a scroll
-    box of its own loses its sticky head, which a revert to the first version of this fix would bring back."""
-    css = (ROOT / 'web' / 'index.html.original').read_text(encoding='utf-8')
-    for selector, rule in re.findall(r'([^{}\n]*\.corp-datagrid)\s*\{([^}]*)\}', css):
-        assert 'overflow-x' not in rule and 'display: block' not in rule, selector
-    media = re.search(r'@media \(max-width: 1200px\) \{\s*([^{]*\.corp-node-pane)\s*\{([^}]*)\}', css)
-    assert media and 'overflow-x: auto' in media.group(2)
-    # the classic CSS does not know the redesign (test_corp_redesigned_plumbing), so the redesign just does not get the class
-    src = (ROOT / 'web' / 'src' / 'node_modals.js').read_text(encoding='utf-8')
-    assert src.count("isCorpRedesigned ? 'flex-1 min-w-0 pl-4' : 'flex-1 min-w-0 pl-4 corp-node-pane'") == 2

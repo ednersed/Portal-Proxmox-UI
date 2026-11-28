@@ -13,10 +13,6 @@
             return `${proto}//${window.location.host}/api/federation/console?${q}`;
         }
 
-        function getNodeProxmoxUrl(nodeIp = '', nodeName = '') {
-            if (!nodeIp || !nodeName) return null;
-            return `https://${nodeIp.trim()}:8006/#v1:0:=${encodeURIComponent(`node/${nodeName}`)}:4:=aptrepositories:=contentIso:::9::`;
-        }
 
         // LW Oct 2026 (#1163) - the DNS read keeps why it failed. Mapped to {} like the other
         // system reads, a refused read looked like a node without DNS, with a form that would
@@ -944,32 +940,13 @@
         // node shell uses, just over a different transport.
         function LxcShellModal({ vm, clusterId, onClose, addToast }) {
             const { t } = useTranslation();
-            const { isCorporate } = useLayout();
             if (!vm || vm.type !== 'lxc') return null;
             const title = vm.name ? `${vm.name} (CT ${vm.vmid})` : `CT ${vm.vmid}`;
             return (
-                <div className={isCorporate ? "corp-vm-modal-overlay" : "fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop bg-black/80"}>
-                    <div className={isCorporate
-                        ? "corp-vm-modal"
-                        : "w-full max-w-5xl h-[80vh] bg-proxmox-card border border-proxmox-border rounded-2xl shadow-2xl overflow-hidden flex flex-col"}
-                        style={isCorporate ? {maxWidth: '1280px', width: '100%', height: '82vh', maxHeight: '82vh'} : undefined}>
-                        {isCorporate ? (
-                            <div className="corp-vm-modal-header">
-                                <div className="flex items-center gap-3 min-w-0 flex-1">
-                                    <Icons.Terminal className="w-5 h-5" style={{color: 'var(--corp-accent, #49afd9)'}} />
-                                    <div className="min-w-0">
-                                        <div className="corp-vm-modal-title truncate">{title}</div>
-                                        <div className="corp-vm-modal-meta">{t('lxcTerminal') || 'LXC Container Terminal'} · {vm.node}</div>
-                                    </div>
-                                </div>
-                                <div className="corp-vm-modal-actions">
-                                    <button onClick={onClose} className="corp-vm-btn corp-vm-btn-ghost" title={t('close') || 'Close'}>
-                                        <Icons.X />
-                                    </button>
-                                </div>
-                            </div>
-                        ) : (
-                            <div className="flex items-center justify-between px-4 py-3 border-b border-proxmox-border bg-proxmox-dark">
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop bg-black/80">
+                    <div className="w-full max-w-5xl h-[80vh] bg-proxmox-card border border-proxmox-border rounded-2xl shadow-2xl overflow-hidden flex flex-col"
+                       >
+                        <div className="flex items-center justify-between px-4 py-3 border-b border-proxmox-border bg-proxmox-dark">
                                 <div className="flex items-center gap-3">
                                     <Icons.Terminal />
                                     <div>
@@ -981,7 +958,6 @@
                                     <Icons.X />
                                 </button>
                             </div>
-                        )}
                         <div className="flex-1 bg-black overflow-hidden" style={{minHeight: 0}}>
                             <PveTermProxyTerminal vm={vm} clusterId={clusterId} addToast={addToast} />
                         </div>
@@ -1166,7 +1142,7 @@
             return s ? 'bad' : 'none';
         }
 
-        function ZfsPoolDetail({ clusterId, node, pool, corporate = false, onClose }) {
+        function ZfsPoolDetail({ clusterId, node, pool, onClose }) {
             const { t } = useTranslation();
             const { getAuthHeaders } = useAuth();
             const key = `${clusterId}/${node}/${pool}`;
@@ -1190,15 +1166,12 @@
             }, [key, reloads]);
 
             const d = view.key === key ? view.data : null;
-            const tones = corporate
-                ? { ok: 'corp-badge corp-badge-online', warn: 'corp-badge corp-badge-maintenance', bad: 'corp-badge corp-badge-offline', idle: 'corp-badge corp-badge-stopped', none: '' }
-                : { ok: 'bg-green-500/20 text-green-400', warn: 'bg-yellow-500/20 text-yellow-400', bad: 'bg-red-500/20 text-red-400', idle: 'bg-gray-500/20 text-gray-400', none: '' };
+            const tones = { ok: 'bg-green-500/20 text-green-400', warn: 'bg-yellow-500/20 text-yellow-400', bad: 'bg-red-500/20 text-red-400', idle: 'bg-gray-500/20 text-gray-400', none: '' };
             const badge = (s) => s
-                ? <span data-zfs-state={s} className={corporate ? tones[zfsTone(s)] : `px-2 py-0.5 rounded text-xs font-medium ${tones[zfsTone(s)]}`}>{s}</span>
+                ? <span data-zfs-state={s} className={`px-2 py-0.5 rounded text-xs font-medium ${tones[zfsTone(s)]}`}>{s}</span>
                 : null;
-            const red = corporate ? '#f54f47' : '#f87171';
-            const label = corporate ? 'text-[11px] mb-1' : 'text-xs text-gray-400 mb-1';
-            const labelStyle = corporate ? { color: 'var(--corp-text-secondary)' } : undefined;
+            const red = '#f87171';
+            const label = 'text-xs text-gray-400 mb-1';
             const count = (n) => (n === null || n === undefined) ? '' : <span style={n > 0 ? { color: red, fontWeight: 600 } : undefined}>{n}</span>;
 
             const scan = d ? d.scan || {} : {};
@@ -1213,18 +1186,18 @@
             const rows = [];
             const walk = (list, depth) => (list || []).forEach(v => { rows.push({ v, depth }); walk(v.children, depth + 1); });
             if (d) walk(d.vdevs, 0);
-            const cell = corporate ? '' : 'p-2';
+            const cell = 'p-2';
 
             const body = (
-                <div className={corporate ? 'space-y-3 text-[12px]' : 'space-y-4 text-sm'} data-zfs-pool={pool}>
+                <div className="space-y-4 text-sm" data-zfs-pool={pool}>
                     {view.loading && !d && (
-                        <div className="flex items-center justify-center h-24 gap-2" style={labelStyle}>
+                        <div className="flex items-center justify-center h-24 gap-2">
                             <Icons.RotateCw /> {t('loading')}
                         </div>
                     )}
                     {view.error && (
-                        <div data-zfs-error className={corporate ? 'p-2' : 'bg-red-500/10 border border-red-500/30 rounded p-3 text-red-300'}
-                            style={corporate ? { color: red, border: '1px solid rgba(245,79,71,0.3)' } : undefined}>
+                        <div data-zfs-error className="bg-red-500/10 border border-red-500/30 rounded p-3 text-red-300"
+                           >
                             {t('zfsPoolUnreadable')}: {view.error}
                         </div>
                     )}
@@ -1238,95 +1211,78 @@
                             </div>
                             {d.status && (
                                 <div>
-                                    <div className={label} style={labelStyle}>{t('status')}</div>
+                                    <div className={label}>{t('status')}</div>
                                     <div data-zfs-status>{d.status}</div>
                                 </div>
                             )}
                             {d.action && (
                                 <div>
-                                    <div className={label} style={labelStyle}>{t('zfsPoolAction')}</div>
+                                    <div className={label}>{t('zfsPoolAction')}</div>
                                     <div>{d.action}</div>
                                 </div>
                             )}
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                                 <div data-zfs-scan>
-                                    <div className={label} style={labelStyle}>{t('zfsLastScan')}</div>
+                                    <div className={label}>{t('zfsLastScan')}</div>
                                     <div title={scan.text || ''}>{scanLine}</div>
                                     {scan.state === 'finished' && (
-                                        <div className={corporate ? 'mt-1' : 'mt-1 text-xs text-gray-400'} style={scan.errors > 0 ? { color: red } : labelStyle}>
+                                        <div className="mt-1 text-xs text-gray-400" style={scan.errors > 0 ? { color: red } : undefined}>
                                             {t('zfsScanResult').replace('{repaired}', scan.repaired || '0B').replace('{errors}', scan.errors ?? 0).replace('{duration}', scan.duration || '?')}
                                         </div>
                                     )}
                                     {scan.state === 'running' && typeof scan.progress === 'number' && (
                                         <div className="mt-2 flex items-center gap-2">
-                                            <div className="flex-1 h-2 rounded-full overflow-hidden" style={{ background: corporate ? 'var(--corp-surface-2)' : 'rgba(255,255,255,0.08)' }}>
+                                            <div className="flex-1 h-2 rounded-full overflow-hidden" style={{ background: 'rgba(255,255,255,0.08)' }}>
                                                 <div className="h-full rounded-full bg-blue-500" style={{ width: `${Math.max(0, Math.min(100, scan.progress))}%` }} />
                                             </div>
-                                            <span className="text-xs" style={labelStyle}>{scan.progress}%</span>
+                                            <span className="text-xs">{scan.progress}%</span>
                                         </div>
                                     )}
                                 </div>
                                 <div data-zfs-data-errors>
-                                    <div className={label} style={labelStyle}>{t('zfsDataErrors')}</div>
+                                    <div className={label}>{t('zfsDataErrors')}</div>
                                     {d.data_errors
                                         ? <div style={{ color: red }}>{d.data_errors}</div>
-                                        : <div style={{ color: corporate ? '#60b515' : '#4ade80' }}>{t('zfsNoDataErrors')}</div>}
+                                        : <div style={{ color: '#4ade80' }}>{t('zfsNoDataErrors')}</div>}
                                 </div>
                             </div>
                             <div>
-                                <div className={label} style={labelStyle}>{t('zfsDevices')}</div>
+                                <div className={label}>{t('zfsDevices')}</div>
                                 <div className="overflow-x-auto">
-                                    <table className={corporate ? 'corp-datagrid' : 'w-full text-sm'}>
-                                        <thead className={corporate ? '' : 'bg-proxmox-dark text-xs text-gray-400'}>
+                                    <table className="w-full text-sm">
+                                        <thead className="bg-proxmox-dark text-xs text-gray-400">
                                             <tr>
-                                                <th className={corporate ? '' : 'text-left p-2'}>{t('name')}</th>
-                                                <th className={corporate ? '' : 'text-left p-2'}>{t('zfsColState')}</th>
-                                                <th className={corporate ? '' : 'text-right p-2'}>{t('zfsColRead')}</th>
-                                                <th className={corporate ? '' : 'text-right p-2'}>{t('zfsColWrite')}</th>
-                                                <th className={corporate ? '' : 'text-right p-2'}>{t('zfsColChecksum')}</th>
-                                                <th className={corporate ? '' : 'text-left p-2'}>{t('zfsColNote')}</th>
+                                                <th className="text-left p-2">{t('name')}</th>
+                                                <th className="text-left p-2">{t('zfsColState')}</th>
+                                                <th className="text-right p-2">{t('zfsColRead')}</th>
+                                                <th className="text-right p-2">{t('zfsColWrite')}</th>
+                                                <th className="text-right p-2">{t('zfsColChecksum')}</th>
+                                                <th className="text-left p-2">{t('zfsColNote')}</th>
                                             </tr>
                                         </thead>
                                         <tbody>
                                             {rows.map(({ v, depth }, i) => (
-                                                <tr key={i} data-zfs-vdev={v.name} className={corporate ? '' : 'border-t border-proxmox-border'}>
+                                                <tr key={i} data-zfs-vdev={v.name} className="border-t border-proxmox-border">
                                                     <td className={cell} style={{ paddingLeft: `${8 + depth * 16}px` }}>
-                                                        <span className="font-mono text-xs" style={!v.state ? labelStyle || { color: '#9ca3af' } : undefined}>{v.name}</span>
+                                                        <span className="font-mono text-xs" style={!v.state ? { color: '#9ca3af' } : undefined}>{v.name}</span>
                                                     </td>
                                                     <td className={cell}>{badge(v.state)}</td>
                                                     <td className={`${cell} text-right font-mono`}>{count(v.read)}</td>
                                                     <td className={`${cell} text-right font-mono`}>{count(v.write)}</td>
                                                     <td className={`${cell} text-right font-mono`}>{count(v.cksum)}</td>
-                                                    <td className={`${cell} text-xs`} style={labelStyle}>{v.msg}</td>
+                                                    <td className={`${cell} text-xs`}>{v.msg}</td>
                                                 </tr>
                                             ))}
                                         </tbody>
                                     </table>
                                 </div>
-                                {d.truncated && <div className="mt-2 text-xs" style={labelStyle}>{t('zfsTruncated')}</div>}
+                                {d.truncated && <div className="mt-2 text-xs">{t('zfsTruncated')}</div>}
                             </div>
                         </>
                     )}
                 </div>
             );
 
-            if (corporate) return (
-                <div data-zfs-panel className="mt-3" style={{ background: 'var(--corp-surface-1)', border: '1px solid var(--corp-border-medium)' }}>
-                    <div className="flex items-center justify-between px-3 py-2" style={{ borderBottom: '1px solid var(--corp-border-medium)' }}>
-                        <span className="text-[13px] font-medium" style={{ color: 'var(--color-text)' }}>ZFS {pool} <span style={labelStyle}>({node})</span></span>
-                        <div className="flex items-center gap-2">
-                            <button onClick={() => setReloads(n => n + 1)} disabled={view.loading} title={t('refresh')}
-                                className="px-2 py-1 text-[11px] flex items-center gap-1 disabled:opacity-40" style={{ color: '#49afd9', border: '1px solid #485764' }}>
-                                <Icons.RefreshCw /> {t('refresh')}
-                            </button>
-                            <button onClick={onClose} title={t('close')} className="px-2 py-1 text-[11px]" style={{ color: 'var(--corp-text-secondary)', border: '1px solid #485764' }}>
-                                <Icons.X />
-                            </button>
-                        </div>
-                    </div>
-                    <div className="p-3">{body}</div>
-                </div>
-            );
             return (
                 <div className="fixed inset-0 z-[60] bg-black/60 flex items-center justify-center p-4" onClick={onClose}>
                     <div data-zfs-panel className="bg-proxmox-card border border-proxmox-border rounded-xl w-full max-w-4xl max-h-[85vh] overflow-hidden flex flex-col" onClick={e => e.stopPropagation()}>
@@ -1641,7 +1597,6 @@
         // the step log of a job as the server keeps it (no secrets in it); names: cluster id -> label
         function QdevJobLog({ job, names }) {
             const { t } = useTranslation();
-            const { isCorpRedesigned } = useLayout();
             const box = useRef(null);
             const steps = job && Array.isArray(job.steps) ? job.steps : [];
             const many = !!job && Array.isArray(job.cluster_ids) && job.cluster_ids.length > 1;
@@ -1651,7 +1606,7 @@
                     {steps.length === 0 && <div className="text-gray-500">{t('qdevLogEmpty')}</div>}
                     {steps.map((s, i) => (
                         <div key={i} data-qdev-step={s.step} data-qdev-step-state={s.state} className="flex flex-wrap gap-2">
-                            <span className="text-gray-500">{qdevTime(s.at, isCorpRedesigned)}</span>
+                            <span className="text-gray-500">{qdevTime(s.at, false)}</span>
                             {many && <span className="text-gray-400">{(names && names[s.cluster_id]) || s.cluster_id}</span>}
                             <span className="text-gray-200">{qdevStep(t, s.step)}</span>
                             <QdevState state={s.state} />
@@ -2260,7 +2215,7 @@
         // cluster's QDevice is read again when the window closes. While the notice of the cluster
         // shows (QdeviceHint, with a Set up button of its own) it gives way, and is back once the
         // notice is hidden.
-        function QdeviceSetupButton({ clusterId, clusterName, q, nodeCount, corporate = false, onChanged }) {
+        function QdeviceSetupButton({ clusterId, clusterName, q, nodeCount, onChanged }) {
             const { t } = useTranslation();
             const access = useQnetdAccess();
             const [open, setOpen] = useState(false);
@@ -2275,9 +2230,8 @@
                     {(access && absent && !hinted) && (
                         <button type="button" data-qdev-setup-open={clusterId} onClick={() => setOpen(true)}
                             title={odd ? t('qdevOddNodes').replace('{n}', () => String(nodeCount)) : t('qdevSetupHint')}
-                            className={corporate ? 'px-2 py-0.5 text-[11px] flex items-center gap-1'
-                                : 'flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs text-gray-300 border border-proxmox-border hover:text-white hover:border-gray-500'}
-                            style={corporate ? { color: '#49afd9', border: '1px solid #485764' } : undefined}>
+                            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs text-gray-300 border border-proxmox-border hover:text-white hover:border-gray-500"
+                           >
                             <Icons.Scale className="w-3.5 h-3.5" />{t('qdevSetup')}
                         </button>
                     )}
@@ -2288,7 +2242,7 @@
 
         // the Remove button of the QDevice view, both layouts. It names the QNetd host where PegaProx
         // set the QDevice up; one set up by hand (pvecm) is removed the same way.
-        function QdeviceRemoveButton({ clusterId, clusterName, present, corporate = false, onChanged }) {
+        function QdeviceRemoveButton({ clusterId, clusterName, present, onChanged }) {
             const { t } = useTranslation();
             const access = useQnetdAccess();
             const [open, setOpen] = useState(false);
@@ -2303,9 +2257,8 @@
                 <>
                     {(access && present) && (
                         <button type="button" data-qdev-remove-open={clusterId} onClick={() => setOpen(true)}
-                            className={corporate ? 'px-2 py-1 text-[11px] flex items-center gap-1'
-                                : 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs text-red-300 border border-red-500/30 hover:bg-red-500/10'}
-                            style={corporate ? { color: '#f54f47', border: '1px solid #485764' } : undefined}>
+                            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs text-red-300 border border-red-500/30 hover:bg-red-500/10"
+                           >
                             <Icons.Trash />{t('qdevRemove')}
                         </button>
                     )}
@@ -2355,7 +2308,7 @@
             return !!access && absent && even && !hidden;
         }
 
-        function QdeviceHint({ clusterId, clusterName, q, nodeCount, corporate = false, onChanged }) {
+        function QdeviceHint({ clusterId, clusterName, q, nodeCount, onChanged }) {
             const { t } = useTranslation();
             const access = useQnetdAccess();
             const hidden = useQdevHintHidden(clusterId);
@@ -2368,27 +2321,6 @@
             if (!show) return dialog;
             const text = nodeCount === 2 ? t('qdevHintTwo') : t('qdevHintEven').replace('{n}', () => String(nodeCount));
             const hide = () => qdevHintHide(clusterId);
-            if (corporate) return (
-                <div data-qdev-hint={clusterId} className="flex flex-wrap items-start gap-3 p-2 mb-2 text-[12px]"
-                    style={{ border: '1px solid var(--corp-border-medium)', color: 'var(--corp-text-secondary)' }}>
-                    <span className="flex flex-shrink-0 mt-0.5" style={{ color: '#49afd9' }}><Icons.Scale /></span>
-                    <span className="min-w-0 flex-1">
-                        <span className="block font-medium" style={{ color: 'var(--color-text)' }}>{t('qdevHintTitle')}</span>
-                        <span className="block">{text}</span>
-                    </span>
-                    <span className="flex items-center gap-2">
-                        <button type="button" onClick={() => setOpen(true)} data-qdev-hint-setup={clusterId}
-                            className="px-2 py-0.5 text-[11px] flex items-center gap-1" style={{ color: '#49afd9', border: '1px solid #485764' }}>
-                            <Icons.Scale />{t('qdevSetup')}
-                        </button>
-                        <button type="button" onClick={hide} data-qdev-hint-hide={clusterId}
-                            className="px-2 py-0.5 text-[11px]" style={{ color: 'var(--corp-text-muted)', border: '1px solid #485764' }}>
-                            {t('qdevHintHide')}
-                        </button>
-                    </span>
-                    {dialog}
-                </div>
-            );
             return (
                 <div data-qdev-hint={clusterId} className="flex flex-wrap items-start gap-3 mb-4 rounded-xl p-4 text-sm border bg-blue-500/10 border-blue-500/30 text-gray-300">
                     <span className="flex-shrink-0 mt-0.5 text-blue-300"><Icons.Scale /></span>
@@ -2763,7 +2695,7 @@
                                                         {v.state === 'failed' && t('qdevFailedAt').replace('{step}', () => qdevStep(t, v.failed_step)).replace('{error}', () => v.error || '-')}
                                                         {v.state === 'failed' && v.rolled_back === true && <div>{t('qdevRolledBack')}</div>}
                                                         {v.state === 'failed' && v.rolled_back === false && <div className="text-yellow-200">{t('qdevRollbackIncomplete')}</div>}
-                                                        {v.state === 'skipped' && (v.error || '')}
+                                                        {v.state === 'skipped' && (v.error)}
                                                     </td>
                                                 </tr>
                                             ))}
@@ -3306,12 +3238,11 @@
             return <span data-qdevice-dot={tone} title={qdeviceConnectedText(q, t)} className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: QDEVICE_TONES[tone] }} />;
         }
 
-        function QdeviceDetail({ q, clusterName, clusterId, corporate = false, onClose, onChanged }) {
+        function QdeviceDetail({ q, clusterName, clusterId, onClose, onChanged }) {
             const { t } = useTranslation();
             const d = q && q.present ? q : null;
-            const muted = corporate ? { color: 'var(--corp-text-secondary)' } : undefined;
             const remove = (
-                <QdeviceRemoveButton clusterId={clusterId} clusterName={clusterName} present={!!d} corporate={corporate} onChanged={onChanged} />
+                <QdeviceRemoveButton clusterId={clusterId} clusterName={clusterName} present={!!d} onChanged={onChanged} />
             );
             const nodeState = (n) => {
                 if (!n.asked) return { tone: 'none', text: n.online ? t('qdeviceNotAsked') : t('offline') };
@@ -3332,25 +3263,25 @@
             const readAt = d && d.read_at ? new Date(d.read_at) : null;
             const readText = readAt && !isNaN(readAt.getTime()) ? `${t('qdeviceReadAt')} ${readAt.toLocaleTimeString()}` : '';
             const note = (
-                <div data-qdevice-note className={corporate ? 'flex items-start gap-2 p-2 text-[12px]' : 'flex items-start gap-2 bg-blue-500/10 border border-blue-500/30 rounded p-3 text-sm text-gray-300'}
-                    style={corporate ? { border: '1px solid var(--corp-border-medium)', color: 'var(--corp-text-secondary)' } : undefined}>
+                <div data-qdevice-note className="flex items-start gap-2 bg-blue-500/10 border border-blue-500/30 rounded p-3 text-sm text-gray-300"
+                   >
                     <Icons.Info />
                     <span>{t('qdeviceNote')}</span>
                 </div>
             );
             const staleNote = d && d.stale ? (
-                <div data-qdevice-stale="" className={corporate ? 'p-2 text-[12px]' : 'bg-yellow-500/10 border border-yellow-500/30 rounded p-3 text-sm text-yellow-300'}
-                    style={corporate ? { border: '1px solid var(--color-warning)', color: 'var(--color-warning)' } : undefined}>
+                <div data-qdevice-stale="" className="bg-yellow-500/10 border border-yellow-500/30 rounded p-3 text-sm text-yellow-300"
+                   >
                     {t('qdeviceStale')}
                 </div>
             ) : null;
             const rows = ((d && d.nodes) || []).map(n => {
                 const s = nodeState(n);
-                const cell = corporate ? '' : 'p-2';
+                const cell = 'p-2';
                 return (
-                    <tr key={n.node} data-qdevice-node={n.node} className={corporate ? '' : 'border-t border-proxmox-border'}>
+                    <tr key={n.node} data-qdevice-node={n.node} className="border-t border-proxmox-border">
                         <td className={cell}>
-                            {n.node}{n.api_host && <span className="ml-2 text-xs" style={muted || { color: '#9ca3af' }}>({t('qdeviceApiHost')})</span>}
+                            {n.node}{n.api_host && <span className="ml-2 text-xs" style={{ color: '#9ca3af' }}>({t('qdeviceApiHost')})</span>}
                         </td>
                         <td className={cell}>
                             <span className="flex items-center gap-2">
@@ -3358,20 +3289,20 @@
                                 <span data-qdevice-node-state>{s.text}</span>
                             </span>
                         </td>
-                        <td className={`${cell} text-xs`} style={muted}>{n.last_poll || '-'}</td>
-                        <td className={`${cell} text-xs`} style={muted}>{n.echo_reply || '-'}</td>
+                        <td className={`${cell} text-xs`}>{n.last_poll || '-'}</td>
+                        <td className={`${cell} text-xs`}>{n.echo_reply || '-'}</td>
                     </tr>
                 );
             });
             const table = (
                 <div className="overflow-x-auto">
-                    <table className={corporate ? 'corp-datagrid' : 'w-full text-sm'}>
-                        <thead className={corporate ? '' : 'bg-proxmox-dark text-xs text-gray-400'}>
+                    <table className="w-full text-sm">
+                        <thead className="bg-proxmox-dark text-xs text-gray-400">
                             <tr>
-                                <th className={corporate ? '' : 'text-left p-2'}>{t('node')}</th>
-                                <th className={corporate ? '' : 'text-left p-2'}>{t('qdeviceState')}</th>
-                                <th className={corporate ? '' : 'text-left p-2'}>{t('qdeviceLastPoll')}</th>
-                                <th className={corporate ? '' : 'text-left p-2'}>{t('qdeviceEchoReply')}</th>
+                                <th className="text-left p-2">{t('node')}</th>
+                                <th className="text-left p-2">{t('qdeviceState')}</th>
+                                <th className="text-left p-2">{t('qdeviceLastPoll')}</th>
+                                <th className="text-left p-2">{t('qdeviceEchoReply')}</th>
                             </tr>
                         </thead>
                         <tbody>{rows}</tbody>
@@ -3379,50 +3310,6 @@
                 </div>
             );
 
-            if (corporate) return (
-                <div className="space-y-0" data-qdevice-view="">
-                    <div className="flex items-center justify-between px-4 py-2 border-b border-proxmox-border" style={{ background: 'var(--corp-header-bg)' }}>
-                        <div className="flex items-center gap-2">
-                            <button onClick={onClose} className="p-1 hover:text-white" style={{ color: 'var(--corp-text-secondary)' }} title={t('backToList')}>
-                                <Icons.ChevronLeft className="w-4 h-4" />
-                            </button>
-                            <span className="flex" style={{ color: '#49afd9' }}><Icons.Scale className="w-4 h-4" /></span>
-                            <span className="text-[14px] font-medium" style={{ color: 'var(--color-text)' }}>{t('qdeviceTitle')}</span>
-                            <span className="text-[12px]" style={muted}>{clusterName}</span>
-                            <QdeviceDot q={q} />
-                        </div>
-                        <div className="flex items-center gap-3">
-                            <span className="text-[11px]" style={{ color: 'var(--corp-text-muted)' }}>{readText}</span>
-                            {remove}
-                        </div>
-                    </div>
-                    <div className="p-4 space-y-4">
-                        {note}
-                        {staleNote}
-                        {!d &&<div className="text-[13px]" style={muted}>{t('qdeviceNoDaemon')}</div>}
-                        {d && (
-                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                                <div style={{ border: '1px solid var(--corp-border-medium)' }}>
-                                    <div className="px-3 py-2" style={{ background: 'var(--corp-header-bg)', borderBottom: '1px solid var(--corp-border-medium)' }}>
-                                        <span className="text-[13px] font-medium" style={{ color: 'var(--color-text)' }}>{t('qdeviceTitle')}</span>
-                                    </div>
-                                    <table className="corp-property-grid">
-                                        <tbody>
-                                            {fields.map(([k, label, v]) => <tr key={k} data-qdevice-field={k}><td>{label}</td><td>{v || '-'}</td></tr>)}
-                                        </tbody>
-                                    </table>
-                                </div>
-                                <div style={{ border: '1px solid var(--corp-border-medium)' }}>
-                                    <div className="px-3 py-2" style={{ background: 'var(--corp-header-bg)', borderBottom: '1px solid var(--corp-border-medium)' }}>
-                                        <span className="text-[13px] font-medium" style={{ color: 'var(--color-text)' }}>{t('qdevicePerNode')}</span>
-                                    </div>
-                                    {table}
-                                </div>
-                            </div>
-                        )}
-                    </div>
-                </div>
-            );
             return (
                 <div className="fixed inset-0 z-[60] bg-black/60 flex items-center justify-center p-4" onClick={onClose}>
                     <div data-qdevice-view="" className="bg-proxmox-card border border-proxmox-border rounded-xl w-full max-w-4xl max-h-[85vh] overflow-hidden flex flex-col" onClick={e => e.stopPropagation()}>
@@ -3473,7 +3360,6 @@
         function NodeModal({ node, clusterId, clusterType, onClose, addToast }) {
             const { t } = useTranslation();
             const { getAuthHeaders, haReadOnly, haConsolesElsewhere } = useAuth();  // NS: Fix - need auth!
-            const { isCorporate } = useLayout();
             const [activeTab, setActiveTab] = useState('summary');
             const [loading, setLoading] = useState(true);
             const [data, setData] = useState({});
@@ -4099,30 +3985,11 @@
             };
 
             return (
-                <div className={isCorporate ? "corp-vm-modal-overlay" : "fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop bg-black/80"}>
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop bg-black/80">
                     <DiskCreateModal />
                     <div
-                        className={isCorporate
-                            ? "corp-vm-modal"
-                            : "w-full max-w-6xl max-h-[90vh] bg-proxmox-card border border-proxmox-border rounded-2xl shadow-2xl animate-scale-in overflow-hidden flex flex-col"}
-                        style={isCorporate ? {maxWidth: '1320px', width: '100%'} : undefined}
+                        className="w-full max-w-6xl max-h-[90vh] bg-proxmox-card border border-proxmox-border rounded-2xl shadow-2xl animate-scale-in overflow-hidden flex flex-col"
                     >
-                        {isCorporate ? (
-                        <div className="corp-vm-modal-header">
-                            <div className="flex items-center gap-3 min-w-0 flex-1">
-                                <Icons.Server className="w-5 h-5" style={{color: isXcpng ? '#f97316' : '#60b515'}} />
-                                <div className="min-w-0">
-                                    <div className="corp-vm-modal-title truncate">{node}</div>
-                                    <div className="corp-vm-modal-meta">{isXcpng ? 'XCP-ng Host' : 'Proxmox Node'}</div>
-                                </div>
-                            </div>
-                            <div className="corp-vm-modal-actions">
-                                <button onClick={onClose} className="corp-vm-btn corp-vm-btn-ghost" title={t('close') || 'Close'}>
-                                    <Icons.X />
-                                </button>
-                            </div>
-                        </div>
-                        ) : (
                         <div className="flex items-center justify-between px-6 py-4 border-b border-proxmox-border bg-proxmox-dark">
                             <div className="flex items-center gap-3">
                                 <div className="p-2 rounded-lg bg-green-500/10"><Icons.Server /></div>
@@ -4130,18 +3997,7 @@
                             </div>
                             <button onClick={onClose} className="p-2 rounded-lg hover:bg-red-500/20 text-gray-400 hover:text-red-400"><Icons.X /></button>
                         </div>
-                        )}
 
-                        {isCorporate ? (
-                        <div className="corp-vm-modal-tabs">
-                            {tabs.map(tab => (
-                                <button key={tab.id} onClick={() => setActiveTab(tab.id)}
-                                    className={`corp-vm-modal-tab${activeTab === tab.id ? ' active' : ''}`}>
-                                    <tab.icon style={{width: 14, height: 14}} />{tab.label}
-                                </button>
-                            ))}
-                        </div>
-                        ) : (
                         <div className="flex items-center gap-1 px-6 py-3 border-b border-proxmox-border bg-proxmox-dark/50 overflow-x-auto">
                             {tabs.map(tab => (
                                 <button key={tab.id} onClick={() => setActiveTab(tab.id)}
@@ -4150,9 +4006,8 @@
                                 </button>
                             ))}
                         </div>
-                        )}
 
-                        <div className={isCorporate ? "corp-vm-modal-body" : "flex-1 overflow-y-auto p-6"}>
+                        <div className="flex-1 overflow-y-auto p-6">
                             {loading ? (
                                 <div className="flex items-center justify-center h-64"><div className="animate-spin w-8 h-8 border-2 border-proxmox-orange border-t-transparent rounded-full"></div></div>
                             ) : (
@@ -6050,7 +5905,7 @@
         // via display:none on the wrapper.
         function ConsoleModal({ vm, consoleInfo, clusterId, onClose, hidden = false, onMinimize = null, standalone = false }) {
             const { t } = useTranslation();
-            const { isCorporate } = useLayout(); // LW: corporate corporate chrome
+             // LW: corporate corporate chrome
             const canvasRef = useRef(null);
             // #959 - the datacenter keymap, as reported by the console ticket. A ref and not
             // state: only the paste handler reads it, and it must not re-render the canvas.
@@ -6595,101 +6450,16 @@
             const fillWindow = isFullscreen || standalone;
 
             return (
-                <div className={isCorporate ? "corp-vm-modal-overlay" : "fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop bg-black/80"}
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop bg-black/80"
                      style={hidden ? {display: 'none'}
                             : standalone ? {padding: 0, bottom: LEGAL_STRIP_H, background: 'transparent',
                                             backdropFilter: 'none', WebkitBackdropFilter: 'none'}
                             : undefined}>
                     <div
                         ref={containerRef}
-                        className={isCorporate
-                            ? "corp-vm-modal"
-                            : `bg-proxmox-card border border-proxmox-border shadow-2xl overflow-hidden flex flex-col ${fillWindow ? 'w-full h-full' : 'rounded-2xl animate-scale-in w-full max-w-5xl h-[80vh]'}`}
-                        style={isCorporate
-                            ? (fillWindow
-                                ? {maxWidth: '100vw', width: '100vw',
-                                   height: standalone ? `calc(100vh - ${LEGAL_STRIP_H}px)` : '100vh',
-                                   maxHeight: standalone ? `calc(100vh - ${LEGAL_STRIP_H}px)` : '100vh'}
-                                : {maxWidth: '1280px', width: '100%', height: '82vh', maxHeight: '82vh'})
-                            : undefined}
+                        className={`bg-proxmox-card border border-proxmox-border shadow-2xl overflow-hidden flex flex-col ${fillWindow ? 'w-full h-full' : 'rounded-2xl animate-scale-in w-full max-w-5xl h-[80vh]'}`}
                     >
                         {/* Header */}
-                        {isCorporate ? (
-                        <div className="corp-vm-modal-header">
-                            <div className="flex items-center gap-3 min-w-0 flex-1">
-                                <Icons.Monitor className="w-5 h-5" style={{color: 'var(--corp-accent, #49afd9)'}} />
-                                <div className="min-w-0">
-                                    <div className="corp-vm-modal-title truncate">{vm.name || `VM ${vm.vmid}`}</div>
-                                    <div className="corp-vm-modal-meta flex items-center gap-2">
-                                        <span>{vm.type.toUpperCase()} · {vm.node}</span>
-                                        <span style={{display:'inline-flex', alignItems:'center', gap:4}}>
-                                            <span style={{display:'inline-block', width:6, height:6, borderRadius:'50%', background: statusColor}}></span>
-                                            <span style={{color: statusColor}}>{statusLabel}</span>
-                                        </span>
-                                    </div>
-                                </div>
-                            </div>
-                            <div className="corp-vm-modal-actions">
-                                {/* NS May 2026 — VNC ↔ xterm.js toggle (PVE termproxy) — LXC only */}
-                                {isLxc && (
-                                    <div className="flex border border-proxmox-border" style={{borderRadius:0}}>
-                                        <button
-                                            onClick={() => setMode('vnc')}
-                                            className={'px-2.5 py-1 text-[12px] flex items-center gap-1 ' + (viewMode === 'vnc' ? 'bg-blue-500/15 text-blue-400' : 'text-gray-400 hover:text-white')}
-                                            title={t('consoleVnc') || 'VNC graphical console'}
-                                        >
-                                            <Icons.Monitor className="w-3.5 h-3.5" />
-                                            VNC
-                                        </button>
-                                        <button
-                                            onClick={() => setMode('term')}
-                                            className={'px-2.5 py-1 text-[12px] flex items-center gap-1 ' + (viewMode === 'term' ? 'bg-emerald-500/15 text-emerald-400' : 'text-gray-400 hover:text-white')}
-                                            title={t('consolePct') || 'xterm terminal (PVE termproxy)'}
-                                        >
-                                            <Icons.Terminal className="w-3.5 h-3.5" />
-                                            Term
-                                        </button>
-                                    </div>
-                                )}
-                                {viewMode === 'vnc' && vm.type === 'qemu' && connectionStatus === 'connected' && (
-                                    <button onClick={handleCtrlAltDel} className="corp-vm-btn corp-vm-btn-ghost">
-                                        Ctrl+Alt+Del
-                                    </button>
-                                )}
-                                {viewMode === 'vnc' && connectionStatus === 'connected' && (
-                                    <button
-                                        onClick={() => {
-                                            const conn = rfbRef.current;
-                                            if (!conn) return;
-                                            const text = prompt('Paste text:');
-                                            if (text) typeTextToVM(conn, text, keymapRef.current);
-                                        }}
-                                        className="corp-vm-btn corp-vm-btn-ghost flex items-center gap-1"
-                                        title={t('pasteClipboard') || 'Paste from clipboard'}
-                                    >
-                                        <Icons.ClipboardList className="w-3.5 h-3.5" />
-                                        Paste
-                                    </button>
-                                )}
-                                {!standalone && (
-                                    <button onClick={popOutConsole} className="corp-vm-btn corp-vm-btn-ghost"
-                                        title={t('openInOwnWindow') || 'Open in its own window'}>
-                                        <Icons.ExternalLink className="w-3.5 h-3.5" />
-                                    </button>
-                                )}
-                                <button onClick={openInProxmox} className="corp-vm-btn corp-vm-btn-ghost">
-                                    External
-                                </button>
-                                <button onClick={handleFullscreen} className="corp-vm-btn corp-vm-btn-ghost"
-                                    title={isFullscreen ? (t('exitFullscreen') || 'Exit fullscreen') : (t('fullscreen') || 'Fullscreen')}>
-                                    {isFullscreen ? <Icons.Minimize /> : <Icons.Maximize />}
-                                </button>
-                                <button onClick={onClose} className="corp-vm-btn corp-vm-btn-ghost" title={t('close') || 'Close'}>
-                                    <Icons.X />
-                                </button>
-                            </div>
-                        </div>
-                        ) : (
                         <div className="flex items-center justify-between px-4 py-3 border-b border-proxmox-border bg-proxmox-dark">
                             <div className="flex items-center gap-3">
                                 <Icons.Monitor />
@@ -6782,7 +6552,6 @@
                                 </button>
                             </div>
                         </div>
-                        )}
 
                         {/* Console Area */}
                         <div className="flex-1 bg-black relative overflow-hidden" style={{minHeight: 0}}>
@@ -7319,1549 +7088,6 @@
                                         {rfEnabling ? <Icons.RotateCw className="w-3.5 h-3.5 animate-spin" /> : <Icons.Check className="w-3.5 h-3.5" />}
                                         {rfDelayLeft > 0 ? `${t('hwEnable') || 'Enable'} (${rfDelayLeft})` : (t('hwEnable') || 'Enable')}
                                     </button>
-                                </div>
-                            </div>
-                        </div>
-                    )}
-                </div>
-            );
-        }
-
-        function CorporateNodeDetailView({ node, clusterId, clusterHost, clusterName, clusterMetrics, clusterResources, onBack, onOpenNodeConfig, onMaintenanceToggle, onNodeAction, onStartUpdate, onSelectVm, addToast, crKind }) {
-            const { t } = useTranslation();
-            const { getAuthHeaders, reverseProxyEnabled, haReadOnly, haConsolesElsewhere } = useAuth();
-            const { isCorpRedesigned } = useLayout();
-            // #625 v2 - a standby shows the node: no power, maintenance or update actions, no
-            // shell, and the configure and hardware forms render disabled
-            // A forwarding standby acts through the active again; the shell tab points
-            // to the shell on the active on every standby that does not serve users
-            const [activeDetailTab, setActiveDetailTab] = useState('summary');
-            const [showActionsMenu, setShowActionsMenu] = useState(false);
-            // LW Oct 2026 (#763, #954) - entering maintenance asks with the evacuation options
-            const [showMaintConfirm, setShowMaintConfirm] = useState(false);
-            const [maintOptions, setMaintOptions] = useState({});
-            // LW Nov 2026 - Actions > Update asks first: the redesign with the Updates tab's dialog (row: what the last
-            // check said of this node), classic with its node card's question (reboot: the box)
-            const [updAsk, setUpdAsk] = useState(null);
-            const [configSubTab, setConfigSubTab] = useState('network');
-            const [zfsPool, setZfsPool] = useState(null);  // the ZFS pool shown in full
-            const [monitorSubTab, setMonitorSubTab] = useState('performance');
-            const [perfTimeframe, setPerfTimeframe] = useState('hour');
-            const [loading, setLoading] = useState(false);
-            const [data, setData] = useState({});
-            // LW Oct 2026 (#828) - an answer belongs to the node it was asked for. navGen moves
-            // on every node or cluster switch, slotSeq on every new request for one slot, so a
-            // late answer for the previous node (or an older reload) never lands, and loading
-            // only counts the requests that still matter
-            const navGenRef = useRef(0);
-            const slotSeqRef = useRef({});
-            const inflightRef = useRef(new Set());
-            const navKey = `${clusterId}/${node}`;
-            const navKeyRef = useRef(navKey);
-            navKeyRef.current = navKey;
-            // LW: Feb 2026 - edit states for configure tab
-            const [editingDns, setEditingDns] = useState(false);
-            const [editingHosts, setEditingHosts] = useState(false);
-            const [dnsForm, setDnsForm] = useState({});
-            const [hostsForm, setHostsForm] = useState('');
-            const [showCertUpload, setShowCertUpload] = useState(false);
-            const [certForm, setCertForm] = useState({ cert: '', key: '', restart: true });
-            const [saving, setSaving] = useState(false);
-            const [nodeIp, setNodeIp] = useState('');
-            // LW Nov 2026 - where /ip took the address from; a *_fallback is a stand-in, not the node's own
-            const [nodeIpSource, setNodeIpSource] = useState('');
-            // LW Nov 2026 - the redesign draws the in-band (BMC) rows with the other sensors: the panel hands up what it read
-            const [crBmc, setCrBmc] = useState(null);
-            const crHw = isCorpRedesigned && crKind === 'proxmox';
-            // ... and keeps it until the view shows another node
-            useEffect(() => { setCrBmc(null); setUpdAsk(null); }, [clusterId, node]);
-            // LW Nov 2026 - unsaved edits of a configure card in the redesign: the cards report them, and a
-            // sub tab, a node tab, Back or a click that leaves the view asks first (keep or discard).
-            // Classic draws no such card, so every guard below goes straight on there
-            const crRootRef = useRef(null);
-            const crDirtyRef = useRef({});
-            const [crDirty, setCrDirty] = useState(false);
-            const [crLeave, setCrLeave] = useState(null);   // { go } while the question is open
-            const [crCfgGen, setCrCfgGen] = useState(0);    // a discard draws the cards afresh
-            const crOnDirty = useCallback((id, on) => {
-                const d = crDirtyRef.current;
-                if (on) d[id] = true; else delete d[id];
-                setCrDirty(Object.keys(d).length > 0);
-            }, []);
-            const crIsDirty = () => crHw && Object.keys(crDirtyRef.current).length > 0;
-            const crAsk = (go) => setCrLeave({ go });
-            const crGuard = (go) => { if (crIsDirty()) crAsk(go); else go(); };
-            const crDiscard = () => {
-                const go = crLeave && crLeave.go;
-                crDirtyRef.current = {};
-                setCrDirty(false);
-                setCrLeave(null);
-                setShowCertUpload(false);
-                setCertForm({ cert: '', key: '', restart: true });
-                setCrCfgGen(g => g + 1);
-                if (go) go();
-            };
-            useCrNcLeaveGuard(crHw && crDirty, crRootRef, crAsk);
-
-            const metrics = clusterMetrics?.[node] || {};
-            const nodeOnline = metrics.status !== 'offline';
-            const isMaint = metrics.maintenance_mode;
-            const proxmoxUrl = getNodeProxmoxUrl(nodeIp, node);
-
-            const authFetch = async (url, opts = {}) => {
-                try { return await fetch(url, { ...opts, credentials: 'include', headers: { ...opts.headers, ...getAuthHeaders() } }); }
-                catch(e) { console.error(e); return null; }
-            };
-
-            // LW Nov 2026 - Corporate Redesigned draws the answer as crPfPrep (cr_perf.js) reads it: an {error}
-            // of the route is a failed read, the XCP-ng wrapper unwrapped, a time without snapshots a gap
-            const crPerf = useMemo(() => (isCorpRedesigned ? crPfPrep(data.performance, crKind) : undefined),
-                                   [isCorpRedesigned, data.performance, crKind]);
-            const crPerfPrep = (d) => (isCorpRedesigned ? crPfPrep(d, crKind) : d);
-            // LW Oct 2026 - the performance charts zoom together, finer data for a narrow range
-            const perfZoom = useChartZoom({
-                preset: perfTimeframe, loaded: isCorpRedesigned ? crPerf : data.performance, resetKey: navKey,
-                loadPreset: tf => authFetch(`${API_URL}/clusters/${clusterId}/nodes/${node}/rrddata?timeframe=${tf}`)
-                    .then(r => r?.ok ? r.json() : null).then(crPerfPrep),
-                loadRange: (from, to) => authFetch(`${API_URL}/clusters/${clusterId}/nodes/${node}/metrics-history?from=${Math.floor(from)}&to=${Math.ceil(to)}`)
-                    .then(r => r?.ok ? r.json() : null).then(crPerfPrep),
-            });
-            const perfNet = perfZoom.source('net_in', 'net_out');
-
-            // LW: Feb 2026 - save handler for configure tab edits
-            // LW Nov 2026 - it answers whether the write went through, so the redesign keeps an edit open after a refusal
-            const handleSave = async (endpoint, payload, successMsg, method) => {
-                setSaving(true);
-                let ok = false;
-                try {
-                    const res = await authFetch(`${API_URL}/clusters/${clusterId}/nodes/${node}/${endpoint}`, {
-                        method: method || 'PUT',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(payload)
-                    });
-                    if (res && res.ok) {
-                        ok = true;
-                        addToast(successMsg, 'success');
-                        // Reload relevant data
-                        if (endpoint.includes('dns') || endpoint.includes('hosts') || endpoint.includes('time') || endpoint.includes('certificates') || endpoint.includes('syslog')) loadTabData('system');
-                        else if (endpoint.includes('disk')) loadTabData('disks');
-                        else if (endpoint.includes('repo')) loadTabData('repos');
-                        else if (endpoint.includes('network')) loadTabData('network');
-                    } else {
-                        const err = res ? await res.json().catch(() => ({})) : {};
-                        addToast(err.error || 'Error', 'error');
-                    }
-                } catch (e) { addToast('Error', 'error'); }
-                setSaving(false);
-                return ok;
-            };
-
-            // LW Nov 2026 - the delete of one interface, from the classic table and from the redesign
-            const deleteNetIface = async (iface) => {
-                if (!confirm(`${t('delete')} ${iface.iface}?`)) return;
-                const res = await authFetch(`${API_URL}/clusters/${clusterId}/nodes/${node}/network/${iface.iface}`, { method: 'DELETE' });
-                addToast(res && res.ok ? `${iface.iface} ${t('deleted')}` : 'Error', res && res.ok ? 'success' : 'error'); loadTabData('network');
-            };
-
-            // LW Nov 2026 - the repos route sends name / enabled / uri in lower case (settings.py
-            // get_node_repos); read as Enabled every repo was off and the button always enabled
-            const handleRepoToggle = async (repo) => {
-                const payload = { enabled: !repo.enabled };
-                if (repo.is_other) { payload.file = repo.file; payload.index = repo.index; payload.name = repo.name; }
-                return handleSave(`repos/${repo.id || repo.index}`, payload, repo.enabled ? 'Repository disabled' : 'Repository enabled');
-            };
-
-            // LW Nov 2026 - apt update of the node, from the classic button and from the redesign
-            const handleAptUpdate = async () => {
-                const res = await authFetch(`${API_URL}/clusters/${clusterId}/nodes/${node}/repos/refresh`, { method: 'POST' });
-                addToast(res && res.ok ? 'apt update started' : 'Error', res && res.ok ? 'success' : 'error');
-                return !!(res && res.ok);
-            };
-
-            const handleCertUpload = async () => {
-                setSaving(true);
-                let ok = false;
-                try {
-                    const res = await authFetch(`${API_URL}/clusters/${clusterId}/nodes/${node}/certificates/custom`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ certificates: certForm.cert, key: certForm.key, restart: certForm.restart, force: true })
-                    });
-                    if (res && res.ok) { ok = true; addToast('Certificate uploaded', 'success'); setShowCertUpload(false); setCertForm({ cert: '', key: '', restart: true }); loadTabData('system'); }
-                    else { const err = res ? await res.json().catch(() => ({})) : {}; addToast(err.error || 'Upload failed', 'error'); }
-                } catch (e) { addToast('Upload failed', 'error'); }
-                setSaving(false);
-                return ok;
-            };
-
-            // LW Nov 2026 - back to the self-signed certificate, the classic dialog's request (pveproxy restarts)
-            const handleCertRevert = async () => {
-                setSaving(true);
-                let ok = false;
-                try {
-                    const res = await authFetch(`${API_URL}/clusters/${clusterId}/nodes/${node}/certificates/custom?restart=true`, { method: 'DELETE' });
-                    if (res && res.ok) { ok = true; addToast(t('certDeleted') || 'Certificate deleted', 'success'); loadTabData('system'); }
-                    else { const err = res ? await res.json().catch(() => ({})) : {}; addToast(err.error || t('deleteFailed') || 'Delete failed', 'error'); }
-                } catch (e) { addToast(t('connectionError'), 'error'); }
-                setSaving(false);
-                return ok;
-            };
-
-            const formatBytes = b => {
-                if(!b) return '0 B';
-                const k = 1024, sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-                const i = Math.floor(Math.log(b) / Math.log(k));
-                return `${(b / Math.pow(k, i)).toFixed(1)} ${sizes[i]}`;
-            };
-
-            const formatUptime = (s) => {
-                if(!s) return '-';
-                const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
-                if(d > 0) return `${d}d ${h}h ${m}m`;
-                if(h > 0) return `${h}h ${m}m`;
-                return `${m}m`;
-            };
-
-            // Close actions menu on outside click
-            useEffect(() => {
-                if (!showActionsMenu) return;
-                const close = () => setShowActionsMenu(false);
-                document.addEventListener('click', close);
-                return () => document.removeEventListener('click', close);
-            }, [showActionsMenu]);
-
-            // Fetch tab data
-            const loadTabData = async (tab, tf) => {
-                // a save that finished after the switch reloads its own node, not this one
-                if (navKeyRef.current !== navKey) return;
-                const gen = navGenRef.current;
-                const seq = (slotSeqRef.current[tab] || 0) + 1;
-                slotSeqRef.current[tab] = seq;
-                const inflight = inflightRef.current;
-                const token = {};
-                inflight.add(token);
-                setLoading(true);
-                try {
-                    const endpoints = {
-                        summary: [`${API_URL}/clusters/${clusterId}/nodes/${node}/summary`],
-                        performance: [`${API_URL}/clusters/${clusterId}/nodes/${node}/rrddata?timeframe=${tf || perfTimeframe}`],
-                        tasks: [`${API_URL}/clusters/${clusterId}/nodes/${node}/tasks?limit=50`],
-                        network: [`${API_URL}/clusters/${clusterId}/nodes/${node}/network`],
-                        system: [
-                            `${API_URL}/clusters/${clusterId}/nodes/${node}/dns`,
-                            `${API_URL}/clusters/${clusterId}/nodes/${node}/hosts`,
-                            `${API_URL}/clusters/${clusterId}/nodes/${node}/time`,
-                            `${API_URL}/clusters/${clusterId}/nodes/${node}/syslog?limit=100`,
-                            `${API_URL}/clusters/${clusterId}/nodes/${node}/certificates`,
-                            // LW Nov 2026 - nothing below reads these two; the redesign leaves them out, so a
-                            // read after a Save does not wait for sensors over SSH
-                            ...(crHw ? [] : [
-                                `${API_URL}/clusters/${clusterId}/nodes/${node}/cluster-health`,
-                                `${API_URL}/clusters/${clusterId}/nodes/${node}/sensors`,
-                            ]),
-                        ],
-                        sensors: [  // #601 — dedicated load for the hardware tab (lm-sensors + temp history)
-                            `${API_URL}/clusters/${clusterId}/nodes/${node}/sensors`,
-                            `${API_URL}/clusters/${clusterId}/nodes/${node}/temperature-history`,
-                        ],
-                        disks: [
-                            `${API_URL}/clusters/${clusterId}/nodes/${node}/disks`,
-                            `${API_URL}/clusters/${clusterId}/nodes/${node}/disks/lvm`,
-                            `${API_URL}/clusters/${clusterId}/nodes/${node}/disks/lvmthin`,
-                            `${API_URL}/clusters/${clusterId}/nodes/${node}/disks/zfs`,
-                        ],
-                        repos: [`${API_URL}/clusters/${clusterId}/nodes/${node}/repos`],
-                        // LW Nov 2026 - Corporate Redesigned's Hardware tab lists the PCI devices (the route the guest passthrough reads)
-                        pci: [`${API_URL}/clusters/${clusterId}/nodes/${node}/hardware/pci`],
-                        subscription: [`${API_URL}/clusters/${clusterId}/nodes/${node}/subscription`],
-                        ceph: [
-                            `${API_URL}/clusters/${clusterId}/nodes/${node}/ceph/status`,
-                            `${API_URL}/clusters/${clusterId}/nodes/${node}/ceph/osd`,
-                            `${API_URL}/clusters/${clusterId}/nodes/${node}/ceph/mon`,
-                            `${API_URL}/clusters/${clusterId}/nodes/${node}/ceph/pool`,
-                        ],
-                    };
-                    const urls = endpoints[tab] || [];
-                    if (urls.length === 0) return;
-                    // LW Nov 2026 - the redesign keeps why a sensors, disks or tasks read failed (crNdRead, cr_node.js)
-                    // LW Nov 2026 (#1218) - Ceph always: the classic view says a refusal too, not "not configured"
-                    const crKeep = (crHw && (tab === 'sensors' || tab === 'disks' || tab === 'system' || tab === 'repos' || tab === 'subscription' || tab === 'pci')) || (isCorpRedesigned && tab === 'tasks') || tab === 'ceph';
-                    const results = await Promise.all(urls.map(u => u.endsWith('/dns')
-                        ? authFetch(u).then(readNodeDns)
-                        : crKeep ? authFetch(u).then(crNdRead)
-                        : authFetch(u).then(r => r && r.ok ? r.json() : null).catch(() => null)));
-                    if (gen !== navGenRef.current || navKeyRef.current !== navKey || slotSeqRef.current[tab] !== seq) return;
-                    // NS: Feb 2026 - Use functional setData to avoid stale closure bugs
-                    setData(prev => {
-                        const newData = { ...prev };
-                        if (tab === 'summary') newData.summary = results[0];
-                        else if (tab === 'performance') newData.performance = results[0];
-                        else if (tab === 'tasks') {
-                            if (crKeep) newData.tasksRead = results[0];
-                            newData.tasks = crKeep && crNdFail(results[0]) ? null : results[0];
-                        }
-                        else if (tab === 'network') newData.network = results[0];
-                        else if (tab === 'system') {
-                            // a failed read stays null, so the next visit to the tab asks again; the redesign
-                            // keeps why the others failed and hands the classic fields what they had before
-                            const got = crKeep ? results.map(x => (crNdFail(x) ? null : x)) : results;
-                            if (crKeep) newData.sysFail = { hosts: crNdFail(results[1]), time: crNdFail(results[2]), syslog: crNdFail(results[3]), certificates: crNdFail(results[4]) };
-                            newData.dns = results[0].dns;
-                            newData.dnsError = results[0].dnsError;
-                            newData.hosts = typeof got[1]?.data === 'string' ? got[1].data : null;
-                            newData.time = got[2] || {};
-                            newData.syslog = got[3] || [];
-                            newData.certificates = got[4] || [];
-                        }
-                        else if (tab === 'sensors') {  // #601
-                            if (crKeep) { newData.sensorsRead = results[0]; newData.sensorsAt = Date.now(); newData.tempsRead = results[1]; }
-                            newData.sensors = (results[0] && Array.isArray(results[0].sensors)) ? results[0].sensors : null;
-                            newData.tempHistory = (results[1] && Array.isArray(results[1].series)) ? results[1].series : null;
-                        }
-                        else if (tab === 'disks') {
-                            // the tables below get null for a failed read, as before; the redesign keeps the reasons
-                            const got = crKeep ? results.map(x => (crNdFail(x) ? null : x)) : results;
-                            if (crKeep) newData.disksRead = results;
-                            newData.disks = got[0] || [];
-                            newData.lvm = nodeLvmVgs(got[1]);
-                            newData.lvmthin = nodeThinPools(got[2]);
-                            newData.zfs = got[3] || [];
-                        }
-                        else if (tab === 'repos') {
-                            // LW Nov 2026 - the classic table gets what it had; the redesign keeps the answer or why it failed
-                            const got = crKeep ? results.map(x => (crNdFail(x) ? null : x)) : results;
-                            if (crKeep) newData.reposRead = results[0];
-                            newData.repos = got[0]?.repositories || [];
-                        }
-                        else if (tab === 'pci') newData.pciRead = results[0];
-                        else if (tab === 'subscription') {
-                            // LW Nov 2026 - Corporate Redesigned keeps the answer or why it failed; the classic grid gets what it had
-                            if (crKeep) newData.subscriptionRead = results[0];
-                            newData.subscription = (crKeep && crNdFail(results[0]) ? null : results[0]) || {};
-                        }
-                        else if (tab === 'ceph') {
-                            const got = crKeep ? results.map(x => (crNdFail(x) ? null : x)) : results;
-                            if (crKeep) newData.cephRead = results;
-                            newData.ceph = { status: got[0], osd: got[1] || [], mon: got[2] || [], pools: got[3] || [], available: got[0] !== null,
-                                             denied: crNdFail(results[0])?.status === 403 };
-                        }
-                        return newData;
-                    });
-                } catch (e) { console.error(e); }
-                finally {
-                    inflight.delete(token);
-                    if (inflight === inflightRef.current) setLoading(inflight.size > 0);
-                }
-            };
-
-            // LW: Feb 2026 - reset data and load summary when node changes
-            useEffect(() => {
-                setData({}); setConfigSubTab('network'); setZfsPool(null); setMonitorSubTab('performance'); setActiveDetailTab('summary'); loadTabData('summary');
-                return () => { navGenRef.current++; inflightRef.current = new Set(); };
-            }, [clusterId, node]);
-
-            useEffect(() => {
-                let cancelled = false;
-                setNodeIp('');
-                setNodeIpSource('');
-                authFetch(`${API_URL}/clusters/${clusterId}/nodes/${node}/ip`)
-                    .then(r => r && r.ok ? r.json() : null)
-                    .then(ipData => {
-                        if (!cancelled) { setNodeIp(ipData?.ip || ''); setNodeIpSource(ipData?.source || ''); }
-                    })
-                    .catch(() => {
-                        if (!cancelled) setNodeIp('');
-                    });
-                return () => { cancelled = true; };
-            }, [clusterId, node]);
-
-            // Load data when tab changes
-            useEffect(() => {
-                if (activeDetailTab === 'summary' && !data.summary) loadTabData('summary');
-                else if (activeDetailTab === 'monitor') {
-                    if (monitorSubTab === 'performance' && !data.performance) loadTabData('performance');
-                    else if (monitorSubTab === 'tasks' && !data.tasks) loadTabData('tasks');
-                }
-                else if (activeDetailTab === 'configure') {
-                    if (configSubTab === 'network' && !data.network) loadTabData('network');
-                    // a failed DNS read (null) is asked again from its own tab only, the others wait for the first read
-                    else if (['dns', 'hosts', 'time', 'certs', 'syslog'].includes(configSubTab) && (configSubTab === 'dns' ? !data.dns : data.dns === undefined)) loadTabData('system');
-                    else if (['disks', 'lvm', 'lvmthin', 'zfs'].includes(configSubTab) && !data.disks) loadTabData('disks');
-                    else if (configSubTab === 'repos' && !data.repos) loadTabData('repos');
-                    else if (configSubTab === 'ceph' && !data.ceph) loadTabData('ceph');
-                }
-                else if (activeDetailTab === 'hardware' && data.sensors === undefined) loadTabData('sensors');  // #601
-                else if (activeDetailTab === 'subscription' && !data.subscription) loadTabData('subscription');
-            }, [activeDetailTab, configSubTab, monitorSubTab]);
-
-            // LW Nov 2026 - Corporate Redesigned's Hardware tab also shows the PCI devices and the disk health: one
-            // read each per visit of the node (the disks read is the one Configure > Disks makes)
-            useEffect(() => {
-                if (!crHw || activeDetailTab !== 'hardware') return;
-                if (data.pciRead === undefined) loadTabData('pci');
-                if (data.disksRead === undefined) loadTabData('disks');
-            }, [crHw, activeDetailTab]);
-
-            const handlePerfTimeframeChange = (tf) => {
-                setPerfTimeframe(tf);
-                loadTabData('performance', tf);
-            };
-
-            const nodeVms = (clusterResources || []).filter(r => r.node === node && (r.type === 'qemu' || r.type === 'lxc'));
-            // LW Nov 2026 - the System sub tabs the redesign draws itself for a PVE node
-            const crSys = crHw && ['dns', 'hosts', 'time', 'certs', 'syslog'].includes(configSubTab);
-            // LW Nov 2026 - and these five from the disks, repos and ceph reads (cr_nodestore.js)
-            const crStore = crHw && ['lvm', 'lvmthin', 'zfs', 'repos', 'ceph'].includes(configSubTab);
-            // LW Nov 2026 - the disk list sits outside the standby lock: its reads (list, SMART, pool detail) stay
-            // open there, its writes (Initialize GPT, Wipe, a new storage) are off on a standby on their own
-            const crDisks = crHw && configSubTab === 'disks';
-            const runningVms = nodeVms.filter(v => v.status === 'running').length;
-
-            // LW: Feb 2026 - backend sends flat fields: cpu_percent, mem_used, mem_total, disk_used, disk_total
-            // Swap only available from summary API, not clusterMetrics
-            const cpuPercent = metrics.cpu_percent?.toFixed(1) || '0.0';
-            const ramUsed = metrics.mem_used || 0;
-            const ramTotal = metrics.mem_total || 0;
-            const ramPercent = ramTotal > 0 ? ((ramUsed / ramTotal) * 100).toFixed(1) : '0.0';
-            const swapUsed = data.summary?.swap?.used || 0;
-            const swapTotal = data.summary?.swap?.total || 0;
-            const swapPercent = swapTotal > 0 ? ((swapUsed / swapTotal) * 100).toFixed(1) : '0.0';
-            const rootUsed = metrics.disk_used || 0;
-            const rootTotal = metrics.disk_total || 0;
-            const rootPercent = rootTotal > 0 ? ((rootUsed / rootTotal) * 100).toFixed(1) : '0.0';
-
-            // LW Nov 2026 - one node's update. The redesign takes the count and kernel flag of the last check from the
-            // server's copy (it asks no node), read when the question opens; until then the count is '-', never 0
-            const { can: crCan } = crVmCan();
-            const crAskUpdate = async () => {
-                if (!isCorpRedesigned) { setUpdAsk({ classic: true, reboot: true }); return; }
-                setUpdAsk({ reading: true, row: { name: node, m: metrics, count: '-', kernel: false } });
-                const r = await authFetch(`${API_URL}/updates-overview`);
-                const d = r && r.ok ? await r.json().catch(() => null) : null;
-                if (navKeyRef.current !== navKey) return;
-                const h = d && Array.isArray(d.hosts) ? d.hosts.find(x => x && x.kind === 'node' && x.cluster_id === clusterId && String(x.name) === node && x.ok) : null;
-                // the reboot default follows the kernel flag, so the question can be started only once this
-                // read ended, found or not; the dialog stays mounted and keeps what was chosen in it
-                setUpdAsk(a => (a && a.row && a.row.name === node && !a.classic
-                    ? { reading: false, row: h ? { ...a.row, count: typeof h.count === 'number' ? h.count : '-', kernel: !!h.kernel } : a.row } : a));
-            };
-            // the Updates tab's request: the reboot as chosen, force only after the dialog asked again
-            const crStartUpdate = async (name, reboot, force) => {
-                const res = await authFetch(`${API_URL}/clusters/${clusterId}/nodes/${name}/update`, {
-                    method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(force ? { reboot, force: true } : { reboot }),
-                });
-                const d = res ? await res.json().catch(() => null) : null;
-                if (res && !res.ok && d && crUpdNeedsForce(d.error, d.code)) return { needForce: true };
-                if (res && (res.ok || (d && d.success))) { setUpdAsk(null); addToast(`${t('updateStartedFor')} ${name}`, 'success'); return { ok: true }; }
-                if (d && d.code === 'MISSING_PERMISSION' && d.required === 'node.reboot') return { err: t('crUpdWhyRebootPerm') };
-                return { err: (d && d.error) || (res ? `HTTP ${res.status}` : t('crDcNoAnswer')) };
-            };
-            // LW Nov 2026 - the header of the redesign takes the node's state as its health card does (crNsLive): a
-            // node not online has no live figures, and a cluster host /ip fell back to is marked as a stand-in
-            const crLive = crNsLive(clusterMetrics?.[node]);
-            const crHeadState = crLive.state === 'offline' ? 'offline' : isMaint ? 'maintenance' : crLive.state === 'online' ? 'online' : 'unknown';
-            const crIpStandIn = /_fallback$/.test(String(nodeIpSource || ''));
-
-            // the Actions menu of the header, shared with the header of Corporate Redesigned
-            const nodeActionsMenu = (
-                <div className="relative">
-                    <button onClick={(e) => { e.stopPropagation(); setShowActionsMenu(!showActionsMenu); }}>
-                        {t('actions')} <Icons.ChevronDown className="w-3 h-3" />
-                    </button>
-                    {showActionsMenu && (
-                        <div className="corp-dropdown absolute right-0 top-full mt-1 w-52 z-50 py-1" onClick={(e) => e.stopPropagation()}>
-                            {!haReadOnly && (<>
-                            <button onClick={() => { if (!isMaint) { setMaintOptions({}); setShowMaintConfirm(true); setShowActionsMenu(false); return; } if(!confirm(`${isMaint ? 'Disable' : 'Enable'} maintenance mode on "${node}"?`)) return; onMaintenanceToggle(node, !isMaint); setShowActionsMenu(false); }} className="w-full text-left px-3 py-1.5 text-[13px] flex items-center gap-2" style={{color: 'var(--corp-text-secondary)'}}>
-                                <Icons.Wrench className="w-3.5 h-3.5" /> {isMaint ? t('disableMaintenance') || 'Disable Maintenance' : t('maintenance')}
-                            </button>
-                            <button onClick={() => { if(!confirm(`Reboot node "${node}"?`)) return; onNodeAction(node, 'reboot'); setShowActionsMenu(false); }} className="w-full text-left px-3 py-1.5 text-[13px] flex items-center gap-2" style={{color: 'var(--corp-text-secondary)'}}>
-                                <Icons.RefreshCw className="w-3.5 h-3.5" /> {t('rebootNode')}
-                            </button>
-                            <button onClick={() => { if(!confirm(`Shutdown node "${node}"?`)) return; onNodeAction(node, 'shutdown'); setShowActionsMenu(false); }} className="w-full text-left px-3 py-1.5 text-[13px] flex items-center gap-2" style={{color: '#f54f47'}}>
-                                <Icons.Power className="w-3.5 h-3.5" /> {t('shutdownNode')}
-                            </button>
-                            <button onClick={() => { setShowActionsMenu(false); crAskUpdate(); }} className="w-full text-left px-3 py-1.5 text-[13px] flex items-center gap-2" style={{color: 'var(--corp-text-secondary)'}}
-                                data-corp-node-update="">
-                                <Icons.Download className="w-3.5 h-3.5" /> {t('update') || 'Update'}
-                            </button>
-                            <div className="my-1" style={{borderTop: '1px solid var(--corp-border-medium)'}}></div>
-                            </>)}
-                            <button onClick={() => { onOpenNodeConfig(node); setShowActionsMenu(false); }} className="w-full text-left px-3 py-1.5 text-[13px] flex items-center gap-2" style={{color: 'var(--corp-text-secondary)'}}>
-                                <Icons.Settings className="w-3.5 h-3.5" /> {t('nodeSettings')}
-                            </button>
-                            {/* LW Apr 2026 (#250) - open PVE web UI on this cluster in a new tab.
-                                We use the cluster API host; PVE auto-routes to the right node. */}
-                            {clusterHost && (
-                                <button
-                                    onClick={() => {
-                                        const h = (clusterHost || '').replace(/^https?:\/\//i, '').replace(/\/+$/, '').split(':')[0];
-                                        if (!h) { addToast(t('noHostKnown') || 'No host known for this cluster', 'warning'); return; }
-                                        window.open(`https://${h}:8006/`, '_blank', 'noopener,noreferrer');
-                                        setShowActionsMenu(false);
-                                    }}
-                                    className="w-full text-left px-3 py-1.5 text-[13px] flex items-center gap-2" style={{color: 'var(--corp-text-secondary)'}}>
-                                    <Icons.ExternalLink className="w-3.5 h-3.5" /> {t('openWebUI') || 'Open Web UI'}
-                                </button>
-                            )}
-                        </div>
-                    )}
-                </div>
-            );
-            const nodeTabLabel = (tab) => (tab === 'summary' ? t('summary') : tab === 'monitor' ? t('monitor') : tab === 'configure' ? t('configure') : tab === 'hardware' ? (t('hardware') || 'Hardware') : tab === 'vms' ? 'VMs' : tab === 'shell' ? 'Shell' : t('subscriptionInfo'));
-
-            return (
-                <div className="space-y-0" ref={crRootRef}>
-                    {/* Header Bar */}
-                    {isCorpRedesigned ? (
-                        <CrObjectHeader kind="node" icon={<Icons.Server />} name={node} onBack={() => crGuard(onBack)}
-                            status={crHeadState === 'unknown'
-                                ? <span data-cr-state="unknown" title={t('crNsStatusNotLive')}><CrBadge tone="neutral">{t('unknown')}</CrBadge></span>
-                                : <CrStateBadge state={crHeadState} />}
-                            meta={[
-                                { key: 'cluster', label: t('cluster'), value: clusterName },
-                                { key: 'ip', label: t('ipAddress'), mono: true, value: nodeIp && crIpStandIn
-                                    ? <span data-cr-node-ip-standin="" title={t('crNcIpStandIn')}>{nodeIp} <span className="cr-muted">({t('crNcIpStandIn')})</span></span> : nodeIp },
-                                { key: 'pve', label: t('pveVersion'), value: data.summary?.pveversion || metrics.pveversion },
-                                { key: 'cpu', label: t('cpu'), value: crLive.live && crNsNum(metrics.cpu_percent) != null ? `${cpuPercent}%` : null },
-                                { key: 'mem', label: t('memory'), value: crLive.live && ramTotal > 0 ? `${ramPercent}% (${formatBytes(ramUsed)} / ${formatBytes(ramTotal)})` : null },
-                                { key: 'guests', label: t('guests'), value: `${runningVms}/${nodeVms.length} ${t('running').toLowerCase()}` },
-                                { key: 'uptime', label: t('uptime'), value: crLive.live || crNsNum(data.summary?.uptime) > 0 ? crUptime(data.summary?.uptime || metrics.uptime) : null },
-                            ]}
-                            actions={(
-                                <>
-                                    {proxmoxUrl && (
-                                        <button type="button" onClick={() => window.open(proxmoxUrl, '_blank', 'noopener,noreferrer')}>
-                                            <Icons.ExternalLink className="w-3 h-3" /> {t('openInProxmox')}
-                                        </button>
-                                    )}
-                                    {nodeActionsMenu}
-                                </>
-                            )} />
-                    ) : (
-                    <div className="flex items-center justify-between px-4 py-2 border-b border-proxmox-border" style={{background: 'var(--corp-header-bg)'}}>
-                        <div className="flex items-center gap-2">
-                            <button onClick={onBack} className="p-1 hover:text-white" style={{color: 'var(--corp-text-secondary)'}} title={t('backToList')}>
-                                <Icons.ChevronLeft className="w-4 h-4" />
-                            </button>
-                            <Icons.Server className="w-4 h-4" style={{color: nodeOnline ? '#49afd9' : '#f54f47'}} />
-                            <span className="text-[14px] font-medium" style={{color: '#e9ecef'}}>{node}</span>
-                            {proxmoxUrl && (
-                                <button
-                                    onClick={() => window.open(proxmoxUrl, '_blank', 'noopener,noreferrer')}
-                                    className="p-1 rounded hover:bg-white/5"
-                                    style={{color: '#49afd9'}}
-                                    title={t('openInProxmox') || 'Open in Proxmox'}
-                                >
-                                    <Icons.ExternalLink className="w-3.5 h-3.5" />
-                                </button>
-                            )}
-                            <span className={`corp-badge flex items-center gap-1 ${nodeOnline ? (isMaint ? 'corp-badge-maintenance' : 'corp-badge-online') : 'corp-badge-offline'}`}>
-                                {isMaint && <Icons.Wrench className="w-3 h-3" />}
-                                {isMaint ? t('maintenance') : nodeOnline ? t('online') : t('offline')}
-                            </span>
-                        </div>
-                        <div className="corp-toolbar flex items-center gap-1">
-                            {nodeActionsMenu}
-                        </div>
-                    </div>
-                    )}
-
-                    {/* Tab Strip */}
-                    {isCorpRedesigned ? (
-                        <CrTabs id="node" active={activeDetailTab} onChange={tab => { if (tab !== activeDetailTab) crGuard(() => setActiveDetailTab(tab)); }} label={node}
-                            tabs={['summary', 'monitor', 'configure', 'hardware', 'vms', 'shell', 'subscription'].map(tab => ({ id: tab, label: nodeTabLabel(tab) }))} />
-                    ) : (
-                    <div className="corp-tab-strip px-4">
-                        {['summary', 'monitor', 'configure', 'hardware', 'vms', 'shell', 'subscription'].map(tab => (
-                            <button key={tab} className={activeDetailTab === tab ? 'active' : ''} onClick={() => setActiveDetailTab(tab)}>
-                                {nodeTabLabel(tab)}
-                            </button>
-                        ))}
-                    </div>
-                    )}
-
-                    {/* Tab Content */}
-                    <div className="p-4">
-                        {loading && !data.summary && (
-                            <div className="flex items-center justify-center h-32">
-                                <Icons.RotateCw className="w-5 h-5 animate-spin" style={{color: '#49afd9'}} />
-                            </div>
-                        )}
-
-                        {/* LW Nov 2026 - the redesign: the node's health from what the view holds (cr_node.js), for a
-                            PVE node the system information and the guests under it in the same cards (cr_nodecfg.js) */}
-                        {activeDetailTab === 'summary' && isCorpRedesigned && (
-                            <div className={crHw ? 'cr-nc-page' : undefined}>
-                                <CrBoundary key={navKey} id="node-health">
-                                    <CrNodeHealth node={node} clusterId={clusterId} kind={crKind} metrics={clusterMetrics?.[node]} summary={data.summary}
-                                        hw={crHw ? { read: data.sensorsRead, readAt: data.sensorsAt, bmc: crBmc } : null} loading={loading}
-                                        onPerf={() => { setMonitorSubTab('performance'); setActiveDetailTab('monitor'); }}
-                                        onHardware={() => setActiveDetailTab('hardware')} onReload={() => loadTabData('summary')} />
-                                </CrBoundary>
-                                {crHw && (
-                                    <CrBoundary key={`${navKey}/sysinfo`} id="node-sysinfo">
-                                        <CrNodeSysInfo node={node} summary={data.summary} metrics={metrics} nodeIp={nodeIp} nodeIpSource={nodeIpSource}
-                                            network={data.network} guests={nodeVms} onOpenGuests={() => setActiveDetailTab('vms')}
-                                            onOpenNetwork={() => { setConfigSubTab('network'); setActiveDetailTab('configure'); }} />
-                                    </CrBoundary>
-                                )}
-                            </div>
-                        )}
-                        {/* Summary Tab */}
-                        {activeDetailTab === 'summary' && !crHw && (
-                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                                {/* Host Details card */}
-                                <div style={{border: '1px solid var(--corp-border-medium)'}}>
-                                    <div className="px-3 py-2" style={{background: 'var(--corp-header-bg)', borderBottom: '1px solid var(--corp-border-medium)'}}>
-                                        <span className="text-[13px] font-medium" style={{color: 'var(--color-text)'}}>{t('hostDetails')}</span>
-                                    </div>
-                                    <table className="corp-property-grid">
-                                        <tbody>
-                                            <tr><td>{t('status')}</td><td className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{background: isMaint ? '#efc006' : nodeOnline ? '#60b515' : '#f54f47'}}></span>{isMaint && <Icons.Wrench className="w-3 h-3" style={{color: '#efc006'}} />} {isMaint ? t('maintenance') : nodeOnline ? t('online') : t('offline')}</td></tr>
-                                            <tr><td>{t('pveVersion')}</td><td>{data.summary?.pveversion || metrics.pveversion || '-'}</td></tr>
-                                            <tr><td>{t('kernelVersion')}</td><td style={{fontFamily: 'monospace', fontSize: '12px'}}>{data.summary?.kversion || '-'}</td></tr>
-                                            <tr><td>{t('cpuModel')}</td><td>{data.summary?.cpuinfo?.model || '-'}</td></tr>
-                                            <tr><td>{t('cores')}</td><td>{data.summary?.cpuinfo?.cores || '-'} ({data.summary?.cpuinfo?.cpus || '-'} {t('logicalProcessors')})</td></tr>
-                                            <tr><td>{t('cpuSockets')}</td><td>{data.summary?.cpuinfo?.sockets || '-'}</td></tr>
-                                            <tr><td>VMs</td><td>{nodeVms.length} ({runningVms} {t('running').toLowerCase()})</td></tr>
-                                            <tr><td>{t('uptime')}</td><td>{formatUptime(data.summary?.uptime || metrics.uptime)}</td></tr>
-                                        </tbody>
-                                    </table>
-                                </div>
-
-                                {/* Capacity & Usage card - LW Nov 2026: the redesign has these figures in its health tiles, with their limits */}
-                                {!isCorpRedesigned && (
-                                <div style={{border: '1px solid var(--corp-border-medium)'}}>
-                                    <div className="px-3 py-2" style={{background: 'var(--corp-header-bg)', borderBottom: '1px solid var(--corp-border-medium)'}}>
-                                        <span className="text-[13px] font-medium" style={{color: 'var(--color-text)'}}>{t('capacityUsage')}</span>
-                                    </div>
-                                    <div className="p-3 space-y-3">
-                                        {[
-                                            { label: 'CPU', percent: cpuPercent, used: `${cpuPercent}%`, total: `${data.summary?.cpuinfo?.cpus || '-'} ${t('logicalProcessors')}`, color: '#49afd9' },
-                                            { label: 'RAM', percent: ramPercent, used: formatBytes(ramUsed), total: formatBytes(ramTotal), color: '#9b59b6' },
-                                            { label: 'Swap', percent: swapPercent, used: formatBytes(swapUsed), total: formatBytes(swapTotal), color: '#ec4899' },
-                                            { label: 'Root FS', percent: rootPercent, used: formatBytes(rootUsed), total: formatBytes(rootTotal), color: '#60b515' },
-                                            // NS Apr 2026: KSM share — relative to total RAM (matches native PVE UI).
-                                            // Only surfaces when backend provided the field (non-Linux hosts omit it).
-                                            ...(typeof data.summary?.ksm?.shared === 'number' ? [{
-                                                label: t('ksmSharing') || 'KSM Sharing',
-                                                percent: ramTotal ? (data.summary.ksm.shared / ramTotal) * 100 : 0,
-                                                used: formatBytes(data.summary.ksm.shared),
-                                                total: formatBytes(ramTotal),
-                                                color: '#a855f7',
-                                            }] : []),
-                                        ].map(item => (
-                                            <div key={item.label}>
-                                                <div className="flex items-center justify-between mb-1">
-                                                    <span className="text-[12px]" style={{color: 'var(--corp-text-secondary)'}}>{item.label}</span>
-                                                    <span className="text-[12px]" style={{color: 'var(--color-text)'}}>{item.used} / {item.total}</span>
-                                                </div>
-                                                <div className="corp-capacity-bar">
-                                                    <div style={{width: `${Math.min(item.percent, 100)}%`, background: item.color}}></div>
-                                                </div>
-                                            </div>
-                                        ))}
-                                    </div>
-                                </div>
-                                )}
-
-                                {/* Hardware card */}
-                                <div style={{border: '1px solid var(--corp-border-medium)'}}>
-                                    <div className="px-3 py-2" style={{background: 'var(--corp-header-bg)', borderBottom: '1px solid var(--corp-border-medium)'}}>
-                                        <span className="text-[13px] font-medium" style={{color: 'var(--color-text)'}}>{t('hardwareInfo')}</span>
-                                    </div>
-                                    <table className="corp-property-grid">
-                                        <tbody>
-                                            <tr><td>CPU</td><td>{data.summary?.cpuinfo?.model || '-'}</td></tr>
-                                            <tr><td>{t('totalRam')}</td><td>{isCorpRedesigned && !(ramTotal > 0) ? '-' : formatBytes(ramTotal)}</td></tr>
-                                            <tr><td>{t('networkInterfaces')}</td><td>{data.network ? (Array.isArray(data.network) ? data.network.length : '-') : '-'}</td></tr>
-                                            <tr><td>{t('rootFilesystem')}</td><td>{isCorpRedesigned && !(rootTotal > 0) ? '-' : formatBytes(rootTotal)}</td></tr>
-                                        </tbody>
-                                    </table>
-                                </div>
-
-                                {/* Related Objects card */}
-                                <div style={{border: '1px solid var(--corp-border-medium)'}}>
-                                    <div className="px-3 py-2" style={{background: 'var(--corp-header-bg)', borderBottom: '1px solid var(--corp-border-medium)'}}>
-                                        <span className="text-[13px] font-medium" style={{color: 'var(--color-text)'}}>{t('relatedObjects')}</span>
-                                    </div>
-                                    <table className="corp-property-grid">
-                                        <tbody>
-                                            <tr><td>QEMU VMs</td><td>{nodeVms.filter(v => v.type === 'qemu').length}</td></tr>
-                                            <tr><td>LXC CTs</td><td>{nodeVms.filter(v => v.type === 'lxc').length}</td></tr>
-                                            <tr><td>{t('running')}</td><td>{runningVms}</td></tr>
-                                            <tr><td>{t('stopped')}</td><td>{nodeVms.filter(v => v.status === 'stopped').length}</td></tr>
-                                        </tbody>
-                                    </table>
-                                </div>
-                            </div>
-                        )}
-
-                        {/* Monitor Tab */}
-                        {activeDetailTab === 'monitor' && (
-                            <div className="flex gap-0" style={{minHeight: '400px'}}>
-                                <div className="corp-subnav">
-                                    <button className={`corp-subnav-item ${monitorSubTab === 'performance' ? 'active' : ''}`} onClick={() => setMonitorSubTab('performance')}>{t('performance')}</button>
-                                    <button className={`corp-subnav-item ${monitorSubTab === 'tasks' ? 'active' : ''}`} onClick={() => { setMonitorSubTab('tasks'); if (monitorSubTab === 'tasks' && !data.tasks) loadTabData('tasks'); }}>{t('tasks')}</button>
-                                    <button className={`corp-subnav-item ${monitorSubTab === 'timeline' ? 'active' : ''}`} onClick={() => setMonitorSubTab('timeline')} data-corp-node-timeline>{t('tlTab')}</button>
-                                </div>
-                                <div className={isCorpRedesigned ? 'flex-1 min-w-0 pl-4' : 'flex-1 min-w-0 pl-4 corp-node-pane'}>
-                                    {/* LW Nov 2026 - the figures, the charts and their data quality of the redesign (cr_perf.js) */}
-                                    {monitorSubTab === 'performance' && isCorpRedesigned && (
-                                        <CrBoundary key={navKey} id="node-perf">
-                                            <CrNodePerf node={node} clusterId={clusterId} kind={crKind} live={clusterMetrics?.[node]} summary={data.summary}
-                                                p={crPerf} loading={loading} range={perfTimeframe} onRange={handlePerfTimeframeChange}
-                                                onReload={() => loadTabData('performance')} zoom={perfZoom} authFetch={authFetch} />
-                                        </CrBoundary>
-                                    )}
-                                    {monitorSubTab === 'performance' && !isCorpRedesigned && (
-                                        <div className="space-y-4">
-                                            <div className="flex items-center justify-between">
-                                                <span className="text-[13px] font-medium" style={{color: 'var(--color-text)'}}>{t('performance')}</span>
-                                                <div className="flex items-center gap-1">
-                                                    <span className="mr-2"><ChartZoomBar zoom={perfZoom} /></span>
-                                                    {['hour', 'day', 'week', 'month', 'year'].map(tf => (
-                                                        <button key={tf} onClick={() => handlePerfTimeframeChange(tf)}
-                                                            className="px-2 py-1 text-[11px]"
-                                                            style={perfTimeframe === tf ? {background: '#324f61', color: '#e9ecef', border: '1px solid #49afd9'} : {color: '#adbbc4', border: '1px solid #485764'}}
-                                                        >{tf.charAt(0).toUpperCase() + tf.slice(1)}</button>
-                                                    ))}
-                                                </div>
-                                            </div>
-                                            {loading && !data.performance ? (
-                                                <div className="flex items-center justify-center h-32"><Icons.RotateCw className="w-5 h-5 animate-spin" style={{color: '#49afd9'}} /></div>
-                                            ) : data.performance?.metrics ? (
-                                                <ChartZoomContext.Provider value={perfZoom}>
-                                                <div className="space-y-3">
-                                                    <div className="grid grid-cols-2 gap-3">
-                                                        <LineChart {...perfZoom.series('cpu')} label="CPU" color="#49afd9" unit="%" yMin={0} yMax={100} />
-                                                        <LineChart {...perfZoom.series('memory')} label="Memory" color="#9b59b6" unit="%" yMin={0} yMax={100} />
-                                                        <LineChart {...perfZoom.series('iowait')} label="IO Wait" color="#eab308" unit="%" />
-                                                        <LineChart {...perfZoom.series('loadavg')} label="Load Average" color="#22c55e" unit="" />
-                                                    </div>
-                                                    <LineChart datasets={[{label: t('netIn'), data: perfNet.metrics.net_in, color: '#06b6d4'}, {label: t('netOut'), data: perfNet.metrics.net_out, color: '#8b5cf6'}]} timestamps={perfNet.timestamps} label="Network I/O" unit=" KB/s" />
-                                                    <div className="grid grid-cols-2 gap-3">
-                                                        <LineChart {...perfZoom.series('swap')} label="Swap" color="#ec4899" unit="%" yMin={0} yMax={100} />
-                                                        <LineChart {...perfZoom.series('rootfs')} label="Root FS" color="#a855f7" unit="%" yMin={0} yMax={100} />
-                                                    </div>
-                                                </div>
-                                                </ChartZoomContext.Provider>
-                                            ) : (
-                                                <div className="text-center py-8" style={{color: '#728b9a'}}><Icons.BarChart className="w-8 h-8 mx-auto mb-2 opacity-50" /><p className="text-[13px]">No performance data available</p></div>
-                                            )}
-                                        </div>
-                                    )}
-                                    {/* LW Oct 2026 - what happened on this node, a guest opens its own view */}
-                                    {monitorSubTab === 'timeline' && (
-                                        <TimelineView key={navKey} clusterId={clusterId} node={node} authFetch={authFetch} t={t}
-                                            onOpenGuest={onSelectVm ? (vmid) => {
-                                                const vm = (clusterResources || []).find(r => Number(r.vmid) === Number(vmid));
-                                                if (vm) onSelectVm(vm);
-                                            } : undefined} />
-                                    )}
-                                    {monitorSubTab === 'tasks' && (isCorpRedesigned ? (
-                                        // LW Nov 2026 - the redesign: filters, search and the log of a task (cr_node.js)
-                                        <CrBoundary key={navKey} id="node-tasks">
-                                            <CrNodeTasks node={node} clusterId={clusterId} kind={crKind} read={data.tasksRead} loading={loading}
-                                                authFetch={authFetch} onReload={() => loadTabData('tasks')} guests={nodeVms} onOpenGuest={onSelectVm} />
-                                        </CrBoundary>
-                                    ) : (
-                                        <div>
-                                            <span className="text-[13px] font-medium mb-3 block" style={{color: '#e9ecef'}}>{t('tasks')}</span>
-                                            {loading && !data.tasks ? (
-                                                <div className="flex items-center justify-center h-32"><Icons.RotateCw className="w-5 h-5 animate-spin" style={{color: '#49afd9'}} /></div>
-                                            ) : (
-                                                <table className="corp-datagrid">
-                                                    <thead><tr><th>{t('type')}</th><th>{t('status')}</th><th>UPID</th><th>{t('started') || 'Started'}</th></tr></thead>
-                                                    <tbody>
-                                                        {(data.tasks || []).slice(0, 50).map((task, i) => (
-                                                            <tr key={i}>
-                                                                <td>{task.type || '-'}</td>
-                                                                <td><span className={`corp-badge ${task.status === 'OK' || task.status === 'running' ? 'corp-badge-running' : task.status ? 'corp-badge-offline' : 'corp-badge-stopped'}`}>{task.status || '-'}</span></td>
-                                                                <td className="text-[11px] font-mono" style={{color: '#728b9a'}}>{task.upid ? task.upid.substring(0, 30) + '...' : '-'}</td>
-                                                                <td>{task.starttime ? new Date(task.starttime * 1000).toLocaleString() : '-'}</td>
-                                                            </tr>
-                                                        ))}
-                                                        {(!data.tasks || data.tasks.length === 0) && <tr><td colSpan={4} className="text-center py-4" style={{color: '#728b9a'}}>No tasks</td></tr>}
-                                                    </tbody>
-                                                </table>
-                                            )}
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
-
-                        {/* Configure Tab */}
-                        {activeDetailTab === 'configure' && (
-                            <div className="flex gap-0" style={{minHeight: '400px'}}>
-                                {/* LW Nov 2026 - the effect on the sub tab reads a tab on its first visit; a click on the open
-                                    one reads again only what is missing, so a first visit is one read, not two */}
-                                <div className="corp-subnav" onClickCapture={crHw ? (e => crNcSubnavHold(e, crIsDirty, crAsk)) : undefined}>
-                                    <div className="corp-subnav-header">{t('network')}</div>
-                                    <button className={`corp-subnav-item ${configSubTab === 'network' ? 'active' : ''}`} onClick={() => setConfigSubTab('network')}>{t('network')}</button>
-                                    <div className="corp-subnav-header">{t('systemInfo')}</div>
-                                    <button className={`corp-subnav-item ${configSubTab === 'dns' ? 'active' : ''}`} onClick={() => { setConfigSubTab('dns'); if (configSubTab === 'dns' && !data.dns) loadTabData('system'); }}>{t('dns')}</button>
-                                    <button className={`corp-subnav-item ${configSubTab === 'hosts' ? 'active' : ''}`} onClick={() => { setConfigSubTab('hosts'); if (configSubTab === 'hosts' && data.dns === undefined) loadTabData('system'); }}>{t('hostsFile')}</button>
-                                    <button className={`corp-subnav-item ${configSubTab === 'time' ? 'active' : ''}`} onClick={() => { setConfigSubTab('time'); if (configSubTab === 'time' && data.dns === undefined) loadTabData('system'); }}>{t('timeConfig')}</button>
-                                    <button className={`corp-subnav-item ${configSubTab === 'certs' ? 'active' : ''}`} onClick={() => { setConfigSubTab('certs'); if (configSubTab === 'certs' && data.dns === undefined) loadTabData('system'); }}>{t('certificates')}</button>
-                                    <button className={`corp-subnav-item ${configSubTab === 'syslog' ? 'active' : ''}`} onClick={() => { setConfigSubTab('syslog'); if (configSubTab === 'syslog' && data.dns === undefined) loadTabData('system'); }}>{t('syslog')}</button>
-                                    <div className="corp-subnav-header">{t('storage')}</div>
-                                    <button className={`corp-subnav-item ${configSubTab === 'disks' ? 'active' : ''}`} onClick={() => { setConfigSubTab('disks'); if (configSubTab === 'disks' && !data.disks) loadTabData('disks'); }}>{t('disks')}</button>
-                                    <button className={`corp-subnav-item ${configSubTab === 'lvm' ? 'active' : ''}`} onClick={() => { setConfigSubTab('lvm'); if (configSubTab === 'lvm' && !data.disks) loadTabData('disks'); }}>{t('lvmStorage')}</button>
-                                    <button className={`corp-subnav-item ${configSubTab === 'lvmthin' ? 'active' : ''}`} onClick={() => { setConfigSubTab('lvmthin'); if (configSubTab === 'lvmthin' && !data.disks) loadTabData('disks'); }}>{t('lvmThinStorage')}</button>
-                                    <button className={`corp-subnav-item ${configSubTab === 'zfs' ? 'active' : ''}`} onClick={() => { setConfigSubTab('zfs'); if (configSubTab === 'zfs' && !data.disks) loadTabData('disks'); }}>{t('zfsStorage')}</button>
-                                    <div className="corp-subnav-header">Extras</div>
-                                    <button className={`corp-subnav-item ${configSubTab === 'repos' ? 'active' : ''}`} onClick={() => { setConfigSubTab('repos'); if (configSubTab === 'repos' && !data.repos) loadTabData('repos'); }}>{t('repositories')}</button>
-                                    <button className={`corp-subnav-item ${configSubTab === 'ceph' ? 'active' : ''}`} onClick={() => { setConfigSubTab('ceph'); if (configSubTab === 'ceph' && !data.ceph) loadTabData('ceph'); }}>Ceph</button>
-                                </div>
-                                <div className={isCorpRedesigned ? 'flex-1 min-w-0 pl-4' : 'flex-1 min-w-0 pl-4 corp-node-pane'}>
-                                    {configSubTab === 'dns' && data.dns === null && !crSys && <div role="alert" className="text-sm text-red-400 mb-3">{t('dnsReadFailed').replace('{reason}', data.dnsError || t('connectionError'))} <button onClick={() => loadTabData('system')} className="underline">{t('retry')}</button></div>}
-                                    {configSubTab === 'hosts' && data.hosts === null && !crSys && <div role="alert" className="text-sm text-red-400 mb-3">{t('hostsReadFailed')} <button onClick={() => loadTabData('system')} className="underline">{t('retry')}</button></div>}
-                                    {/* LW Nov 2026 - the redesign draws these five of a PVE node in section cards (cr_nodecfg.js), outside
-                                        the fieldset so a standby can still read again; the writes take readOnly and the classic handlers */}
-                                    {crSys && (
-                                        <CrBoundary key={`${navKey}/${configSubTab}/${crCfgGen}`} id="node-cfg">
-                                            <CrNodeSystemCfg tab={configSubTab} node={node} data={data} loading={loading} saving={saving} readOnly={haReadOnly}
-                                                onRetry={() => loadTabData('system')}
-                                                onSaveDns={form => handleSave('dns', form, 'DNS saved')}
-                                                onSaveHosts={text => handleSave('hosts', { data: text }, 'Hosts saved', 'POST')}
-                                                onSaveTime={tz => handleSave('time', { timezone: tz }, (t('timezoneSaved') || 'Timezone updated'))}
-                                                cert={{ open: showCertUpload, setOpen: setShowCertUpload, form: certForm, setForm: setCertForm, upload: handleCertUpload, revert: handleCertRevert }}
-                                                onDirty={crOnDirty} />
-                                        </CrBoundary>
-                                    )}
-                                    {/* LW Nov 2026 - LVM, LVM-Thin, ZFS, Repositories and Ceph of a PVE node as cards; reads stay open on a
-                                        standby, the repository switch and apt update take readOnly and the classic handlers, the
-                                        disk writes the classic requests of NodeModal (cr_nodestore.js, off on a standby) */}
-                                    {crStore && (
-                                        <CrBoundary key={`${navKey}/${configSubTab}/${crCfgGen}`} id="node-store">
-                                            <CrNodeStoreCfg tab={configSubTab} node={node} clusterId={clusterId} data={data} loading={loading} saving={saving} readOnly={haReadOnly}
-                                                zfsPool={zfsPool} onZfsPool={setZfsPool} authFetch={authFetch}
-                                                onReloadDisks={() => loadTabData('disks')} onReloadRepos={() => loadTabData('repos')} onReloadCeph={() => loadTabData('ceph')}
-                                                onToggleRepo={handleRepoToggle}
-                                                onAptUpdate={handleAptUpdate} onDirty={crOnDirty} />
-                                        </CrBoundary>
-                                    )}
-                                    {crDisks && (
-                                        <CrNodeDisks key={navKey} node={node} clusterId={clusterId} read={data.disksRead} loading={loading}
-                                            authFetch={authFetch} onReload={() => loadTabData('disks')} />
-                                    )}
-                                    <fieldset disabled={haReadOnly} className="contents">
-                                    {/* LW Nov 2026 - the redesign keeps its network card (and an open Apply dialog) while a failed list is read again */}
-                                    {loading && !data.network && !data.dns && !data.disks && !crSys && !crStore && !crDisks
-                                        && !(crHw && configSubTab === 'network' && data.network === null) ? (
-                                        <div className="flex items-center justify-center h-32"><Icons.RotateCw className="w-5 h-5 animate-spin" style={{color: '#49afd9'}} /></div>
-                                    ) : (
-                                        <>
-                                            {/* LW: Feb 2026 - full network editing like modern NodeModal */}
-                                            {configSubTab === 'network' && (
-                                                <div>
-                                                    {/* LW Nov 2026 - the redesign: by kind, what waits, Apply and Revert behind a summary (cr_node.js) */}
-                                                    {isCorpRedesigned && crKind === 'proxmox' ? (
-                                                        <CrNodeNetwork network={data.network} loading={loading} clusterId={clusterId} node={node}
-                                                            nodeIp={nodeIp} nodeIpSource={nodeIpSource} clusterHost={clusterHost} authFetch={authFetch} addToast={addToast}
-                                                            readOnly={haReadOnly} onReload={() => loadTabData('network')} onDelete={deleteNetIface}
-                                                            onEdit={iface => setData(prev => ({...prev, editIface: {...iface, isNew: false}}))}
-                                                            onCreate={ifType => setData(prev => ({...prev, editIface: { type: ifType, iface: '', isNew: true, autostart: 1 }}))} />
-                                                    ) : (<>
-                                                    <div className="flex items-center justify-between mb-3">
-                                                        <span className="text-[13px] font-medium" style={{color: 'var(--color-text)'}}>{t('network')}</span>
-                                                        <div className="flex gap-1">
-                                                            <div className="relative">
-                                                                <button onClick={() => setData(prev => ({...prev, showCreateMenu: !prev.showCreateMenu}))}
-                                                                    className="px-2 py-1 text-[11px] flex items-center gap-1" style={{color: '#49afd9', border: '1px solid #485764'}}>
-                                                                    <Icons.Plus className="w-3 h-3" /> Create
-                                                                </button>
-                                                                {data.showCreateMenu && (
-                                                                    <div className="absolute top-full right-0 mt-1 z-10 min-w-[160px]" style={{background: 'var(--corp-header-bg)', border: '1px solid var(--corp-border-medium)'}}>
-                                                                        {['bridge', 'bond', 'vlan', 'OVSBridge', 'OVSBond', 'OVSIntPort'].map(ifType => (
-                                                                            <button key={ifType} onClick={() => setData(prev => ({...prev, showCreateMenu: false, editIface: { type: ifType, iface: '', isNew: true, autostart: 1 }}))}
-                                                                                className="w-full px-3 py-1.5 text-left text-[12px] hover:bg-[#324f61]" style={{color: 'var(--corp-text-secondary)'}}>
-                                                                                Linux {ifType.charAt(0).toUpperCase() + ifType.slice(1)}
-                                                                            </button>
-                                                                        ))}
-                                                                    </div>
-                                                                )}
-                                                            </div>
-                                                            <button onClick={async () => { const res = await authFetch(`${API_URL}/clusters/${clusterId}/nodes/${node}/network`, { method: 'PUT' }); addToast(res && res.ok ? 'Network config applied' : 'Error', res && res.ok ? 'success' : 'error'); loadTabData('network'); }}
-                                                                className="px-2 py-1 text-[11px]" style={{color: '#60b515', border: '1px solid rgba(96,181,21,0.3)'}}>Apply</button>
-                                                            <button onClick={async () => { const res = await authFetch(`${API_URL}/clusters/${clusterId}/nodes/${node}/network`, { method: 'DELETE' }); addToast(res && res.ok ? 'Changes reverted' : 'Error', res && res.ok ? 'success' : 'error'); loadTabData('network'); }}
-                                                                className="px-2 py-1 text-[11px]" style={{color: '#efc006', border: '1px solid rgba(239,192,6,0.3)'}}>Revert</button>
-                                                        </div>
-                                                    </div>
-                                                    <table className="corp-datagrid">
-                                                        <thead><tr><th>{t('name')}</th><th>{t('type')}</th><th>CIDR</th><th>{t('gateway')}</th><th>{t('active') || 'Active'}</th><th>{t('comment')}</th><th style={{width: '60px'}}></th></tr></thead>
-                                                        <tbody>
-                                                            {(Array.isArray(data.network) ? data.network : []).map((iface, i) => (
-                                                                <tr key={i}>
-                                                                    <td style={{fontFamily: 'monospace', fontSize: '12px'}}>{iface.iface || iface.name || '-'}</td>
-                                                                    <td>{iface.type || '-'}</td>
-                                                                    <td style={{fontFamily: 'monospace', fontSize: '12px'}}>{iface.cidr || iface.address || '-'}</td>
-                                                                    <td style={{fontFamily: 'monospace', fontSize: '12px'}}>{iface.gateway || '-'}</td>
-                                                                    <td><span className="w-2 h-2 rounded-full inline-block" style={{background: iface.active ? '#60b515' : '#728b9a'}}></span></td>
-                                                                    <td title={iface.comments || ''} style={{maxWidth: '240px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'}}>{iface.comments || ''}</td>
-                                                                    <td>
-                                                                        <div className="flex gap-1">
-                                                                            <button onClick={() => setData(prev => ({...prev, editIface: {...iface, isNew: false}}))}
-                                                                                className="p-1 hover:bg-[#324f61]" title="Edit" style={{color: '#49afd9'}}>
-                                                                                <Icons.Cog className="w-3 h-3" />
-                                                                            </button>
-                                                                            <button onClick={() => deleteNetIface(iface)}
-                                                                                className="p-1 hover:bg-[#324f61]" title="Delete" style={{color: '#e57373'}}>
-                                                                                <Icons.Trash className="w-3 h-3" />
-                                                                            </button>
-                                                                        </div>
-                                                                    </td>
-                                                                </tr>
-                                                            ))}
-                                                            {(!data.network || data.network.length === 0) && <tr><td colSpan={7} className="text-center py-4" style={{color: '#728b9a'}}>{t('noNetworkInterfaces')}</td></tr>}
-                                                        </tbody>
-                                                    </table>
-                                                    </>)}
-                                                    {/* LW: Feb 2026 - edit/create interface modal */}
-                                                    {data.editIface && (
-                                                        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4" style={{background: 'rgba(0,0,0,0.7)'}}>
-                                                            <div className="w-full max-w-xl" style={{background: 'var(--corp-bar-track)', border: '1px solid var(--corp-border-medium)'}}>
-                                                                <div className="px-4 py-3 flex items-center justify-between" style={{borderBottom: '1px solid var(--corp-border-medium)', background: 'var(--corp-header-bg)'}}>
-                                                                    <span className="text-[13px] font-medium" style={{color: 'var(--color-text)'}}>
-                                                                        {data.editIface.isNew ? `Create: Linux ${data.editIface.type}` : `Edit: ${data.editIface.iface}`}
-                                                                    </span>
-                                                                    <button onClick={() => setData(prev => ({...prev, editIface: null}))} style={{color: '#728b9a'}}><Icons.X className="w-4 h-4" /></button>
-                                                                </div>
-                                                                <div className="p-4 space-y-3">
-                                                                    <div className="grid grid-cols-2 gap-3">
-                                                                        <div>
-                                                                            <label className="text-[11px] block mb-1" style={{color: '#728b9a'}}>{t('name')}</label>
-                                                                            <input type="text" value={data.editIface.iface || ''} disabled={!data.editIface.isNew}
-                                                                                onChange={e => setData(prev => ({...prev, editIface: {...prev.editIface, iface: e.target.value}}))}
-                                                                                placeholder={data.editIface.type === 'bridge' ? 'vmbr0' : data.editIface.type === 'bond' ? 'bond0' : 'vlan0'}
-                                                                                className="w-full px-2 py-1.5 text-[12px] bg-proxmox-dark border border-proxmox-border text-white disabled:opacity-50" />
-                                                                        </div>
-                                                                        <div>
-                                                                            <label className="text-[11px] block mb-1" style={{color: '#728b9a'}}>IPv4/CIDR</label>
-                                                                            <input type="text" value={data.editIface.cidr || ''}
-                                                                                onChange={e => setData(prev => ({...prev, editIface: {...prev.editIface, cidr: e.target.value}}))}
-                                                                                placeholder="192.168.1.1/24"
-                                                                                className="w-full px-2 py-1.5 text-[12px] bg-proxmox-dark border border-proxmox-border text-white font-mono" />
-                                                                        </div>
-                                                                        <div>
-                                                                            <label className="text-[11px] block mb-1" style={{color: '#728b9a'}}>Gateway (IPv4)</label>
-                                                                            <input type="text" value={data.editIface.gateway || ''}
-                                                                                onChange={e => setData(prev => ({...prev, editIface: {...prev.editIface, gateway: e.target.value}}))}
-                                                                                placeholder="192.168.1.1"
-                                                                                className="w-full px-2 py-1.5 text-[12px] bg-proxmox-dark border border-proxmox-border text-white font-mono" />
-                                                                        </div>
-                                                                        <div>
-                                                                            <label className="text-[11px] block mb-1" style={{color: '#728b9a'}}>IPv6/CIDR</label>
-                                                                            <input type="text" value={data.editIface.cidr6 || ''}
-                                                                                onChange={e => setData(prev => ({...prev, editIface: {...prev.editIface, cidr6: e.target.value}}))}
-                                                                                className="w-full px-2 py-1.5 text-[12px] bg-proxmox-dark border border-proxmox-border text-white font-mono" />
-                                                                        </div>
-                                                                        <div>
-                                                                            <label className="text-[11px] block mb-1" style={{color: '#728b9a'}}>Gateway (IPv6)</label>
-                                                                            <input type="text" value={data.editIface.gateway6 || ''}
-                                                                                onChange={e => setData(prev => ({...prev, editIface: {...prev.editIface, gateway6: e.target.value}}))}
-                                                                                className="w-full px-2 py-1.5 text-[12px] bg-proxmox-dark border border-proxmox-border text-white font-mono" />
-                                                                        </div>
-                                                                        <div>
-                                                                            <label className="text-[11px] block mb-1" style={{color: '#728b9a'}}>MTU</label>
-                                                                            <input type="number" value={data.editIface.mtu || ''}
-                                                                                onChange={e => setData(prev => ({...prev, editIface: {...prev.editIface, mtu: e.target.value}}))}
-                                                                                placeholder="1500"
-                                                                                className="w-full px-2 py-1.5 text-[12px] bg-proxmox-dark border border-proxmox-border text-white" />
-                                                                        </div>
-                                                                    </div>
-                                                                    {data.editIface.type === 'bridge' && (
-                                                                        <div className="grid grid-cols-2 gap-3">
-                                                                            <div>
-                                                                                <label className="text-[11px] block mb-1" style={{color: '#728b9a'}}>Bridge Ports</label>
-                                                                                <input type="text" value={data.editIface.bridge_ports || ''}
-                                                                                    onChange={e => setData(prev => ({...prev, editIface: {...prev.editIface, bridge_ports: e.target.value}}))}
-                                                                                    placeholder="ens18"
-                                                                                    className="w-full px-2 py-1.5 text-[12px] bg-proxmox-dark border border-proxmox-border text-white" />
-                                                                            </div>
-                                                                            <div className="flex items-center pt-4">
-                                                                                <label className="flex items-center gap-2 text-[12px]" style={{color: '#adbbc4'}}>
-                                                                                    <input type="checkbox" checked={data.editIface.bridge_vlan_aware || false}
-                                                                                        onChange={e => setData(prev => ({...prev, editIface: {...prev.editIface, bridge_vlan_aware: e.target.checked}}))} />
-                                                                                    VLAN aware
-                                                                                </label>
-                                                                            </div>
-                                                                        </div>
-                                                                    )}
-                                                                    {data.editIface.type === 'bond' && (
-                                                                        <div className="grid grid-cols-2 gap-3">
-                                                                            <div>
-                                                                                <label className="text-[11px] block mb-1" style={{color: '#728b9a'}}>Slaves</label>
-                                                                                <input type="text" value={data.editIface.slaves || ''}
-                                                                                    onChange={e => setData(prev => ({...prev, editIface: {...prev.editIface, slaves: e.target.value}}))}
-                                                                                    placeholder="ens18 ens19"
-                                                                                    className="w-full px-2 py-1.5 text-[12px] bg-proxmox-dark border border-proxmox-border text-white" />
-                                                                            </div>
-                                                                            <div>
-                                                                                <label className="text-[11px] block mb-1" style={{color: '#728b9a'}}>Mode</label>
-                                                                                <select value={data.editIface.bond_mode || 'balance-rr'}
-                                                                                    onChange={e => setData(prev => ({...prev, editIface: {...prev.editIface, bond_mode: e.target.value}}))}
-                                                                                    className="w-full px-2 py-1.5 text-[12px] bg-proxmox-dark border border-proxmox-border text-white">
-                                                                                    <option value="balance-rr">balance-rr</option>
-                                                                                    <option value="active-backup">active-backup</option>
-                                                                                    <option value="balance-xor">balance-xor</option>
-                                                                                    <option value="broadcast">broadcast</option>
-                                                                                    <option value="802.3ad">LACP (802.3ad)</option>
-                                                                                    <option value="balance-tlb">balance-tlb</option>
-                                                                                    <option value="balance-alb">balance-alb</option>
-                                                                                </select>
-                                                                            </div>
-                                                                            <div>
-                                                                                <label className="text-[11px] block mb-1" style={{color: '#728b9a'}}>Hash Policy</label>
-                                                                                <select value={data.editIface.bond_xmit_hash_policy || ''}
-                                                                                    onChange={e => setData(prev => ({...prev, editIface: {...prev.editIface, bond_xmit_hash_policy: e.target.value}}))}
-                                                                                    className="w-full px-2 py-1.5 text-[12px] bg-proxmox-dark border border-proxmox-border text-white">
-                                                                                    <option value="">Default</option>
-                                                                                    <option value="layer2">layer2</option>
-                                                                                    <option value="layer2+3">layer2+3</option>
-                                                                                    <option value="layer3+4">layer3+4</option>
-                                                                                </select>
-                                                                            </div>
-                                                                            <div>
-                                                                                <label className="text-[11px] block mb-1" style={{color: '#728b9a'}}>Bond Primary</label>
-                                                                                <input type="text" value={data.editIface['bond-primary'] || ''}
-                                                                                    onChange={e => setData(prev => ({...prev, editIface: {...prev.editIface, 'bond-primary': e.target.value}}))}
-                                                                                    className="w-full px-2 py-1.5 text-[12px] bg-proxmox-dark border border-proxmox-border text-white" />
-                                                                            </div>
-                                                                        </div>
-                                                                    )}
-                                                                    {data.editIface.type === 'vlan' && (
-                                                                        <div className="grid grid-cols-2 gap-3">
-                                                                            <div>
-                                                                                <label className="text-[11px] block mb-1" style={{color: '#728b9a'}}>VLAN raw device</label>
-                                                                                <input type="text" value={data.editIface['vlan-raw-device'] || ''}
-                                                                                    onChange={e => setData(prev => ({...prev, editIface: {...prev.editIface, 'vlan-raw-device': e.target.value}}))}
-                                                                                    placeholder="vmbr0"
-                                                                                    className="w-full px-2 py-1.5 text-[12px] bg-proxmox-dark border border-proxmox-border text-white" />
-                                                                            </div>
-                                                                            <div>
-                                                                                <label className="text-[11px] block mb-1" style={{color: '#728b9a'}}>VLAN Tag</label>
-                                                                                <input type="number" value={data.editIface['vlan-id'] || ''}
-                                                                                    onChange={e => setData(prev => ({...prev, editIface: {...prev.editIface, 'vlan-id': e.target.value}}))}
-                                                                                    placeholder="100"
-                                                                                    className="w-full px-2 py-1.5 text-[12px] bg-proxmox-dark border border-proxmox-border text-white" />
-                                                                            </div>
-                                                                        </div>
-                                                                    )}
-                                                                    <div className="grid grid-cols-2 gap-3">
-                                                                        <div className="flex items-center gap-2">
-                                                                            <label className="flex items-center gap-2 text-[12px]" style={{color: '#adbbc4'}}>
-                                                                                <input type="checkbox" checked={data.editIface.autostart !== 0}
-                                                                                    onChange={e => setData(prev => ({...prev, editIface: {...prev.editIface, autostart: e.target.checked ? 1 : 0}}))} />
-                                                                                Autostart
-                                                                            </label>
-                                                                        </div>
-                                                                        <div>
-                                                                            <label className="text-[11px] block mb-1" style={{color: '#728b9a'}}>Comment</label>
-                                                                            <input type="text" value={data.editIface.comments || ''}
-                                                                                onChange={e => setData(prev => ({...prev, editIface: {...prev.editIface, comments: e.target.value}}))}
-                                                                                className="w-full px-2 py-1.5 text-[12px] bg-proxmox-dark border border-proxmox-border text-white" />
-                                                                        </div>
-                                                                    </div>
-                                                                </div>
-                                                                <div className="px-4 py-3 flex justify-end gap-2" style={{borderTop: '1px solid #485764'}}>
-                                                                    <button onClick={() => setData(prev => ({...prev, editIface: null}))}
-                                                                        className="px-3 py-1.5 text-[12px]" style={{color: '#adbbc4', border: '1px solid #485764'}}>{t('cancel')}</button>
-                                                                    <button onClick={async () => {
-                                                                        const iface = data.editIface;
-                                                                        if (!iface.iface) { addToast(t('nameRequired') || 'Name required', 'error'); return; }
-                                                                        const payload = { ...iface };
-                                                                        delete payload.isNew; delete payload.active; delete payload.exists; delete payload.families; delete payload.method; delete payload.method6; delete payload.priority;
-                                                                        const url = iface.isNew ? `${API_URL}/clusters/${clusterId}/nodes/${node}/network` : `${API_URL}/clusters/${clusterId}/nodes/${node}/network/${iface.iface}`;
-                                                                        const method = iface.isNew ? 'POST' : 'PUT';
-                                                                        const res = await authFetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-                                                                        if (res && res.ok) {
-                                                                            addToast(iface.isNew ? (t('interfaceCreated') || 'Interface created') : (t('interfaceUpdated') || 'Interface updated'), 'success');
-                                                                            setData(prev => ({...prev, editIface: null}));
-                                                                            loadTabData('network');
-                                                                        } else { addToast('Error', 'error'); }
-                                                                    }} className="px-3 py-1.5 text-[12px]" style={{color: '#fff', background: '#49afd9', border: 'none'}}>
-                                                                        {data.editIface.isNew ? 'Create' : t('save')}
-                                                                    </button>
-                                                                </div>
-                                                            </div>
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            )}
-                                            {configSubTab === 'dns' && !crSys && (
-                                                <div>
-                                                    <div className="flex items-center justify-between mb-3">
-                                                        <span className="text-[13px] font-medium" style={{color: 'var(--color-text)'}}>{t('dns')}</span>
-                                                        {!editingDns ? (
-                                                            <button onClick={() => { setEditingDns(true); setDnsForm({ search: data.dns?.search || '', dns1: data.dns?.dns1 || '', dns2: data.dns?.dns2 || '', dns3: data.dns?.dns3 || '' }); }} disabled={data.dns == null}
-                                                                className="px-2 py-1 text-[11px]" style={{color: '#49afd9', border: '1px solid #485764'}}>{t('edit')}</button>
-                                                        ) : (
-                                                            <div className="flex gap-1">
-                                                                <button onClick={() => setEditingDns(false)} className="px-2 py-1 text-[11px]" style={{color: '#adbbc4', border: '1px solid #485764'}}>{t('cancel')}</button>
-                                                                <button onClick={() => { handleSave('dns', dnsForm, 'DNS saved'); setEditingDns(false); }} disabled={saving || data.dns == null}
-                                                                    className="px-2 py-1 text-[11px]" style={{color: '#60b515', border: '1px solid rgba(96,181,21,0.3)'}}>{saving ? '...' : t('save')}</button>
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                    {/* a failed read shows the alert above, no '-' rows that look like a node without DNS (#1163) */}
-                                                    {editingDns && data.dns ? (
-                                                        <div className="space-y-2">
-                                                            <div><label className="text-[11px] block mb-1" style={{color: '#728b9a'}}>Search Domain</label><input value={dnsForm.search} onChange={e => setDnsForm({...dnsForm, search: e.target.value})} className="w-full px-2 py-1.5 text-[13px] bg-proxmox-dark border border-proxmox-border text-white" /></div>
-                                                            <div><label className="text-[11px] block mb-1" style={{color: '#728b9a'}}>DNS 1</label><input value={dnsForm.dns1} onChange={e => setDnsForm({...dnsForm, dns1: e.target.value})} className="w-full px-2 py-1.5 text-[13px] bg-proxmox-dark border border-proxmox-border text-white font-mono" /></div>
-                                                            <div><label className="text-[11px] block mb-1" style={{color: '#728b9a'}}>DNS 2</label><input value={dnsForm.dns2} onChange={e => setDnsForm({...dnsForm, dns2: e.target.value})} className="w-full px-2 py-1.5 text-[13px] bg-proxmox-dark border border-proxmox-border text-white font-mono" /></div>
-                                                            <div><label className="text-[11px] block mb-1" style={{color: '#728b9a'}}>DNS 3</label><input value={dnsForm.dns3} onChange={e => setDnsForm({...dnsForm, dns3: e.target.value})} className="w-full px-2 py-1.5 text-[13px] bg-proxmox-dark border border-proxmox-border text-white font-mono" /></div>
-                                                        </div>
-                                                    ) : data.dns !== null && (
-                                                        <table className="corp-property-grid">
-                                                            <tbody>
-                                                                <tr><td>Search Domain</td><td>{data.dns?.search || '-'}</td></tr>
-                                                                <tr><td>DNS 1</td><td style={{fontFamily: 'monospace', fontSize: '12px'}}>{data.dns?.dns1 || '-'}</td></tr>
-                                                                <tr><td>DNS 2</td><td style={{fontFamily: 'monospace', fontSize: '12px'}}>{data.dns?.dns2 || '-'}</td></tr>
-                                                                <tr><td>DNS 3</td><td style={{fontFamily: 'monospace', fontSize: '12px'}}>{data.dns?.dns3 || '-'}</td></tr>
-                                                            </tbody>
-                                                        </table>
-                                                    )}
-                                                </div>
-                                            )}
-                                            {configSubTab === 'hosts' && !crSys && (
-                                                <div>
-                                                    <div className="flex items-center justify-between mb-3">
-                                                        <span className="text-[13px] font-medium" style={{color: 'var(--color-text)'}}>{t('hostsFile')}</span>
-                                                        {!editingHosts ? (
-                                                            <button onClick={() => { setEditingHosts(true); setHostsForm(data.hosts || ''); }} disabled={data.hosts == null}
-                                                                className="px-2 py-1 text-[11px]" style={{color: '#49afd9', border: '1px solid #485764'}}>{t('edit')}</button>
-                                                        ) : (
-                                                            <div className="flex gap-1">
-                                                                <button onClick={() => setEditingHosts(false)} className="px-2 py-1 text-[11px]" style={{color: '#adbbc4', border: '1px solid #485764'}}>{t('cancel')}</button>
-                                                                <button onClick={() => { handleSave('hosts', { data: hostsForm }, 'Hosts saved', 'POST'); setEditingHosts(false); }} disabled={saving || data.hosts == null}
-                                                                    className="px-2 py-1 text-[11px]" style={{color: '#60b515', border: '1px solid rgba(96,181,21,0.3)'}}>{saving ? '...' : t('save')}</button>
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                    {editingHosts ? (
-                                                        <textarea value={hostsForm} disabled={data.hosts == null} onChange={e => setHostsForm(e.target.value)} rows={8}
-                                                            className="w-full px-3 py-2 text-[12px] bg-proxmox-dark border border-proxmox-border text-white font-mono" style={{resize: 'vertical'}} />
-                                                    ) : (
-                                                        <pre className="text-[12px] p-3 overflow-auto" style={{background: 'var(--corp-surface-1)', border: '1px solid var(--corp-border-medium)', color: 'var(--corp-text-secondary)', fontFamily: 'monospace', maxHeight: '300px'}}>{data.hosts === null ? '' : (data.hosts ?? 'No data')}</pre>
-                                                    )}
-                                                </div>
-                                            )}
-                                            {configSubTab === 'time' && !crSys && (
-                                                <div>
-                                                    <span className="text-[13px] font-medium mb-3 block" style={{color: '#e9ecef'}}>{t('timeConfig')}</span>
-                                                    <table className="corp-property-grid">
-                                                        <tbody>
-                                                            <tr>
-                                                                <td>Timezone</td>
-                                                                <td>
-                                                                    <select
-                                                                        value={data.time?.timezone || 'UTC'}
-                                                                        onChange={async (e) => {
-                                                                            const tz = e.target.value;
-                                                                            handleSave('time', { timezone: tz }, (t('timezoneSaved') || 'Timezone updated'));
-                                                                        }}
-                                                                        className="px-2 py-0.5 text-[13px] bg-transparent border rounded text-white"
-                                                                        style={{borderColor: 'var(--corp-border-medium)'}}
-                                                                    >
-                                                                        {TIMEZONES.map(tz => <option key={tz} value={tz}>{tz}</option>)}
-                                                                    </select>
-                                                                </td>
-                                                            </tr>
-                                                            <tr><td>Local Time</td><td>{data.time?.localtime ? new Date(data.time.localtime * 1000).toLocaleString(undefined, { timeZone: 'UTC' }) : '-'}</td></tr>
-                                                            <tr><td>UTC Time</td><td>{data.time?.time ? new Date(data.time.time * 1000).toLocaleString(undefined, { timeZone: 'UTC' }) : '-'}</td></tr>
-                                                        </tbody>
-                                                    </table>
-                                                </div>
-                                            )}
-                                            {configSubTab === 'certs' && !crSys && (
-                                                <div>
-                                                    <div className="flex items-center justify-between mb-3">
-                                                        <span className="text-[13px] font-medium" style={{color: 'var(--color-text)'}}>{t('certificates')}</span>
-                                                        <button onClick={() => setShowCertUpload(!showCertUpload)}
-                                                            className="px-2 py-1 text-[11px]" style={{color: '#49afd9', border: '1px solid #485764'}}>{showCertUpload ? t('cancel') : 'Upload'}</button>
-                                                    </div>
-                                                    {showCertUpload && (
-                                                        <div className="mb-3 p-3 space-y-2" style={{background: 'var(--corp-surface-1)', border: '1px solid var(--corp-border-medium)'}}>
-                                                            <div><label className="text-[11px] block mb-1" style={{color: '#728b9a'}}>Certificate (PEM)</label><textarea value={certForm.cert} onChange={e => setCertForm({...certForm, cert: e.target.value})} rows={4} className="w-full px-2 py-1.5 text-[11px] bg-proxmox-dark border border-proxmox-border text-white font-mono" placeholder="-----BEGIN CERTIFICATE-----" /></div>
-                                                            <div><label className="text-[11px] block mb-1" style={{color: '#728b9a'}}>Private Key (PEM)</label><textarea value={certForm.key} onChange={e => setCertForm({...certForm, key: e.target.value})} rows={4} className="w-full px-2 py-1.5 text-[11px] bg-proxmox-dark border border-proxmox-border text-white font-mono" placeholder="-----BEGIN PRIVATE KEY-----" /></div>
-                                                            <label className="flex items-center gap-2 text-[12px]" style={{color: 'var(--corp-text-secondary)'}}><input type="checkbox" checked={certForm.restart} onChange={e => setCertForm({...certForm, restart: e.target.checked})} /> Restart pveproxy after upload</label>
-                                                            <button onClick={handleCertUpload} disabled={saving || !certForm.cert || !certForm.key}
-                                                                className="px-3 py-1.5 text-[12px] disabled:opacity-40" style={{color: '#fff', background: '#49afd9', border: 'none'}}>{saving ? '...' : 'Upload Certificate'}</button>
-                                                        </div>
-                                                    )}
-                                                    <table className="corp-datagrid">
-                                                        <thead><tr><th>Filename</th><th>Subject</th><th>Issuer</th><th>Expires</th></tr></thead>
-                                                        <tbody>
-                                                            {(Array.isArray(data.certificates) ? data.certificates : []).map((cert, i) => (
-                                                                <tr key={i}>
-                                                                    <td>{cert.filename || '-'}</td>
-                                                                    <td className="text-[11px]" style={{maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis'}}>{cert.subject || '-'}</td>
-                                                                    <td className="text-[11px]" style={{maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis'}}>{cert.issuer || '-'}</td>
-                                                                    <td>{cert.notafter ? new Date(cert.notafter * 1000).toLocaleDateString() : '-'}</td>
-                                                                </tr>
-                                                            ))}
-                                                            {(!data.certificates || data.certificates.length === 0) && <tr><td colSpan={4} className="text-center py-4" style={{color: '#728b9a'}}>No certificates</td></tr>}
-                                                        </tbody>
-                                                    </table>
-                                                </div>
-                                            )}
-                                            {configSubTab === 'syslog' && !crSys && (
-                                                <div>
-                                                    <div className="flex items-center justify-between mb-3">
-                                                        <span className="text-[13px] font-medium" style={{color: 'var(--color-text)'}}>{t('syslog')}</span>
-                                                        <button onClick={() => loadTabData('system')} className="px-2 py-1 text-[11px] flex items-center gap-1" style={{color: '#49afd9', border: '1px solid #485764'}}>
-                                                            <Icons.RefreshCw className="w-3 h-3" /> Refresh
-                                                        </button>
-                                                    </div>
-                                                    <pre className="text-[11px] p-3 overflow-auto" style={{background: 'var(--corp-surface-1)', border: '1px solid var(--corp-border-medium)', color: 'var(--corp-text-secondary)', fontFamily: 'monospace', maxHeight: '400px'}}>
-                                                        {Array.isArray(data.syslog) ? data.syslog.map(l => l.t || l.n || l).join('\n') : (data.syslog || 'No data')}
-                                                    </pre>
-                                                </div>
-                                            )}
-                                            {configSubTab === 'disks' && !crHw && (
-                                                <div>
-                                                    <span className="text-[13px] font-medium mb-3 block" style={{color: '#e9ecef'}}>{t('disks')}</span>
-                                                    <table className="corp-datagrid">
-                                                        <thead><tr><th>{t('device')}</th><th>{t('type')}</th><th>{t('size')}</th><th>{t('status')}</th></tr></thead>
-                                                        <tbody>
-                                                            {(Array.isArray(data.disks) ? data.disks : []).map((disk, i) => (
-                                                                <tr key={i}>
-                                                                    <td style={{fontFamily: 'monospace', fontSize: '12px'}}>{disk.devpath || '-'}</td>
-                                                                    <td>{disk.type || '-'}</td>
-                                                                    <td>{formatBytes(disk.size)}</td>
-                                                                    <td>{disk.health || disk.used || '-'}</td>
-                                                                </tr>
-                                                            ))}
-                                                            {(!data.disks || data.disks.length === 0) && <tr><td colSpan={4} className="text-center py-4" style={{color: '#728b9a'}}>No disks</td></tr>}
-                                                        </tbody>
-                                                    </table>
-                                                </div>
-                                            )}
-                                            {configSubTab === 'lvm' && !crStore && (
-                                                <div>
-                                                    <span className="text-[13px] font-medium mb-3 block" style={{color: '#e9ecef'}}>{t('lvmStorage')}</span>
-                                                    <table className="corp-datagrid">
-                                                        <thead><tr><th>VG</th><th>{t('size')}</th><th>{t('freeSpace')}</th></tr></thead>
-                                                        <tbody>
-                                                            {(Array.isArray(data.lvm) ? data.lvm : []).map((vg, i) => (
-                                                                <tr key={i}><td>{vg.vg || '-'}</td><td>{formatBytes(vg.size)}</td><td>{formatBytes(vg.free)}</td></tr>
-                                                            ))}
-                                                            {(!data.lvm || data.lvm.length === 0) && <tr><td colSpan={3} className="text-center py-4" style={{color: '#728b9a'}}>No LVM volumes</td></tr>}
-                                                        </tbody>
-                                                    </table>
-                                                </div>
-                                            )}
-                                            {configSubTab === 'lvmthin' && !crStore && (
-                                                <div>
-                                                    <span className="text-[13px] font-medium mb-3 block" style={{color: '#e9ecef'}}>{t('lvmThinStorage')}</span>
-                                                    <table className="corp-datagrid">
-                                                        <thead><tr><th>{t('pool')}</th><th>VG</th><th>{t('size')}</th><th>{t('usedSpace')}</th></tr></thead>
-                                                        <tbody>
-                                                            {(Array.isArray(data.lvmthin) ? data.lvmthin : []).map((tp, i) => (
-                                                                <tr key={i}><td>{tp.lv || '-'}</td><td>{tp.vg || '-'}</td><td>{formatBytes(tp.lv_size)}</td><td>{tp.usage !== undefined ? `${tp.usage}%` : '-'}</td></tr>
-                                                            ))}
-                                                            {(!data.lvmthin || data.lvmthin.length === 0) && <tr><td colSpan={4} className="text-center py-4" style={{color: '#728b9a'}}>No LVM-Thin pools</td></tr>}
-                                                        </tbody>
-                                                    </table>
-                                                </div>
-                                            )}
-                                            {configSubTab === 'repos' && !crStore && (
-                                                <div>
-                                                    <div className="flex items-center justify-between mb-3">
-                                                        <span className="text-[13px] font-medium" style={{color: 'var(--color-text)'}}>{t('repositories')}</span>
-                                                        <button onClick={handleAptUpdate}
-                                                            className="px-2 py-1 text-[11px] flex items-center gap-1" style={{color: '#49afd9', border: '1px solid #485764'}}>
-                                                            <Icons.RefreshCw className="w-3 h-3" /> apt update
-                                                        </button>
-                                                    </div>
-                                                    <table className="corp-datagrid">
-                                                        <thead><tr><th>{t('name')}</th><th>URI</th><th>{t('enabled')}</th><th>{t('actions')}</th></tr></thead>
-                                                        <tbody>
-                                                            {(Array.isArray(data.repos) ? data.repos : []).map((repo, i) => (
-                                                                <tr key={i}>
-                                                                    <td>{repo.name || '-'}</td>
-                                                                    <td className="text-[11px] font-mono" style={{color: '#728b9a'}}>{repo.uri || (Array.isArray(repo.content?.URIs) ? repo.content.URIs.join(', ') : '') || '-'}</td>
-                                                                    <td><span className={`corp-badge ${repo.enabled ? 'corp-badge-online' : 'corp-badge-stopped'}`}>{repo.enabled ? t('enabled') : t('disabled')}</span></td>
-                                                                    <td>
-                                                                        <button onClick={() => handleRepoToggle(repo)}
-                                                                            className="px-2 py-0.5 text-[11px]"
-                                                                            style={repo.enabled ? {color: '#f54f47', border: '1px solid rgba(245,79,71,0.3)'} : {color: '#60b515', border: '1px solid rgba(96,181,21,0.3)'}}>
-                                                                            {repo.enabled ? t('disable') : t('enable')}
-                                                                        </button>
-                                                                    </td>
-                                                                </tr>
-                                                            ))}
-                                                            {(!data.repos || data.repos.length === 0) && <tr><td colSpan={4} className="text-center py-4" style={{color: '#728b9a'}}>No repositories</td></tr>}
-                                                        </tbody>
-                                                    </table>
-                                                </div>
-                                            )}
-                                            {configSubTab === 'ceph' && !crStore && (
-                                                <div>
-                                                    <span className="text-[13px] font-medium mb-3 block" style={{color: '#e9ecef'}}>Ceph</span>
-                                                    {data.ceph?.denied ? (
-                                                        <div className="text-center py-8" style={{color: '#728b9a'}} data-ceph-denied=""><Icons.Lock className="w-8 h-8 mx-auto mb-2 opacity-50" /><p className="text-[13px]">{t('cephNoAccess')}</p><p className="text-[12px] mt-1">{t('cephNoAccessDesc')}</p></div>
-                                                    ) : data.ceph && !data.ceph.available ? (
-                                                        <div className="text-center py-8" style={{color: '#728b9a'}}><Icons.Database className="w-8 h-8 mx-auto mb-2 opacity-50" /><p className="text-[13px]">Ceph not configured on this node</p></div>
-                                                    ) : (
-                                                        <div className="space-y-3">
-                                                            {data.ceph?.status && (
-                                                                <table className="corp-property-grid">
-                                                                    <tbody>
-                                                                        <tr><td>{t('health')}</td><td style={{color: data.ceph.status.health?.status === 'HEALTH_OK' ? '#60b515' : '#efc006'}}>{data.ceph.status.health?.status || '-'}</td></tr>
-                                                                        <tr><td>OSDs</td><td>{data.ceph.osd?.length || 0}</td></tr>
-                                                                        <tr><td>MONs</td><td>{data.ceph.mon?.length || 0}</td></tr>
-                                                                        <tr><td>Pools</td><td>{data.ceph.pools?.length || 0}</td></tr>
-                                                                    </tbody>
-                                                                </table>
-                                                            )}
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            )}
-                                        </>
-                                    )}
-                                    </fieldset>
-                                    {/* LW Oct 2026 - the pools and the pool view only read: outside the standby lock */}
-                                    {configSubTab === 'zfs' && !crStore && !(loading && !data.network && !data.dns && !data.disks) && (
-                                        <div>
-                                            <span className="text-[13px] font-medium mb-3 block" style={{color: '#e9ecef'}}>{t('zfsStorage')}</span>
-                                            <table className="corp-datagrid">
-                                                <thead><tr><th>{t('name')}</th><th>{t('size')}</th><th>{t('freeSpace')}</th><th>{t('health')}</th><th></th></tr></thead>
-                                                <tbody>
-                                                    {(Array.isArray(data.zfs) ? data.zfs : []).map((pool, i) => (
-                                                        <tr key={i} className={pool.name && zfsPool === pool.name ? 'corp-row-selected' : ''}>
-                                                            <td>{pool.name || '-'}</td><td>{formatBytes(pool.size)}</td><td>{formatBytes(pool.free)}</td>
-                                                            <td>{pool.health ? <span className={`corp-badge ${pool.health === 'ONLINE' ? 'corp-badge-online' : pool.health === 'DEGRADED' ? 'corp-badge-maintenance' : 'corp-badge-offline'}`}>{pool.health}</span> : '-'}</td>
-                                                            <td>{pool.name && (
-                                                                <button onClick={() => setZfsPool(zfsPool === pool.name ? null : pool.name)} data-zfs-open={pool.name} title={t('zfsPoolDetails')}
-                                                                    className="px-2 py-0.5 text-[11px]" style={{color: '#49afd9', border: '1px solid #485764'}}>{t('details')}</button>
-                                                            )}</td>
-                                                        </tr>
-                                                    ))}
-                                                    {(!data.zfs || data.zfs.length === 0) && <tr><td colSpan={5} className="text-center py-4" style={{color: '#728b9a'}}>{t('noZfsPools')}</td></tr>}
-                                                </tbody>
-                                            </table>
-                                            {/* the pool picked above, in full */}
-                                            {zfsPool && (
-                                                <ZfsPoolDetail corporate clusterId={clusterId} node={node} pool={zfsPool} onClose={() => setZfsPool(null)} />
-                                            )}
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-                        )}
-
-                        {/* VMs Tab */}
-                        {activeDetailTab === 'vms' && (isCorpRedesigned ? (
-                            // LW Nov 2026 - the redesign: search, filters and sorting of the node's guests (cr_node.js)
-                            <CrBoundary key={navKey} id="node-guests">
-                                <CrNodeGuests node={node} guests={nodeVms} onSelectVm={onSelectVm} />
-                            </CrBoundary>
-                        ) : (
-                            <div>
-                                <span className="text-[13px] font-medium mb-3 block" style={{color: '#e9ecef'}}>{t('vmsOnNode')} ({nodeVms.length})</span>
-                                <table className="corp-datagrid">
-                                    <thead><tr><th>{t('name')}</th><th>VMID</th><th>{t('type')}</th><th>{t('status')}</th><th>CPU</th><th>{t('memory') || 'Memory'}</th></tr></thead>
-                                    <tbody>
-                                        {nodeVms.sort((a, b) => (a.name || '').localeCompare(b.name || '')).map(vm => (
-                                            <tr key={vm.vmid} className="cursor-pointer" onClick={() => onSelectVm && onSelectVm(vm)}>
-                                                <td className="flex items-center gap-1.5">
-                                                    {vm.type === 'lxc'
-                                                        ? <Icons.Box className="w-3 h-3" style={{color: vm.status === 'running' ? '#49afd9' : '#728b9a'}} />
-                                                        : <Icons.Monitor className="w-3 h-3" style={{color: vm.status === 'running' ? '#60b515' : '#728b9a'}} />
-                                                    }
-                                                    <span style={{color: '#49afd9'}}>{vm.name || '-'}</span>
-                                                </td>
-                                                <td>{vm.vmid}</td>
-                                                <td>{vm.type === 'qemu' ? 'QEMU' : 'LXC'}</td>
-                                                <td><span className={`corp-badge ${vm.status === 'running' ? 'corp-badge-running' : 'corp-badge-stopped'}`}>{vm.status === 'running' ? t('running') : t('stopped')}</span></td>
-                                                <td>{vm.maxcpu ? `${((vm.cpu || 0) * 100).toFixed(1)}%` : '-'}</td>
-                                                <td>{vm.maxmem ? `${formatBytes(vm.mem)} / ${formatBytes(vm.maxmem)}` : '-'}</td>
-                                            </tr>
-                                        ))}
-                                        {nodeVms.length === 0 && <tr><td colSpan={6} className="text-center py-4" style={{color: '#728b9a'}}>No VMs on this node</td></tr>}
-                                    </tbody>
-                                </table>
-                            </div>
-                        ))}
-
-                        {/* Hardware Tab (#609 in-band BMC) */}
-                        {activeDetailTab === 'hardware' && (
-                            <div className={crHw ? 'cr-nc-page cr-nh-page' : 'space-y-6'}>
-                                {/* LW Nov 2026 - the redesign: every sensor by kind with its limits and state, the history (cr_node.js) */}
-                                {crHw && (
-                                    <CrBoundary key={`${navKey}-basics`} id="node-hw-basics">
-                                        <CrNodeHwBasics summary={data.summary} disks={data.disksRead} loading={loading}
-                                            onReadDisks={() => loadTabData('disks')}
-                                            onOpenDisks={() => { setConfigSubTab('disks'); setActiveDetailTab('configure'); }} />
-                                    </CrBoundary>
-                                )}
-                                {crHw && (
-                                    <CrNodeHardware node={node} read={data.sensorsRead} temps={data.tempsRead} bmc={crBmc}
-                                        loading={loading} onReload={() => loadTabData('sensors')}>
-                                        <CrBoundary key={`${navKey}-pci`} id="node-pci">
-                                            <CrNodePci read={data.pciRead} loading={loading} onReload={() => loadTabData('pci')} />
-                                        </CrBoundary>
-                                    </CrNodeHardware>
-                                )}
-                                {crHw && <div data-cr-nh-bmc-anchor="" />}
-                                <fieldset disabled={haReadOnly} className={crHw ? 'contents cr-nh-inband' : 'contents'}>
-                                    <HardwareMonitoringPanel clusterId={clusterId} node={node} t={t} addToast={addToast} getAuthHeaders={getAuthHeaders}
-                                        {...(crHw ? { onCrState: setCrBmc } : {})} />
-                                </fieldset>
-                                {/* #601 — lm-sensors panel + temperature chart (was fetched but never rendered on the Corporate node view) */}
-                                {!crHw && data.sensors && data.sensors.length > 0 && (
-                                    <div className="p-4 bg-proxmox-dark rounded-lg border border-proxmox-border">
-                                        <div className="flex items-center justify-between mb-3">
-                                            <h4 className="font-medium text-white flex items-center gap-2">
-                                                <Icons.Activity className="w-4 h-4" />
-                                                {t('sensors') || 'Sensors'}
-                                                <span className="text-xs text-gray-500 font-normal">({data.sensors.length})</span>
-                                            </h4>
-                                            <button onClick={() => loadTabData('sensors')} className="p-1.5 hover:bg-proxmox-hover rounded text-gray-400 hover:text-white">
-                                                <Icons.RefreshCw className="w-3.5 h-3.5" />
-                                            </button>
-                                        </div>
-                                        <div className="overflow-x-auto">
-                                            <table className="w-full text-sm">
-                                                <thead className="text-xs text-gray-400">
-                                                    <tr>
-                                                        <th className="text-left p-2">Chip</th>
-                                                        <th className="text-left p-2">{t('sensor') || 'Sensor'}</th>
-                                                        <th className="text-right p-2">{t('value') || 'Value'}</th>
-                                                        <th className="text-right p-2">Max</th>
-                                                        <th className="text-right p-2">Crit</th>
-                                                        <th className="text-center p-2">Alarm</th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody>
-                                                    {data.sensors.map((s, idx) => {
-                                                        const unit = s.kind === 'temp' ? '°C' : s.kind === 'fan' ? 'RPM' : s.kind === 'volt' ? 'V' : '';
-                                                        let clr = '';
-                                                        if (s.alarm) clr = '#f54f47';
-                                                        else if (s.kind === 'temp' && s.crit && s.value >= s.crit) clr = '#f54f47';
-                                                        else if (s.kind === 'temp' && s.max && s.value >= s.max) clr = '#efc006';
-                                                        return (
-                                                            <tr key={idx} className="border-t border-proxmox-border hover:bg-proxmox-darker/40">
-                                                                <td className="p-2 text-gray-500 font-mono text-xs">{s.chip}</td>
-                                                                <td className="p-2 text-white">{s.label}</td>
-                                                                <td className="p-2 text-right font-mono" style={{color: clr || '#e6edf3'}}>{s.value != null ? `${typeof s.value === 'number' ? s.value.toFixed(1) : s.value} ${unit}` : '-'}</td>
-                                                                <td className="p-2 text-right font-mono text-gray-500">{s.max != null ? `${typeof s.max === 'number' ? s.max.toFixed(0) : s.max} ${unit}` : '-'}</td>
-                                                                <td className="p-2 text-right font-mono text-gray-500">{s.crit != null ? `${typeof s.crit === 'number' ? s.crit.toFixed(0) : s.crit} ${unit}` : '-'}</td>
-                                                                <td className="p-2 text-center">{s.alarm ? <span style={{color: '#f54f47'}}>!</span> : <span style={{color: '#60b515'}}>ok</span>}</td>
-                                                            </tr>
-                                                        );
-                                                    })}
-                                                </tbody>
-                                            </table>
-                                        </div>
-                                        <div className="px-2 py-2 text-xs text-gray-500 mt-1">
-                                            {t('sensorsHint') || 'Hardware sensors via lm-sensors. Cells in red exceed the critical threshold, yellow exceed max.'}
-                                        </div>
-                                        {data.tempHistory && data.tempHistory.length >= 2 && (() => {
-                                            const vals = data.tempHistory.map(p => p.temp).filter(v => typeof v === 'number');
-                                            if (vals.length < 2) return null;
-                                            const w = 480, h = 60, pad = 4;
-                                            const mx = Math.max(...vals), mn = Math.min(...vals), flat = mx === mn, rng = (mx - mn) || 1;
-                                            const pts = vals.map((v, i) => {
-                                                const x = pad + (i / (vals.length - 1)) * (w - 2 * pad);
-                                                const y = flat ? h / 2 : pad + (1 - (v - mn) / rng) * (h - 2 * pad);
-                                                return `${x},${y}`;
-                                            }).join(' ');
-                                            const cur = vals[vals.length - 1];
-                                            const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
-                                            const clr = cur >= 85 ? '#f54f47' : cur >= 75 ? '#efc006' : '#60b515';
-                                            return (
-                                                <div className="mt-3 pt-3 border-t border-proxmox-border">
-                                                    <div className="flex items-center justify-between mb-1">
-                                                        <span className="text-xs font-medium text-gray-300">{t('tempHistoryTitle') || 'Temperature over time (hottest sensor)'}</span>
-                                                        <span className="text-xs text-gray-500">{vals.length} {t('samples') || 'samples'}</span>
-                                                    </div>
-                                                    <svg width="100%" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="block" style={{ height: '60px' }}>
-                                                        <polyline fill="none" stroke={clr} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" points={pts} />
-                                                    </svg>
-                                                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-400 mt-1">
-                                                        <span>{t('current') || 'Current'}: <span className="font-mono" style={{ color: clr }}>{cur.toFixed(1)} °C</span></span>
-                                                        <span>{t('min') || 'Min'}: <span className="font-mono">{mn.toFixed(1)} °C</span></span>
-                                                        <span>{t('max') || 'Max'}: <span className="font-mono">{mx.toFixed(1)} °C</span></span>
-                                                        <span>{t('avg') || 'Avg'}: <span className="font-mono">{avg.toFixed(1)} °C</span></span>
-                                                    </div>
-                                                </div>
-                                            );
-                                        })()}
-                                    </div>
-                                )}
-                            </div>
-                        )}
-
-                        {/* Shell Tab */}
-                        {activeDetailTab === 'shell' && haConsolesElsewhere && <HaConsoleOnActive />}
-                        {activeDetailTab === 'shell' && !haConsolesElsewhere && (isCorpRedesigned ? (
-                            // LW Nov 2026 - Corporate Redesigned: the session's state above the one terminal (cr_nodemisc.js)
-                            <CrBoundary key={navKey} id="node-shell">
-                                <CrNodeShell node={node} clusterId={clusterId} addToast={addToast} />
-                            </CrBoundary>
-                        ) : (
-                            // NS #727 — clip (not hidden) so Firefox's selection-autoscroll can't
-                            // scroll this panel; hidden boxes stay programmatically scrollable, clip doesn't.
-                            <div className="bg-black border border-proxmox-border" style={{height: '500px', overflow: 'clip'}}>
-                                <NodeShellTerminal node={node} clusterId={clusterId} addToast={addToast} />
-                            </div>
-                        ))}
-
-                        {/* Subscription Tab - LW Nov 2026: Corporate Redesigned draws what a Proxmox VE node reports (cr_nodemisc.js) */}
-                        {activeDetailTab === 'subscription' && crHw && (
-                            <CrBoundary key={navKey} id="node-subscription">
-                                <CrNodeSubscription node={node} read={data.subscriptionRead} loading={loading}
-                                    onReload={() => loadTabData('subscription')} />
-                            </CrBoundary>
-                        )}
-                        {activeDetailTab === 'subscription' && !crHw && (
-                            <div>
-                                <span className="text-[13px] font-medium mb-3 block" style={{color: '#e9ecef'}}>{t('subscriptionInfo')}</span>
-                                {loading && !data.subscription ? (
-                                    <div className="flex items-center justify-center h-32"><Icons.RotateCw className="w-5 h-5 animate-spin" style={{color: '#49afd9'}} /></div>
-                                ) : (
-                                    <table className="corp-property-grid">
-                                        <tbody>
-                                            <tr><td>{t('status')}</td><td style={{color: data.subscription?.status === 'Active' ? '#60b515' : data.subscription?.status === 'notfound' ? '#728b9a' : '#efc006'}}>{data.subscription?.status || 'No subscription'}</td></tr>
-                                            <tr><td>Server ID</td><td style={{fontFamily: 'monospace', fontSize: '12px'}}>{data.subscription?.serverid || '-'}</td></tr>
-                                            <tr><td>Product</td><td>{data.subscription?.productname || '-'}</td></tr>
-                                            <tr><td>Key</td><td style={{fontFamily: 'monospace', fontSize: '12px'}}>{data.subscription?.key || '-'}</td></tr>
-                                            <tr><td>Next Due</td><td>{data.subscription?.nextduedate || '-'}</td></tr>
-                                        </tbody>
-                                    </table>
-                                )}
-                            </div>
-                        )}
-                    </div>
-
-                    {showMaintConfirm && !haReadOnly && (
-                        <MaintenanceDialog clusterId={clusterId} node={node} options={maintOptions} onOptions={setMaintOptions}
-                            onCancel={() => setShowMaintConfirm(false)}
-                            onConfirm={() => { setShowMaintConfirm(false); onMaintenanceToggle(node, true, maintOptions); }} />
-                    )}
-                    {crLeave && <CrNcLeave node={node} ids={Object.keys(crDirtyRef.current)} onKeep={() => setCrLeave(null)} onDiscard={crDiscard} />}
-                    {updAsk && updAsk.row && !haReadOnly && (
-                        <CrUpdNodeDialog key={node} row={updAsk.row} reading={!!updAsk.reading} canReboot={crCan('node.reboot')}
-                            onCancel={() => setUpdAsk(null)} onStart={crStartUpdate} />
-                    )}
-                    {updAsk && updAsk.classic && !haReadOnly && (
-                        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60" data-corp-node-update-ask="">
-                            <div className="w-full max-w-sm bg-proxmox-card border border-proxmox-border p-5">
-                                <h3 className="text-[14px] font-semibold mb-2" style={{color: '#e9ecef'}}>{t('startUpdate') || 'Start Update'}: {node}</h3>
-                                <label className="flex items-center gap-2 text-[13px] mb-4" style={{color: '#adbbc4'}}>
-                                    <input type="checkbox" checked={!!updAsk.reboot} onChange={(e) => { const on = e.target.checked; setUpdAsk(a => ({ ...a, reboot: on })); }} />
-                                    {t('rebootAfterUpdate') || 'Reboot after update'}
-                                </label>
-                                <div className="flex justify-end gap-2">
-                                    <button onClick={() => setUpdAsk(null)} className="px-3 py-1.5 text-[13px] border border-proxmox-border hover:text-white" style={{color: '#adbbc4'}}>{t('cancel')}</button>
-                                    <button onClick={() => { const rb = !!updAsk.reboot; setUpdAsk(null); onStartUpdate(node, rb); }} className="px-3 py-1.5 text-[13px] text-white" style={{background: '#49afd9', border: '1px solid #3d9bc2'}}>{t('startUpdate') || 'Start'}</button>
                                 </div>
                             </div>
                         </div>

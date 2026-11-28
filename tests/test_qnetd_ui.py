@@ -62,7 +62,7 @@ def dash():
 
 def _dash_parts(dash):
     return [
-        _between(dash, '{/* LW Oct 2026 - a cluster without a QDevice can get one here', '{isCorporate ? ('),
+        _between(dash, '{/* LW Oct 2026 - a cluster without a QDevice can get one here', '{/* Modern: full node cards */}'),
         _between(dash, "EVENT_ALERT_METRICS.push('qnetd');", 'const [sessionExpired'),
         _between(dash, "if (alert.metric === 'qnetd')", '\n'),
         _between(dash, '<option value="qnetd">', '</select>'),
@@ -159,11 +159,12 @@ def test_the_mounts(dash):
     heading = _dash_parts(dash)[0]
     assert '<QdeviceSetupButton' in heading and 'onChanged={() => fetchQdevice(selectedCluster.id)}' in heading
     assert "q={selectedCluster.cluster_type === 'xcpng' ? null : qdeviceByCluster[selectedCluster.id]}" in heading
-    # both QDevice views know their cluster and read it again after a removal
-    for cid in ('selectedSidebarQdevice', 'qdeviceOpen'):
-        assert f'clusterId={{{cid}}}' in dash and f'onChanged={{() => fetchQdevice({cid})}}' in dash
+    # the QDevice view knows its cluster and reads it again after a removal (the second view,
+    # opened from the Corporate tree, went with Corporate)
+    cid = 'qdeviceOpen'
+    assert f'clusterId={{{cid}}}' in dash and f'onChanged={{() => fetchQdevice({cid})}}' in dash
     detail = _between(_read('web', 'src', 'node_modals.js'), 'function QdeviceDetail(', '// Node Management Modal Component')
-    assert detail.count('{remove}') == 2
+    assert detail.count('{remove}') == 1   # (the second was the Corporate view's)
 
 
 def test_the_alert_rule_is_in_the_dialog(dash):

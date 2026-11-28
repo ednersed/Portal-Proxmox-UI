@@ -302,29 +302,6 @@ def _src(name):
     return open(os.path.join(ROOT, 'web', 'src', name), encoding='utf-8').read()
 
 
-def test_corporate_does_not_overrule_a_system_choice_on_restore():
-    """Three places force Corporate to corporateLight/corporateDark from the local
-    toggle. All three run after login or on a layout change, so a single one left
-    unguarded turns "follow my desktop" back into whatever the toggle last was."""
-    body = _src('contexts.js')
-    import re
-    guards = re.findall(r"ui_layout === 'corporate'[^\n]*", body)
-    assert len(guards) >= 2, guards
-    for g in guards:
-        assert "!== 'system'" in g, f'unguarded corporate override: {g}'
-    assert "localStorage.getItem('pegaprox-theme') === 'system'" in body, \
-        'the layout effect still forces a corporate palette over a system choice'
-
-
-def test_the_corporate_header_button_can_reach_the_new_option():
-    """Corporate hides the theme grid (#742), so without this the option is
-    unreachable for exactly the users who asked for it."""
-    body = _src('dashboard.js')
-    assert "{ system: 'light', light: 'dark', dark: 'system' }" in body, \
-        'the corporate toggle is still two-state'
-    assert 'Icons.Monitor' in body
-
-
 @pytest.mark.parametrize('key', ['lightMode', 'darkMode', 'followSystem'])
 def test_the_new_strings_exist_in_every_language(key):
     """t() falls back to the key itself, so a missing string shows up as raw

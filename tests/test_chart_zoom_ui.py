@@ -30,7 +30,8 @@ NODE_KEYS = ('cpu', 'memory', 'swap', 'iowait', 'loadavg', 'net_in', 'net_out', 
 NODE = '/api/clusters/c1/nodes/pve1'
 ACCENT = {'modern': (0xE5, 0x70, 0x00), 'corporate': (0x49, 0xAF, 0xD9), 'corporate-light': (0x00, 0x72, 0xA3)}
 KEYS = ['chartDragToZoom', 'chartLoadingFiner', 'chartZoomFromHistory']
-VIEWS = ('ui.js', 'vm_modals.js', 'node_modals.js', 'dashboard.js')
+# (the guest charts of vm_modals.js were in the Corporate guest view, removed with it)
+VIEWS = ('ui.js', 'node_modals.js', 'dashboard.js')
 
 
 def _zoom_code():

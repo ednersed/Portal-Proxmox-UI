@@ -296,7 +296,6 @@
         // Language Switcher Component
         function LanguageSwitcher() {
             const { language, t, changeLanguage, applyLanguage, languageLocked } = useTranslation();
-            const { isCorporate } = useLayout();
             // NS May 2026 (#389): On the login page (unauthenticated) we must NOT
             // hit /api/user/preferences - it would always 401 and spam the console.
             // useAuth() reads cleanly here because LanguageSwitcher is rendered
@@ -308,29 +307,6 @@
             const langs = languageChoices(t);
             const activeLanguage = langs.find(l => l.code === language) || langs[0];
 
-            if (isCorporate) {
-                return(
-                    <div
-                        className="flex items-center gap-2 border border-proxmox-border px-2 py-1.5"
-                        style={{ background: 'var(--corp-surface-1)' }}
-                    >
-                        <span className="text-base leading-none" aria-hidden="true">{activeLanguage.flag}</span>
-                        <select
-                            value={language}
-                            onChange={(e) => switchLang(e.target.value)}
-                            className="bg-transparent text-xs text-gray-200 border-0 p-0 pr-6 focus:ring-0 focus:outline-none"
-                            aria-label="Select language"
-                            title={activeLanguage.title}
-                        >
-                            {langs.map(l => (
-                                <option key={l.code} value={l.code}>
-                                    {l.label} - {l.title}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
-                );
-            }
 
             return(
                 <div className="flex items-center gap-1 bg-proxmox-dark rounded-lg p-1 border border-proxmox-border">
@@ -370,17 +346,10 @@
 
         // The theme to paint once a lock decides the layout instead of
         // the user. u carries ui_layout as the server sends it (their own choice).
-        // Corporate goes by the top bar toggle as it does for its own users (#743: a
-        // 'system' choice stays), Cloud wears its palette, and Modern drops the palette of
-        // the user's own Corporate or Cloud layout for the server default.
+        // Cloud wears its palette, and Modern drops the palette of the user's own Cloud
+        // layout for the server default.
         function lockedTheme(theme, u, lockedLayout, defaultTheme) {
             if (lockedLayout === 'cloud') return 'cloud';
-            // LW Nov 2026 - a pinned Corporate Redesigned wears the Corporate palette as well
-            if ((lockedLayout === 'corporate' || lockedLayout === 'corporate-redesigned') && theme !== 'system') {
-                let light = false;
-                try { light = localStorage.getItem('corp-theme') === 'light'; } catch (_) {}
-                return light ? 'corporateLight' : 'corporateDark';
-            }
             if (lockedLayout === 'modern' && (u?.ui_layout || 'modern') !== 'modern' && LAYOUT_PALETTES.includes(theme)) {
                 return (PEGAPROX_THEMES[defaultTheme] && !LAYOUT_PALETTES.includes(defaultTheme)) ? defaultTheme : 'proxmoxDark';
             }
@@ -576,21 +545,7 @@
                                 applyLanguage(d.user.language);
                             }
                             // NS: Apply user's theme or default
-                            // MK May 2026 — when user is in corporate layout, the local corp-theme
-                            // toggle in the top bar is the source of truth. Corporate doesn't use the
-                            // theme grid (it's hidden there), so the toggle and server user.theme stay
-                            // in sync; reading the toggle avoids a stale server value overriding it on F5.
                             let userTheme = d.user?.theme || d.default_theme || 'proxmoxDark';
-                            try {
-                                // LW Sep 2026 (#743) - 'system' is a deliberate choice and outranks
-                                // the local toggle; reading corp-theme here would turn "follow my
-                                // desktop" into whatever the toggle was last set to.
-                                // LW Oct 2026 - corporate-redesigned is Corporate underneath, same palettes
-                                if ((d.user?.ui_layout === 'corporate' || d.user?.ui_layout === 'corporate-redesigned') && userTheme !== 'system') {
-                                    const isLight = localStorage.getItem('corp-theme') === 'light';
-                                    userTheme = isLight ? 'corporateLight' : 'corporateDark';
-                                }
-                            } catch (_) {}
                             userTheme = lockedTheme(userTheme, d.user, lockedLayoutFor(lock, d.user), d.default_theme);
                             console.log('[Theme] checkSession - Server theme:', d.user?.theme, 'Default:', d.default_theme, 'Using:', userTheme);
                             if (userTheme && PEGAPROX_THEMES[userTheme]) {
@@ -697,12 +652,6 @@
                         }
                         // NS: Apply user's theme (with fallback to default)
                         let userTheme = data.user?.theme || data.default_theme || 'proxmoxDark';
-                        try {
-                            if ((data.user?.ui_layout === 'corporate' || data.user?.ui_layout === 'corporate-redesigned') && userTheme !== 'system') {
-                                const isLight = localStorage.getItem('corp-theme') === 'light';
-                                userTheme = isLight ? 'corporateLight' : 'corporateDark';
-                            }
-                        } catch (_) {}
                         userTheme = lockedTheme(userTheme, data.user, lockedLayoutFor(lock, data.user), data.default_theme);
                         console.log('[Theme] Login - Server theme:', data.user?.theme, 'Default:', data.default_theme, 'Using:', userTheme);
                         if (userTheme && PEGAPROX_THEMES[userTheme]) {
@@ -936,64 +885,21 @@
             return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
         }
 
-        // LW: Feb 2026 - layout hook (reads from user preferences)
-        // returns layout type and convenience boolean for corporate mode
+        // LW: Feb 2026 - layout hook. Portal Proxmox UI renders Cloud; the Modern parts
+        // it still carries are mounted inside the Cloud shell
         function useLayout() {
-            const { user, layoutLock } = useAuth();
+            const { layoutLock } = useAuth();
             // a pinned layout (#1189) wins over the user's own, which stays stored
             const layout = 'cloud';  // Portal Proxmox UI: the only layout
-            // LW Oct 2026 - Corporate Redesigned is Corporate plus a scoped skin:
-            // every isCorporate branch stays, the body keeps data-layout="corporate" and
-            // gets data-corp-variant on top. A corporate lock gives plain 'corporate' here,
-            // a corporate-redesigned lock the redesign
-            const isCorpRedesigned = layout === 'corporate-redesigned';
-            const isCorporate = layout === 'corporate' || isCorpRedesigned;
-            // NS 2026-06-05 — Cloud skin (Preview). Third layout alongside modern/corporate.
             const isCloud = layout === 'cloud';
 
             // Set data-layout on body whenever layout changes
-            // also force matching theme so modern themes dont bleed into corporate
             useEffect(() => {
-                document.body.setAttribute('data-layout', isCorpRedesigned ? 'corporate' : layout);
-                if (isCorpRedesigned) document.body.dataset.corpVariant = 'redesigned';
-                else delete document.body.dataset.corpVariant;
-                if (isCorporate) {
-                    // LW Sep 2026 (#743) - applyTheme('system') resolves and sets the
-                    // corp gate itself, so the stored choice wins over the local toggle
-                    // here too. Anything else keeps the old path unchanged.
-                    if (localStorage.getItem('pegaprox-theme') === 'system') {
-                        applyTheme('system');
-                    } else {
-                    const isLight = localStorage.getItem('corp-theme') === 'light';
-                    // MK May 2026 (#296): the data-corp-theme attribute gates ALL light-mode
-                    // CSS overrides. The header toggle sets this on click, but on a fresh
-                    // page load only applyTheme() ran — so light variables got applied but
-                    // body still had no data-corp-theme, leaving every component in dark.
-                    document.body.dataset.corpTheme = isLight ? 'light' : '';
-                    applyTheme(isLight ? 'corporateLight' : 'corporateDark');
-                    }
-                } else if (isCloud) {
-                    // NS: force the cloud theme on layout change + F5-restore so the
-                    // teal/navy variables apply even if a stale theme was stored.
-                    delete document.body.dataset.corpTheme;
-                    applyTheme('cloud');
-                } else {
-                    // leaving corporate -> clear so no stale attribute lingers
-                    delete document.body.dataset.corpTheme;
-                }
+                document.body.setAttribute('data-layout', layout);
+                // NS: force the cloud theme on layout change + F5-restore so the
+                // teal/navy variables apply even if a stale theme was stored.
+                applyTheme('cloud');
             }, [layout]);
 
-            // NS Jul 2026 (scale) — the corporate sidebar "show VM IDs" pref renders
-            // the #vmid via a CSS ::after on each row (see index.html) instead of an
-            // extra <span> per guest. Gate it with a single body flag so toggling the
-            // pref costs nothing at 1000+ VMs (no per-row React re-render / DOM node).
-            useEffect(() => {
-                if (isCorporate && user?.sidebar_show_vmid) {
-                    document.body.dataset.sidebarVmid = '1';
-                } else {
-                    delete document.body.dataset.sidebarVmid;
-                }
-            }, [isCorporate, user?.sidebar_show_vmid]);
-
-            return { layout, isCorporate, isCorpRedesigned, isCloud, layoutLocked: !!layoutLock };
+            return { layout, isCloud, layoutLocked: !!layoutLock };
         }

@@ -45,23 +45,6 @@ vm.runInNewContext(source + '\n;globalThis.__message = PegaProxApiErrors.message
     assert result.returncode == 0, result.stderr
 
 
-def test_all_snapshot_mutations_use_localized_server_error_fallbacks():
-    source = open(VM_MODALS, encoding='utf-8').read()
-
-    assert source.count("PegaProxApiErrors.message(r, t('snapshotFailed'))") == 1
-    assert source.count("PegaProxApiErrors.message(r, t('deleteFailed'))") == 2
-    assert source.count("PegaProxApiErrors.message(r, t('rollbackFailed'))") == 2
-    assert "PegaProxApiErrors.message(r, 'Snapshot" not in source
-
-
-def test_all_snapshot_mutations_show_a_localized_network_error():
-    source = open(VM_MODALS, encoding='utf-8').read()
-
-    assert source.count("catch { addToast?.(t('snapshotFailed'), 'error'); }") == 1
-    assert source.count("catch { addToast?.(t('deleteFailed'), 'error'); }") == 2
-    assert source.count("catch { addToast?.(t('rollbackFailed'), 'error'); }") == 2
-
-
 def test_error_reader_is_loaded_before_snapshot_components():
     source = open(BUILD_SCRIPT, encoding='utf-8').read()
 

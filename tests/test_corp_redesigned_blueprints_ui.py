@@ -1183,34 +1183,6 @@ def _read(*parts):
         return fh.read()
 
 
-def test_the_section_is_mounted_for_corporate_redesigned_only():
-    dash = _read('web', 'src', 'dashboard.js')
-    # the sub tab of the redesign draws the blueprints with the images under them (cr_images.js)
-    assert not re.search(r'<CrBlueprints\b', dash)
-    mounts = [m.start() for m in re.finditer(r'<CrBlueprintsTab\b', dash)]
-    assert len(mounts) == 1
-    head = dash[dash.rindex('{automationSubTab', 0, mounts[0]):mounts[0]]
-    assert "automationSubTab === 'templates' && isCorpRedesigned && selectedCluster?.id" in head
-    # on this mount, not on the Modern one that passes the same props
-    mount = dash[mounts[0]:dash.index('/>', mounts[0])]
-    assert "canRead={holds('vm.create')} canWrite={siteCan('vm.create')}" in mount
-    page = _read('web', 'src', 'cr_images.js')
-    assert len(re.findall(r'<CrBlueprints\b', page)) == 1
-    assert 'canRead={canRead} canWrite={canWrite} nav={nav}' in page
-
-
-def test_the_props_for_the_page_around_it():
-    src = _read('web', 'src', 'cr_blueprints.js')
-    sig = re.search(r'function CrBlueprints\(\{([^}]*)\}\)', src).group(1)
-    assert [p.strip() for p in sig.split(',')] == ['cluster', 'clusters', 'authFetch', 'addToast', 'canRead', 'canWrite', 'nav',
-                                                   'prefillTemplate', 'onSaved', 'onDeleted', 'onDeployed']
-    page = src[src.index('function CrBlueprints'):]
-    # the callbacks are optional: the mount of today passes none
-    for cb in ('onSaved', 'onDeleted', 'onDeployed'):
-        assert f"typeof {cb} === 'function'" in page, cb
-    assert 'if (prefillId && canRead && write) openEditor(null, prefillId);' in page and '}, [prefillTemplate]);' in page
-
-
 def test_windows_never_sends_what_pve_ignores():
     src = _read('web', 'src', 'cr_blueprints.js')
     body = src[src.index('function crBpBody'):src.index('function crBpCheck')]
@@ -1219,49 +1191,12 @@ def test_windows_never_sends_what_pve_ignores():
         assert part in body, part
 
 
-def test_every_key_is_in_every_language_ahead_of_the_pinned_chain():
-    used = set(re.findall(r"'(crBp[A-Za-z]+)'", _read('web', 'src', 'cr_blueprints.js')))
-    assert len(used) > 140
-    src = _read('web', 'src', 'translations.js')
-    starts = [(m.start(), m.group(1)) for m in re.finditer(r'^            ([a-z]{2}): \{$', src, re.M)]
-    ends = [s for s, _ in starts[1:]] + [len(src)]
-    blocks = {lang: src[a:b] for (a, lang), b in zip(starts, ends)}
-    assert set(blocks) == {'en', 'ru'}
-    for lang, block in blocks.items():
-        marker = block.index('// LW Oct 2026 (#625) - the banners of a group that fails over automatically')
-        for k in used:
-            m = re.search(rf'^                {k}: "(.*)",$', block, re.M)
-            assert m, (lang, k)
-            assert m.start() < marker, (lang, k)
-            assert not any(d in m.group(1) for d in DASHES), (lang, k)
-            assert len(re.findall(rf'^                {k}: ', block, re.M)) == 1, (lang, k)
-
-
 def test_no_crbp_key_is_left_unused():
     src = _read('web', 'src', 'translations.js')
     keys = set(re.findall(r'^                (crBp[A-Za-z]+): ', src, re.M))
     code = ''.join(_read('web', 'src', f) for f in sorted(os.listdir(os.path.join(ROOT, 'web', 'src')))
                    if f.endswith('.js') and f != 'translations.js')
     assert sorted(k for k in keys if not re.search(rf"['\"`]{k}['\"`]", code)) == []
-
-
-def test_the_module_is_built_shipped_and_has_no_dash():
-    src = _read('web', 'src', 'cr_blueprints.js')
-    assert not any(d in src for d in DASHES)
-    build = _read('web', 'Dev', 'build.sh')
-    assert build.index('    cr_blueprints.js\n') < build.index('    dashboard.js\n')
-    assert 'web/src/cr_blueprints.js' in json.loads(_read('version.json'))['update_files']
-    # it writes only through the blueprint routes
-    sends = [ln for ln in src.split('\n') if 'await crBpSend(authFetch' in ln]
-    assert len(sends) == 3 and all('${API_URL}/blueprints' in ln for ln in sends), sends
-    assert 'setInterval' not in src
-
-
-def test_the_progress_poll_lives_only_in_the_open_progress_view():
-    src = _read('web', 'src', 'cr_blueprints.js')
-    assert src.count('setTimeout(tick, CR_BP_POLL)') == 1
-    prog = src[src.index('function CrBpProgress'):src.index('function CrBpDeploy')]
-    assert 'setTimeout(tick, CR_BP_POLL)' in prog and 'clearTimeout(timer)' in prog
 
 
 def test_the_editor_grids_are_scoped_and_fold_on_a_phone():

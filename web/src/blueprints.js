@@ -199,8 +199,6 @@
             );
         }
 
-        // --- the editor ----------------------------------------------------------------------------
-
         // New and Edit. bridges: names the bridge fields suggest (the network of one node of this cluster)
         function BpEditor({ bp, templateId, authFetch, bridges, onCancel, onSaved }) {
             const { t } = useTranslation();
@@ -374,8 +372,6 @@
                 </BpModal>
             );
         }
-
-        // --- the deploy ----------------------------------------------------------------------------
 
         // what the server says of a template of the blueprint's image on the picked node
         function BpTemplateHint({ tpl }) {
@@ -586,8 +582,6 @@
             );
         }
 
-        // --- the recent deploys --------------------------------------------------------------------
-
         // The deploys of the blueprints, this cluster's or every cluster's (one read each, the scope a
         // button). Read when shown, on Refresh, after a deploy the section started (ran counts them)
         // and every BP_RECENT_POLL while one of the listed deploys is queued or running
@@ -699,8 +693,6 @@
                 </div>
             );
         }
-
-        // --- the section ---------------------------------------------------------------------------
 
         // canRead: the account holds vm.create (the routes ask for it); canWrite: it may use it here (not
         // on a standby). nav: openGuest(cid, guest) for the guest a deploy made, nodesOf(cid) for the

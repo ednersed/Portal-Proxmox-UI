@@ -48,14 +48,14 @@ def _dialogs():
     node's maintenance goes through (NS Oct 2026: the three node dialogs became one)."""
     sec = _read('web', 'src', 'security.js')
     tables = _read('web', 'src', 'tables.js')
-    nodes = _read('web', 'src', 'node_modals.js')
     out = [sec[sec.index('{/* LW Oct 2026 (#763, #954) - the same two options for the scheduled run */}'):
                sec.index('{/* NS: GitHub #40 - Advanced Options */}')]]
     at = sec.index('function MaintenanceDialog(')
     out.append(sec[at:sec.index('// LW Oct 2026 (#763, #954) - the two evacuation options and what', at)])
     assert '<MaintenanceEvacOptions' in out[-1]
-    # every node dialog of the pages asks through it, with its own options
-    for src in (tables, tables[tables.index('function NodeCompactRow('):], nodes):
+    # every node dialog of the pages asks through it, with its own options (the row and the
+    # node view of Corporate that also did went with Corporate)
+    for src in (tables,):
         at = src.index('<MaintenanceDialog')
         assert 'options={maintOptions} onOptions={setMaintOptions}' in src[at:at + 300]
     return out

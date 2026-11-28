@@ -15,7 +15,6 @@
         function CreateVmModal({ vmType, clusterId, clusterType, nodes: initialNodes, onCreate, onClose }) {
             const { t } = useTranslation();
             const { getAuthHeaders } = useAuth();
-            const { isCorporate } = useLayout();
             const [activeStep, setActiveStep] = useState(0);
             const [loading, setLoading] = useState(false);
             const [stepErrors, setStepErrors] = useState({});
@@ -1770,115 +1769,6 @@
                 }
             };
 
-            // NS May 2026: Corporate path got a corporate chrome upgrade.
-            // The previous setup mixed corp-modal-header with bg-proxmox-card
-            // outer + Modern-styled steps/footer, which looked unfinished
-            // under the Corporate light theme. Both code paths are kept
-            // explicit (isCorporate vs Modern) so they don't tangle.
-            if (isCorporate) {
-                return (
-                    <div className="corp-vm-modal-overlay">
-                        <div className="corp-vm-modal" style={{ maxWidth: '760px' }}>
-                            <div className="corp-vm-modal-header">
-                                <div className="corp-vm-modal-header-left">
-                                    <span className={`corp-vm-type-pill ${isQemu ? '' : 'lxc'}`}>{isQemu ? 'VM' : 'CT'}</span>
-                                    <div className="corp-vm-modal-title-block">
-                                        <h2 className="corp-vm-modal-title">
-                                            {isQemu ? (t('createVm') || 'Create VM') : (t('createContainer') || 'Create Container')}
-                                        </h2>
-                                        <div className="corp-vm-modal-meta">
-                                            <span>{isQemu ? 'QEMU/KVM' : 'LXC'}</span>
-                                            <span className="corp-meta-sep">·</span>
-                                            <span>{t('step') || 'Step'} {activeStep + 1} / {steps.length}</span>
-                                            {nextVmid && (
-                                                <>
-                                                    <span className="corp-meta-sep">·</span>
-                                                    <span>{t('vmid') || 'VMID'} {nextVmid}</span>
-                                                </>
-                                            )}
-                                        </div>
-                                    </div>
-                                </div>
-                                <div className="corp-vm-modal-actions">
-                                    <button onClick={onClose} className="corp-vm-btn corp-vm-btn-ghost">
-                                        {t('close') || 'Close'}
-                                    </button>
-                                </div>
-                            </div>
-
-                            {nodes.length === 0 && (
-                                <div className="corp-vm-modal-warning">
-                                    <Icons.AlertTriangle className="w-3.5 h-3.5" />
-                                    <span>{t('noNodesAvailable') || 'No nodes available. Please wait for cluster data to load.'}</span>
-                                </div>
-                            )}
-
-                            {/* Steps as a numbered stepper, corporate flat style */}
-                            <div className="corp-vm-stepper">
-                                {steps.map((step, idx) => {
-                                    const cls = idx === activeStep ? 'active' : (idx < activeStep ? 'done' : 'todo');
-                                    return (
-                                        <button
-                                            key={step}
-                                            onClick={() => setActiveStep(idx)}
-                                            className={`corp-vm-step ${cls}`}
-                                            disabled={idx > activeStep}
-                                        >
-                                            <span className="corp-vm-step-num">{idx < activeStep ? '✓' : idx + 1}</span>
-                                            <span className="corp-vm-step-label">{step}</span>
-                                            {idx < steps.length - 1 && <span className="corp-vm-step-line" />}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-
-                            <div className="corp-vm-modal-body" style={{ minHeight: '320px' }}>
-                                {storageList.length === 0 && config.node && (
-                                    <p style={{ fontSize: '11.5px', color: 'var(--corp-text-muted)', margin: '0 0 12px' }}>
-                                        {t('loadingStorage') || 'Loading storage list...'} ({t('node') || 'Node'}: {config.node})
-                                    </p>
-                                )}
-                                {renderStepContent()}
-                            </div>
-
-                            {/* NS May 2026 — Cancel left, Back+Next right.
-                                Was Cancel directly next to Next which is a misclick footgun. */}
-                            <div className="corp-vm-modal-footer">
-                                <button onClick={onClose} className="corp-vm-btn corp-vm-btn-ghost">
-                                    {t('cancel') || 'Cancel'}
-                                </button>
-                                <div style={{ display: 'flex', gap: '8px' }}>
-                                    <button
-                                        onClick={() => setActiveStep(Math.max(0, activeStep - 1))}
-                                        disabled={activeStep === 0}
-                                        className="corp-vm-btn corp-vm-btn-ghost"
-                                    >
-                                        {t('back') || 'Back'}
-                                    </button>
-                                    {activeStep < steps.length - 1 ? (
-                                        <button
-                                            onClick={() => { if (validateStep(activeStep)) setActiveStep(activeStep + 1); }}
-                                            className="corp-vm-btn corp-vm-btn-primary"
-                                        >
-                                            {t('next') || 'Next'}
-                                        </button>
-                                    ) : (
-                                        <button
-                                            onClick={handleCreate}
-                                            disabled={loading || (!isQemu && !config.template) || ctNeedsCredential}
-                                            title={ctNeedsCredential ? t('ctCredentialRequired') : undefined}
-                                            className="corp-vm-btn corp-vm-btn-create"
-                                        >
-                                            {loading && <Icons.RotateCw className="w-3.5 h-3.5" />}
-                                            {isQemu ? (t('createVm') || 'Create VM') : (t('createContainer') || 'Create Container')}
-                                        </button>
-                                    )}
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                );
-            }
 
             return (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80">
@@ -2459,7 +2349,6 @@
 
         function AddClusterModal({ isOpen, onClose, onSubmit, onAddPBS, onAddVMware, loading, error, initialType = 'proxmox', reconfigureConfig = null }) {
             const { t } = useTranslation();
-            const { isCorporate } = useLayout();
             const [connectionType, setConnectionType] = useState(initialType);
             
             // Sync with initialType when modal opens with different type
@@ -2921,12 +2810,10 @@
         function UserProfileModal({ isOpen, onClose, addToast }) {
             const { t, languageLocked } = useTranslation();
             const { getAuthHeaders, user, updatePreferences, updateCurrentUser, layoutLock } = useAuth();
-            const { isCorporate } = useLayout();
             const layerRef = React.useRef(null);
             useEscapeToClose(isOpen, onClose, layerRef);
             const [activeTab, setActiveTab] = useState('appearance');
             const [loading, setLoading] = useState(false);
-            const [selectedTheme, setSelectedTheme] = useState(user?.theme || 'proxmoxDark');
             const [avatarUploading, setAvatarUploading] = useState(false);
             const avatarInputRef = React.useRef(null);
             
@@ -3284,42 +3171,19 @@
             if (!isOpen) return null;
 
             // LW: corporate corporate chrome – flat tabs, soft borders, no orange
-            const overlayCls = isCorporate
-                ? "corp-vm-modal-overlay"
-                : "fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80";
-            const panelCls = isCorporate
-                ? "corp-vm-modal"
-                : "w-full max-w-2xl max-h-[90vh] bg-proxmox-card border border-proxmox-border rounded-2xl shadow-2xl overflow-hidden flex flex-col";
-            const tabsWrapCls = isCorporate ? "corp-vm-modal-tabs" : "flex border-b border-proxmox-border";
-            const tabCls = (active) => isCorporate
-                ? `corp-vm-modal-tab${active ? ' active' : ''}`
-                : `flex-1 px-4 py-3 text-sm font-medium transition-colors flex items-center justify-center gap-2 ${active ? 'text-proxmox-orange border-b-2 border-proxmox-orange' : 'text-gray-400 hover:text-white'}`;
+            const overlayCls = "fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80";
+            const panelCls = "w-full max-w-2xl max-h-[90vh] bg-proxmox-card border border-proxmox-border rounded-2xl shadow-2xl overflow-hidden flex flex-col";
+            const tabsWrapCls = "flex border-b border-proxmox-border";
+            const tabCls = (active) => `flex-1 px-4 py-3 text-sm font-medium transition-colors flex items-center justify-center gap-2 ${active ? 'text-proxmox-orange border-b-2 border-proxmox-orange' : 'text-gray-400 hover:text-white'}`;
 
             return(
                 <div ref={layerRef} className={overlayCls} onClick={onClose}>
                     <div
                         className={panelCls}
                         onClick={e => e.stopPropagation()}
-                        style={isCorporate ? {maxWidth: '760px', width: '100%'} : undefined}
                     >
                         {/* Header */}
-                        {isCorporate ? (
-                            <div className="corp-vm-modal-header">
-                                <div className="flex items-center gap-3 min-w-0 flex-1">
-                                    <UserAvatar user={user} sizeClass="w-9 h-9" textClass="text-sm" />
-                                    <div className="min-w-0">
-                                        <div className="corp-vm-modal-title truncate">{t('myProfile')}</div>
-                                        <div className="corp-vm-modal-meta truncate">{user?.display_name || user?.username}</div>
-                                    </div>
-                                </div>
-                                <div className="corp-vm-modal-actions">
-                                    <button onClick={onClose} className="corp-vm-btn corp-vm-btn-ghost" title={t('close') || 'Close'}>
-                                        <Icons.X />
-                                    </button>
-                                </div>
-                            </div>
-                        ) : (
-                            <div className="flex items-center justify-between p-6 border-b border-proxmox-border">
+                        <div className="flex items-center justify-between p-6 border-b border-proxmox-border">
                                 <div className="flex items-center gap-3">
                                     <UserAvatar user={user} sizeClass="w-10 h-10" textClass="text-base" />
                                     <div>
@@ -3331,7 +3195,6 @@
                                     <Icons.X />
                                 </button>
                             </div>
-                        )}
 
                         {/* Tabs */}
                         <div className={tabsWrapCls}>
@@ -3366,7 +3229,7 @@
                         </div>
                         
                         {/* Content */}
-                        <div className={isCorporate ? "corp-vm-modal-body" : "flex-1 overflow-auto p-6"}>
+                        <div className="flex-1 overflow-auto p-6">
                             {/* Appearance Tab */}
                             {activeTab === 'appearance' && (
                                 <div className="space-y-6">
@@ -3447,35 +3310,10 @@
                                     </div>
 
                                     {/* NS Jul 2026 — show VMIDs in the corporate sidebar tree */}
-                                    {isCorporate && (
-                                    <div className="pt-4 border-t border-proxmox-border">
-                                        <div className="flex items-center justify-between">
-                                            <div className="flex items-center gap-3">
-                                                <div className="p-2 rounded-lg bg-blue-500/10">
-                                                    <Icons.Tag className="w-5 h-5 text-blue-400" />
-                                                </div>
-                                                <div>
-                                                    <p className="text-sm font-medium text-white">{t('showVmidSidebar') || 'Show VM IDs in sidebar'}</p>
-                                                    <p className="text-xs text-gray-400">{t('showVmidSidebarDesc') || 'Show the VMID next to each guest name in the sidebar tree'}</p>
-                                                </div>
-                                            </div>
-                                            <button
-                                                onClick={async () => {
-                                                    const newValue = !(user?.sidebar_show_vmid === true);
-                                                    const result = await updatePreferences({ sidebar_show_vmid: newValue });
-                                                    if (result.success) addToast(newValue ? (t('showVmidSidebarOn') || 'VM IDs shown in sidebar') : (t('showVmidSidebarOff') || 'VM IDs hidden'), 'success');
-                                                }}
-                                                className={`relative w-12 h-6 rounded-full transition-colors ${user?.sidebar_show_vmid === true ? 'bg-proxmox-orange' : 'bg-gray-600'}`}
-                                            >
-                                                <span className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-transform ${user?.sidebar_show_vmid === true ? 'left-7' : 'left-1'}`} />
-                                            </button>
-                                        </div>
-                                    </div>
-                                    )}
 
                                     {/* NS Jun 2026 — language moved from corporate header into profile prefs */}
                                     {/* #1167: a pinned language says so here in every layout, no header has a switcher then */}
-                                    {(isCorporate || languageLocked) && (
+                                    {(languageLocked) && (
                                         <div className="pt-4 border-t border-proxmox-border">
                                             <div className="flex items-center justify-between">
                                                 <div className="flex items-center gap-3">

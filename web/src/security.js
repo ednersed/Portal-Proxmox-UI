@@ -7,7 +7,6 @@
         function SecuritySettingsSection({ addToast }) {
             const { t } = useTranslation();
             const { getAuthHeaders, isAdmin, haStandby, haReadOnly, haServing } = useAuth();
-            const { isCorporate } = useLayout();
             const [settings, setSettings] = useState({
                 login_max_attempts: 5,
                 login_lockout_time: 300,
@@ -2265,7 +2264,6 @@
         function MaintenanceDialog({ clusterId, node, options, onOptions, onCancel, onConfirm }) {
             const { t } = useTranslation();
             const { getAuthHeaders } = useAuth();
-            const { isCorporate } = useLayout();
             const [check, setCheck] = useState({ state: 'loading' });
             const [ack, setAck] = useState(false);
             const MAX_NAMED = 8;
@@ -2308,19 +2306,10 @@
             const tenants = (report?.risk?.tenants?.items || []).filter(x => x.affected > 0);
             const hot = (report?.nodes || []).filter(n => n.over_cpu || n.over_mem || n.overcommitted).map(n => n.node);
 
-            const overlay = isCorporate
-                ? 'fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60'
-                : 'fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60';
-            const panel = isCorporate
-                ? 'w-full max-w-md max-h-[90vh] overflow-y-auto bg-proxmox-card border border-proxmox-border p-5'
-                : 'w-full max-w-md max-h-[90vh] overflow-y-auto bg-proxmox-card border border-proxmox-border rounded-2xl shadow-2xl p-6';
-            const cancelCls = isCorporate
-                ? 'px-3 py-1.5 text-[13px] border border-proxmox-border hover:text-white'
-                : 'flex-1 px-4 py-2.5 bg-proxmox-dark border border-proxmox-border rounded-lg text-gray-300 font-medium hover:bg-proxmox-hover transition-colors';
-            const enableCls = isCorporate
-                ? 'px-3 py-1.5 text-[13px] text-white disabled:opacity-50'
-                : 'flex-1 px-4 py-2.5 bg-yellow-500 hover:bg-yellow-600 rounded-lg text-black font-medium transition-colors disabled:opacity-50';
-            const enableStyle = isCorporate ? { background: '#efc006', border: '1px solid #d4a905' } : undefined;
+            const overlay = 'fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60';
+            const panel = 'w-full max-w-md max-h-[90vh] overflow-y-auto bg-proxmox-card border border-proxmox-border rounded-2xl shadow-2xl p-6';
+            const cancelCls = 'flex-1 px-4 py-2.5 bg-proxmox-dark border border-proxmox-border rounded-lg text-gray-300 font-medium hover:bg-proxmox-hover transition-colors';
+            const enableCls = 'flex-1 px-4 py-2.5 bg-yellow-500 hover:bg-yellow-600 rounded-lg text-black font-medium transition-colors disabled:opacity-50';
             const line = 'text-xs text-gray-300';
 
             return (
@@ -2380,11 +2369,11 @@
                                 <span>{t('maintDlgAck')}</span>
                             </label>
                         )}
-                        <div className={isCorporate ? 'flex justify-end gap-2' : 'flex gap-3'}>
+                        <div className="flex gap-3">
                             <button type="button" data-testid="maint-cancel" onClick={onCancel} className={cancelCls}
-                                style={isCorporate ? { color: '#adbbc4' } : undefined}>{t('cancel')}</button>
+                               >{t('cancel')}</button>
                             <button type="button" data-testid="maint-enable" disabled={blocked && !ack} onClick={onConfirm}
-                                className={enableCls} style={enableStyle}>{t('maintDlgEnable')}</button>
+                                className={enableCls}>{t('maintDlgEnable')}</button>
                         </div>
                     </div>
                 </div>
@@ -2572,8 +2561,6 @@
             // actually call (backup.schedule / node.update), not a blanket isAdmin.
             // Nothing here is a reading permission, so a standby (#625) shows none of them.
             const hasPerm = (p) => (!haReadOnly || haReadPermission(p)) && (isAdmin || (Array.isArray(user?.permissions) && user.permissions.includes(p)));
-            const { isCorporate } = useLayout();
-            const [loading, setLoading] = useState(false);
             const [checking, setChecking] = useState(false);
             const [updateStatus, setUpdateStatus] = useState(null);
             const [rollingUpdate, setRollingUpdate] = useState(null);
@@ -4594,7 +4581,6 @@
         function SmbiosAutoConfigSection({ clusterId, addToast }) {
             const { t } = useTranslation();
             const { getAuthHeaders } = useAuth();
-            const { isCorporate } = useLayout();
             const [smbiosStatus, setSmbiosStatus] = useState({});
             const [smbiosLoading, setSmbiosLoading] = useState(false);
             const [smbiosActionLoading, setSmbiosActionLoading] = useState({});  // per-node loading state

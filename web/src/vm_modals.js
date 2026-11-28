@@ -8,12 +8,6 @@
         // Running<->Not installed. Nico saw it "springen" in the corporate layout.
         const _guestInfoCache = {};
 
-        // NS: console-tile screenshot cache per VM. The corporate detail re-mounts
-        // on every VM-list poll, which used to re-fire the screenshot fetch every
-        // few seconds (→ a qm screendump each time). Reuse the last frame for
-        // SHOT_REUSE_MS so a re-mount doesn't re-grab; manual refresh bypasses it.
-        const _consoleShotCache = {};   // {cluster:vmid: {url, ts}}
-        const SHOT_REUSE_MS = 60000;
 
         // NS Nov 2026 - the guest-info lists come from the agent. Anything that is not a
         // list (null, an object, a string) renders as no rows instead of throwing, which
@@ -483,380 +477,6 @@
             );
         }
 
-        // VM Detail Modal Component
-        function VmDetailModal({ vm, clusterId, onAction, onOpenConsole, onOpenConfig, onMigrate, onClone, onForceStop, onDelete, onClose }) {
-            const [loading, setLoading] = useState({});
-            const isQemu = vm.type === 'qemu';
-            const displayName = vm.name || `${isQemu ? 'VM' : 'CT'} ${vm.vmid}`;
-            const [guestInfo, setGuestInfo] = useState(null);
-            const [vmHwInfo, setVmHwInfo] = useState(null);
-
-            // copypaste from somewhere else lol
-            function formatBytes(bytes) {
-                if (!bytes) return '0 B';
-                const k = 1024;
-                const s = ['B', 'KB', 'MB', 'GB', 'TB'];
-                const i = Math.floor(Math.log(bytes) / Math.log(k));
-                return(bytes / Math.pow(k, i)).toFixed(1) + ' ' + s[i];
-            }
-
-            const handleAction = async (action) => {
-                setLoading(prev => ({...prev, [action]: true}));
-                await onAction(vm, action);
-                setLoading(prev => ({...prev, [action]: false}));
-            };
-
-            // TODO: this is also duplicated somewhere
-            const formatUptime = (uptime) => {
-                if (!uptime) return '-';
-                const d = Math.floor(uptime / 86400);
-                const h = Math.floor((uptime % 86400) / 3600);
-                const m = Math.floor((uptime % 3600) / 60);
-                if (d > 0) return `${d}d ${h}h ${m}m`;
-                if (h > 0) return `${h}h ${m}m`;
-                return `${m}m`;
-            };
-
-            // Fetch VM config for hardware info + guest agent
-            useEffect(() => {
-                if (!isQemu) return;
-                const doFetch = async (url) => {
-                    try { const r = await fetch(url, { credentials: 'include', headers: getAuthHeaders() }); return r.ok ? r.json() : null; }
-                    catch { return null; }
-                };
-                // Hardware info
-                doFetch(`${API_URL}/clusters/${clusterId}/vms/${vm.node}/${vm.type}/${vm.vmid}/config`)
-                    .then(cfg => {
-                        if (!cfg) return;
-                        const raw = cfg.raw || cfg;
-                        setVmHwInfo({
-                            machine: raw.machine || 'i440fx',
-                            bios: raw.bios || 'seabios',
-                            cpu: raw.cpu || 'kvm64',
-                            scsihw: raw.scsihw || 'lsi',
-                            cores: raw.cores || 1,
-                            sockets: raw.sockets || 1,
-                            ostype: raw.ostype,
-                            net: (() => { const nk = Object.keys(raw).find(k => k.startsWith('net')); return nk ? raw[nk].split(',')[0].split('=')[0] : null; })(),
-                            agent: raw.agent,
-                        });
-                    });
-                // Guest agent info
-                if (vm.status === 'running') {
-                    doFetch(`${API_URL}/clusters/${clusterId}/vms/${vm.node}/${vm.type}/${vm.vmid}/guest-info`)
-                        .then(data => { if (data && (data.agent_running || data.is_lxc)) setGuestInfo(data); });  // #560: LXC has no agent but still reports IP/host
-                }
-            }, [vm.vmid, vm.status, clusterId]);
-
-            return(
-                <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80" onClick={onClose}>
-                    <div 
-                        className="w-full max-w-2xl bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden animate-scale-in"
-                        onClick={e => e.stopPropagation()}
-                    >
-                        {/* Header */}
-                        <div className="p-6 border-b border-proxmox-border bg-gradient-to-r from-proxmox-dark to-proxmox-card">
-                            <div className="flex items-center justify-between">
-                                <div className="flex items-center gap-4">
-                                    <div className={`p-3 rounded-xl ${isQemu ? 'bg-blue-500/20' : 'bg-purple-500/20'}`}>
-                                        {isQemu ? <Icons.VM /> : <Icons.Container />}
-                                    </div>
-                                    <div>
-                                        <h2 className="text-xl font-bold text-white">{displayName}</h2>
-                                        <div className="flex items-center gap-3 text-sm text-gray-400">
-                                            <span>ID: {vm.vmid}</span>
-                                            <span>•</span>
-                                            <span>{isQemu ? 'QEMU VM' : 'LXC Container'}</span>
-                                            <span>•</span>
-                                            <span>{vm.node}</span>
-                                        </div>
-                                    </div>
-                                </div>
-                                <div className="flex items-center gap-3">
-                                    <span className={`px-3 py-1.5 rounded-full text-sm font-medium ${
-                                        vm.status === 'running' 
-                                            ? 'bg-green-500/20 text-green-400' 
-                                            : 'bg-red-500/20 text-red-400'
-                                    }`}>
-                                        {vm.status === 'running' ? t('running') || 'Running' : t('stopped') || 'Stopped'}
-                                    </span>
-                                    <button onClick={onClose} className="p-2 hover:bg-proxmox-dark rounded-lg text-gray-400 hover:text-white">
-                                        <Icons.X />
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Stats Grid */}
-                        <div className="p-6 grid grid-cols-2 md:grid-cols-4 gap-4">
-                            <div className="bg-proxmox-dark rounded-lg p-4">
-                                <div className="text-xs text-gray-500 mb-1">CPU</div>
-                                <div className="text-lg font-bold text-white">{(vm.cpu_percent || 0).toFixed(1)}%</div>
-                                <div className="text-xs text-gray-500">{vm.maxcpu || 1} Cores</div>
-                                <div className="mt-2 h-1.5 rounded-full bg-proxmox-border overflow-hidden">
-                                    <div 
-                                        className="h-full rounded-full transition-all"
-                                        style={{
-                                            width: `${Math.min(vm.cpu_percent || 0, 100)}%`,
-                                            background: (vm.cpu_percent || 0) < 50 ? '#3b82f6' : (vm.cpu_percent || 0) < 80 ? '#eab308' : '#ef4444'
-                                        }}
-                                    />
-                                </div>
-                            </div>
-                            <div className="bg-proxmox-dark rounded-lg p-4">
-                                <div className="text-xs text-gray-500 mb-1">RAM</div>
-                                <div className="text-lg font-bold text-white">{(vm.mem_percent || 0).toFixed(1)}%</div>
-                                <div className="text-xs text-gray-500">{formatBytes(vm.mem)} / {formatBytes(vm.maxmem)}</div>
-                                <div className="mt-2 h-1.5 rounded-full bg-proxmox-border overflow-hidden">
-                                    <div 
-                                        className="h-full rounded-full transition-all"
-                                        style={{
-                                            width: `${vm.mem_percent || 0}%`,
-                                            background: (vm.mem_percent || 0) < 50 ? '#22c55e' : (vm.mem_percent || 0) < 80 ? '#eab308' : '#ef4444'
-                                        }}
-                                    />
-                                </div>
-                            </div>
-                            <div className="bg-proxmox-dark rounded-lg p-4">
-                                <div className="text-xs text-gray-500 mb-1">Disk</div>
-                                <div className="text-lg font-bold text-white">{vm.disk > 0 ? formatBytes(vm.disk) : formatBytes(vm.maxdisk || 0)}</div>
-                                <div className="text-xs text-gray-500">{vm.disk > 0 ? `von ${formatBytes(vm.maxdisk || 0)}` : t('allocated') || 'allocated'}</div>
-                            </div>
-                            <div className="bg-proxmox-dark rounded-lg p-4">
-                                <div className="text-xs text-gray-500 mb-1">Uptime</div>
-                                <div className="text-lg font-bold text-white">{formatUptime(vm.uptime)}</div>
-                                <div className="text-xs text-gray-500">{vm.status === 'running' ? t('sinceStart') : t('offline')}</div>
-                            </div>
-                        </div>
-
-                        {/* Hardware Info Badges */}
-                        {isQemu && vmHwInfo && (
-                            <div className="px-6 pb-2">
-                                <div className="flex flex-wrap gap-2">
-                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-proxmox-dark border border-proxmox-border text-xs">
-                                        <Icons.Cpu className="w-3 h-3 text-blue-400" />
-                                        <span className="text-gray-400">CPU:</span>
-                                        <span className="text-white font-medium">{vmHwInfo.cpu}</span>
-                                        <span className="text-gray-500">({vmHwInfo.sockets}s/{vmHwInfo.cores}c)</span>
-                                    </span>
-                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-proxmox-dark border border-proxmox-border text-xs">
-                                        <Icons.Monitor className="w-3 h-3 text-amber-400" />
-                                        <span className="text-gray-400">Machine:</span>
-                                        <span className="text-white font-medium">{vmHwInfo.machine}</span>
-                                    </span>
-                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-proxmox-dark border border-proxmox-border text-xs">
-                                        <Icons.HardDrive className="w-3 h-3 text-emerald-400" />
-                                        <span className="text-gray-400">BIOS:</span>
-                                        <span className="text-white font-medium">{vmHwInfo.bios === 'ovmf' ? 'UEFI (OVMF)' : 'SeaBIOS'}</span>
-                                    </span>
-                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-proxmox-dark border border-proxmox-border text-xs">
-                                        <Icons.Database className="w-3 h-3 text-purple-400" />
-                                        <span className="text-gray-400">SCSI:</span>
-                                        <span className="text-white font-medium">{vmHwInfo.scsihw}</span>
-                                    </span>
-                                    {vmHwInfo.net && (
-                                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-proxmox-dark border border-proxmox-border text-xs">
-                                            <Icons.Globe className="w-3 h-3 text-cyan-400" />
-                                            <span className="text-gray-400">NIC:</span>
-                                            <span className="text-white font-medium">{vmHwInfo.net}</span>
-                                        </span>
-                                    )}
-                                    {vmHwInfo.ostype && (
-                                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-proxmox-dark border border-proxmox-border text-xs">
-                                            <Icons.Network className="w-3 h-3 text-orange-400" />
-                                            <span className="text-gray-400">OS:</span>
-                                            <span className="text-white font-medium">{vmHwInfo.ostype}</span>
-                                        </span>
-                                    )}
-                                </div>
-                            </div>
-                        )}
-
-                        {/* Guest Agent Info (QEMU) / live container info (LXC, #560) */}
-                        {vm.status === 'running' && guestInfo && (
-                            <div className="px-6 pb-2">
-                                <div className="bg-proxmox-dark rounded-lg p-4 grid grid-cols-1 md:grid-cols-3 gap-4">
-                                    {guestIps(guestInfo).length > 0 && (
-                                        <div className="flex items-center gap-3 min-w-0">
-                                            <div className="p-2 rounded-lg bg-cyan-500/10">
-                                                <Icons.Globe className="w-4 h-4 text-cyan-400" />
-                                            </div>
-                                            <div className="min-w-0">
-                                                <div className="text-xs text-gray-500">{t('ipAddress') || 'IP Address'}</div>
-                                                <div className="text-sm font-semibold text-white font-mono truncate" title={guestIps(guestInfo).join(', ')}>{guestIps(guestInfo).join(', ')}</div>
-                                            </div>
-                                        </div>
-                                    )}
-                                    {guestInfo.hostname && (
-                                        <div className="flex items-center gap-3">
-                                            <div className="p-2 rounded-lg bg-cyan-500/10">
-                                                <Icons.Monitor className="w-4 h-4 text-cyan-400" />
-                                            </div>
-                                            <div>
-                                                <div className="text-xs text-gray-500">Hostname</div>
-                                                <div className="text-sm font-semibold text-white font-mono">{guestInfo.hostname}</div>
-                                            </div>
-                                        </div>
-                                    )}
-                                    {guestInfo.os_pretty_name && (
-                                        <div className="flex items-center gap-3">
-                                            <div className="p-2 rounded-lg bg-emerald-500/10">
-                                                <Icons.Cpu className="w-4 h-4 text-emerald-400" />
-                                            </div>
-                                            <div>
-                                                <div className="text-xs text-gray-500">{t('osVersion')}</div>
-                                                <div className="text-sm font-semibold text-white">{guestInfo.os_pretty_name}</div>
-                                            </div>
-                                        </div>
-                                    )}
-                                    {guestInfo.os_kernel && (
-                                        <div className="flex items-center gap-3">
-                                            <div className="p-2 rounded-lg bg-purple-500/10">
-                                                <Icons.Terminal className="w-4 h-4 text-purple-400" />
-                                            </div>
-                                            <div>
-                                                <div className="text-xs text-gray-500">Kernel</div>
-                                                <div className="text-sm font-semibold text-gray-300 font-mono">{guestInfo.os_kernel}</div>
-                                            </div>
-                                        </div>
-                                    )}
-                                    <div className="flex items-center gap-1.5 md:col-span-3 pt-2 border-t border-gray-700/30">
-                                        <div className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-                                        <span className="text-xs text-cyan-400/70">{isQemu ? 'QEMU Guest Agent' : 'Live container info (Proxmox)'}</span>
-                                    </div>
-                                </div>
-                            </div>
-                        )}
-                        {isQemu && vm.status === 'running' && !guestInfo && (
-                            <div className="px-6 pb-2">
-                                <div className="bg-proxmox-dark rounded-lg p-3 flex items-center gap-3">
-                                    <div className="p-1.5 rounded-lg bg-yellow-500/10">
-                                        <Icons.AlertTriangle className="w-4 h-4 text-yellow-500" />
-                                    </div>
-                                    <div className="flex-1">
-                                        <div className="text-sm text-yellow-400">{t('guestAgentNotInstalled')}</div>
-                                        <div className="text-xs text-gray-500">{t('guestAgentInstallHint')}</div>
-                                    </div>
-                                </div>
-                            </div>
-                        )}
-
-                        {/* Quick Actions */}
-                        <div className="px-6 pb-6">
-                            <div className="text-xs text-gray-500 mb-3">{t('quickActions')}</div>
-                            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                                {vm.status === 'stopped' ? (
-                                    <button
-                                        onClick={() => handleAction('start')}
-                                        disabled={loading.start}
-                                        className="flex items-center justify-center gap-2 p-3 bg-green-500/10 hover:bg-green-500/20 border border-green-500/30 rounded-lg text-green-400 transition-all disabled:opacity-50"
-                                    >
-                                        {loading.start ? <Icons.RotateCw /> : <Icons.PlayCircle />}
-                                        {t('start')}
-                                    </button>
-                                ) : (
-                                    <>
-                                        <button
-                                            onClick={() => handleAction('shutdown')}
-                                            disabled={loading.shutdown}
-                                            className="flex items-center justify-center gap-2 p-3 bg-yellow-500/10 hover:bg-yellow-500/20 border border-yellow-500/30 rounded-lg text-yellow-400 transition-all disabled:opacity-50"
-                                        >
-                                            {loading.shutdown ? <Icons.RotateCw /> : <Icons.Power />}
-                                            Shutdown
-                                        </button>
-                                        <button
-                                            onClick={() => handleAction('reboot')}
-                                            disabled={loading.reboot}
-                                            className="flex items-center justify-center gap-2 p-3 bg-orange-500/10 hover:bg-orange-500/20 border border-orange-500/30 rounded-lg text-orange-400 transition-all disabled:opacity-50"
-                                        >
-                                            {loading.reboot ? <Icons.RotateCw /> : <Icons.RefreshCw />}
-                                            Reboot
-                                        </button>
-                                    </>
-                                )}
-                                <button
-                                    onClick={() => { onClose(); onOpenConsole(vm); }}
-                                    className="flex items-center justify-center gap-2 p-3 bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 rounded-lg text-blue-400 transition-all"
-                                >
-                                    <Icons.Monitor />
-                                    Konsole
-                                </button>
-                                <button
-                                    onClick={() => { onClose(); onOpenConfig(vm); }}
-                                    className="flex items-center justify-center gap-2 p-3 bg-proxmox-dark hover:bg-proxmox-border border border-proxmox-border rounded-lg text-gray-300 transition-all"
-                                >
-                                    <Icons.Cog />
-                                    Konfiguration
-                                </button>
-                            </div>
-                        </div>
-
-                        {/* More Actions */}
-                        <div className="px-6 pb-6">
-                            <div className="text-xs text-gray-500 mb-3">{t('moreActions')}</div>
-                            <div className="flex flex-wrap gap-2">
-                                <button
-                                    onClick={() => { onClose(); onMigrate(vm); }}
-                                    className="flex items-center gap-2 px-3 py-2 bg-proxmox-dark hover:bg-proxmox-border border border-proxmox-border rounded-lg text-sm text-gray-300 transition-all"
-                                >
-                                    <Icons.ArrowRight />
-                                    Migrieren
-                                </button>
-                                <button
-                                    onClick={() => { onClose(); onClone(vm); }}
-                                    className="flex items-center gap-2 px-3 py-2 bg-proxmox-dark hover:bg-proxmox-border border border-proxmox-border rounded-lg text-sm text-gray-300 transition-all"
-                                >
-                                    <Icons.Copy />
-                                    Klonen
-                                </button>
-                                {vm.status === 'running' && (
-                                    <>
-                                        {/* Force Reset - QEMU only */}
-                                        {isQemu && (
-                                            <button
-                                                onClick={() => onAction(vm, 'reset')}
-                                                className="flex items-center gap-2 px-3 py-2 bg-orange-500/10 hover:bg-orange-500/20 border border-orange-500/30 rounded-lg text-sm text-orange-400 transition-all"
-                                            >
-                                                <Icons.Zap />
-                                                {t('forceReset')}
-                                            </button>
-                                        )}
-                                        <button
-                                            onClick={() => onForceStop(vm)}
-                                            className="flex items-center gap-2 px-3 py-2 bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 rounded-lg text-sm text-red-400 transition-all"
-                                        >
-                                            <Icons.XCircle />
-                                            {t('forceStop')}
-                                        </button>
-                                    </>
-                                )}
-                                <button
-                                    onClick={() => { onClose(); onDelete(vm); }}
-                                    className="flex items-center gap-2 px-3 py-2 bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 rounded-lg text-sm text-red-400 transition-all"
-                                >
-                                    <Icons.Trash />
-                                    {t('delete')}
-                                </button>
-                            </div>
-                        </div>
-
-                        {/* Tags */}
-                        {vm.tags && (
-                            <div className="px-6 pb-6">
-                                <div className="text-xs text-gray-500 mb-2">Tags</div>
-                                <div className="flex flex-wrap gap-2">
-                                    {(Array.isArray(vm.tags) ? vm.tags : vm.tags.split(';')).map(tag => (
-                                        <span key={tag} className="px-2 py-1 bg-proxmox-dark rounded text-xs text-gray-400">
-                                            {tag}
-                                        </span>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
-                    </div>
-                </div>
-            );
-        }
 
         // VM Detail Panel Component (inline, not modal)
         // LW: this shows when you click a VM in detail view mode
@@ -1634,1436 +1254,6 @@
             );
         }
 
-        // LW: Feb 2026 - Corporate VM Detail View (experimental)
-        function CorporateVmDetailView({ vm, clusterId, clusterType = 'proxmox', clusterName, onAction, onOpenConsole, onOpenSpice, onOpenConfig, onBack, onMigrate, onClone, onForceStop, onDelete, onCrossClusterMigrate, showCrossCluster, actionLoading, onShowMetrics, addToast, backupStatus, backupFor, crNav, crOpen, crKind }) {
-            const { t } = useTranslation();
-            const { getAuthHeaders, haReadOnly, haStandby, haConsolesElsewhere } = useAuth();
-            const { isCorpRedesigned } = useLayout();
-            // #625 v2 - on a standby: no power, console, SPICE, snapshot or HA changes, and no
-            // console preview either, since the grab runs on the node
-            // A forwarding standby changes things through the active again. Consoles and the
-            // preview stay off unless it serves users, the snapshot refresh (it runs lvs on
-            // the node) on every one
-            const acts = !haReadOnly;
-            const consoles = !haConsolesElsewhere;
-            const [activeDetailTab, setActiveDetailTab] = useState('summary');
-            // LW Oct 2026 - Monitor is a tab of Corporate Redesigned only; switched back to classic, show the summary
-            useEffect(() => {
-                if (!isCorpRedesigned && activeDetailTab === 'monitor') setActiveDetailTab('summary');
-            }, [isCorpRedesigned, activeDetailTab]);
-            const [showActionsMenu, setShowActionsMenu] = useState(false);
-            const [snapshots, setSnapshots] = useState([]);
-            const [efficientSnapshots, setEfficientSnapshots] = useState([]);
-            const [snapsLoading, setSnapsLoading] = useState(false);
-            // LW Nov 2026 - which snapshot read failed ({ std, eff }: a code, 0 for no answer), shown by the redesign
-            const [snapsFail, setSnapsFail] = useState(null);
-            const [showCreateSnap, setShowCreateSnap] = useState(false);
-            const [snapName, setSnapName] = useState('');
-            const [snapDesc, setSnapDesc] = useState('');
-            const [snapRam, setSnapRam] = useState(false);
-            // LW May 2026 — snapshot compare modal state
-            const [compareSnap, setCompareSnap] = useState(null);  // { a, b } or null
-
-            const isQemu = vm.type === 'qemu';
-            const displayName = vm.name || `${isQemu ? 'VM' : 'CT'} ${vm.vmid}`;
-            const isRunning = vm.status === 'running';
-
-            // NS Jun 2026 — console-tile preview. Pull one VNC frame off the running
-            // VM server-side (no SSH, no agent) and show it in place of the generic
-            // monitor icon. Falls back silently to the icon when the grab can't run
-            // (stopped, headless, behind a tunnel that's down, perm). Cached ~30s
-            // server-side so re-renders don't keep hitting vncproxy.
-            const shotKey = `${clusterId}:${vm.vmid}`;
-            const [consoleShot, setConsoleShot] = useState(() => {
-                const c = _consoleShotCache[shotKey];
-                return c ? c.url : null;
-            });
-            const [shotLoading, setShotLoading] = useState(false);
-            const [shotNonce, setShotNonce] = useState(0);  // bump = force fresh grab
-            useEffect(() => {
-                if (!isQemu || !isRunning || !consoles) { setConsoleShot(null); return; }
-                // reuse a recent frame on re-mount/poll instead of re-grabbing
-                const cached = _consoleShotCache[shotKey];
-                if (shotNonce === 0 && cached && (Date.now() - cached.ts) < SHOT_REUSE_MS) {
-                    setConsoleShot(cached.url);
-                    return;
-                }
-                let cancelled = false;
-                setShotLoading(true);
-                const q = `?n=${shotNonce}` + (shotNonce > 0 ? '&fresh=1' : '');
-                fetch(`${API_URL}/clusters/${clusterId}/vms/${vm.node}/${vm.type}/${vm.vmid}/screenshot${q}`,
-                      { headers: getAuthHeaders() })
-                    .then(r => (r && r.ok ? r.blob() : null))
-                    .then(blob => {
-                        if (cancelled) return;
-                        const next = (blob && blob.size) ? URL.createObjectURL(blob) : null;
-                        const prev = _consoleShotCache[shotKey];
-                        if (prev && prev.url && prev.url !== next) URL.revokeObjectURL(prev.url);  // drop the old frame
-                        if (next) _consoleShotCache[shotKey] = { url: next, ts: Date.now() };
-                        else delete _consoleShotCache[shotKey];
-                        setConsoleShot(next);
-                    })
-                    .catch(() => { if (!cancelled) setConsoleShot(_consoleShotCache[shotKey]?.url || null); })
-                    .finally(() => { if (!cancelled) setShotLoading(false); });
-                return () => { cancelled = true; };
-            }, [vm.vmid, vm.status, clusterId, shotNonce, consoles]);
-
-            // LW Apr 2026 (#250) — per-VM web link (browser-local; keyed by cluster:vmid)
-            const webLinkKey = `${clusterId}:${vm.vmid}`;
-            const loadVmLinks = () => {
-                try { return JSON.parse(localStorage.getItem('pegaprox-vm-weblinks') || '{}'); }
-                catch(_) { return {}; }
-            };
-            const [vmWebUrl, setVmWebUrl] = useState(() => (loadVmLinks()[webLinkKey] || ''));
-            // re-read when switching between VMs
-            useEffect(() => { setVmWebUrl(loadVmLinks()[webLinkKey] || ''); }, [webLinkKey]);
-            const saveVmWebUrl = (url) => {
-                const clean = (url || '').trim();
-                const all = loadVmLinks();
-                if (clean) all[webLinkKey] = clean; else delete all[webLinkKey];
-                try { localStorage.setItem('pegaprox-vm-weblinks', JSON.stringify(all)); } catch(_) {}
-                setVmWebUrl(clean);
-            };
-            const promptForVmWebUrl = () => {
-                const cur = vmWebUrl || '';
-                const next = window.prompt(t('setVmWebLinkPrompt') || `Web URL for ${displayName} (leave empty to remove):`, cur);
-                if (next === null) return;  // cancelled
-                let n = next.trim();
-                if (n && !/^https?:\/\//i.test(n)) n = 'http://' + n;  // allow bare host:port
-                saveVmWebUrl(n);
-                addToast?.(n ? (t('vmWebLinkSaved') || 'Web link saved') : (t('vmWebLinkCleared') || 'Web link removed'), 'success');
-            };
-            const openVmWebUrl = () => {
-                if (!vmWebUrl) { promptForVmWebUrl(); return; }
-                window.open(vmWebUrl, '_blank', 'noopener,noreferrer');
-            };
-
-            // Reuse same fetch pattern as VmDetailPanel
-            const authFetch = async (url, opts = {}) => {
-                try { return await fetch(url, { ...opts, credentials: 'include', headers: { ...opts.headers, ...getAuthHeaders() } }); }
-                catch(e) { console.error(e); return null; }
-            };
-
-            // LW Oct 2026 (#828) - every fetch and every VM switch moves the counter on; an
-            // answer only lands while it is still the newest one for this VM
-            const snapSeqRef = React.useRef(0);
-            const snapKey = `${clusterId}/${vm.vmid}`;
-            const snapKeyRef = React.useRef(snapKey);
-            snapKeyRef.current = snapKey;
-            const fetchSnapshots = async () => {
-                if (snapKeyRef.current !== snapKey) return;  // a create/delete that finished after the switch
-                const seq = ++snapSeqRef.current;
-                setSnapsLoading(true);
-                try {
-                    const base = `${API_URL}/clusters/${clusterId}/vms/${vm.node}/${vm.type}/${vm.vmid}`;
-                    const [stdRes, effRes] = await Promise.all([
-                        authFetch(`${base}/snapshots`),
-                        authFetch(`${base}/efficient-snapshots${haStandby ? '' : '?refresh=true'}`)
-                    ]);
-                    const std = stdRes?.ok ? await stdRes.json() : undefined;
-                    // LW Nov 2026 - the efficient list needs vm.snapshot, the plain one vm.view: a 403 there
-                    // means a viewer is not offered it, not a read that failed
-                    const effDenied = effRes?.status === 403;
-                    const eff = effRes?.ok ? await effRes.json() : (effDenied ? [] : undefined);
-                    if (seq !== snapSeqRef.current) return;
-                    if (std !== undefined) setSnapshots(std);
-                    if (eff !== undefined) setEfficientSnapshots(eff);
-                    const fail = { std: stdRes?.ok ? null : (stdRes ? stdRes.status : 0), eff: effRes?.ok || effDenied ? null : (effRes ? effRes.status : 0) };
-                    setSnapsFail(fail.std !== null || fail.eff !== null ? fail : null);
-                } catch(e) { console.error('snapshots fetch:', e); if (seq === snapSeqRef.current) setSnapsFail({ std: 0, eff: null }); }
-                if (seq === snapSeqRef.current) setSnapsLoading(false);
-            };
-
-            // refetch when VM changes while snapshots tab is open
-            React.useEffect(() => {
-                setSnapshots([]); setEfficientSnapshots([]); setSnapsLoading(false); setSnapsFail(null);
-                if (activeDetailTab === 'snapshots') fetchSnapshots();
-                return () => { snapSeqRef.current++; };
-            }, [vm.vmid, clusterId]);
-
-            const handleCreateSnap = async () => {
-                if (!snapName.trim()) return;
-                try {
-                    const r = await authFetch(`${API_URL}/clusters/${clusterId}/vms/${vm.node}/${vm.type}/${vm.vmid}/snapshots`, {
-                        method: 'POST', headers: {'Content-Type': 'application/json'},
-                        body: JSON.stringify({ snapname: snapName, description: snapDesc, vmstate: snapRam ? 1 : 0 })
-                    });
-                    if (r?.ok) { addToast?.(t('snapshotCreated') || 'Snapshot created'); setShowCreateSnap(false); setSnapName(''); setSnapDesc(''); setSnapRam(false); fetchSnapshots(); }
-                    else addToast?.(await PegaProxApiErrors.message(r, t('snapshotFailed')), 'error');
-                } catch { addToast?.(t('snapshotFailed'), 'error'); }
-            };
-
-            const handleDeleteSnap = async (name) => {
-                if (!confirm(`${t('deleteSnapshot') || 'Delete snapshot'} "${name}"?`)) return;
-                try {
-                    const r = await authFetch(`${API_URL}/clusters/${clusterId}/vms/${vm.node}/${vm.type}/${vm.vmid}/snapshots/${name}`, { method: 'DELETE' });
-                    if (r?.ok) { addToast?.(t('snapshotDeleted') || 'Snapshot deleted'); fetchSnapshots(); }
-                    else addToast?.(await PegaProxApiErrors.message(r, t('deleteFailed')), 'error');
-                } catch { addToast?.(t('deleteFailed'), 'error'); }
-            };
-
-            const handleRollbackSnap = async (name) => {
-                if (!confirm(`${t('rollback') || 'Rollback'} "${name}"?`)) return;
-                try {
-                    const r = await authFetch(`${API_URL}/clusters/${clusterId}/vms/${vm.node}/${vm.type}/${vm.vmid}/snapshots/${name}/rollback`, { method: 'POST' });
-                    if (r?.ok) addToast?.(t('rollbackStarted') || 'Rollback started');
-                    else addToast?.(await PegaProxApiErrors.message(r, t('rollbackFailed')), 'error');
-                } catch { addToast?.(t('rollbackFailed'), 'error'); }
-            };
-
-            const handleDeleteEfficientSnap = async (id, name) => {
-                if (!confirm(`${t('deleteSnapshot') || 'Delete snapshot'} "${name}"?`)) return;
-                try {
-                    const r = await authFetch(`${API_URL}/clusters/${clusterId}/vms/${vm.node}/${vm.type}/${vm.vmid}/efficient-snapshots/${id}`, { method: 'DELETE' });
-                    if (r?.ok) { addToast?.(t('snapshotDeleted') || 'Snapshot deleted'); fetchSnapshots(); }
-                    else addToast?.(await PegaProxApiErrors.message(r, t('deleteFailed')), 'error');
-                } catch { addToast?.(t('deleteFailed'), 'error'); }
-            };
-
-            const handleRollbackEfficientSnap = async (id, name) => {
-                if (!confirm(`${t('rollback') || 'Rollback'} "${name}"?`)) return;
-                try {
-                    const r = await authFetch(`${API_URL}/clusters/${clusterId}/vms/${vm.node}/${vm.type}/${vm.vmid}/efficient-snapshots/${id}/rollback`, { method: 'POST' });
-                    if (r?.ok) addToast?.(t('rollbackStarted') || 'Rollback started');
-                    else addToast?.(await PegaProxApiErrors.message(r, t('rollbackFailed')), 'error');
-                } catch { addToast?.(t('rollbackFailed'), 'error'); }
-            };
-
-            const formatBytes = b => {
-                if(!b) return '0 B';
-                const k = 1024, sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-                const i = Math.floor(Math.log(b) / Math.log(k));
-                return `${(b / Math.pow(k, i)).toFixed(1)} ${sizes[i]}`;
-            };
-
-            const formatUptime = (uptime) => {
-                if(!uptime) return '-';
-                const days = Math.floor(uptime / 86400);
-                const hours = Math.floor((uptime % 86400) / 3600);
-                const mins = Math.floor((uptime % 3600) / 60);
-                if(days > 0) return `${days}d ${hours}h ${mins}m`;
-                if(hours > 0) return `${hours}h ${mins}m`;
-                return `${mins}m`;
-            };
-
-            const handleAction = async (action) => { await onAction(vm, action); };
-
-            // State for fetched data
-            const [haEnabled, setHaEnabled] = useState(false);
-            const [haLoading, setHaLoading] = useState(false);
-            const [haResources, setHaResources] = useState(null);  // null: not read (yet)
-            const [lockInfo, setLockInfo] = useState({ locked: false, lock_reason: null, lock_description: null, unlock_command: null });
-            const [unlockLoading, setUnlockLoading] = useState(false);
-            const [showUnlockConfirm, setShowUnlockConfirm] = useState(false);
-            const [guestInfo, setGuestInfo] = useState(null);
-            const [vmHwInfo, setVmHwInfo] = useState(null);
-            const [metricsTimeframe, setMetricsTimeframe] = useState('hour');
-            const [metricsData, setMetricsData] = useState(null);
-            const [metricsLoading, setMetricsLoading] = useState(false);
-            // LW Oct 2026 - a failed read, so the redesign can tell it from a range without samples
-            const [metricsFailed, setMetricsFailed] = useState(false);
-            // LW Oct 2026 - Corporate Redesigned: what came of the reads on open (the classic
-            // states keep their old fallbacks), each with the time it came back
-            const [lockRead, setLockRead] = useState(null);
-            const [agentRead, setAgentRead] = useState(null);
-            const [haRead, setHaRead] = useState(null);
-            const [haTick, setHaTick] = useState(0);
-            const [crConfig, setCrConfig] = useState(null);
-            // MK #334 — filesystem usage from qemu-agent get-fsinfo
-            const [fsInfo, setFsInfo] = useState(null);
-
-            // Close actions menu on outside click
-            useEffect(() => {
-                if (!showActionsMenu) return;
-                const close = () => setShowActionsMenu(false);
-                document.addEventListener('click', close);
-                return () => document.removeEventListener('click', close);
-            }, [showActionsMenu]);
-
-            // Fetch lock status
-            const fetchLockStatus = async (isStale) => {
-                // a read that failed (or read:false from the route) is "unknown", not "not locked"
-                let next = { locked: false, lock_reason: null, lock_description: null, unlock_command: null, unread: true };
-                let read = { state: 'unreachable' };
-                try {
-                    const response = await authFetch(`${API_URL}/clusters/${clusterId}/vms/${vm.node}/${vm.type}/${vm.vmid}/lock`);
-                    if (response && response.ok) {
-                        const data = await response.json();
-                        next = { locked: data.locked || false, lock_reason: data.lock_reason || null, lock_description: data.lock_description || null, unlock_command: data.unlock_command || null, unread: data.read === false };
-                        // read:false or no unlock command: the route could not read the config
-                        read = { state: data.read !== false && (data.locked || (!data.note && data.unlock_command)) ? 'ok' : 'undetermined' };
-                    } else if (response) read = { state: response.status === 403 ? 'forbidden' : 'error', code: response.status };
-                } catch (error) { read = { state: 'error' }; }
-                // #828 - the lock of the VM shown before must not offer Unlock on this one
-                if (!isStale()) { setLockInfo(next); setLockRead({ ...read, at: Date.now() }); }
-            };
-            useEffect(() => {
-                let stale = false;
-                setLockInfo({ locked: false, lock_reason: null, lock_description: null, unlock_command: null });
-                setLockRead(null);
-                fetchLockStatus(() => stale);
-                return () => { stale = true; };
-            }, [vm.vmid, clusterId]);
-            // LW Nov 2026 - the redesigned summary asks again when the lock of the guest list changes; the
-            // line shown stays until the answer is in, an answer for another guest is dropped
-            const rereadLock = () => {
-                const key = `${clusterId}/${vm.vmid}`;
-                fetchLockStatus(() => snapKeyRef.current !== key);
-            };
-
-            // Unlock VM
-            const handleUnlock = async () => {
-                setUnlockLoading(true);
-                try {
-                    const response = await authFetch(`${API_URL}/clusters/${clusterId}/vms/${vm.node}/${vm.type}/${vm.vmid}/unlock`, { method: 'POST' });
-                    if (response && response.ok) {
-                        if (addToast) addToast(t('vmUnlocked') || `VM ${vm.vmid} unlocked successfully`, 'success');
-                        setLockInfo({ locked: false, lock_reason: null, lock_description: null, unlock_command: null });
-                        setLockRead({ state: 'ok', at: Date.now() });
-                        setShowUnlockConfirm(false);
-                    } else {
-                        const err = await response.json();
-                        if (addToast) addToast(err.error || 'Unlock failed', 'error');
-                    }
-                } catch (error) { if (addToast) addToast('Unlock failed', 'error'); }
-                setUnlockLoading(false);
-            };
-
-            // Fetch guest agent info
-            useEffect(() => {
-                const gkey = `${clusterId}:${vm.vmid}`;
-                // #560 — also fetch for LXC (backend returns os/ip via config+pct, no agent)
-                if (!(isQemu || vm.type === 'lxc') || vm.status !== 'running') { delete _guestInfoCache[gkey]; setGuestInfo(null); setAgentRead(null); return; }
-                // LW Oct 2026 (#828) - this VM's own last-known info (or none) while it loads; an
-                // answer for the VM shown before still fills its cache, never this view
-                setGuestInfo(_guestInfoCache[gkey] || null);
-                setAgentRead({ state: 'loading' });
-                let stale = false;
-                authFetch(`${API_URL}/clusters/${clusterId}/vms/${vm.node}/${vm.type}/${vm.vmid}/guest-info`)
-                    .then(r => {
-                        if (r && !r.ok && !stale) setAgentRead({ state: r.status === 403 ? 'forbidden' : 'error', code: r.status, at: Date.now() });
-                        return r && r.ok ? r.json() : null;
-                    })
-                    .then(data => {
-                        if (data && !stale) setAgentRead({ state: data.agent_running ? 'ok' : (data.is_lxc ? 'lxc' : 'down'), at: Date.now() });
-                        else if (!data && !stale) setAgentRead(a => (a && a.state !== 'loading' ? a : { state: 'unreachable', at: Date.now() }));
-                        // LXC has no guest agent → accept on is_lxc, not just agent_running
-                        if (data && (data.agent_running || data.is_lxc)) { _guestInfoCache[gkey] = data; if (!stale) setGuestInfo(data); }
-                        else if (!stale) setGuestInfo(_guestInfoCache[gkey] || null);  // keep last-known on transient miss, don't flip
-                    })
-                    .catch(() => { if (!stale) { setGuestInfo(_guestInfoCache[gkey] || null); setAgentRead({ state: 'error', at: Date.now() }); } });
-                return () => { stale = true; };
-            }, [vm.vmid, vm.status, clusterId]);
-
-            // MK #334 — fsinfo. Only polls when guest agent is alive to avoid hammering the
-            // proxmox API with 500s for VMs without an agent.
-            useEffect(() => {
-                setFsInfo(null);
-                // LW Oct 2026 - Corporate Redesigned draws the copy guest-info already carries
-                if (!isQemu || vm.status !== 'running' || !guestInfo || isCorpRedesigned) return;
-                let stale = false;
-                authFetch(`${API_URL}/clusters/${clusterId}/vms/${vm.node}/${vm.type}/${vm.vmid}/guest-fsinfo`)
-                    .then(r => r && r.ok ? r.json() : null)
-                    .then(d => { if (!stale) setFsInfo(d || null); })
-                    .catch(() => { if (!stale) setFsInfo(null); });
-                return () => { stale = true; };
-            }, [vm.vmid, vm.status, clusterId, !!guestInfo, isCorpRedesigned]);
-
-            // Fetch VM hardware config
-            // LW Sep 2026 (#813) - clear FIRST, and drop an answer that arrives
-            // after the user has moved on. The clear used to sit inside the isQemu guard,
-            // so it only ran for containers; switching between two VMs left the previous
-            // one's values on screen until the new request came back. Nobody noticed while
-            // the fields were machine types that read alike - a description is a sentence
-            // about a specific VM, and reading the wrong one is worse than reading none.
-            // LW Nov 2026 - read again when the configuration dialog closes or a vm_config frame names this
-            // guest; a re-read of the same guest keeps what is shown until its answer is in
-            const [cfgTick, setCfgTick] = useState(0);
-            const cfgShownRef = React.useRef('');
-            useEffect(() => {
-                const shown = `${clusterId}/${vm.node}/${vm.vmid}/${isCorpRedesigned ? 1 : 0}`;
-                const again = cfgShownRef.current === shown;
-                cfgShownRef.current = shown;
-                if (!again) {
-                    setVmHwInfo(null);
-                    setCrConfig(isCorpRedesigned ? { state: 'loading' } : null);
-                }
-                // LW Oct 2026 - Corporate Redesigned shows a container's hardware from its config too
-                if (!isQemu && !isCorpRedesigned) return;
-                let stale = false;
-                authFetch(`${API_URL}/clusters/${clusterId}/vms/${vm.node}/${vm.type}/${vm.vmid}/config`)
-                    .then(r => {
-                        if (r && !r.ok && !stale && isCorpRedesigned) setCrConfig({ state: r.status === 403 ? 'forbidden' : 'error', code: r.status, at: Date.now() });
-                        return r && r.ok ? r.json() : null;
-                    })
-                    .then(cfg => {
-                        if (stale) return;
-                        if (isCorpRedesigned) setCrConfig(c => (cfg && typeof cfg === 'object' ? { state: 'ok', body: cfg, at: Date.now() }
-                            : c && c.state !== 'loading' && c.state !== 'ok' ? c : { state: 'unreachable', at: Date.now() }));
-                        if (!isQemu) return;
-                        if (!cfg) { setVmHwInfo(null); return; }
-                        // LW Nov 2026 - XCP-ng sends its own fields and no raw (a 'networks' list, no machine or BIOS):
-                        // only what it has, and a field of the wrong shape never fails the read
-                        const pve = !!(cfg.raw && typeof cfg.raw === 'object');
-                        const raw = pve ? cfg.raw : cfg;
-                        let net = null;
-                        try {
-                            const nk = Object.keys(raw).find(k => /^net\d+$/.test(k) && typeof raw[k] === 'string');
-                            net = nk ? raw[nk].split(',')[0].split('=')[0] : null;
-                        } catch (_) { net = null; }
-                        setVmHwInfo({
-                            ...(pve ? {
-                                machine: raw.machine || 'i440fx', bios: raw.bios || 'seabios',
-                                cpu: raw.cpu || 'kvm64', scsihw: raw.scsihw || 'lsi',
-                                cores: raw.cores || 1, sockets: raw.sockets || 1,
-                                ostype: raw.ostype, agent: raw.agent,
-                            } : {}),
-                            // #813 - rides along in the same response, no extra request
-                            description: typeof raw.description === 'string' ? raw.description.trim() : '',
-                            net,
-                        });
-                    })
-                    .catch(() => { if (!stale) { setVmHwInfo(null); if (isCorpRedesigned) setCrConfig({ state: 'error', at: Date.now() }); } });
-                return () => { stale = true; };
-            }, [vm.vmid, vm.node, clusterId, isCorpRedesigned, cfgTick]);
-            useEffect(() => {
-                let timer = null;
-                const onCfg = (e) => {
-                    const d = (e && e.detail) || {};
-                    if (String(d.cluster_id) !== String(clusterId) || Number(d.vmid) !== Number(vm.vmid)) return;
-                    clearTimeout(timer);
-                    timer = setTimeout(() => setCfgTick(n => n + 1), 300);  // a burst of frames is one read
-                };
-                window.addEventListener('pegaprox-vm-config', onCfg);
-                window.addEventListener('pegaprox-vm-config-closed', onCfg);
-                return () => {
-                    clearTimeout(timer);
-                    window.removeEventListener('pegaprox-vm-config', onCfg);
-                    window.removeEventListener('pegaprox-vm-config-closed', onCfg);
-                };
-            }, [clusterId, vm.vmid]);
-
-            // Fetch HA status
-            // NS, Nov 2026: read again after a toggle too, so the card shows what PVE holds. Until a
-            // list arrives haResources stays null and the card says unknown, not disabled
-            const haSid = `${isQemu ? 'vm' : 'ct'}:${vm.vmid}`;
-            // #828 - every guest or cluster starts a new generation: an answer of the one before is dropped.
-            // LW Oct 2026 - haRead keeps what came of the read for the redesigned summary
-            const haGen = React.useRef(0);
-            const loadHa = () => {
-                const gen = haGen.current;
-                const isStale = () => gen !== haGen.current;
-                return authFetch(`${API_URL}/clusters/${clusterId}/proxmox-ha/resources`)
-                    .then(r => {
-                        if (r && !r.ok && !isStale()) setHaRead({ state: r.status === 403 ? 'forbidden' : 'error', code: r.status, at: Date.now(), cluster: clusterId });
-                        return r && r.ok ? r.json() : null;
-                    })
-                    .then(resources => {
-                        if (isStale()) return;
-                        if (Array.isArray(resources)) {
-                            setHaResources(resources);
-                            setHaEnabled(resources.some(r => r.sid === haSid));
-                            setHaRead({ state: 'ok', list: resources, at: Date.now(), cluster: clusterId });
-                        } else setHaRead(h => (h && h.state !== 'loading' && h.state !== 'ok' ? h : { state: 'unreachable', at: Date.now(), cluster: clusterId }));
-                    })
-                    .catch(() => { if (!isStale()) setHaRead({ state: 'error', at: Date.now(), cluster: clusterId }); });
-            };
-            // XCP-ng and ESXi have no Proxmox HA, their guests get no card and no read
-            const pveHa = (clusterType || 'proxmox') === 'proxmox';
-            useEffect(() => {
-                haGen.current++;
-                setHaResources(null);
-                setHaEnabled(false);
-                setHaRead({ state: 'loading', cluster: clusterId });
-                if (pveHa) loadHa();
-                return () => { haGen.current++; };
-            }, [vm.vmid, clusterId, pveHa]);
-            // a re-read after a change in the redesigned summary keeps the list on screen until it is in
-            useEffect(() => { if (haTick && pveHa) loadHa(); }, [haTick]);
-            const haResource = haResources ? haResources.find(r => r.sid === haSid) : null;
-
-            // NS: inline perf charts - only bother fetching when vm is actually up
-            const [metricsRefreshTick, setMetricsRefreshTick] = useState(0);
-            // LW Oct 2026 (#828) - only the newest request draws the charts, and another VM
-            // starts with empty ones instead of the previous VM's
-            const metricsSeqRef = React.useRef(0);
-            useEffect(() => { setMetricsData(null); setMetricsFailed(false); }, [vm.vmid, clusterId]);
-            const fetchMetrics = React.useCallback(() => {
-                const seq = ++metricsSeqRef.current;
-                if (!isRunning) { setMetricsLoading(false); return; }
-                setMetricsLoading(true);
-                setMetricsFailed(false);
-                authFetch(`${API_URL}/clusters/${clusterId}/vms/${vm.node}/${vm.type}/${vm.vmid}/rrd/${metricsTimeframe}`)
-                    .then(r => r?.ok ? r.json() : null)
-                    .then(d => { if (seq !== metricsSeqRef.current) return; setMetricsData(d); setMetricsFailed(!d); setMetricsLoading(false); })
-                    .catch(() => { if (seq === metricsSeqRef.current) { setMetricsFailed(true); setMetricsLoading(false); } });
-            }, [metricsTimeframe, vm.vmid, isRunning, clusterId]);
-
-            useEffect(() => {
-                fetchMetrics();
-                return () => { metricsSeqRef.current++; };
-            }, [fetchMetrics, metricsRefreshTick]);
-
-            // LW Nov 2026 - Corporate Redesigned draws the answers as crPfPrep (cr_perf.js) reads them: a
-            // time without snapshots of the stored history is a gap, not a straight line across it
-            const crMetrics = useMemo(() => (isCorpRedesigned ? crPfPrep(metricsData) : undefined), [isCorpRedesigned, metricsData]);
-            const crMetricsPrep = (d) => (isCorpRedesigned ? crPfPrep(d) : d);
-            // LW Oct 2026 - a range dragged on one chart zooms all six, with finer data where needed
-            const metricsZoom = useChartZoom({
-                preset: metricsTimeframe, loaded: isCorpRedesigned ? crMetrics : metricsData, resetKey: `${clusterId}/${vm.vmid}`,
-                loadPreset: tf => authFetch(`${API_URL}/clusters/${clusterId}/vms/${vm.node}/${vm.type}/${vm.vmid}/rrd/${tf}`)
-                    .then(r => r?.ok ? r.json() : null).then(crMetricsPrep),
-                loadRange: (from, to) => authFetch(`${API_URL}/clusters/${clusterId}/vms/${vm.vmid}/metrics-history?from=${Math.floor(from)}&to=${Math.ceil(to)}`)
-                    .then(r => r?.ok ? r.json() : null).then(crMetricsPrep),
-            });
-            const maxMemGB = vm.maxmem ? vm.maxmem / (1024 * 1024 * 1024) : 0;
-            const metricsMem = metricsZoom.series('memory');
-            const memDataGB = React.useMemo(() => {
-                if (!metricsMem.data || !maxMemGB) return [];
-                return metricsMem.data.map(p => p === null ? null : (p / 100) * maxMemGB);
-            }, [metricsMem.data, maxMemGB]);
-
-            // Toggle HA
-            const toggleProxmoxHa = async () => {
-                setHaLoading(true);
-                try {
-                    const vmType = isQemu ? 'vm' : 'ct';
-                    if (haEnabled) {
-                        const response = await authFetch(`${API_URL}/clusters/${clusterId}/proxmox-ha/resources/${vmType}:${vm.vmid}`, { method: 'DELETE' });
-                        if (response && response.ok) { setHaEnabled(false); loadHa(); }
-                    } else {
-                        // defaults for the new resource only; the card reads back what PVE stored
-                        const response = await authFetch(`${API_URL}/clusters/${clusterId}/proxmox-ha/resources`, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ vmid: vm.vmid, type: vmType, max_restart: 3, max_relocate: 3 })
-                        });
-                        if (response && response.ok) { setHaEnabled(true); loadHa(); }
-                    }
-                } catch (error) { console.error('toggling HA:', error); }
-                finally { setHaLoading(false); }
-            };
-
-            const cpuPercent = vm.maxcpu ? ((vm.cpu || 0) * 100).toFixed(1) : 0;
-            const ramPercent = vm.maxmem ? ((vm.mem / vm.maxmem) * 100).toFixed(1) : 0;
-
-            // the buttons of the header, shared with the header of Corporate Redesigned
-            const vmToolbar = (
-                <>
-                    {acts && !isRunning && (
-                        <button onClick={() => handleAction('start')} disabled={actionLoading?.[`${vm.vmid}-start`]}>
-                            {actionLoading?.[`${vm.vmid}-start`] ? <Icons.RotateCw className="w-3 h-3 animate-spin" /> : <Icons.PlayCircle className="w-3 h-3" style={{color: '#60b515'}} />} {t('start')}
-                        </button>
-                    )}
-                    {acts && isRunning && (
-                        <>
-                            <button onClick={() => handleAction('shutdown')} disabled={actionLoading?.[`${vm.vmid}-shutdown`]}>
-                                {actionLoading?.[`${vm.vmid}-shutdown`] ? <Icons.RotateCw className="w-3 h-3 animate-spin" /> : <Icons.Power className="w-3 h-3" style={{color: '#f54f47'}} />} {t('shutdown')}
-                            </button>
-                            <button onClick={() => handleAction('reboot')} disabled={actionLoading?.[`${vm.vmid}-reboot`]}>
-                                {actionLoading?.[`${vm.vmid}-reboot`] ? <Icons.RotateCw className="w-3 h-3 animate-spin" /> : <Icons.RefreshCw className="w-3 h-3" style={{color: '#efc006'}} />} {t('reboot')}
-                            </button>
-                        </>
-                    )}
-                    {consoles && isQemu && isRunning && (
-                        <button onClick={() => onOpenConsole(vm)}>
-                            <Icons.Terminal className="w-3 h-3" /> {t('console')}
-                        </button>
-                    )}
-                    {!consoles && isRunning && <HaOnActiveLink vm={vm} clusterId={clusterId} button iconClass="w-3 h-3" />}
-                    {consoles && isQemu && isRunning && onOpenSpice && (
-                        <button onClick={() => onOpenSpice(vm)} title={t('spiceConsoleHint') || 'Download a virt-viewer file (audio / USB / multi-monitor)'}>
-                            <Icons.ExternalLink className="w-3 h-3" /> {t('spiceConsole') || 'SPICE'}
-                        </button>
-                    )}
-                    <button onClick={() => onOpenConfig(vm)}>
-                        <Icons.Settings className="w-3 h-3" /> {t('configure')}
-                    </button>
-                    {/* Actions Dropdown */}
-                    <div className="relative">
-                        <button onClick={(e) => { e.stopPropagation(); setShowActionsMenu(!showActionsMenu); }}>
-                            {t('actions')} <Icons.ChevronDown className="w-3 h-3" />
-                        </button>
-                        {showActionsMenu && (
-                            <div className="corp-dropdown absolute right-0 top-full mt-1 w-52 z-50 py-1" onClick={(e) => e.stopPropagation()}>
-                                {onShowMetrics && (
-                                    <button onClick={() => { onShowMetrics(vm); setShowActionsMenu(false); }} className="w-full text-left px-3 py-1.5 text-[13px] flex items-center gap-2" style={{color: 'var(--corp-text-secondary)'}}>
-                                        <Icons.BarChart className="w-3.5 h-3.5" /> {t('performanceMetrics')}
-                                    </button>
-                                )}
-                                {acts && (<>
-                                <button onClick={() => { onMigrate(vm); setShowActionsMenu(false); }} className="w-full text-left px-3 py-1.5 text-[13px] flex items-center gap-2" style={{color: 'var(--corp-text-secondary)'}}>
-                                    <Icons.ArrowRight className="w-3.5 h-3.5" /> {t('migrate')}
-                                </button>
-                                {showCrossCluster && (
-                                    <button onClick={() => { onCrossClusterMigrate(vm); setShowActionsMenu(false); }} className="w-full text-left px-3 py-1.5 text-[13px] flex items-center gap-2" style={{color: 'var(--corp-text-secondary)'}}>
-                                        <Icons.Globe className="w-3.5 h-3.5" /> {t('crossClusterMigrate')}
-                                    </button>
-                                )}
-                                <button onClick={() => { onClone(vm); setShowActionsMenu(false); }} className="w-full text-left px-3 py-1.5 text-[13px] flex items-center gap-2" style={{color: 'var(--corp-text-secondary)'}}>
-                                    <Icons.Copy className="w-3.5 h-3.5" /> {t('clone')}
-                                </button>
-                                {isRunning && isQemu && (
-                                    <button onClick={() => { handleAction('reset'); setShowActionsMenu(false); }} disabled={actionLoading?.[`${vm.vmid}-reset`]} className="w-full text-left px-3 py-1.5 text-[13px] flex items-center gap-2" style={{color: '#efc006'}}>
-                                        <Icons.Zap className="w-3.5 h-3.5" /> {t('forceReset') || 'Force Reset'}
-                                    </button>
-                                )}
-                                {isRunning && (
-                                    <button onClick={() => { onForceStop(vm); setShowActionsMenu(false); }} className="w-full text-left px-3 py-1.5 text-[13px] flex items-center gap-2" style={{color: '#f54f47'}}>
-                                        <Icons.XCircle className="w-3.5 h-3.5" /> {t('forceStop')}
-                                    </button>
-                                )}
-                                </>)}
-                                <div className="my-1" style={{borderTop: '1px solid var(--corp-border-medium)'}}></div>
-                                {/* LW Apr 2026 (#250) - user-configurable web URL for this VM */}
-                                <button onClick={() => { openVmWebUrl(); setShowActionsMenu(false); }}
-                                    className="w-full text-left px-3 py-1.5 text-[13px] flex items-center gap-2" style={{color: 'var(--corp-text-secondary)'}}>
-                                    <Icons.ExternalLink className="w-3.5 h-3.5" />
-                                    {vmWebUrl ? (t('openVmWebUI') || 'Open Web UI') : (t('setVmWebLink') || 'Set Web URL…')}
-                                </button>
-                                {vmWebUrl && (
-                                    <button onClick={() => { promptForVmWebUrl(); setShowActionsMenu(false); }}
-                                        className="w-full text-left px-3 py-1.5 text-[11px] flex items-center gap-2" style={{color: 'var(--corp-text-secondary)', opacity: 0.7}}>
-                                        <span className="w-3.5 h-3.5" /> {t('editVmWebLink') || 'Edit Web URL…'}
-                                    </button>
-                                )}
-                                {acts && (<>
-                                <div className="my-1" style={{borderTop: '1px solid var(--corp-border-medium)'}}></div>
-                                <button onClick={() => { onDelete(vm); setShowActionsMenu(false); }} className="w-full text-left px-3 py-1.5 text-[13px] flex items-center gap-2" style={{color: '#f54f47'}}>
-                                    <Icons.Trash className="w-3.5 h-3.5" /> {t('delete')}
-                                </button>
-                                </>)}
-                            </div>
-                        )}
-                    </div>
-                </>
-            );
-
-            return (
-                <div className="space-y-0">
-                    {/* Unlock Confirmation Modal */}
-                    {showUnlockConfirm && (
-                        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60">
-                            <div className="w-full max-w-md bg-proxmox-card border border-proxmox-border p-5">
-                                <h3 className="text-[14px] font-semibold text-white mb-3">{t('unlockVm') || 'Unlock VM'}</h3>
-                                <p className="text-[13px] text-gray-400 mb-2">{t('unlockVmConfirm') || `Are you sure you want to unlock ${displayName}?`}</p>
-                                {lockInfo.lock_description && <p className="text-[12px] mb-2" style={{color: '#efc006'}}>{lockInfo.lock_description}</p>}
-                                {lockInfo.unlock_command && <code className="block text-[11px] text-gray-500 bg-proxmox-dark p-2 mb-3 font-mono">{lockInfo.unlock_command}</code>}
-                                <div className="flex justify-end gap-2">
-                                    <button onClick={() => setShowUnlockConfirm(false)} className="px-3 py-1.5 text-[13px] text-gray-400 border border-proxmox-border hover:text-white">{t('cancel')}</button>
-                                    <button onClick={handleUnlock} disabled={unlockLoading} className="px-3 py-1.5 text-[13px] text-white border disabled:opacity-50" style={{background: '#efc006', borderColor: '#d4a905'}}>
-                                        {unlockLoading ? <Icons.RotateCw className="w-3 h-3 animate-spin" /> : t('unlock') || 'Unlock'}
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Header Bar - Clarity dark theme */}
-                    {isCorpRedesigned ? (
-                        <CrObjectHeader kind={isQemu ? 'vm' : 'ct'} icon={isQemu ? <Icons.Monitor /> : <Icons.Box />} name={displayName}
-                            id={vm.vmid} onBack={onBack} status={<CrStateBadge state={vm.status} />}
-                            badges={(
-                                <>
-                                    {haEnabled && <CrBadge tone="info" dot={false}>HA</CrBadge>}
-                                    {lockInfo.locked && <CrBadge tone="warning">{t('locked')}</CrBadge>}
-                                </>
-                            )}
-                            meta={[
-                                { key: 'type', label: t('type'), value: isQemu ? 'QEMU/KVM' : 'LXC' },
-                                { key: 'node', label: t('node'), value: vm.node },
-                                { key: 'cluster', label: t('cluster'), value: clusterName },
-                                { key: 'os', label: t('guestOs'), value: guestInfo?.os_pretty_name || vmHwInfo?.ostype },
-                                { key: 'ip', label: t('ipAddress'), value: crVmIps(vm, guestInfo, clusterType).slice(0, 2).join(', '), mono: true },
-                                { key: 'cpus', label: t('crVcpus'), value: vm.maxcpu },
-                                { key: 'mem', label: t('memory'), value: vm.maxmem ? formatBytes(vm.maxmem) : null },
-                                { key: 'uptime', label: t('uptime'), value: isRunning ? crUptime(vm.uptime) : null },
-                            ]}
-                            actions={(
-                                <>
-                                    {/* a container's console sat in the classic tab strip */}
-                                    {consoles && !isQemu && isRunning && (
-                                        <button onClick={() => onOpenConsole(vm)}>
-                                            <Icons.Terminal className="w-3 h-3" /> {t('console')}
-                                        </button>
-                                    )}
-                                    {vmToolbar}
-                                </>
-                            )} />
-                    ) : (
-                    <div className="flex items-center justify-between px-4 py-2 border-b border-proxmox-border" style={{background: 'var(--corp-header-bg)'}}>
-                        <div className="flex items-center gap-2">
-                            <button onClick={onBack} className="p-1 hover:text-white" style={{color: '#adbbc4'}} title={t('backToList')}>
-                                <Icons.ChevronLeft className="w-4 h-4" />
-                            </button>
-                            <Icons.Monitor className={`w-4 h-4 ${vm.type === 'lxc' ? 'text-cyan-400' : isRunning ? 'text-green-400' : ''}`} style={!vm.type === 'lxc' && !isRunning ? {color: '#728b9a'} : {}} />
-                            <span className="text-[14px] font-medium" style={{color: '#e9ecef'}}>{displayName}</span>
-                            <span className="text-[11px]" style={{color: '#728b9a'}}>({vm.vmid})</span>
-                            <span className={`corp-badge ${isRunning ? 'corp-badge-running' : 'corp-badge-stopped'}`}>
-                                {isRunning ? t('running') : t('stopped')}
-                            </span>
-                            {haEnabled && <span className="corp-badge corp-badge-ha">HA</span>}
-                            {lockInfo.locked && <span className="corp-badge corp-badge-locked flex items-center gap-1"><Icons.Lock className="w-2.5 h-2.5" />{t('locked')}</span>}
-                        </div>
-                        <div className="corp-toolbar flex items-center gap-1">
-                            {vmToolbar}
-                        </div>
-                    </div>
-                    )}
-
-                    {/* Tab Strip - Clarity style */}
-                    {isCorpRedesigned ? (
-                        <CrTabs id="guest" active={activeDetailTab} label={displayName}
-                            onChange={id => { setActiveDetailTab(id); if (id === 'snapshots') fetchSnapshots(); }}
-                            tabs={[
-                                { id: 'summary', label: t('summary'), icon: <Icons.Monitor /> },
-                                { id: 'monitor', label: t('monitor'), icon: <Icons.BarChart /> },
-                                { id: 'snapshots', label: t('snapshotsTab'), icon: <Icons.Clock /> },
-                                { id: 'timeline', label: t('tlTab'), icon: <Icons.Activity />, hook: { 'data-corp-vm-timeline': '' } },
-                            ]} />
-                    ) : (
-                    <div className="corp-tab-strip px-4">
-                        <button className={activeDetailTab === 'summary' ? 'active' : ''} onClick={() => setActiveDetailTab('summary')}>
-                            <Icons.Monitor className="w-3 h-3 inline mr-1" />{t('summary')}
-                        </button>
-                        <button className={activeDetailTab === 'snapshots' ? 'active' : ''}
-                            onClick={() => { setActiveDetailTab('snapshots'); fetchSnapshots(); }}>
-                            <Icons.Clock className="w-3 h-3 inline mr-1" />{t('snapshotsTab') || 'Snapshots'}
-                        </button>
-                        <button className={activeDetailTab === 'timeline' ? 'active' : ''} onClick={() => setActiveDetailTab('timeline')} data-corp-vm-timeline>
-                            <Icons.Activity className="w-3 h-3 inline mr-1" />{t('tlTab')}
-                        </button>
-                        <button onClick={() => onOpenConfig(vm)}>
-                            <Icons.Settings className="w-3 h-3 inline mr-1" />{t('configure')}
-                        </button>
-                        {/* LW: Feb 2026 - console tab for QEMU (VNC) and LXC (xterm.js) */}
-                        {consoles && isRunning && (
-                            <button onClick={() => onOpenConsole(vm)}>
-                                <Icons.Terminal className="w-3 h-3 inline mr-1" />{t('console')}
-                            </button>
-                        )}
-                    </div>
-                    )}
-
-                    {/* LW Oct 2026 - Corporate Redesigned: the summary from the same reads, drawn by CrVmSummary (cr_vm.js) */}
-                    {activeDetailTab === 'summary' && isCorpRedesigned && (
-                        <div className="p-4">
-                            <CrBoundary key={`${clusterId}:${vm.vmid}`} id="vm-summary">
-                            <CrVmSummary vm={vm} clusterId={clusterId} clusterName={clusterName} kind={clusterType || 'proxmox'} onLockChanged={rereadLock}
-                                isQemu={isQemu} isRunning={isRunning} acts={acts} consoles={consoles} authFetch={authFetch}
-                                guestInfo={guestInfo} agentRead={agentRead} config={crConfig}
-                                lockInfo={lockInfo} lockRead={lockRead} onUnlock={() => setShowUnlockConfirm(true)}
-                                haRead={haRead && haRead.cluster === clusterId ? haRead : { state: 'loading' }} onHaChanged={() => setHaTick(n => n + 1)}
-                                backupStatus={backupStatus} backupFor={backupFor}
-                                metrics={{ data: metricsData, loading: metricsLoading, failed: metricsFailed, range: metricsTimeframe,
-                                           onRange: setMetricsTimeframe, onRetry: () => setMetricsRefreshTick(x => x + 1) }}
-                                shot={{ url: consoleShot, loading: shotLoading, onRefresh: () => setShotNonce(n => n + 1) }}
-                                onOpenConsole={onOpenConsole} onOpenSpice={onOpenSpice} onOpenConfig={onOpenConfig}
-                                onMigrate={onMigrate} onTimeline={() => setActiveDetailTab('timeline')}
-                                nav={crNav} open={crOpen} />
-                            </CrBoundary>
-                        </div>
-                    )}
-                    {/* LW: Feb 2026 - summary tab, corporate layout */}
-                    {activeDetailTab === 'summary' && !isCorpRedesigned && (
-                        <div className="p-4 space-y-4">
-                            {/* console preview + vm info */}
-                            <div className="flex gap-5">
-                                {/* Left: Console Preview Area */}
-                                <div className="flex-shrink-0" style={{width: '280px'}}>
-                                    <div className="corp-console-tile relative flex items-center justify-center overflow-hidden" style={{height: '180px', background: consoleShot ? '#000' : 'var(--corp-surface-1)', border: '1px solid var(--corp-border-medium)'}}>
-                                        {consoleShot ? (
-                                            <React.Fragment>
-                                                <img src={consoleShot} alt={t('consolePreview') || 'Console preview'}
-                                                     onClick={() => onOpenConsole(vm)}
-                                                     title={t('launchWebConsole') || 'Launch Web Console'}
-                                                     style={{width: '100%', height: '100%', objectFit: 'contain', cursor: 'pointer'}} />
-                                                <button onClick={(e) => { e.stopPropagation(); setShotNonce(n => n + 1); }}
-                                                        title={t('refresh') || 'Refresh'} disabled={shotLoading}
-                                                        className="absolute top-1 right-1 p-1"
-                                                        style={{background: 'rgba(0,0,0,0.5)', color: '#fff', borderRadius: '3px', lineHeight: 0}}>
-                                                    <Icons.RefreshCw className={`w-3.5 h-3.5 ${shotLoading ? 'animate-spin' : ''}`} />
-                                                </button>
-                                            </React.Fragment>
-                                        ) : (
-                                            <div className="text-center">
-                                                {isQemu
-                                                    ? <Icons.Monitor className="w-12 h-12 mx-auto mb-2" style={{color: 'var(--corp-border-medium)'}} />
-                                                    : <Icons.Box className="w-12 h-12 mx-auto mb-2" style={{color: 'var(--corp-border-medium)'}} />
-                                                }
-                                                <div className="text-[11px]" style={{color: '#728b9a'}}>
-                                                    {!isRunning ? (t('vmStopped') || 'VM is powered off')
-                                                        : !consoles ? t('running')
-                                                        : (shotLoading && isQemu ? (t('loadingPreview') || 'Loading preview…')
-                                                                                 : (t('consoleAvailable') || 'Console available'))}
-                                                </div>
-                                            </div>
-                                        )}
-                                    </div>
-                                    {consoles && isRunning && (
-                                        <button onClick={() => onOpenConsole(vm)} className="w-full mt-1.5 py-1.5 text-[12px] font-medium uppercase tracking-wider flex items-center justify-center gap-1.5" style={{background: 'var(--corp-header-bg)', border: '1px solid var(--corp-border-medium)', color: 'var(--corp-accent)'}}>
-                                            <Icons.Terminal className="w-3.5 h-3.5" />
-                                            {t('launchWebConsole') || 'Launch Web Console'}
-                                        </button>
-                                    )}
-                                    {!consoles && isRunning && (
-                                        <HaOnActiveLink vm={vm} clusterId={clusterId} iconClass="w-3.5 h-3.5"
-                                            className="w-full mt-1.5 py-1.5 text-[12px] font-medium uppercase tracking-wider flex items-center justify-center gap-1.5"
-                                            style={{background: 'var(--corp-header-bg)', border: '1px solid var(--corp-border-medium)', color: 'var(--corp-accent)'}} />
-                                    )}
-                                    {consoles && isRunning && isQemu && onOpenSpice && (
-                                        <button onClick={() => onOpenSpice(vm)} title={t('spiceConsoleHint') || 'Download a virt-viewer file (audio / USB / multi-monitor)'} className="w-full mt-1.5 py-1.5 text-[12px] font-medium uppercase tracking-wider flex items-center justify-center gap-1.5" style={{background: 'var(--corp-surface-1)', border: '1px solid var(--corp-border-medium)', color: 'var(--corp-text-secondary)'}}>
-                                            <Icons.ExternalLink className="w-3.5 h-3.5" />
-                                            {t('spiceConsole') || 'SPICE'}
-                                        </button>
-                                    )}
-                                </div>
-
-                                {/* Right: VM Properties + Quick Stats */}
-                                <div className="flex-1 min-w-0">
-                                    <table className="corp-property-grid">
-                                        <tbody>
-                                            <tr><td>{t('guestOs') || 'Guest OS'}</td><td>{guestInfo?.os_pretty_name || vmHwInfo?.ostype || (isQemu ? 'QEMU Virtual Machine' : 'LXC Container')}</td></tr>
-                                            <tr><td>{t('type')}</td><td>{isQemu ? 'QEMU/KVM' : 'LXC'} - {vmHwInfo && vmHwInfo.machine ? `${vmHwInfo.machine} / ${vmHwInfo.bios === 'ovmf' ? 'UEFI' : 'SeaBIOS'}` : vm.vmid}</td></tr>
-                                            <tr><td>{t('qemuAgent') || 'QEMU Agent'}</td><td className="flex items-center gap-1.5">{isQemu && isRunning ? (guestInfo ? <><span className="w-1.5 h-1.5 rounded-full inline-block" style={{background: '#60b515'}}></span> {t('running')}</> : <><span className="w-1.5 h-1.5 rounded-full inline-block" style={{background: '#f54f47'}}></span> {t('notInstalled') || 'Not installed'}</>) : <span style={{color: '#728b9a'}}>-</span>}</td></tr>
-                                            <tr><td>IP</td><td style={{fontFamily: 'monospace', fontSize: '12px'}}>{guestIps(guestInfo).join(', ') || '-'}</td></tr>
-                                            {guestInfo?.hostname && <tr><td>{t('hostname')}</td><td>{guestInfo.hostname}</td></tr>}
-                                            {vm.tags && <tr><td>Tags</td><td><div className="flex flex-wrap gap-1">{(Array.isArray(vm.tags) ? vm.tags : vm.tags.split(';')).map(tag => (
-                                                <span key={tag} className="px-1.5 py-0.5 text-[11px]" style={{background: 'rgba(73, 175, 217, 0.12)', color: '#49afd9', border: '1px solid rgba(73, 175, 217, 0.25)'}}>{tag}</span>
-                                            ))}</div></td></tr>}
-                                            {/* #813 - operator-entered free text, rendered as text: React escapes it,
-                                                pre-wrap keeps the author's line breaks, break-word stops a pasted URL
-                                                from widening the whole grid. The Config editor keeps its Markdown. */}
-                                            {vmHwInfo?.description && <tr><td>{t('description') || 'Description'}</td>
-                                                <td style={{whiteSpace: 'pre-wrap', overflowWrap: 'break-word', maxWidth: 0}}>{vmHwInfo.description}</td></tr>}
-                                        </tbody>
-                                    </table>
-                                    {/* stats */}
-                                    <div className="mt-3 flex gap-4">
-                                        <div className="flex flex-col gap-1 min-w-[90px]">
-                                            <div className="flex items-center gap-1.5">
-                                                <div className="w-2 h-2 rounded-full" style={{background: 'var(--corp-metric-cpu)'}}></div>
-                                                <span className="text-[12px]" style={{color: '#adbbc4'}}>{t('cpuUsage')}</span>
-                                                <span className="text-[12px] font-medium" style={{color: '#e9ecef'}}>{cpuPercent}%</span>
-                                            </div>
-                                            {/* LW: usage bar under the value */}
-                                            <div className="corp-capacity-bar"><div style={{width: Math.min(cpuPercent, 100) + '%', background: cpuPercent >= 90 ? 'var(--corp-thresh-crit)' : cpuPercent >= 70 ? 'var(--corp-thresh-warn)' : 'var(--corp-thresh-ok)'}} /></div>
-                                        </div>
-                                        <div className="flex flex-col gap-1 min-w-[90px]">
-                                            <div className="flex items-center gap-1.5">
-                                                <div className="w-2 h-2 rounded-full" style={{background: 'var(--corp-metric-ram)'}}></div>
-                                                <span className="text-[12px]" style={{color: '#adbbc4'}}>{t('ramUsage')}</span>
-                                                <span className="text-[12px] font-medium" style={{color: '#e9ecef'}}>{formatBytes(vm.mem)}</span>
-                                            </div>
-                                            <div className="corp-capacity-bar"><div style={{width: Math.min(ramPercent, 100) + '%', background: ramPercent >= 90 ? 'var(--corp-thresh-crit)' : ramPercent >= 70 ? 'var(--corp-thresh-warn)' : 'var(--corp-thresh-ok)'}} /></div>
-                                        </div>
-                                        <div className="flex items-center gap-1.5">
-                                            <div className="w-2 h-2 rounded-full" style={{background: 'var(--corp-metric-disk)'}}></div>
-                                            <span className="text-[12px]" style={{color: '#adbbc4'}}>{t('disk')}</span>
-                                            <span className="text-[12px] font-medium" style={{color: '#e9ecef'}}>{vm.disk > 0 ? `${formatBytes(vm.disk)} / ${formatBytes(vm.maxdisk)}` : formatBytes(vm.maxdisk)}</span>
-                                        </div>
-                                        <div className="flex items-center gap-1.5">
-                                            <div className="w-2 h-2 rounded-full" style={{background: 'var(--corp-metric-net)'}}></div>
-                                            <span className="text-[12px]" style={{color: '#adbbc4'}}>{t('uptime')}</span>
-                                            <span className="text-[12px] font-medium" style={{color: '#e9ecef'}}>{formatUptime(vm.uptime)}</span>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            {/* warnings */}
-                            {lockInfo.locked && (
-                                <div className="flex items-center justify-between px-3 py-2" style={{background: 'rgba(239, 192, 6, 0.08)', borderLeft: '3px solid #efc006'}}>
-                                    <div className="flex items-center gap-2">
-                                        <Icons.Lock className="w-4 h-4" style={{color: '#efc006'}} />
-                                        <span className="text-[13px]" style={{color: '#efc006'}}>{t('vmLocked') || 'This virtual machine is locked'}: {lockInfo.lock_reason || 'unknown'}</span>
-                                    </div>
-                                    {acts && (
-                                    <button onClick={() => setShowUnlockConfirm(true)} className="px-2 py-1 text-[12px] font-medium" style={{color: '#49afd9'}}>
-                                        {t('unlock') || 'Unlock'}
-                                    </button>
-                                    )}
-                                </div>
-                            )}
-                            {lockInfo.unread && (
-                                <div className="flex items-center gap-2 px-3 py-2" style={{background: 'rgba(114, 139, 154, 0.08)', borderLeft: '3px solid #728b9a'}}>
-                                    <Icons.Lock className="w-4 h-4 flex-shrink-0" style={{color: '#728b9a'}} />
-                                    <span className="text-[13px]" style={{color: '#adbbc4'}}>{t('lockStatus')}: {t('unknown')}</span>
-                                </div>
-                            )}
-                            {isQemu && isRunning && !guestInfo && (
-                                <div className="flex items-center gap-2 px-3 py-2" style={{background: 'rgba(239, 192, 6, 0.08)', borderLeft: '3px solid #efc006'}}>
-                                    <Icons.AlertTriangle className="w-4 h-4 flex-shrink-0" style={{color: '#efc006'}} />
-                                    <span className="text-[13px]" style={{color: '#efc006'}}>{t('guestAgentNotInstalled')}</span>
-                                    <a href="https://pve.proxmox.com/wiki/Qemu-guest-agent" target="_blank" rel="noopener noreferrer" className="text-[12px] ml-1" style={{color: '#49afd9'}}>{t('installGuestAgent') || 'Install QEMU Guest Agent...'}</a>
-                                </div>
-                            )}
-
-                            {/* MK #334 — Guest filesystem usage (qemu-agent). Rendered only when
-                                we actually got a list back, so VMs without agent stay uncluttered. */}
-                            {isQemu && isRunning && guestRows(fsInfo?.filesystems).length > 0 && (
-                                <div style={{border: '1px solid var(--corp-border-medium)'}}>
-                                    <div className="px-3 py-2 flex items-center gap-2" style={{background: 'var(--corp-header-bg)', borderBottom: '1px solid var(--corp-border-medium)'}}>
-                                        <Icons.HardDrive className="w-3.5 h-3.5" style={{color: 'var(--corp-accent)'}} />
-                                        <span className="text-[13px] font-medium" style={{color: '#e9ecef'}}>{t('guestFilesystems') || 'Filesystem Usage'}</span>
-                                        <span className="text-[11px] ml-auto" style={{color: '#728b9a'}}>{guestRows(fsInfo.filesystems).length} {guestRows(fsInfo.filesystems).length === 1 ? 'mount' : 'mounts'}</span>
-                                    </div>
-                                    <div className="p-3 space-y-2">
-                                        {guestRows(fsInfo.filesystems).map((fs, i) => {
-                                            const pct = fs.used_pct == null ? 0 : fs.used_pct;
-                                            const barColor = pct > 90 ? 'var(--corp-thresh-crit)' : pct > 75 ? 'var(--corp-thresh-warn)' : 'var(--corp-thresh-ok)';
-                                            return (
-                                                <div key={i} className="flex items-center gap-2 text-[12px]">
-                                                    <span style={{color: '#adbbc4', minWidth: '140px', fontFamily: 'monospace'}} title={fs.name || ''}>{fs.mountpoint}</span>
-                                                    {fs.type && (
-                                                        <span className="text-[10px] px-1 py-0 rounded" style={{background: 'rgba(255,255,255,0.05)', color: '#728b9a'}}>{fs.type}</span>
-                                                    )}
-                                                    <div className="flex-1 flex items-center gap-2">
-                                                        <div className="flex-1 h-1.5 overflow-hidden" style={{background: 'var(--corp-bar-track)'}}>
-                                                            <div className="h-full" style={{width: `${Math.min(pct, 100)}%`, background: barColor}}></div>
-                                                        </div>
-                                                        <span style={{color: '#e9ecef', minWidth: '45px', textAlign: 'right'}}>{fs.used_pct != null ? `${fs.used_pct}%` : '—'}</span>
-                                                    </div>
-                                                    <span className="text-[11px]" style={{color: '#728b9a', minWidth: '140px', textAlign: 'right', fontFamily: 'monospace'}}>
-                                                        {fs.used_bytes != null ? formatBytes(fs.used_bytes) : '—'} / {fs.total_bytes != null ? formatBytes(fs.total_bytes) : '—'}
-                                                    </span>
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* hardware + related */}
-                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                                {/* Left: VM Hardware */}
-                                <div style={{border: '1px solid var(--corp-border-medium)'}}>
-                                    <div className="px-3 py-2 flex items-center justify-between" style={{background: 'var(--corp-header-bg)', borderBottom: '1px solid var(--corp-border-medium)'}}>
-                                        <span className="text-[13px] font-medium" style={{color: '#e9ecef'}}>{t('vmHardware') || 'VM Hardware'}</span>
-                                    </div>
-                                    <div className="p-3 space-y-2">
-                                        {/* CPU */}
-                                        <div className="flex items-center gap-2 text-[12px]">
-                                            <Icons.Cpu className="w-3.5 h-3.5 flex-shrink-0" style={{color: '#49afd9'}} />
-                                            <span style={{color: '#adbbc4', width: '60px'}}>CPU</span>
-                                            <div className="flex-1">
-                                                <div className="flex items-center gap-2">
-                                                    <div className="flex-1 h-1.5 overflow-hidden" style={{background: 'var(--corp-bar-track)'}}>
-                                                        <div className="h-full" style={{width: `${Math.min(cpuPercent, 100)}%`, background: '#49afd9'}}></div>
-                                                    </div>
-                                                    <span style={{color: '#e9ecef', minWidth: '35px'}}>{cpuPercent}%</span>
-                                                </div>
-                                                <div className="text-[11px] mt-0.5" style={{color: '#728b9a'}}>{vm.maxcpu} {t('cores')} {vmHwInfo && vmHwInfo.cpu ? `• ${vmHwInfo.cpu}` : ''}</div>
-                                            </div>
-                                        </div>
-                                        {/* Memory */}
-                                        <div className="flex items-center gap-2 text-[12px]">
-                                            <Icons.MemoryStick className="w-3.5 h-3.5 flex-shrink-0" style={{color: '#9b59b6'}} />
-                                            <span style={{color: '#adbbc4', width: '60px'}}>{t('memory') || 'Memory'}</span>
-                                            <div className="flex-1">
-                                                <div className="flex items-center gap-2">
-                                                    <div className="flex-1 h-1.5 overflow-hidden" style={{background: 'var(--corp-bar-track)'}}>
-                                                        <div className="h-full" style={{width: `${Math.min(ramPercent, 100)}%`, background: '#9b59b6'}}></div>
-                                                    </div>
-                                                    <span style={{color: '#e9ecef', minWidth: '35px'}}>{ramPercent}%</span>
-                                                </div>
-                                                <div className="text-[11px] mt-0.5" style={{color: '#728b9a'}}>{formatBytes(vm.mem)} / {formatBytes(vm.maxmem)}</div>
-                                            </div>
-                                        </div>
-                                        {/* Disk */}
-                                        {vm.maxdisk > 0 && (() => {
-                                            const hasDiskData = vm.disk > 0;
-                                            const diskPct = hasDiskData ? Math.round(vm.disk / vm.maxdisk * 100) : 0;
-                                            return (
-                                            <div className="flex items-center gap-2 text-[12px]">
-                                                <Icons.HardDrive className="w-3.5 h-3.5 flex-shrink-0" style={{color: '#60b515'}} />
-                                                <span style={{color: '#adbbc4', width: '60px'}}>{t('disk')}</span>
-                                                <div className="flex-1">
-                                                    {hasDiskData ? (<>
-                                                    <div className="flex items-center gap-2">
-                                                        <div className="flex-1 h-1.5 overflow-hidden" style={{background: 'var(--corp-bar-track)'}}>
-                                                            <div className="h-full" style={{width: `${Math.min(diskPct, 100)}%`, background: '#60b515'}}></div>
-                                                        </div>
-                                                        <span style={{color: '#e9ecef', minWidth: '35px'}}>{diskPct}%</span>
-                                                    </div>
-                                                    <div className="text-[11px] mt-0.5" style={{color: '#728b9a'}}>{formatBytes(vm.disk)} / {formatBytes(vm.maxdisk)}</div>
-                                                    </>) : (
-                                                    <span style={{color: '#e9ecef'}}>{formatBytes(vm.maxdisk)}</span>
-                                                    )}
-                                                </div>
-                                            </div>
-                                            );
-                                        })()}
-                                        {/* Network */}
-                                        {vmHwInfo?.net && (
-                                            <div className="flex items-center gap-2 text-[12px]">
-                                                <Icons.Network className="w-3.5 h-3.5 flex-shrink-0" style={{color: '#efc006'}} />
-                                                <span style={{color: '#adbbc4', width: '60px'}}>{t('network') || 'Network'}</span>
-                                                <span style={{color: '#e9ecef'}}>{vmHwInfo.net}</span>
-                                            </div>
-                                        )}
-                                        {/* BIOS/Machine */}
-                                        {vmHwInfo && vmHwInfo.machine && (
-                                            <div className="flex items-center gap-2 text-[12px]">
-                                                <Icons.Settings className="w-3.5 h-3.5 flex-shrink-0" style={{color: '#728b9a'}} />
-                                                <span style={{color: '#adbbc4', width: '60px'}}>{t('biosType') || 'BIOS'}</span>
-                                                <span style={{color: '#e9ecef'}}>{vmHwInfo.bios === 'ovmf' ? 'UEFI (OVMF)' : 'SeaBIOS'} • {vmHwInfo.machine} • {vmHwInfo.scsihw}</span>
-                                            </div>
-                                        )}
-                                    </div>
-                                </div>
-
-                                {/* Right: Related Objects + HA */}
-                                <div className="space-y-4">
-                                    {/* related objects */}
-                                    <div style={{border: '1px solid var(--corp-border-medium)'}}>
-                                        <div className="px-3 py-2" style={{background: 'var(--corp-header-bg)', borderBottom: '1px solid var(--corp-border-medium)'}}>
-                                            <span className="text-[13px] font-medium" style={{color: '#e9ecef'}}>{t('relatedObjects') || 'Related Objects'}</span>
-                                        </div>
-                                        <table className="corp-property-grid">
-                                            <tbody>
-                                                <tr><td>{t('node')}</td><td className="flex items-center gap-1.5"><Icons.Server className="w-3 h-3" style={{color: '#49afd9'}} /> {vm.node}</td></tr>
-                                                <tr><td>{t('status')}</td><td className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{background: isRunning ? '#60b515' : '#728b9a'}}></span> {isRunning ? t('running') : t('stopped')}</td></tr>
-                                                <tr><td>VMID</td><td>{vm.vmid}</td></tr>
-                                                <tr><td>{t('uptime')}</td><td>{formatUptime(vm.uptime)}</td></tr>
-                                                {vmHwInfo?.net && <tr><td>{t('network') || 'Network'}</td><td>{vmHwInfo.net}</td></tr>}
-                                            </tbody>
-                                        </table>
-                                    </div>
-
-                                    {/* Guest Agent Info (if available) */}
-                                    {isQemu && isRunning && guestInfo && (
-                                        <div style={{border: '1px solid var(--corp-border-medium)'}}>
-                                            <div className="px-3 py-2" style={{background: 'var(--corp-header-bg)', borderBottom: '1px solid var(--corp-border-medium)'}}>
-                                                <span className="text-[13px] font-medium" style={{color: '#e9ecef'}}>{t('guestAgentInfo')}</span>
-                                            </div>
-                                            <table className="corp-property-grid">
-                                                <tbody>
-                                                    {guestInfo.hostname && <tr><td>{t('hostname')}</td><td>{guestInfo.hostname}</td></tr>}
-                                                    {guestInfo.os_pretty_name && <tr><td>{t('osVersion')}</td><td>{guestInfo.os_pretty_name}</td></tr>}
-                                                    {guestInfo.kernel_version && <tr><td>{t('kernel')}</td><td>{guestInfo.kernel_version}</td></tr>}
-                                                    {guestIps(guestInfo).length > 0 && (
-                                                        <tr><td>IP</td><td style={{fontFamily: 'monospace', fontSize: '11px'}}>{guestIps(guestInfo).join(', ')}</td></tr>
-                                                    )}
-                                                </tbody>
-                                            </table>
-                                            {/* MK + LW May 2026 — guest agent enrichment: real-FS fill, NIC detail,
-                                                logged-in users, clock drift. Hidden behind <details> so the summary
-                                                stays compact for users who don't care. */}
-                                            {(guestRows(guestInfo.filesystems).length > 0 ||
-                                              guestRows(guestInfo.interfaces).length > 0 ||
-                                              guestRows(guestInfo.users).length > 0 ||
-                                              guestInfo.guest_time_ns) && (
-                                                <details className="px-3 py-2" style={{borderTop: '1px solid var(--corp-border-medium)'}}>
-                                                    <summary className="text-[12px] cursor-pointer" style={{color: '#728b9a'}}>
-                                                        {t('guestDetail') || 'Guest detail'} — {t('filesystems') || 'Filesystems'}, {t('interfaces') || 'Interfaces'}, {t('users') || 'Users'}
-                                                    </summary>
-                                                    <div className="mt-2 space-y-2">
-                                                        {guestRows(guestInfo.filesystems).length > 0 && (
-                                                            <div>
-                                                                <div className="text-[11px] mb-1" style={{color: '#728b9a'}}>{t('filesystems') || 'Filesystems'}</div>
-                                                                <table className="corp-property-grid" style={{fontSize: '11px'}}>
-                                                                    <tbody>
-                                                                        {guestRows(guestInfo.filesystems).map((fs, idx) => (
-                                                                            <tr key={fs.mountpoint || idx}>
-                                                                                <td style={{fontFamily: 'monospace'}}>{fs.mountpoint}</td>
-                                                                                <td>
-                                                                                    {fs.used_bytes != null && fs.total_bytes != null
-                                                                                        ? `${(fs.used_bytes / 1024 / 1024 / 1024).toFixed(1)} / ${(fs.total_bytes / 1024 / 1024 / 1024).toFixed(1)} GB`
-                                                                                        : '-'}
-                                                                                    {fs.used_pct != null && (
-                                                                                        <span style={{color: fs.used_pct > 90 ? '#f54f47' : fs.used_pct > 75 ? '#efc006' : '#728b9a', marginLeft: '6px'}}>
-                                                                                            ({fs.used_pct}%)
-                                                                                        </span>
-                                                                                    )}
-                                                                                    <span style={{color: '#728b9a', marginLeft: '6px', fontFamily: 'monospace'}}>{fs.type}</span>
-                                                                                </td>
-                                                                            </tr>
-                                                                        ))}
-                                                                    </tbody>
-                                                                </table>
-                                                            </div>
-                                                        )}
-                                                        {guestRows(guestInfo.interfaces).length > 0 && (
-                                                            <div>
-                                                                <div className="text-[11px] mb-1" style={{color: '#728b9a'}}>{t('interfaces') || 'Interfaces'}</div>
-                                                                <table className="corp-property-grid" style={{fontSize: '11px'}}>
-                                                                    <tbody>
-                                                                        {guestRows(guestInfo.interfaces).filter(n => n.name !== 'lo').map((nic, idx) => (
-                                                                            <tr key={nic.name || idx}>
-                                                                                <td style={{fontFamily: 'monospace'}}>{nic.name}</td>
-                                                                                <td>
-                                                                                    {nic.mac && <span style={{color: '#728b9a', fontFamily: 'monospace'}}>{nic.mac}</span>}
-                                                                                    {guestRows(nic.ips).length > 0 && (
-                                                                                        <span style={{marginLeft: nic.mac ? '8px' : '0', fontFamily: 'monospace'}}>
-                                                                                            {guestRows(nic.ips).map(ip => `${ip.address}${ip.prefix ? '/' + ip.prefix : ''}`).join(', ')}
-                                                                                        </span>
-                                                                                    )}
-                                                                                </td>
-                                                                            </tr>
-                                                                        ))}
-                                                                    </tbody>
-                                                                </table>
-                                                            </div>
-                                                        )}
-                                                        {guestRows(guestInfo.users).length > 0 && (
-                                                            <div>
-                                                                <div className="text-[11px] mb-1" style={{color: '#728b9a'}}>{t('loggedInUsers') || 'Logged-in users'}</div>
-                                                                <table className="corp-property-grid" style={{fontSize: '11px'}}>
-                                                                    <tbody>
-                                                                        {guestRows(guestInfo.users).map((u, idx) => (
-                                                                            <tr key={idx}>
-                                                                                <td style={{fontFamily: 'monospace'}}>{u.domain ? `${u.domain}\\${u.user}` : u.user}</td>
-                                                                                <td style={{color: '#728b9a'}}>{u.login_time ? new Date(u.login_time * 1000).toLocaleString() : '-'}</td>
-                                                                            </tr>
-                                                                        ))}
-                                                                    </tbody>
-                                                                </table>
-                                                            </div>
-                                                        )}
-                                                        {guestInfo.guest_time_ns && (
-                                                            <div className="text-[11px]" style={{color: '#728b9a'}}>
-                                                                {(() => {
-                                                                    const guestMs = guestInfo.guest_time_ns / 1e6;
-                                                                    const hostMs = Date.now();
-                                                                    const skewS = (guestMs - hostMs) / 1000;
-                                                                    const skewClr = Math.abs(skewS) > 60 ? '#f54f47' : Math.abs(skewS) > 5 ? '#efc006' : '#60b515';
-                                                                    return (<span>{t('clockSkew') || 'Clock skew'}: <span style={{color: skewClr, fontFamily: 'monospace'}}>{skewS >= 0 ? '+' : ''}{skewS.toFixed(1)}s</span></span>);
-                                                                })()}
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                </details>
-                                            )}
-                                        </div>
-                                    )}
-
-                                    {/* HA config */}
-                                    {pveHa && (
-                                    <div style={{border: '1px solid var(--corp-border-medium)'}}>
-                                        <div className="px-3 py-2 flex items-center justify-between" style={{background: 'var(--corp-header-bg)', borderBottom: '1px solid var(--corp-border-medium)'}}>
-                                            <span className="text-[13px] font-medium" style={{color: '#e9ecef'}}>{t('proxmoxHa') || 'Proxmox HA'}</span>
-                                            {acts && (
-                                            <button
-                                                onClick={toggleProxmoxHa}
-                                                disabled={haLoading || !haResources}
-                                                className="text-[11px] px-2 py-0.5 disabled:opacity-50"
-                                                style={haEnabled
-                                                    ? {color: '#f54f47', border: '1px solid rgba(245, 79, 71, 0.3)'}
-                                                    : {color: '#60b515', border: '1px solid rgba(96, 181, 21, 0.3)'}
-                                                }
-                                            >
-                                                {haLoading ? <Icons.RotateCw className="w-3 h-3 animate-spin" /> : haEnabled ? t('disable') : t('haActivate') || 'Enable'}
-                                            </button>
-                                            )}
-                                        </div>
-                                        <div className="px-3 py-2 flex items-center gap-2">
-                                            <Icons.Shield className="w-4 h-4" style={{color: haEnabled ? '#60b515' : '#728b9a'}} />
-                                            <div>
-                                                <div className="text-[12px]" style={{color: '#e9ecef'}}>{!haResources ? t('unknown') : haEnabled ? t('active') : t('disabled')}</div>
-                                                {haEnabled && haResources && <div className="text-[11px]" style={{color: '#728b9a'}}>Max Restart: {haLimit(haResource?.max_restart, t('default'))} | Max Relocate: {haLimit(haResource?.max_relocate, t('default'))}</div>}
-                                            </div>
-                                        </div>
-                                    </div>
-                                    )}
-                                </div>
-                            </div>
-
-                            {/* LW: Mar 2026 - inline perf charts, no more modal for corporate view */}
-                            {isRunning && !isCorpRedesigned && (
-                                <div style={{border: '1px solid var(--corp-border-medium)'}}>
-                                    <div className="px-3 py-2 flex items-center justify-between" style={{background: 'var(--corp-header-bg)', borderBottom: '1px solid var(--corp-border-medium)'}}>
-                                        <span className="text-[13px] font-medium" style={{color: '#e9ecef'}}>
-                                            {t('performanceMetrics') || 'Performance Metrics'}
-                                        </span>
-                                        <div className="flex items-center gap-2">
-                                            <ChartZoomBar zoom={metricsZoom} />
-                                            <select
-                                                value={metricsTimeframe}
-                                                onChange={e => setMetricsTimeframe(e.target.value)}
-                                                className="text-[11px] px-2 py-0.5"
-                                                style={{background: 'var(--corp-input-bg)', border: '1px solid var(--corp-border-medium)', color: '#e9ecef'}}
-                                            >
-                                                <option value="hour">1 {t('hour')}</option>
-                                                <option value="day">1 {t('day')}</option>
-                                                <option value="week">1 {t('week')}</option>
-                                                <option value="month">1 {t('month')}</option>
-                                                <option value="year">1 {t('year')}</option>
-                                            </select>
-                                            <button
-                                                onClick={() => setMetricsRefreshTick(t => t + 1)}
-                                                disabled={metricsLoading}
-                                                className="p-0.5 rounded hover:bg-white/10 transition-colors disabled:opacity-40"
-                                                title={t('refresh') || 'Refresh'}
-                                            >
-                                                <Icons.RotateCw className={`w-3.5 h-3.5 ${metricsLoading ? 'animate-spin' : ''}`} style={{color: '#728b9a'}} />
-                                            </button>
-                                        </div>
-                                    </div>
-                                    <div className="p-3">
-                                        {metricsLoading ? (
-                                            <div className="flex items-center justify-center py-6">
-                                                <Icons.RotateCw className="w-4 h-4 animate-spin" style={{color: '#728b9a'}} />
-                                            </div>
-                                        ) : metricsData?.metrics ? (
-                                            <ChartZoomContext.Provider value={metricsZoom}>
-                                            <div className="space-y-3">
-                                                <div className="grid grid-cols-2 gap-3">
-                                                    <LineChart {...metricsZoom.series('cpu')}
-                                                        label="CPU" color="#49afd9" unit="%" />
-                                                    <LineChart data={memDataGB} timestamps={metricsMem.timestamps}
-                                                        label="Memory" color="#9b59b6" unit=" GB" yMin={0} yMax={maxMemGB}
-                                                        formatValue={v => v.toFixed(2)} />
-                                                </div>
-                                                <div className="grid grid-cols-2 gap-3">
-                                                    <LineChart {...metricsZoom.series('disk_read')}
-                                                        label="Disk Read" color="#efc006" unit="/s" formatValue={formatBytes} />
-                                                    <LineChart {...metricsZoom.series('disk_write')}
-                                                        label="Disk Write" color="#f97316" unit="/s" formatValue={formatBytes} />
-                                                </div>
-                                                <div className="grid grid-cols-2 gap-3">
-                                                    <LineChart {...metricsZoom.series('net_in')}
-                                                        label="Network In" color="#49afd9" unit="/s" formatValue={formatBytes} />
-                                                    <LineChart {...metricsZoom.series('net_out')}
-                                                        label="Network Out" color="#8b5cf6" unit="/s" formatValue={formatBytes} />
-                                                </div>
-                                            </div>
-                                            </ChartZoomContext.Provider>
-                                        ) : (
-                                            <div className="text-center py-4 text-[12px]" style={{color: '#728b9a'}}>
-                                                {t('noDataAvailable') || 'No data available'}
-                                            </div>
-                                        )}
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-                    )}
-
-                    {/* LW Oct 2026 - Corporate Redesigned: the charts of the summary on a tab of their own; LW Nov 2026 -
-                        with the figures, the data quality and the extra groups of cr_perf.js */}
-                    {isCorpRedesigned && activeDetailTab === 'monitor' && (
-                        <div className="p-4">
-                            <CrBoundary key={`${clusterId}:${vm.vmid}`} id="vm-perf">
-                                <CrGuestPerf vm={vm} clusterId={clusterId} kind={crKind} isRunning={isRunning} p={crMetrics}
-                                    loading={metricsLoading} failed={metricsFailed} range={metricsTimeframe} onRange={setMetricsTimeframe}
-                                    onReload={() => setMetricsRefreshTick(x => x + 1)} zoom={metricsZoom} authFetch={authFetch} />
-                            </CrBoundary>
-                        </div>
-                    )}
-
-                    {/* LW Oct 2026 - what happened to this guest and its host */}
-                    {activeDetailTab === 'timeline' && (
-                        <div className="p-4">
-                            <TimelineView key={`${clusterId}:${vm.vmid}`} clusterId={clusterId} vmid={vm.vmid} authFetch={authFetch} t={t} />
-                        </div>
-                    )}
-
-                    {/* NS: Mar 2026 - inline snapshots tab */}
-                    {activeDetailTab === 'snapshots' && (
-                        <div className="p-4 space-y-3">
-                            <div className="flex items-center justify-between mb-2">
-                                <h3 className="text-[13px] font-medium flex items-center gap-1.5" style={{color: '#e9ecef'}}>
-                                    <Icons.Clock className="w-4 h-4" />{t('snapshotsTab') || 'Snapshots'}
-                                    {snapshots.length + efficientSnapshots.length > 0 && (
-                                        <span className="text-[11px] font-normal" style={{color:'var(--corp-text-muted, #728b9a)'}}>
-                                            ({snapshots.filter(s => s.name !== 'current').length + efficientSnapshots.length})
-                                        </span>
-                                    )}
-                                </h3>
-                                {acts && (
-                                <button onClick={() => setShowCreateSnap(!showCreateSnap)}
-                                    className="corp-vm-btn corp-vm-btn-primary flex items-center gap-1.5">
-                                    <Icons.Plus className="w-3 h-3" />
-                                    {t('createSnapshot') || 'Take Snapshot'}
-                                </button>
-                                )}
-                            </div>
-
-                            {acts && showCreateSnap && (
-                                <div style={{background: 'var(--corp-surface-2, #1a2733)', border: '1px solid var(--corp-border-medium, #344955)', padding: '12px 14px'}}>
-                                    <div className="space-y-2">
-                                        <div>
-                                            <div className="corp-vm-section-title">{t('snapshotName') || 'Name'}</div>
-                                            <input type="text" value={snapName} onChange={e => setSnapName(e.target.value)}
-                                                placeholder="snap_2026..." />
-                                        </div>
-                                        <div>
-                                            <div className="corp-vm-section-title">{t('description') || 'Description'} <span style={{color:'var(--corp-text-muted)', fontWeight:400}}>({t('optional')})</span></div>
-                                            <input type="text" value={snapDesc} onChange={e => setSnapDesc(e.target.value)}
-                                                placeholder={t('snapshotDescription') || 'Optional description'} />
-                                        </div>
-                                        <div className="flex items-center justify-between pt-1">
-                                            {isQemu && isRunning ? (
-                                                <label className="flex items-center gap-2 text-[12px] cursor-pointer" style={{color:'var(--corp-text-secondary, #adbbc4)'}}>
-                                                    <input type="checkbox" checked={snapRam} onChange={e => setSnapRam(e.target.checked)} />
-                                                    {t('includeRam') || 'Include RAM state'}
-                                                </label>
-                                            ) : <span></span>}
-                                            <div className="flex gap-2 ml-auto">
-                                                <button onClick={() => setShowCreateSnap(false)}
-                                                    className="corp-vm-btn corp-vm-btn-ghost">
-                                                    {t('cancel')}
-                                                </button>
-                                                <button onClick={handleCreateSnap}
-                                                    className="corp-vm-btn corp-vm-btn-create">
-                                                    {t('create') || 'Create'}
-                                                </button>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                            )}
-
-                            {(() => {
-                                // build tree from parent field
-                                const buildSnapTree = (snaps) => {
-                                    const map = {};
-                                    const roots = [];
-                                    snaps.forEach(s => { map[s.name] = { ...s, children: [] }; });
-                                    snaps.forEach(s => {
-                                        if (s.parent && map[s.parent]) map[s.parent].children.push(map[s.name]);
-                                        else roots.push(map[s.name]);
-                                    });
-                                    return roots;
-                                };
-
-                                const renderSnapNode = (node, depth) => (
-                                    <React.Fragment key={node.name}>
-                                        <div className="corp-snap-row flex items-center justify-between"
-                                            style={{marginLeft: depth * 20}}>
-                                            <div className="flex items-center gap-2 min-w-0">
-                                                {depth > 0 && <span className="text-xs" style={{color: 'var(--corp-accent, #49afd9)', fontFamily: 'monospace'}}>└─</span>}
-                                                <div className="min-w-0">
-                                                    <div className="flex items-center gap-2">
-                                                        <span className="text-[13px] font-medium truncate" style={{color: '#e9ecef'}}>{node.name}</span>
-                                                        {!!node.vmstate && <span className="corp-snap-pill" style={{background:'rgba(73,175,217,0.12)', color:'var(--corp-accent, #49afd9)', borderColor:'rgba(73,175,217,0.30)'}}>RAM</span>}
-                                                        {node.disk_size > 0 && (
-                                                            <span className="text-[10.5px] px-1.5 py-0" style={{background: 'rgba(255,255,255,0.04)', color: 'var(--corp-text-muted, #728b9a)', border: '1px solid var(--corp-border-subtle)'}}>
-                                                                {(node.disk_size / (1024*1024*1024)).toFixed(1)} GB
-                                                                {!!node.vmstate && node.ram_size > 0 && ` + ${(node.ram_size / (1024*1024*1024)).toFixed(1)} GB RAM`}
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                    <div className="text-[11px] mt-0.5" style={{color: 'var(--corp-text-muted, #728b9a)'}}>
-                                                        {node.snaptime ? fmtDate(node.snaptime) : ''}
-                                                        {node.description && <span className="ml-2" style={{color: '#5a7a8a'}}>— {node.description}</span>}
-                                                    </div>
-                                                </div>
-                                            </div>
-                                            <div className="flex gap-1 flex-shrink-0">
-                                                <button onClick={() => setCompareSnap({ a: 'current', b: node.name })}
-                                                    className="corp-vm-btn corp-vm-btn-ghost flex items-center gap-1" title={t('compareSnapshot') || 'Compare with current'}>
-                                                    <Icons.ChevronRight className="w-3 h-3" style={{transform:'rotate(90deg)'}} />
-                                                    <span className="text-[11px]">{t('compare') || 'Compare'}</span>
-                                                </button>
-                                                {acts && (<>
-                                                <button onClick={() => handleRollbackSnap(node.name)}
-                                                    className="corp-vm-btn corp-vm-btn-ghost flex items-center gap-1" title={t('rollback')}>
-                                                    <Icons.RotateCcw className="w-3 h-3" />
-                                                    <span className="text-[11px]">{t('rollback')}</span>
-                                                </button>
-                                                <button onClick={() => handleDeleteSnap(node.name)}
-                                                    className="corp-vm-btn corp-vm-btn-danger-ghost" title={t('delete')}>
-                                                    <Icons.Trash2 className="w-3 h-3" />
-                                                </button>
-                                                </>)}
-                                            </div>
-                                        </div>
-                                        {node.children.map(child => renderSnapNode(child, depth + 1))}
-                                    </React.Fragment>
-                                );
-
-                                if (snapsLoading) return <div className="corp-vm-modal-state"><div className="corp-vm-spinner"></div></div>;
-
-                                const stdSnaps = snapshots.filter(s => s.name !== 'current');
-                                const tree = buildSnapTree(stdSnaps);
-                                // LW Nov 2026 - the redesign says a snapshot read that failed, with Retry, never "no snapshots"
-                                const snapWhy = (code) => (code ? `HTTP ${code}` : t('crVmNoAnswer'));
-                                const snapFailNote = isCorpRedesigned && snapsFail ? (
-                                    <div className="cr-callout cr-callout-error" role="alert"
-                                        data-cr-vm-snaps-fail={[snapsFail.std !== null ? 'std' : '', snapsFail.eff !== null ? 'eff' : ''].filter(Boolean).join(' ')}>
-                                        <Icons.AlertCircle className="w-4 h-4" />
-                                        <div>
-                                            {snapsFail.std !== null && <p>{crFill(t('crVmSnapsFailed'), { why: snapWhy(snapsFail.std) })}</p>}
-                                            {snapsFail.eff !== null && <p>{crFill(t('crVmEffSnapsFailed'), { why: snapWhy(snapsFail.eff) })}</p>}
-                                        </div>
-                                        <button type="button" className="cr-btn cr-btn-xs" onClick={fetchSnapshots} data-cr-vm-snaps-retry="">{t('retry')}</button>
-                                    </div>
-                                ) : null;
-
-                                if (stdSnaps.length === 0 && efficientSnapshots.length === 0)
-                                    return snapFailNote || (
-                                        <div className="corp-empty-state">
-                                            <Icons.Clock style={{color: 'var(--corp-border-medium)'}} />
-                                            <div className="corp-empty-title">{t('noSnapshots') || 'No snapshots'}</div>
-                                            <div className="corp-empty-text">{t('noSnapshotsHint') || 'Take a snapshot to capture the current state.'}</div>
-                                        </div>
-                                    );
-
-                                return (<>
-                                    {snapFailNote}
-                                    {tree.map(root => renderSnapNode(root, 0))}
-
-                                    {efficientSnapshots.length > 0 && (<>
-                                        <div className="corp-vm-section-title mt-3" style={{color: 'var(--corp-accent, #49afd9)'}}>
-                                            Efficient Snapshots (LVM COW)
-                                        </div>
-                                        {efficientSnapshots.map(snap => (
-                                            <div key={snap.id} className="corp-snap-row flex items-center justify-between"
-                                                style={{borderColor:'rgba(73,175,217,0.30)'}}>
-                                                <div>
-                                                    <div className="flex items-center gap-2">
-                                                        <span className="text-[13px] font-medium" style={{color: '#e9ecef'}}>{snap.name}</span>
-                                                        <span className="corp-snap-pill" style={{background:'rgba(96,181,21,0.15)', color:'#60b515', borderColor:'rgba(96,181,21,0.30)'}}>COW</span>
-                                                        {snap.fs_frozen && <span className="corp-snap-pill" style={{background:'rgba(73,175,217,0.12)', color:'var(--corp-accent, #49afd9)', borderColor:'rgba(73,175,217,0.30)'}}>frozen</span>}
-                                                        {snap.total_snap_alloc_gb != null && (
-                                                            <span className="text-[10.5px] px-1.5 py-0" style={{background:'rgba(255,255,255,0.04)', color:'var(--corp-text-muted, #728b9a)', border:'1px solid var(--corp-border-subtle)'}}>
-                                                                {snap.total_snap_alloc_gb.toFixed(1)} GB
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                    <div className="text-[11px] mt-0.5" style={{color: 'var(--corp-text-muted, #728b9a)'}}>
-                                                        {snap.created ? new Date(snap.created).toLocaleString() : ''}
-                                                    </div>
-                                                </div>
-                                                <div className="flex gap-1">
-                                                    {acts && (<>
-                                                    <button onClick={() => handleRollbackEfficientSnap(snap.id, snap.name)}
-                                                        className="corp-vm-btn corp-vm-btn-ghost flex items-center gap-1" title={t('rollback')}>
-                                                        <Icons.RotateCcw className="w-3 h-3" />
-                                                        <span className="text-[11px]">{t('rollback')}</span>
-                                                    </button>
-                                                    <button onClick={() => handleDeleteEfficientSnap(snap.id, snap.name)}
-                                                        className="corp-vm-btn corp-vm-btn-danger-ghost" title={t('delete')}>
-                                                        <Icons.Trash2 className="w-3 h-3" />
-                                                    </button>
-                                                    </>)}
-                                                </div>
-                                            </div>
-                                        ))}
-                                    </>)}
-                                </>);
-                            })()}
-                        </div>
-                    )}
-
-                    {/* LW May 2026 — snapshot compare modal */}
-                    {compareSnap && (
-                        <SnapshotCompareModal
-                            vm={vm}
-                            clusterId={clusterId}
-                            snapshots={snapshots}
-                            initialA={compareSnap.a}
-                            initialB={compareSnap.b}
-                            onClose={() => setCompareSnap(null)}
-                            authFetch={authFetch}
-                            apiUrl={API_URL}
-                        />
-                    )}
-                </div>
-            );
-        }
 
         // Proxmox Native HA Section for Settings
         function ProxmoxHaSection({ clusterId }) {
@@ -3634,7 +1824,6 @@
 
         function MigRunPlan({ plan, onChange }) {
             const { t } = useTranslation();
-            const { isCorporate } = useLayout();
             const option = (mode, label, hint, extra) => (
                 <label key={mode} className="flex items-start gap-2 text-sm cursor-pointer" data-mig-mode={mode}>
                     <input type="radio" name="mig-run-mode" checked={plan.mode === mode} className="mt-1"
@@ -3647,13 +1836,13 @@
             );
             return (
                 <div className="space-y-2" data-testid="mig-run-plan">
-                    <div className={isCorporate ? 'corp-vm-section-title' : 'block text-sm text-gray-400 mb-1'}>{t('migRunHow')}</div>
+                    <div className="block text-sm text-gray-400 mb-1">{t('migRunHow')}</div>
                     {option('sequential', t('migRunOne'), t('migRunOneHint'))}
                     {option('parallel', t('migRunSome'), guestBulkFill(t('migRunSomeHint'), { max: MIG_RUN_PARALLEL_MAX }),
                         <input type="number" min="2" max={MIG_RUN_PARALLEL_MAX} value={plan.parallel} data-testid="mig-run-parallel"
                             onChange={e => onChange({ mode: 'parallel', parallel: Math.max(2, Math.min(MIG_RUN_PARALLEL_MAX, parseInt(e.target.value, 10) || 2)) })}
-                            className={isCorporate ? '' : 'w-16 px-2 py-0.5 bg-proxmox-dark border border-proxmox-border rounded text-white text-sm'}
-                            style={isCorporate ? { width: '64px' } : undefined} />)}
+                            className="w-16 px-2 py-0.5 bg-proxmox-dark border border-proxmox-border rounded text-white text-sm"
+                            />)}
                     {option('all', t('migRunAll'), t('migRunAllHint'))}
                 </div>
             );
@@ -3693,13 +1882,12 @@
 
         function MigPreflightView({ result, stale, override, onOverride, confirmed, onConfirm }) {
             const { t } = useTranslation();
-            const { isCorporate } = useLayout();
             const [stepsOpen, setStepsOpen] = useState(false);
             if (!result) return null;
             const rows = result.guests || [];
             const totals = result.totals || {};
-            const boxCls = isCorporate ? 'p-2 space-y-2 overflow-y-auto' : 'p-3 bg-proxmox-dark rounded-lg space-y-2 overflow-y-auto';
-            const boxStyle = isCorporate ? { maxHeight: '260px', background: 'var(--corp-surface-2)', border: '1px solid var(--corp-border-medium)' } : { maxHeight: '260px' };
+            const boxCls = 'p-3 bg-proxmox-dark rounded-lg space-y-2 overflow-y-auto';
+            const boxStyle = { maxHeight: '260px' };
             const aborts = [...new Set([...(result.abort || []),
                 ...rows.filter(g => g.verdict !== 'blocked' || override.has(g.vmid)).map(g => g.abort).filter(Boolean)])];
             return (
@@ -3815,7 +2003,6 @@
 
         function BulkMigrateModal({ vms, nodes, clusterId, onMigrate, onClose }) {
             const { t } = useTranslation();  // MK: Fix missing translation hook
-            const { isCorporate } = useLayout();
             const { getAuthHeaders, haReadOnly } = useAuth();
             const [targetNode, setTargetNode] = useState('');
             const [online, setOnline] = useState(true);
@@ -3853,21 +2040,21 @@
                 else setError((res && res.error) || t('bulkMigrationFailed'));
             };
 
-            const inputCls = isCorporate ? '' : 'w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg text-white text-sm';
-            const labelCls = isCorporate ? 'corp-vm-section-title' : 'block text-sm text-gray-400 mb-1';
-            const boxCls = isCorporate ? 'p-2 space-y-1 overflow-y-auto' : 'p-3 bg-proxmox-dark rounded-lg space-y-1 overflow-y-auto';
-            const boxStyle = isCorporate ? { maxHeight: '180px', background: 'var(--corp-surface-2)', border: '1px solid var(--corp-border-medium)' } : { maxHeight: '180px' };
+            const inputCls = 'w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg text-white text-sm';
+            const labelCls = 'block text-sm text-gray-400 mb-1';
+            const boxCls = 'p-3 bg-proxmox-dark rounded-lg space-y-1 overflow-y-auto';
+            const boxStyle = { maxHeight: '180px' };
 
             const footer = (<>
-                <button onClick={onClose} disabled={busy} className={guestBulkButton(isCorporate, 'ghost')}>{t('cancel')}</button>
+                <button onClick={onClose} disabled={busy} className={guestBulkButton('ghost')}>{t('cancel')}</button>
                 <button onClick={runCheck} disabled={!targetNode || busy || check.busy} data-testid="bulk-migrate-check"
-                    className={guestBulkButton(isCorporate, 'ghost')}>
+                    className={guestBulkButton('ghost')}>
                     {check.busy ? <span className="flex animate-spin"><Icons.RotateCw /></span> : <Icons.Shield />}
                     {check.busy ? t('migPfChecking') : t('migPfCheck')}
                 </button>
                 {!haReadOnly && (
                     <button onClick={handleMigrate} disabled={!targetNode || busy || startBlocked} data-testid="bulk-migrate-run"
-                        className={guestBulkButton(isCorporate, 'primary')}>
+                        className={guestBulkButton('primary')}>
                         {busy && <span className="flex animate-spin"><Icons.RotateCw /></span>}
                         {guestBulkFill(t('migRunGo'), { count: sending.length })}
                     </button>
@@ -3890,7 +2077,7 @@
                         <div>
                             <div className={labelCls}>{t('targetNode')}</div>
                             <select value={targetNode} onChange={(e) => setTargetNode(e.target.value)} className={inputCls} data-testid="bulk-migrate-target"
-                                style={isCorporate ? { width: '100%' } : undefined}>
+                               >
                                 <option value="">{t('selectNode')}</option>
                                 {availableNodes.map(node => (
                                     <option key={node} value={node}>{node}</option>
@@ -3995,33 +2182,6 @@
         // the frame both bulk dialogs share, in the chrome of the layout
         function GuestBulkFrame({ icon, title, meta, closable, onClose, footer, children, testId }) {
             const { t } = useTranslation();
-            const { isCorporate } = useLayout();
-            if (isCorporate) {
-                return (
-                    <div className="corp-vm-modal-overlay" onClick={closable ? onClose : undefined}>
-                        <div className="corp-vm-modal" data-testid={testId} role="dialog" aria-modal="true"
-                            style={{ maxWidth: '640px', width: '100%', alignSelf: 'center', maxHeight: '90vh' }}
-                            onClick={e => e.stopPropagation()}>
-                            <div className="corp-vm-modal-header">
-                                <div className="flex items-center gap-3 min-w-0 flex-1">
-                                    <span className="flex flex-shrink-0" style={{ color: 'var(--corp-accent, #49afd9)' }}>{icon}</span>
-                                    <div className="min-w-0">
-                                        <div className="corp-vm-modal-title truncate">{title}</div>
-                                        {meta && <div className="corp-vm-modal-meta">{meta}</div>}
-                                    </div>
-                                </div>
-                                {closable && (
-                                    <div className="corp-vm-modal-actions">
-                                        <button onClick={onClose} className="corp-vm-btn corp-vm-btn-ghost" title={t('close')}><Icons.X /></button>
-                                    </div>
-                                )}
-                            </div>
-                            <div className="corp-vm-modal-body">{children}</div>
-                            <div className="corp-vm-modal-footer"><div className="flex items-center gap-2 ml-auto">{footer}</div></div>
-                        </div>
-                    </div>
-                );
-            }
             return (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80" onClick={closable ? onClose : undefined}>
                     <div className="w-full max-w-lg max-h-[90vh] flex flex-col bg-proxmox-card border border-proxmox-border rounded-xl animate-scale-in"
@@ -4041,11 +2201,7 @@
             );
         }
 
-        function guestBulkButton(isCorporate, kind) {
-            if (isCorporate) {
-                return kind === 'ghost' ? 'corp-vm-btn corp-vm-btn-ghost'
-                    : kind === 'danger' ? 'corp-vm-btn corp-vm-btn-danger-ghost' : 'corp-vm-btn corp-vm-btn-primary';
-            }
+        function guestBulkButton(kind) {
             if (kind === 'ghost') return 'flex items-center gap-2 px-4 py-2 text-gray-300 hover:text-white disabled:opacity-50';
             return `flex items-center gap-2 px-4 py-2 rounded-lg text-white disabled:opacity-50 ${kind === 'danger' ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'}`;
         }
@@ -4058,7 +2214,6 @@
         // start, shutdown, stop, reboot, snapshot or tags on the guests picked in the table
         function GuestBulkActionModal({ action, guests, authFetch, onClose, onFinished }) {
             const { t } = useTranslation();
-            const { isCorporate } = useLayout();
             const [phase, setPhase] = useState('form');
             const [results, setResults] = useState([]);
             const [snapname, setSnapname] = useState(`snap_${Date.now()}`);
@@ -4117,10 +2272,10 @@
                 : r.state === 'failed' ? t('failed') : t('guestBulkWaiting');
             const failed = results.filter(r => r.state === 'failed').length;
             const ok = results.filter(r => r.state === 'started' || r.state === 'done').length;
-            const inputCls = isCorporate ? '' : 'w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg text-white text-sm';
-            const labelCls = isCorporate ? 'corp-vm-section-title' : 'block text-sm text-gray-400 mb-1';
-            const boxCls = isCorporate ? 'p-2 space-y-1 overflow-y-auto' : 'p-3 bg-proxmox-dark rounded-lg space-y-1 overflow-y-auto';
-            const boxStyle = isCorporate ? { maxHeight: '240px', background: 'var(--corp-surface-2)', border: '1px solid var(--corp-border-medium)' } : { maxHeight: '240px' };
+            const inputCls = 'w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg text-white text-sm';
+            const labelCls = 'block text-sm text-gray-400 mb-1';
+            const boxCls = 'p-3 bg-proxmox-dark rounded-lg space-y-1 overflow-y-auto';
+            const boxStyle = { maxHeight: '240px' };
 
             const guestRow = (g, right, note, key) => (
                 <div key={key} className="text-sm" data-guest={g.vmid}>
@@ -4135,13 +2290,13 @@
             );
 
             const footer = phase === 'form' ? (<>
-                <button onClick={onClose} className={guestBulkButton(isCorporate, 'ghost')}>{t('cancel')}</button>
+                <button onClick={onClose} className={guestBulkButton('ghost')}>{t('cancel')}</button>
                 <button onClick={run} disabled={formBad} data-testid="guest-bulk-run"
-                    className={guestBulkButton(isCorporate, action === 'stop' ? 'danger' : 'primary')}>
+                    className={guestBulkButton(action === 'stop' ? 'danger' : 'primary')}>
                     {guestBulkFill(t('guestBulkRun'), { count: targets.length })}
                 </button>
             </>) : (
-                <button onClick={onClose} disabled={phase === 'run'} data-testid="guest-bulk-close" className={guestBulkButton(isCorporate, 'ghost')}>
+                <button onClick={onClose} disabled={phase === 'run'} data-testid="guest-bulk-close" className={guestBulkButton('ghost')}>
                     {phase === 'run' && <span className="flex animate-spin"><Icons.RotateCw /></span>}
                     {t('close')}
                 </button>
@@ -4153,8 +2308,8 @@
                     meta={phase === 'done' ? guestBulkFill(t('guestBulkSummary'), { ok, failed, total: results.length }) : null}>
                     <div className="space-y-4">
                         {phase === 'form' && action === 'stop' && (
-                            <div className={isCorporate ? 'text-[13px] flex items-start gap-2' : 'p-3 bg-red-500/10 border border-red-500/30 rounded-lg text-sm text-red-400 flex items-start gap-2'}
-                                style={isCorporate ? { color: '#f54f47' } : undefined}>
+                            <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg text-sm text-red-400 flex items-start gap-2"
+                               >
                                 <Icons.AlertTriangle />
                                 <span>{t('guestBulkStopWarning')}</span>
                             </div>
@@ -4178,9 +2333,7 @@
                             <div className="flex gap-2">
                                 {['add', 'remove'].map(m => (
                                     <button key={m} onClick={() => setTagMode(m)} data-testid={`guest-bulk-tags-${m}`}
-                                        className={isCorporate
-                                            ? `corp-vm-btn ${tagMode === m ? 'corp-vm-btn-primary' : 'corp-vm-btn-ghost'}`
-                                            : `px-3 py-1.5 rounded-lg text-sm border ${tagMode === m ? 'bg-blue-600/20 border-blue-500 text-blue-400' : 'bg-proxmox-dark border-proxmox-border text-gray-400'}`}>
+                                        className={`px-3 py-1.5 rounded-lg text-sm border ${tagMode === m ? 'bg-blue-600/20 border-blue-500 text-blue-400' : 'bg-proxmox-dark border-proxmox-border text-gray-400'}`}>
                                         {m === 'add' ? t('guestBulkTagsAdd') : t('guestBulkTagsRemove')}
                                     </button>
                                 ))}
@@ -4225,7 +2378,6 @@
         // and followed per guest, where Proxmox' migrateall hands an HA guest on and goes on
         function NodeGuestsModal({ action, clusterId, node, guests, nodes, authFetch, onClose, onDone, onBulkMigrate }) {
             const { t } = useTranslation();
-            const { isCorporate } = useLayout();
             const fits = (g) => action === 'startall' ? (!isGuestTemplate(g) && g.status !== 'running')
                 : action === 'stopall' ? g.status === 'running' : true;
             const eligible = (guests || []).filter(fits).sort((a, b) => a.vmid - b.vmid);
@@ -4268,18 +2420,18 @@
                 }
             };
 
-            const inputCls = isCorporate ? '' : 'w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg text-white text-sm';
-            const labelCls = isCorporate ? 'corp-vm-section-title' : 'block text-sm text-gray-400 mb-1';
-            const boxCls = isCorporate ? 'p-2 space-y-1 overflow-y-auto' : 'p-3 bg-proxmox-dark rounded-lg space-y-1 overflow-y-auto';
-            const boxStyle = isCorporate ? { maxHeight: '260px', background: 'var(--corp-surface-2)', border: '1px solid var(--corp-border-medium)' } : { maxHeight: '260px' };
+            const inputCls = 'w-full px-3 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg text-white text-sm';
+            const labelCls = 'block text-sm text-gray-400 mb-1';
+            const boxCls = 'p-3 bg-proxmox-dark rounded-lg space-y-1 overflow-y-auto';
+            const boxStyle = { maxHeight: '260px' };
             const formBad = busy || !chosen.length || (action === 'migrateall' && !target);
 
             const footer = result ? (
-                <button onClick={onClose} className={guestBulkButton(isCorporate, 'ghost')} data-testid="node-guests-close">{t('close')}</button>
+                <button onClick={onClose} className={guestBulkButton('ghost')} data-testid="node-guests-close">{t('close')}</button>
             ) : (<>
-                <button onClick={onClose} className={guestBulkButton(isCorporate, 'ghost')}>{t('cancel')}</button>
+                <button onClick={onClose} className={guestBulkButton('ghost')}>{t('cancel')}</button>
                 <button onClick={run} disabled={formBad} data-testid="node-guests-run"
-                    className={guestBulkButton(isCorporate, action === 'stopall' ? 'danger' : 'primary')}>
+                    className={guestBulkButton(action === 'stopall' ? 'danger' : 'primary')}>
                     {busy && <span className="flex animate-spin"><Icons.RotateCw /></span>}
                     {guestBulkFill(t('guestBulkRun'), { count: chosen.length })}
                 </button>
@@ -4380,7 +2532,6 @@
 
         function BulkMigrateProgress({ runId, authFetch, canAct, onClose, onChanged }) {
             const { t } = useTranslation();
-            const { isCorporate } = useLayout();
             const [run, setRun] = useState(null);
             const [gone, setGone] = useState(false);
             const [asking, setAsking] = useState(false);
@@ -4438,20 +2589,20 @@
             const how = !run ? '' : run.mode === 'sequential' ? t('migRunOne')
                 : run.mode === 'parallel' ? `${t('migRunSome')} (${run.parallel})` : t('migRunAll');
             const n = run ? migRunCounts(run) : null;
-            const boxCls = isCorporate ? 'p-2 space-y-1 overflow-y-auto' : 'p-3 bg-proxmox-dark rounded-lg space-y-1 overflow-y-auto';
-            const boxStyle = isCorporate ? { maxHeight: '360px', background: 'var(--corp-surface-2)', border: '1px solid var(--corp-border-medium)' } : { maxHeight: '360px' };
+            const boxCls = 'p-3 bg-proxmox-dark rounded-lg space-y-1 overflow-y-auto';
+            const boxStyle = { maxHeight: '360px' };
 
             const footer = (<>
                 {running && run.may_cancel && canAct && (asking ? (<>
-                    <button onClick={() => setAsking(false)} disabled={busy} className={guestBulkButton(isCorporate, 'ghost')}>{t('migRunKeep')}</button>
-                    <button onClick={cancel} disabled={busy} data-testid="mig-run-cancel-yes" className={guestBulkButton(isCorporate, 'danger')}>
+                    <button onClick={() => setAsking(false)} disabled={busy} className={guestBulkButton('ghost')}>{t('migRunKeep')}</button>
+                    <button onClick={cancel} disabled={busy} data-testid="mig-run-cancel-yes" className={guestBulkButton('danger')}>
                         {busy && <span className="flex animate-spin"><Icons.RotateCw /></span>}
                         {t('migRunCancelYes')}
                     </button>
                 </>) : (
-                    <button onClick={() => setAsking(true)} data-testid="mig-run-cancel" className={guestBulkButton(isCorporate, 'danger')}>{t('migRunCancel')}</button>
+                    <button onClick={() => setAsking(true)} data-testid="mig-run-cancel" className={guestBulkButton('danger')}>{t('migRunCancel')}</button>
                 ))}
-                <button onClick={onClose} data-testid="mig-run-close" className={guestBulkButton(isCorporate, 'ghost')}>{t('close')}</button>
+                <button onClick={onClose} data-testid="mig-run-close" className={guestBulkButton('ghost')}>{t('close')}</button>
             </>);
 
             return (
@@ -4512,7 +2663,6 @@
 
         function BulkMigrateRuns({ authFetch, openId, onOpen, tick, canAct, onSettled }) {
             const { t } = useTranslation();
-            const { isCorporate } = useLayout();
             const [runs, setRuns] = useState([]);
             const [lost, setLost] = useState({});
             const [dismissed, setDismissed] = useState(() => {
@@ -4565,7 +2715,7 @@
             };
 
             const cards = runs.concat(Object.values(lost)).filter(r => r.state === 'running' || !dismissed.includes(r.id));
-            const cardStyle = isCorporate ? { width: '300px', background: 'var(--corp-surface, #1c2733)', border: '1px solid var(--corp-border, #29414e)', color: 'var(--corp-text, #e9ecef)' } : { width: '300px' };
+            const cardStyle = { width: '300px' };
 
             return (<>
                 {cards.map(r => {
@@ -4574,7 +2724,7 @@
                     return (
                         <div key={r.id} role="button" tabIndex={0} data-testid="mig-run-card" data-run={r.id} data-state={r.state}
                             onClick={() => onOpen(r.id)} onKeyDown={e => { if (e.key === 'Enter') onOpen(r.id); }}
-                            className={`flex items-start gap-3 px-4 py-3 rounded-lg border shadow-lg cursor-pointer ${isCorporate ? '' : 'bg-proxmox-card border-proxmox-border'}`}
+                            className={`flex items-start gap-3 px-4 py-3 rounded-lg border shadow-lg cursor-pointer bg-proxmox-card border-proxmox-border`}
                             style={cardStyle}>
                             <span className={`flex flex-shrink-0 mt-0.5 ${r.state === 'running' ? 'animate-spin text-blue-400' : n.failed || r.state === 'lost' ? 'text-yellow-400' : 'text-green-400'}`}>
                                 {r.state === 'running' ? <Icons.RotateCw /> : n.failed || r.state === 'lost' ? <Icons.AlertTriangle /> : <Icons.CheckCircle />}
@@ -5454,7 +3604,6 @@
             const [autoReconcile, setAutoReconcile] = useState(false); // #612 P2 — global drift auto-reconcile gate
 
             // LW Nov 2026 (#1154) - guided EVPN setup: prerequisite checks per node
-            const { layout } = useLayout();
             const [prereqData, setPrereqData] = useState(null);
             const [prereqLoading, setPrereqLoading] = useState(false);
             const [prereqError, setPrereqError] = useState(null);
@@ -5801,7 +3950,7 @@
                                         </div>
                                     </div>
 
-                                    {canManage && layout !== 'corporate' && (
+                                    {canManage && (
                                         <div className="mb-4 p-3 bg-blue-500/5 border border-blue-500/20 rounded-lg">
                                             <div className="flex items-center justify-between mb-2">
                                                 <span className="text-sm font-medium text-gray-300 flex items-center gap-2">
@@ -5926,7 +4075,6 @@
         // basically a scoped-down version of AllClustersOverview w/ LB stuff
         function GroupOverview({ group, clusters, allMetrics, clusterGroups = [], topGuests = [], onSelectCluster, onSelectVm, onOpenSettings, authFetch, API_URL }) {
             const { t } = useTranslation();
-            const { isCorporate } = useLayout();
             const [sortBy, setSortBy] = useState('name');
             const [sortDir, setSortDir] = useState('asc');
             const [guestSortBy, setGuestSortBy] = useState('cpu');    // #621 — Top Resources table sort (its own state, kept separate from the cluster table's sortBy)
@@ -6231,205 +4379,6 @@
                 );
             };
 
-            // LW: Feb 2026 - Corporate variant for GroupOverview
-            if (isCorporate) {
-                const corpBarColor = (val) => val > 80 ? '#f54f47' : val > 60 ? '#efc006' : '#60b515';
-                const groupClusterIds = groupClusters.map(c => c.id);
-                const groupTopGuests = topGuests.filter(g => groupClusterIds.includes(g.cluster_id));
-                return (
-                    <div className="space-y-3">
-                        {/* Header */}
-                        <div className="flex items-center justify-between pb-2" style={{borderBottom: '1px solid var(--corp-border-medium)'}}>
-                            <div className="flex items-center gap-2">
-                                <Icons.Folder className="w-4 h-4" style={{color: group.color || '#E86F2D'}} />
-                                <h2 className="text-[15px] font-semibold" style={{color: 'var(--color-text)'}}>{group.name}</h2>
-                                <span className="text-[12px]" style={{color: 'var(--corp-text-muted)'}}>{groupClusters.length} {t('clusters')}</span>
-                            </div>
-                            <div className="flex items-center gap-2">
-                                {totals.totalAlerts > 0 && (
-                                    <span className="text-[12px] flex items-center gap-1" style={{color: 'var(--color-error)'}}>
-                                        <Icons.AlertTriangle className="w-3.5 h-3.5" /> {totals.totalAlerts}
-                                    </span>
-                                )}
-                                <button onClick={onOpenSettings} className="p-1" style={{color: 'var(--corp-text-muted)'}} title={t('settings')}>
-                                    <Icons.Settings className="w-4 h-4" />
-                                </button>
-                            </div>
-                        </div>
-
-                        {/* LB status compact */}
-                        {lbEnabled && (
-                            <div className="flex items-center gap-3 px-2 py-1.5 text-[12px]" style={{background: 'var(--corp-header-bg)', border: '1px solid var(--corp-border-medium)'}}>
-                                <Icons.Scale className="w-3.5 h-3.5" style={{color: 'var(--color-success)'}} />
-                                <span style={{color: 'var(--corp-text-secondary)'}}>{t('crossClusterLB') || 'Cross-Cluster LB'}: <span style={{color: 'var(--color-success)'}}>{t('enabled') || 'Enabled'}</span></span>
-                                {group.cross_cluster_dry_run && <span style={{color: 'var(--color-warning)'}}>({t('simulationMode') || 'Simulation'})</span>}
-                                <span style={{color: 'var(--corp-text-muted)'}}>Threshold: {group.cross_cluster_threshold || 30}%</span>
-                            </div>
-                        )}
-
-                        {/* Stats bar */}
-                        <div className="flex items-center gap-0 flex-wrap text-[13px] px-2 py-2" style={{background: 'var(--corp-header-bg)', border: '1px solid var(--corp-border-medium)'}}>
-                            <span style={{color: 'var(--corp-text-secondary)'}}>{t('clusters')}: <b style={{color: 'var(--color-text)'}}>{totals.connectedClusters}/{totals.clusters}</b></span>
-                            <span style={{color: 'var(--corp-divider)', margin: '0 8px'}}>|</span>
-                            <span style={{color: 'var(--corp-text-secondary)'}}>{t('nodes')}: <b style={{color: 'var(--color-text)'}}>{totals.onlineNodes}/{totals.totalNodes}</b></span>
-                            <span style={{color: 'var(--corp-divider)', margin: '0 8px'}}>|</span>
-                            <span style={{color: 'var(--corp-text-secondary)'}}>VMs: <b style={{color: 'var(--color-success)'}}>{totals.runningVms}</b> / <b style={{color: 'var(--corp-text-muted)'}}>{totals.stoppedVms}</b></span>
-                            <span style={{color: 'var(--corp-divider)', margin: '0 8px'}}>|</span>
-                            <span style={{color: 'var(--corp-text-secondary)'}}>CPU: <b style={{color: corpBarColor(totals.avgCpu)}}>{totals.avgCpu.toFixed(0)}%</b></span>
-                            <span style={{color: 'var(--corp-divider)', margin: '0 8px'}}>|</span>
-                            <span style={{color: 'var(--corp-text-secondary)'}}>RAM: <b style={{color: corpBarColor(totals.avgMem)}}>{totals.avgMem.toFixed(0)}%</b></span>
-                            <span style={{color: 'var(--corp-divider)', margin: '0 8px'}}>|</span>
-                            <span style={{color: 'var(--corp-text-secondary)'}}>{t('storage') || 'Storage'}: <b style={{color: corpBarColor(totals.avgStorage)}}>{totals.avgStorage.toFixed(0)}%</b></span>
-                        </div>
-
-                        {/* Cluster table */}
-                        <table className="corp-datagrid">
-                            <thead>
-                                <tr>
-                                    {[
-                                        { field: 'name', label: t('name') || 'Name' },
-                                        { field: null, label: t('status') || 'Status' },
-                                        { field: 'nodes', label: t('nodes') || 'Nodes' },
-                                        { field: 'vms', label: 'VMs' },
-                                        { field: 'cpu', label: 'CPU' },
-                                        { field: 'ram', label: 'RAM' },
-                                        { field: null, label: t('storage') || 'Storage' },
-                                        { field: 'health', label: t('health') || 'Health' },
-                                    ].map((col, i) => (
-                                        <th key={i}
-                                            className={col.field ? 'cursor-pointer hover:text-white' : ''}
-                                            onClick={col.field ? () => { setSortBy(col.field); setSortDir(sortBy === col.field && sortDir === 'asc' ? 'desc' : 'asc'); } : undefined}
-                                            style={{textAlign: 'left'}}
-                                        >
-                                            {col.label} {sortBy === col.field && <span className="sort-indicator">{sortDir === 'asc' ? '▲' : '▼'}</span>}
-                                        </th>
-                                    ))}
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {sortedStats.map(cluster => {
-                                    const hc = getHealthColor(cluster.healthScore);
-                                    return (
-                                        <tr key={cluster.id} className="table-row-hover cursor-pointer" onClick={() => onSelectCluster(cluster)}>
-                                            <td style={{fontWeight: 500}}>{cluster.display_name || cluster.name}</td>
-                                            <td>
-                                                <span className="inline-flex items-center gap-1.5">
-                                                    <span className="w-1.5 h-1.5 rounded-full inline-block" style={{background: cluster.connected ? '#60b515' : '#f54f47'}} />
-                                                    <span style={{color: cluster.connected ? '#60b515' : '#f54f47', fontSize: '12px'}}>{cluster.connected ? 'online' : 'offline'}</span>
-                                                </span>
-                                            </td>
-                                            {cluster.hasMetrics ? (<>
-                                                <td>{cluster.onlineNodes}/{cluster.nodeCount}</td>
-                                                <td><span style={{color: '#60b515'}}>{cluster.runningVms}</span> / <span style={{color: '#728b9a'}}>{cluster.stoppedVms}</span></td>
-                                                <td>
-                                                    <div className="flex items-center gap-1.5">
-                                                        <span style={{color: corpBarColor(cluster.avgCpu), minWidth: '28px'}}>{cluster.avgCpu.toFixed(0)}%</span>
-                                                        <span className="inline-block" style={{width: '40px', height: '3px', background: 'var(--corp-divider)', position: 'relative'}}>
-                                                            <span style={{position: 'absolute', left: 0, top: 0, height: '3px', width: `${Math.min(cluster.avgCpu, 100)}%`, background: corpBarColor(cluster.avgCpu)}} />
-                                                        </span>
-                                                    </div>
-                                                </td>
-                                                <td>
-                                                    <div className="flex items-center gap-1.5">
-                                                        <span style={{color: corpBarColor(cluster.avgMem), minWidth: '28px'}}>{cluster.avgMem.toFixed(0)}%</span>
-                                                        <span className="inline-block" style={{width: '40px', height: '3px', background: 'var(--corp-divider)', position: 'relative'}}>
-                                                            <span style={{position: 'absolute', left: 0, top: 0, height: '3px', width: `${Math.min(cluster.avgMem, 100)}%`, background: corpBarColor(cluster.avgMem)}} />
-                                                        </span>
-                                                    </div>
-                                                </td>
-                                                <td>
-                                                    <div className="flex items-center gap-1.5">
-                                                        <span style={{color: corpBarColor(cluster.avgStorage), minWidth: '28px'}}>{cluster.avgStorage.toFixed(0)}%</span>
-                                                        <span className="inline-block" style={{width: '40px', height: '3px', background: 'var(--corp-divider)', position: 'relative'}}>
-                                                            <span style={{position: 'absolute', left: 0, top: 0, height: '3px', width: `${Math.min(cluster.avgStorage, 100)}%`, background: corpBarColor(cluster.avgStorage)}} />
-                                                        </span>
-                                                    </div>
-                                                </td>
-                                                <td><span style={{color: hc.color, fontWeight: 500}}>{cluster.healthScore}%</span></td>
-                                            </>) : (
-                                                <td colSpan={6} style={{color: 'var(--corp-text-muted)'}}>{t('noDataAvailable') || 'No data available'}</td>
-                                            )}
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
-
-                        {/* Top Resources */}
-                        {groupTopGuests.length > 0 && (
-                            <div>
-                                <div className="flex items-center gap-2 py-1.5" style={{borderBottom: '1px solid var(--corp-border-subtle)'}}>
-                                    <Icons.Activity className="w-3.5 h-3.5" style={{color: '#49afd9'}} />
-                                    <span className="text-[13px] font-semibold" style={{color: '#adbbc4'}}>{t('topResources') || 'Top Resources'}</span>
-                                </div>
-                                <table className="corp-datagrid">
-                                    <thead><tr>
-                                        <th style={{width: '24px'}}></th>
-                                        {[{field: 'name', label: t('name')}, {field: 'cluster', label: t('cluster')}, {field: 'node', label: t('node')}, {field: 'cpu', label: 'CPU', align: 'right'}, {field: 'ram', label: 'RAM', align: 'right'}, {field: 'status', label: t('status')}].map(col => (
-                                            <th key={col.field} className="cursor-pointer" style={{textAlign: col.align || 'left'}}
-                                                onClick={() => { const n = nextGuestSort(guestSortBy, guestSortDir, col.field); setGuestSortBy(n.by); setGuestSortDir(n.dir); }}>
-                                                {col.label} {guestSortBy === col.field && <span className="sort-indicator">{guestSortDir === 'asc' ? '▲' : '▼'}</span>}
-                                            </th>
-                                        ))}
-                                    </tr></thead>
-                                    <tbody>
-                                        {sortTopGuests(groupTopGuests, guestSortBy, guestSortDir).slice(0, 10).map(guest => {
-                                            const cpuP = ((guest.cpu || 0) * 100).toFixed(1);
-                                            const memP = guest.maxmem > 0 ? ((guest.mem / guest.maxmem) * 100).toFixed(1) : 0;
-                                            const gc = clusters.find(c => c.id === guest.cluster_id);
-                                            return (
-                                                <tr key={`${guest.cluster_id}-${guest.vmid}`} className="table-row-hover cursor-pointer"
-                                                    onClick={() => { if (gc && onSelectVm) onSelectVm(gc, guest.vmid, guest.node, guest); }}>
-                                                    <td><Icons.Monitor className="w-3.5 h-3.5" style={{color: guest.type === 'qemu' ? '#49afd9' : '#a178d9'}} /></td>
-                                                    <td><span style={{fontWeight: 500}}>{guest.name || `VM ${guest.vmid}`}</span> <span style={{color: '#728b9a', fontSize: '11px'}}>#{guest.vmid}</span></td>
-                                                    <td>{guest.cluster_name}</td>
-                                                    <td style={{color: '#adbbc4'}}>{guest.node}</td>
-                                                    <td style={{textAlign: 'right'}}><span style={{color: corpBarColor(cpuP)}}>{cpuP}%</span></td>
-                                                    <td style={{textAlign: 'right'}}><span style={{color: corpBarColor(memP)}}>{memP}%</span></td>
-                                                    <td>
-                                                        <span className="inline-flex items-center gap-1">
-                                                            <span className="w-1.5 h-1.5 rounded-full inline-block" style={{background: guest.status === 'running' ? '#60b515' : '#728b9a'}} />
-                                                            <span style={{color: guest.status === 'running' ? '#60b515' : '#728b9a', fontSize: '12px'}}>{guest.status === 'running' ? t('running') : t('stopped')}</span>
-                                                        </span>
-                                                    </td>
-                                                </tr>
-                                            );
-                                        })}
-                                    </tbody>
-                                </table>
-                            </div>
-                        )}
-
-                        {/* LB History */}
-                        {lbEnabled && lbHistory.length > 0 && (
-                            <div>
-                                <div className="flex items-center gap-2 py-1.5" style={{borderBottom: '1px solid var(--corp-border-subtle)'}}>
-                                    <Icons.Activity className="w-3.5 h-3.5" style={{color: '#a178d9'}} />
-                                    <span className="text-[13px] font-semibold" style={{color: '#adbbc4'}}>{t('lbHistory') || 'LB History'}</span>
-                                </div>
-                                <table className="corp-datagrid">
-                                    <thead><tr><th>{t('time')}</th><th>{t('action')}</th><th>{t('details')}</th></tr></thead>
-                                    <tbody>
-                                        {lbHistory.slice(0, 10).map((entry, i) => (
-                                            <tr key={i} className="table-row-hover">
-                                                <td style={{color: '#728b9a'}}>{new Date(entry.timestamp).toLocaleString()}</td>
-                                                <td><span style={{color: entry.action === 'migrate' ? '#49afd9' : '#a178d9'}}>{entry.action}</span></td>
-                                                <td style={{color: '#adbbc4'}}>{entry.details || '-'}</td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                            </div>
-                        )}
-
-                        {groupClusters.length === 0 && (
-                            <div className="py-8 text-center text-[13px]" style={{color: '#728b9a'}}>
-                                {t('noClustersInGroup') || 'No clusters in this group'}
-                            </div>
-                        )}
-                    </div>
-                );
-            }
 
             // Modern layout (original)
             return (
@@ -6722,7 +4671,6 @@
         function PendingUpdatesOverview({ clusters, onOpen }) {
             const { t } = useTranslation();
             const { getAuthHeaders, user, isAdmin, haReadOnly } = useAuth();
-            const { isCorporate } = useLayout();
             const ROWS = 50;
             const store = (key, value) => { try { localStorage.setItem(key, value); } catch (e) {} };
             const recall = (key, fallback) => { try { const v = localStorage.getItem(key); return v === null ? fallback : v; } catch (e) { return fallback; } };
@@ -6888,85 +4836,13 @@
             );
             const summary = data && !data.failed && (pending > 0 || failedHosts > 0) && (
                 <span data-updates-overview-summary className="inline-flex items-center gap-2">
-                    {pending > 0 && <span className={isCorporate ? '' : 'text-yellow-400'} style={isCorporate ? {color: '#efc006'} : undefined}>
+                    {pending > 0 && <span className="text-yellow-400">
                         {t('allUpdatesSummary').replace('{n}', pending).replace('{h}', hostsWith)}</span>}
-                    {failedHosts > 0 && <span className={isCorporate ? '' : 'text-red-400'} style={isCorporate ? {color: '#f54f47'} : undefined}>
+                    {failedHosts > 0 && <span className="text-red-400">
                         {t('allUpdatesFailedHosts').replace('{n}', failedHosts)}</span>}
                 </span>
             );
 
-            if (isCorporate) {
-                return (
-                    <div data-updates-overview>
-                        <div className="flex items-center gap-2 py-1.5" style={{borderBottom: '1px solid var(--corp-border-subtle)'}}>
-                            <span className="inline-flex" style={{color: '#efc006'}}><Icons.Download /></span>
-                            <button type="button" data-updates-overview-fold onClick={toggle} className="text-[13px] font-semibold" style={{color: '#adbbc4'}}>{t('allUpdatesTitle')}</button>
-                            {data && !data.failed && <span data-updates-overview-count className="text-[11px]" style={{color: '#728b9a'}}>{all.length}</span>}
-                            {summary && <span className="text-[11px]">{summary}</span>}
-                            <span className="flex-1" />
-                            {open && refreshButton}
-                            {chevron}
-                        </div>
-                        {open && (
-                            <div className="space-y-2 pt-2">
-                                {filters}
-                                {waiting}
-                                {empty}
-                                {rows.length > 0 && (
-                                    <table className="corp-datagrid corp-datagrid-striped">
-                                        <thead>
-                                            <tr>
-                                                {columns.map(col => (
-                                                    <th key={col.by} data-updates-overview-sort={col.by} className="cursor-pointer" style={{textAlign: 'left'}} onClick={() => sortOn(col.by)}>
-                                                        {col.label} {sort.by === col.by && <span className="sort-indicator">{sort.dir === 'asc' ? '▲' : '▼'}</span>}
-                                                    </th>
-                                                ))}
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {shown.map(h => {
-                                                const note = repoNote(h);
-                                                return (
-                                                    <tr key={rowKey(h)} data-updates-overview-row={rowKey(h)} className={onOpen ? 'table-row-hover cursor-pointer' : ''}
-                                                        title={onOpen ? t('allUpdatesOpen') : undefined} onClick={() => go(h.cluster_id)}>
-                                                        <td style={{fontWeight: 500}}>
-                                                            {label(h)}
-                                                            {rolling[h.cluster_id] && <>{' '}<span data-updates-overview-rolling className="ml-1 text-[11px]" style={{color: '#49afd9'}}>{rollingText(h.cluster_id)}</span></>}
-                                                        </td>
-                                                        <td style={{color: '#adbbc4'}}>
-                                                            {h.name}
-                                                            {h.kind === 'pbs' && <>{' '}<span className="ml-1 text-[10px] uppercase" style={{color: '#a178d9'}}>PBS</span></>}
-                                                        </td>
-                                                        <td>
-                                                            {!h.ok ? <span style={{color: '#f54f47'}}>{t('allUpdatesCheckFailed')}</span> : (
-                                                                <span style={{color: h.count > 0 ? '#efc006' : '#60b515', fontWeight: h.count > 0 ? 600 : 400}}>{h.count}</span>
-                                                            )}
-                                                            {h.kernel && <>{' '}<span data-updates-overview-kernel className="ml-1 text-[11px]" style={{color: '#49afd9'}} title={t('allUpdatesKernelHint')}>{t('allUpdatesKernel')}</span></>}
-                                                        </td>
-                                                        <td title={h.security == null ? t('allUpdatesSecurityUnknown') : undefined}>
-                                                            {h.security == null ? <span style={{color: '#728b9a'}}>-</span>
-                                                                : <span style={{color: h.security > 0 ? '#f54f47' : '#adbbc4'}}>{h.security}</span>}
-                                                        </td>
-                                                        <td>
-                                                            <span className="inline-flex items-center gap-1">
-                                                                {h.channel ? (channelText[h.channel] || h.channel) : '-'}
-                                                                {note && <span data-updates-overview-repo-note title={note} className="text-[11px] font-bold" style={{color: '#efc006'}}>(!)</span>}
-                                                            </span>
-                                                        </td>
-                                                        <td style={{color: h.subscription === 'active' ? '#60b515' : '#adbbc4'}}>{h.subscription ? (subText[h.subscription] || h.subscription) : '-'}</td>
-                                                        <td style={h.stale ? {color: '#efc006'} : {color: '#adbbc4'}} title={h.stale ? t('allUpdatesStale') : undefined}>{checkedText(h)}</td>
-                                                    </tr>
-                                                );
-                                            })}
-                                        </tbody>
-                                    </table>
-                                )}
-                                {footer}
-                            </div>
-                        )}
-                    </div>
-                );
-            }
 
             return (
                 <div data-updates-overview className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
@@ -7059,7 +4935,6 @@
         function CephOverview({ clusters, onOpen }) {
             const { t } = useTranslation();
             const { getAuthHeaders, user, isAdmin, haReadOnly } = useAuth();
-            const { isCorporate } = useLayout();
             const store = (key, value) => { try { localStorage.setItem(key, value); } catch (e) {} };
             const recall = (key, fallback) => { try { const v = localStorage.getItem(key); return v === null ? fallback : v; } catch (e) { return fallback; } };
             const [data, setData] = useState(null);
@@ -7147,82 +5022,9 @@
                 </button>
             );
             const headline = rows.length > 0 && (unhealthy > 0
-                ? <span data-ceph-overview-summary className={isCorporate ? '' : 'text-yellow-400'} style={isCorporate ? {color: '#efc006'} : undefined}>{t('allCephUnhealthy').replace('{n}', unhealthy)}</span>
-                : <span data-ceph-overview-summary className={isCorporate ? '' : 'text-green-400'} style={isCorporate ? {color: '#60b515'} : undefined}>{t('allCephHealthy')}</span>);
+                ? <span data-ceph-overview-summary className="text-yellow-400">{t('allCephUnhealthy').replace('{n}', unhealthy)}</span>
+                : <span data-ceph-overview-summary className="text-green-400">{t('allCephHealthy')}</span>);
 
-            if (isCorporate) {
-                const color = { ok: '#60b515', warn: '#efc006', err: '#f54f47', none: '#728b9a' };
-                return (
-                    <div data-ceph-overview>
-                        <div className="flex items-center gap-2 py-1.5" style={{borderBottom: '1px solid var(--corp-border-subtle)'}}>
-                            <Icons.HardDrive className="w-3.5 h-3.5" style={{color: '#a178d9'}} />
-                            <button type="button" data-ceph-overview-fold onClick={toggle} className="text-[13px] font-semibold" style={{color: '#adbbc4'}}>{t('allCephTitle')}</button>
-                            {rows.length > 0 && <span data-ceph-overview-count className="text-[11px]" style={{color: '#728b9a'}}>{rows.length}</span>}
-                            {headline && <span className="text-[11px]">{headline}</span>}
-                            <span className="flex-1" />
-                            {open && refreshButton}
-                            {chevron}
-                        </div>
-                        {open && (
-                            <div className="space-y-2 pt-2">
-                                {failed}
-                                {rows.length > 0 && (
-                                    <table className="corp-datagrid corp-datagrid-striped">
-                                        <thead>
-                                            <tr>{columns.map(c => <th key={c} style={{textAlign: 'left'}}>{c}</th>)}</tr>
-                                        </thead>
-                                        <tbody>
-                                            {rows.map(r => (
-                                                <tr key={r.cluster_id} data-ceph-overview-row={r.cluster_id} data-health={r.health}
-                                                    className={onOpen ? 'table-row-hover cursor-pointer' : ''} title={onOpen ? t('allCephOpen') : undefined} onClick={() => go(r.cluster_id)}>
-                                                    <td style={{fontWeight: 500}}>{label(r)}</td>
-                                                    <td>
-                                                        <span className="inline-flex items-center gap-1">
-                                                            <span className="w-1.5 h-1.5 rounded-full inline-block" style={{background: color[level(r.health)]}} />
-                                                            <span style={{color: color[level(r.health)], fontSize: '12px', fontWeight: 600}}>{healthText(r)}</span>
-                                                        </span>
-                                                        {r.checks.slice(0, 2).map(c => (
-                                                            <div key={c.name} data-ceph-overview-check={c.name} className="text-[11px]" style={{color: color[level(c.severity)]}} title={c.name}>{c.message || c.name}</div>
-                                                        ))}
-                                                        {(r.checks.length > 2 || r.checks_more > 0) && (
-                                                            <div className="text-[11px]" style={{color: '#728b9a'}} title={r.checks.slice(2).map(c => c.message || c.name).join('\n')}>
-                                                                {t('allCephMoreChecks').replace('{n}', r.checks.length - 2 + r.checks_more)}
-                                                            </div>
-                                                        )}
-                                                    </td>
-                                                    <td>
-                                                        {r.percent == null ? '-' : (
-                                                            <div className="flex items-center gap-1.5">
-                                                                <span style={{color: color[fill(r.percent)], minWidth: '40px'}}>{r.percent.toFixed(1)}%</span>
-                                                                <span className="inline-block" style={{width: '60px', height: '3px', background: 'var(--corp-divider)', position: 'relative'}}>
-                                                                    <span style={{position: 'absolute', left: 0, top: 0, height: '3px', width: `${Math.min(r.percent, 100)}%`, background: color[fill(r.percent)]}} />
-                                                                </span>
-                                                            </div>
-                                                        )}
-                                                        <div className="text-[11px]" style={{color: '#728b9a'}}>{size(r.bytes.used)} / {size(r.bytes.total)}</div>
-                                                    </td>
-                                                    <td style={{color: osdsShort(r) ? '#efc006' : '#adbbc4'}}>{osdText(r)}</td>
-                                                    <td>
-                                                        <div style={{color: r.pgs.clean < r.pgs.total ? '#efc006' : '#adbbc4'}}>{pgText(r)}</div>
-                                                        {otherPgs(r).slice(0, 3).map(s => (
-                                                            <div key={s.state} className="text-[11px]" style={{color: '#728b9a'}}>{s.count} {s.state}</div>
-                                                        ))}
-                                                    </td>
-                                                    <td className="text-[12px]" style={{color: '#adbbc4'}}>
-                                                        {ioLines(r).map(line => <div key={line}>{line}</div>)}
-                                                    </td>
-                                                    <td style={{color: r.mons.quorum < r.mons.total ? '#efc006' : '#adbbc4'}}>{monText(r)}</td>
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                )}
-                                {footer}
-                            </div>
-                        )}
-                    </div>
-                );
-            }
 
             const badge = { ok: 'bg-green-500/20 text-green-400', warn: 'bg-yellow-500/20 text-yellow-400', err: 'bg-red-500/20 text-red-400', none: 'bg-gray-500/20 text-gray-400' };
             const text = { ok: 'text-green-400', warn: 'text-yellow-400', err: 'text-red-400', none: 'text-gray-400' };
@@ -7317,7 +5119,6 @@
         function StorageOverview({ clusters }) {
             const { t } = useTranslation();
             const { getAuthHeaders, user, isAdmin, haReadOnly } = useAuth();
-            const { isCorporate } = useLayout();
             const ROWS = 50;
             const store = (key, value) => { try { localStorage.setItem(key, value); } catch (e) {} };
             const recall = (key, fallback) => { try { const v = localStorage.getItem(key); return v === null ? fallback : v; } catch (e) { return fallback; } };
@@ -7467,78 +5268,6 @@
             );
             const aboveText = data && over > 0 ? t('allStorageAbove').replace('{n}', over).replace('{p}', threshold) : '';
 
-            if (isCorporate) {
-                const corpColor = { over: '#f54f47', near: '#efc006', ok: '#60b515', none: '#728b9a' };
-                return (
-                    <div data-storage-overview>
-                        <div className="flex items-center gap-2 py-1.5" style={{borderBottom: '1px solid var(--corp-border-subtle)'}}>
-                            <Icons.HardDrive className="w-3.5 h-3.5" style={{color: '#49afd9'}} />
-                            <button type="button" data-storage-overview-fold onClick={toggle} className="text-[13px] font-semibold" style={{color: '#adbbc4'}}>{t('allStorageTitle')}</button>
-                            {data && !data.failed && <span data-storage-overview-count className="text-[11px]" style={{color: '#728b9a'}}>{all.length}</span>}
-                            {aboveText && <span data-storage-overview-above className="text-[11px]" style={{color: '#f54f47'}}>{aboveText}</span>}
-                            <span className="flex-1" />
-                            {open && refreshButton}
-                            {chevron}
-                        </div>
-                        {open && (
-                            <div className="space-y-2 pt-2">
-                                {filters}
-                                {pending}
-                                {empty}
-                                {rows.length > 0 && (
-                                    <table className="corp-datagrid corp-datagrid-striped">
-                                        <thead>
-                                            <tr>
-                                                {columns.map(col => (
-                                                    <th key={col.by} data-storage-overview-sort={col.by} className="cursor-pointer" style={{textAlign: 'left'}} onClick={() => sortOn(col.by)}>
-                                                        {col.label} {sort.by === col.by && <span className="sort-indicator">{sort.dir === 'asc' ? '▲' : '▼'}</span>}
-                                                    </th>
-                                                ))}
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {shown.map(s => {
-                                                const color = corpColor[level(s)];
-                                                // on the cells: the striped rows paint theirs over a row background
-                                                const hot = isOver(s) ? {background: 'rgba(245,79,71,0.08)'} : {};
-                                                return (
-                                                    <tr key={rowKey(s)} data-storage-overview-row={rowKey(s)} data-over={isOver(s) ? '1' : undefined}>
-                                                        <td style={{fontWeight: 500, ...hot, ...(isOver(s) ? {boxShadow: 'inset 3px 0 0 #f54f47'} : {})}}>{label(s)}</td>
-                                                        <td style={{color: '#adbbc4', ...hot}}>{nodeText(s)}</td>
-                                                        <td style={hot}>{s.storage}</td>
-                                                        <td style={{color: '#adbbc4', ...hot}}>{s.type || '-'}</td>
-                                                        <td style={hot}>{s.shared ? t('yes') : t('no')}</td>
-                                                        <td style={hot}>{size(s.used)}</td>
-                                                        <td style={hot}>{size(s.total)}</td>
-                                                        <td style={hot}>
-                                                            {s.percent == null ? '-' : (
-                                                                <div className="flex items-center gap-1.5">
-                                                                    <span style={{color, minWidth: '40px'}}>{s.percent.toFixed(1)}%</span>
-                                                                    <span className="inline-block" style={{width: '60px', height: '3px', background: 'var(--corp-divider)', position: 'relative'}}>
-                                                                        <span style={{position: 'absolute', left: 0, top: 0, height: '3px', width: `${Math.min(s.percent, 100)}%`, background: color}} />
-                                                                    </span>
-                                                                </div>
-                                                            )}
-                                                        </td>
-                                                        <td style={hot}>
-                                                            <span className="inline-flex items-center gap-1">
-                                                                <span className="w-1.5 h-1.5 rounded-full inline-block" style={{background: s.active ? '#60b515' : '#728b9a'}} />
-                                                                <span style={{color: s.active ? '#60b515' : '#728b9a', fontSize: '12px'}}>{statusText(s)}</span>
-                                                            </span>
-                                                            {partly(s) && <span className="ml-2 text-[11px]" style={{color: '#efc006'}}>{partly(s)}</span>}
-                                                        </td>
-                                                    </tr>
-                                                );
-                                            })}
-                                        </tbody>
-                                    </table>
-                                )}
-                                {footer}
-                            </div>
-                        )}
-                    </div>
-                );
-            }
 
             const modernColor = {
                 over: ['bg-red-500', 'text-red-400'], near: ['bg-yellow-500', 'text-yellow-400'],
@@ -7631,7 +5360,6 @@
         function GuestsWithoutBackup({ clusters, onSelectVm }) {
             const { t } = useTranslation();
             const { getAuthHeaders, user, isAdmin, haReadOnly } = useAuth();
-            const { isCorporate } = useLayout();
             const ROWS = 50;
             const store = (key, value) => { try { localStorage.setItem(key, value); } catch (e) {} };
             const recall = (key, fallback) => { try { const v = localStorage.getItem(key); return v === null ? fallback : v; } catch (e) { return fallback; } };
@@ -7736,62 +5464,6 @@
                 </button>
             );
 
-            if (isCorporate) {
-                return (
-                    <div data-backup-coverage>
-                        <div className="flex items-center gap-2 py-1.5" style={{borderBottom: '1px solid var(--corp-border-subtle)'}}>
-                            <Icons.ArchiveX className="w-3.5 h-3.5" style={{color: '#efc006'}} />
-                            <button type="button" data-backup-coverage-fold onClick={toggle} className="text-[13px] font-semibold" style={{color: '#adbbc4'}}>{t('backupCoverageTitle')}</button>
-                            <span data-backup-coverage-count className="text-[11px]" style={{color: '#728b9a'}}>{data ? all.length - tagged : '...'}</span>
-                            <span className="flex-1" />
-                            {refreshButton}
-                            {chevron}
-                        </div>
-                        {open && (
-                            <div className="space-y-2 pt-2">
-                                {filters}
-                                {empty}
-                                {rows.length > 0 && (
-                                    <table className="corp-datagrid corp-datagrid-striped">
-                                        <thead>
-                                            <tr>
-                                                <th style={{width: '24px'}}></th>
-                                                <th style={{textAlign: 'left'}}>{t('name')}</th>
-                                                <th style={{textAlign: 'left'}}>{t('cluster')}</th>
-                                                <th style={{textAlign: 'left'}}>{t('node')}</th>
-                                                <th style={{textAlign: 'left'}}>{t('status')}</th>
-                                                <th style={{textAlign: 'left'}}>{t('tags')}</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {shown.map(g => (
-                                                <tr key={`${g.cluster_id}-${g.vmid}`} data-backup-coverage-row={`${g.cluster_id}:${g.vmid}`} className="table-row-hover cursor-pointer" onClick={() => openGuest(g)}>
-                                                    <td><Icons.Monitor className="w-3.5 h-3.5" style={{color: g.type === 'qemu' ? '#49afd9' : '#a178d9'}} /></td>
-                                                    <td>
-                                                        <span style={{fontWeight: 500}}>{g.name || `${g.type === 'lxc' ? 'CT' : 'VM'} ${g.vmid}`}</span>
-                                                        <span style={{color: '#728b9a', fontSize: '11px', marginLeft: '6px'}}>#{g.vmid}</span>
-                                                        {g.template && <span className="ml-2 text-[10px] uppercase" style={{color: '#728b9a'}}>{t('template')}</span>}
-                                                    </td>
-                                                    <td>{g.cluster_name}</td>
-                                                    <td style={{color: '#adbbc4'}}>{g.node || '-'}</td>
-                                                    <td>
-                                                        <span className="inline-flex items-center gap-1">
-                                                            <span className="w-1.5 h-1.5 rounded-full inline-block" style={{background: isRunning(g) ? '#60b515' : '#728b9a'}} />
-                                                            <span style={{color: isRunning(g) ? '#60b515' : '#728b9a', fontSize: '12px'}}>{isRunning(g) ? t('running') : t('stopped')}</span>
-                                                        </span>
-                                                    </td>
-                                                    <td style={{color: '#728b9a', fontSize: '12px'}}>{(g.tags || []).join(', ')}</td>
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                )}
-                                {footer}
-                            </div>
-                        )}
-                    </div>
-                );
-            }
 
             return (
                 <div data-backup-coverage className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
@@ -7869,7 +5541,7 @@
 
         // LW: All Clusters Overview - GitHub Feature Request #16
         // added a bunch of stuff here - storage, sparklines, sorting etc
-        function AllClustersOverview({ clusters, allMetrics, clusterGroups = [], topGuests = [], allClusterGuests = {}, pbsServers = [], onSelectCluster, onSelectVm, onOpenClusterTab, topologyOnly = false, onAutoInstall, addToast, onOpenGuests, onOpenTopology, recentEvents, canAudit, authFetch }) {
+        function AllClustersOverview({ clusters, allMetrics, clusterGroups = [], topGuests = [], onSelectCluster, onSelectVm, onOpenClusterTab, onAutoInstall, addToast, onOpenGuests }) {
             // #625: an empty list on a standby is no reason to offer adding a cluster there -
             // say why it is empty instead: no sync yet, or its live view is off
             const haInfo = (useAuth() || {}).ha || {};
@@ -7878,7 +5550,6 @@
             // a member that serves users is no standby to them
             const haNoClusters = haInfo.live_view === false ? t('pgHaNoClustersLiveOff')
                 : haInfo.serving === true ? t('pgHaNoClustersServing') : t('pgHaNoClustersHere');
-            const { isCorporate, isCorpRedesigned } = useLayout();
             const [sortBy, setSortBy] = useState('name');
             const [sortDir, setSortDir] = useState('asc');
             const [guestSortBy, setGuestSortBy] = useState('cpu');    // #621 — Top Resources table sort (separate from the cluster table)
@@ -8196,429 +5867,7 @@
                 );
             };
             
-            // LW Oct 2026 - Corporate Redesigned draws its own dashboard from the same figures
-            if (isCorpRedesigned && !topologyOnly) {
-                return (
-                    <CrDashboard clusters={clusters} allMetrics={allMetrics} clusterStats={clusterStats} clusterGroups={clusterGroups}
-                        allClusterGuests={allClusterGuests} recentEvents={recentEvents} canAudit={canAudit} authFetch={authFetch}
-                        onSelectCluster={onSelectCluster} onSelectVm={onSelectVm} onOpenClusterTab={onOpenClusterTab}
-                        onOpenGuests={onOpenGuests} onOpenTopology={onOpenTopology} addToast={addToast} onAutoInstall={haStandby ? undefined : onAutoInstall}
-                        openIn={openIn} emptyText={haStandby ? haNoClusters : t('noClustersConfigured')} />
-                );
-            }
 
-            // LW: Feb 2026 - Corporate variant for AllClustersOverview
-            if (isCorporate) {
-                const corpBarColor = (val) => val > 80 ? '#f54f47' : val > 60 ? '#efc006' : '#60b515';
-                return (
-                    <div className="space-y-3">
-                        {/* LW: Mar 2026 - content header strip */}
-                        <div className="corp-content-header">
-                            <div className="flex items-center gap-2">
-                                {topologyOnly
-                                    ? <Icons.Network className="w-4 h-4" style={{color: 'var(--corp-accent)'}} />
-                                    : <Icons.Grid className="w-4 h-4" style={{color: 'var(--corp-accent)'}} />
-                                }
-                                <span className="corp-header-title">{topologyOnly ? (t('topologyView') || 'Topology') : (t('inventoryOverview') || t('allClustersOverview') || 'Inventory Overview')}</span>
-                            </div>
-                            <div className="flex items-center gap-3">
-                                {totals.totalAlerts > 0 && (
-                                    <span className="text-[12px] flex items-center gap-1" style={{color: 'var(--color-error)'}}>
-                                        <Icons.AlertTriangle className="w-3.5 h-3.5" /> {totals.totalAlerts} {t('alerts') || 'alerts'}
-                                    </span>
-                                )}
-                                {!topologyOnly && clusters.length > 0 && onOpenGuests && (
-                                    <button type="button" data-all-guests-link onClick={onOpenGuests} className="corp-vm-btn corp-vm-btn-ghost">
-                                        <span className="flex"><Icons.Monitor /></span>{t('allGuestsTitle')}
-                                    </button>
-                                )}
-                                {!topologyOnly && clusters.length > 0 && (
-                                    <InventoryCsvButton clusters={clusters} addToast={addToast} label={t('inventoryCsv')}
-                                        className="corp-vm-btn corp-vm-btn-ghost disabled:opacity-50" />
-                                )}
-                            </div>
-                        </div>
-
-                        {/* stats bar */}
-                        {!topologyOnly && <div className="flex items-center gap-0 flex-wrap text-[13px] px-2 py-2" style={{background: 'var(--corp-header-bg)', border: '1px solid var(--corp-border-medium)'}}>
-                            <span style={{color: 'var(--corp-text-secondary)'}}>{t('clusters')}: <b style={{color: 'var(--color-text)'}}>{totals.connectedClusters}/{totals.clusters}</b> online</span>
-                            <span style={{color: 'var(--corp-divider)', margin: '0 8px'}}>|</span>
-                            <span style={{color: 'var(--corp-text-secondary)'}}>{t('nodes')}: <b style={{color: 'var(--color-text)'}}>{totals.onlineNodes}/{totals.totalNodes}</b></span>
-                            <span style={{color: 'var(--corp-divider)', margin: '0 8px'}}>|</span>
-                            <span style={{color: 'var(--corp-text-secondary)'}}>VMs: <b style={{color: 'var(--color-success)'}}>{totals.runningVms}</b> {t('running')?.toLowerCase()}, <b style={{color: 'var(--corp-text-muted)'}}>{totals.stoppedVms}</b> {t('stopped')?.toLowerCase()}</span>
-                            <span style={{color: 'var(--corp-divider)', margin: '0 8px'}}>|</span>
-                            <span style={{color: 'var(--corp-text-secondary)'}}>CPU: <b style={{color: corpBarColor(totals.avgCpu)}}>{totals.avgCpu.toFixed(0)}%</b></span>
-                            <span className="inline-block mx-1" style={{width: '40px', height: '3px', background: 'var(--corp-divider)', position: 'relative', verticalAlign: 'middle'}}>
-                                <span style={{position: 'absolute', left: 0, top: 0, height: '3px', width: `${Math.min(totals.avgCpu, 100)}%`, background: corpBarColor(totals.avgCpu)}} />
-                            </span>
-                            <span style={{color: 'var(--corp-divider)', margin: '0 8px'}}>|</span>
-                            <span style={{color: 'var(--corp-text-secondary)'}}>RAM: <b style={{color: corpBarColor(totals.avgMem)}}>{totals.avgMem.toFixed(0)}%</b></span>
-                            <span className="inline-block mx-1" style={{width: '40px', height: '3px', background: 'var(--corp-divider)', position: 'relative', verticalAlign: 'middle'}}>
-                                <span style={{position: 'absolute', left: 0, top: 0, height: '3px', width: `${Math.min(totals.avgMem, 100)}%`, background: corpBarColor(totals.avgMem)}} />
-                            </span>
-                            <span style={{color: 'var(--corp-divider)', margin: '0 8px'}}>|</span>
-                            <span style={{color: 'var(--corp-text-secondary)'}}>{t('storage') || 'Storage'}: <b style={{color: corpBarColor(totals.avgStorage)}}>{totals.avgStorage.toFixed(0)}%</b></span>
-                            <span className="inline-block mx-1" style={{width: '40px', height: '3px', background: 'var(--corp-divider)', position: 'relative', verticalAlign: 'middle'}}>
-                                <span style={{position: 'absolute', left: 0, top: 0, height: '3px', width: `${Math.min(totals.avgStorage, 100)}%`, background: corpBarColor(totals.avgStorage)}} />
-                            </span>
-                        </div>}
-
-                        {/* cluster table */}
-                        {!topologyOnly && <table className="corp-datagrid corp-datagrid-striped">
-                            <thead>
-                                <tr>
-                                    {[
-                                        { field: 'name', label: t('name') || 'Name' },
-                                        { field: null, label: t('status') || 'Status' },
-                                        { field: 'nodes', label: t('nodes') || 'Nodes' },
-                                        { field: 'vms', label: 'VMs' },
-                                        { field: 'cpu', label: 'CPU' },
-                                        { field: 'ram', label: 'RAM' },
-                                        { field: null, label: t('storage') || 'Storage' },
-                                        { field: 'health', label: t('health') || 'Health' },
-                                    ].map((col, i) => (
-                                        <th key={i}
-                                            className={col.field ? 'cursor-pointer hover:text-white' : ''}
-                                            onClick={col.field ? () => { setSortBy(col.field); setSortDir(sortBy === col.field && sortDir === 'asc' ? 'desc' : 'asc'); } : undefined}
-                                            style={{textAlign: 'left'}}
-                                        >
-                                            {col.label} {sortBy === col.field && <span className="sort-indicator">{sortDir === 'asc' ? '▲' : '▼'}</span>}
-                                        </th>
-                                    ))}
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {sortedStats.map(cluster => {
-                                    const hc = getHealthColor(cluster.healthScore);
-                                    return (
-                                        <tr key={cluster.id} className="table-row-hover cursor-pointer" onClick={() => onSelectCluster(cluster)}>
-                                            <td style={{fontWeight: 500}}>{cluster.display_name || cluster.name}</td>
-                                            <td>
-                                                <span className="inline-flex items-center gap-1.5">
-                                                    <span className="w-1.5 h-1.5 rounded-full inline-block" style={{background: cluster.connected ? 'var(--color-success)' : 'var(--color-error)'}} />
-                                                    <span style={{color: cluster.connected ? 'var(--color-success)' : 'var(--color-error)', fontSize: '12px'}}>{cluster.connected ? 'online' : 'offline'}</span>
-                                                </span>
-                                            </td>
-                                            {cluster.hasMetrics ? (<>
-                                                <td>{cluster.onlineNodes}/{cluster.nodeCount}</td>
-                                                <td>
-                                                    <span style={{color: 'var(--color-success)'}}>{cluster.runningVms}</span>
-                                                    <span style={{color: 'var(--corp-text-muted)'}}> / {cluster.stoppedVms}</span>
-                                                </td>
-                                                <td>
-                                                    <div className="flex items-center gap-1.5">
-                                                        <span style={{color: corpBarColor(cluster.avgCpu), minWidth: '28px'}}>{cluster.avgCpu.toFixed(0)}%</span>
-                                                        <span className="inline-block" style={{width: '40px', height: '3px', background: 'var(--corp-divider)', position: 'relative'}}>
-                                                            <span style={{position: 'absolute', left: 0, top: 0, height: '3px', width: `${Math.min(cluster.avgCpu, 100)}%`, background: corpBarColor(cluster.avgCpu)}} />
-                                                        </span>
-                                                    </div>
-                                                </td>
-                                                <td>
-                                                    <div className="flex items-center gap-1.5">
-                                                        <span style={{color: corpBarColor(cluster.avgMem), minWidth: '28px'}}>{cluster.avgMem.toFixed(0)}%</span>
-                                                        <span className="inline-block" style={{width: '40px', height: '3px', background: 'var(--corp-divider)', position: 'relative'}}>
-                                                            <span style={{position: 'absolute', left: 0, top: 0, height: '3px', width: `${Math.min(cluster.avgMem, 100)}%`, background: corpBarColor(cluster.avgMem)}} />
-                                                        </span>
-                                                    </div>
-                                                </td>
-                                                <td>
-                                                    <div className="flex items-center gap-1.5">
-                                                        <span style={{color: corpBarColor(cluster.avgStorage), minWidth: '28px'}}>{cluster.avgStorage.toFixed(0)}%</span>
-                                                        <span className="inline-block" style={{width: '40px', height: '3px', background: 'var(--corp-divider)', position: 'relative'}}>
-                                                            <span style={{position: 'absolute', left: 0, top: 0, height: '3px', width: `${Math.min(cluster.avgStorage, 100)}%`, background: corpBarColor(cluster.avgStorage)}} />
-                                                        </span>
-                                                    </div>
-                                                </td>
-                                                <td><span style={{color: hc.color, fontWeight: 500}}>{cluster.healthScore}%</span></td>
-                                            </>) : (
-                                                <td colSpan={6} style={{color: 'var(--corp-text-muted)'}}>{t('noDataAvailable') || 'No data available'}</td>
-                                            )}
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                        </table>}
-
-                        {/* top resources */}
-                        {!topologyOnly && topGuests.length > 0 && (
-                            <div>
-                                <div className="flex items-center gap-2 py-1.5" style={{borderBottom: '1px solid var(--corp-border-subtle)'}}>
-                                    <Icons.Activity className="w-3.5 h-3.5" style={{color: '#49afd9'}} />
-                                    <span className="text-[13px] font-semibold" style={{color: '#adbbc4'}}>{t('topResources') || 'Top Resources'}</span>
-                                    <span className="text-[11px]" style={{color: '#728b9a'}}>Top 10</span>
-                                </div>
-                                <table className="corp-datagrid corp-datagrid-striped">
-                                    <thead>
-                                        <tr>
-                                            <th style={{width: '24px'}}></th>
-                                            {[{field: 'name', label: t('name')}, {field: 'cluster', label: t('cluster')}, {field: 'node', label: t('node')}, {field: 'cpu', label: 'CPU'}, {field: 'ram', label: 'RAM'}, {field: 'status', label: t('status')}].map(col => (
-                                                <th key={col.field} className="cursor-pointer" style={{textAlign: 'left'}}
-                                                    onClick={() => { const n = nextGuestSort(guestSortBy, guestSortDir, col.field); setGuestSortBy(n.by); setGuestSortDir(n.dir); }}>
-                                                    {col.label} {guestSortBy === col.field && <span className="sort-indicator">{guestSortDir === 'asc' ? '▲' : '▼'}</span>}
-                                                </th>
-                                            ))}
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {sortTopGuests(topGuests, guestSortBy, guestSortDir).map((guest) => {
-                                            const cpuP = ((guest.cpu || 0) * 100).toFixed(1);
-                                            const memP = guest.maxmem > 0 ? ((guest.mem / guest.maxmem) * 100).toFixed(1) : 0;
-                                            const gc = clusters.find(c => c.id === guest.cluster_id);
-                                            return (
-                                                <tr key={`${guest.cluster_id}-${guest.vmid}`} className="table-row-hover cursor-pointer"
-                                                    onClick={() => { if (gc && onSelectVm) onSelectVm(gc, guest.vmid, guest.node, guest); }}>
-                                                    <td>
-                                                        <Icons.Monitor className="w-3.5 h-3.5" style={{color: guest.type === 'qemu' ? '#49afd9' : '#a178d9'}} />
-                                                    </td>
-                                                    <td>
-                                                        <span style={{fontWeight: 500}}>{guest.name || `VM ${guest.vmid}`}</span>
-                                                        <span style={{color: '#728b9a', fontSize: '11px', marginLeft: '6px'}}>#{guest.vmid}</span>
-                                                    </td>
-                                                    <td>{guest.cluster_name}</td>
-                                                    <td style={{color: '#adbbc4'}}>{guest.node}</td>
-                                                    <td>
-                                                        <div className="flex items-center gap-1.5">
-                                                            <span style={{color: corpBarColor(cpuP), minWidth: '32px'}}>{cpuP}%</span>
-                                                            <span className="inline-block" style={{width: '40px', height: '2px', background: 'var(--corp-divider)', position: 'relative'}}>
-                                                                <span style={{position: 'absolute', left: 0, top: 0, height: '2px', width: `${Math.min(cpuP, 100)}%`, background: corpBarColor(cpuP)}} />
-                                                            </span>
-                                                        </div>
-                                                    </td>
-                                                    <td>
-                                                        <div className="flex items-center gap-1.5">
-                                                            <span style={{color: corpBarColor(memP), minWidth: '32px'}}>{memP}%</span>
-                                                            <span className="inline-block" style={{width: '40px', height: '2px', background: 'var(--corp-divider)', position: 'relative'}}>
-                                                                <span style={{position: 'absolute', left: 0, top: 0, height: '2px', width: `${Math.min(memP, 100)}%`, background: corpBarColor(memP)}} />
-                                                            </span>
-                                                        </div>
-                                                    </td>
-                                                    <td>
-                                                        <span className="inline-flex items-center gap-1">
-                                                            <span className="w-1.5 h-1.5 rounded-full inline-block" style={{background: guest.status === 'running' ? '#60b515' : '#728b9a'}} />
-                                                            <span style={{color: guest.status === 'running' ? '#60b515' : '#728b9a', fontSize: '12px'}}>{guest.status === 'running' ? t('running') : t('stopped')}</span>
-                                                        </span>
-                                                    </td>
-                                                </tr>
-                                            );
-                                        })}
-                                    </tbody>
-                                </table>
-                            </div>
-                        )}
-
-                        {!topologyOnly && clusters.length > 0 && <GuestsWithoutBackup clusters={clusters} onSelectVm={onSelectVm} />}
-
-                        {!topologyOnly && clusters.length > 0 && <StorageOverview clusters={clusters} />}
-
-                        {!topologyOnly && clusters.length > 0 && <CephOverview clusters={clusters} onOpen={openIn('datacenter', 'ceph')} />}
-
-                        {!topologyOnly && clusters.length > 0 && <PendingUpdatesOverview clusters={clusters} onOpen={openIn('settings', 'updates')} />}
-
-                        {/* NS: Mar 2026 - Multi-cluster topology redesign (#142) */}
-                        {clusters.filter(c => c.connected).length > 0 && (() => {
-                            const fmtMem = (b) => { if (!b) return '0'; const gb = b/(1024*1024*1024); return gb >= 1 ? `${gb.toFixed(1)}G` : `${(b/(1024*1024)).toFixed(0)}M`; };
-                            const barColor = (v) => v > 80 ? '#f54f47' : v > 60 ? '#efc006' : '#60b515';
-                            // MK: mini bar kept for fallback, donuts are primary now
-                            const MiniBar = ({pct, color}) => (
-                                <div style={{width: '60px', height: '3px', background: 'var(--corp-bar-track)', borderRadius: '1.5px', flexShrink: 0}}>
-                                    <div style={{width: `${Math.min(pct, 100)}%`, height: '3px', background: color, borderRadius: '1.5px', transition: 'width 0.3s'}} />
-                                </div>
-                            );
-                            const MiniDonut = ({pct, color, sz}) => {
-                                const r = (sz - 3) / 2, c = r * 2 * Math.PI;
-                                const off = c - (Math.min(pct, 100) / 100) * c;
-                                return (
-                                    <svg width={sz} height={sz} style={{transform:'rotate(-90deg)', flexShrink:0}}>
-                                        <circle cx={sz/2} cy={sz/2} r={r} fill="none" className="corp-donut-track" strokeWidth={3} />
-                                        <circle cx={sz/2} cy={sz/2} r={r} fill="none" stroke={color} strokeWidth={3}
-                                            strokeLinecap="round" strokeDasharray={c} strokeDashoffset={off} className="corp-donut-fill" />
-                                    </svg>
-                                );
-                            };
-                            return (
-                            <div>
-                                <div className="flex items-center gap-2 py-1.5" style={{borderBottom: '1px solid var(--corp-border-medium)'}}>
-                                    <Icons.Network className="w-3.5 h-3.5" style={{color: 'var(--corp-accent)'}} />
-                                    <span className="text-[13px] font-semibold" style={{color: 'var(--corp-text-secondary)'}}>{t('topologyView') || 'Topology'}</span>
-                                </div>
-                                <div className="mt-3 flex flex-wrap gap-5">
-                                    {clusters.filter(c => c.connected).map(cluster => {
-                                        const resources = allClusterGuests[cluster.id] || [];
-                                        const nodeMap = {};
-                                        resources.forEach(r => {
-                                            if (r.type !== 'qemu' && r.type !== 'lxc') return;
-                                            if (!nodeMap[r.node]) nodeMap[r.node] = { guests: [] };
-                                            nodeMap[r.node].guests.push(r);
-                                        });
-                                        const statusData = allMetrics[cluster.id]?.data || {};
-                                        const nodeEntries = Object.entries(nodeMap);
-                                        const clusterPbs = pbsServers.filter(p => p.linked_clusters?.includes(cluster.id) && p.status !== 'disconnected');
-                                        // LW: cluster-level avg stats for header donuts
-                                        const allGuests = Object.values(nodeMap).flatMap(n => n.guests);
-                                        const clAvgCpu = allGuests.length > 0 ? allGuests.reduce((s, g) => s + ((g.cpu || 0) * 100), 0) / allGuests.length : 0;
-                                        const clTotalMem = allGuests.reduce((s, g) => s + (g.mem || 0), 0);
-                                        const clTotalMaxMem = allGuests.reduce((s, g) => s + (g.maxmem || 0), 0);
-                                        const clMemPct = clTotalMaxMem > 0 ? (clTotalMem / clTotalMaxMem * 100) : 0;
-
-                                        return (
-                                            <div key={cluster.id} className="flex-1 min-w-[300px] max-w-[520px]" style={{
-                                                border: '1px solid var(--corp-border-medium)',
-                                                borderLeft: '3px solid var(--corp-accent)',
-                                                background: 'var(--corp-surface-0)',
-                                                boxShadow: 'var(--corp-shadow-sm)',
-                                                transition: 'box-shadow 0.15s, transform 0.15s'
-                                            }}
-                                            onMouseEnter={e => { e.currentTarget.style.boxShadow = 'var(--corp-shadow-md)'; e.currentTarget.style.transform = 'translateY(-1px)'; }}
-                                            onMouseLeave={e => { e.currentTarget.style.boxShadow = 'var(--corp-shadow-sm)'; e.currentTarget.style.transform = 'none'; }}
-                                            >
-                                                {/* cluster header */}
-                                                <div
-                                                    className="flex items-center gap-2 px-3 py-2.5 cursor-pointer"
-                                                    style={{borderBottom: '1px solid var(--corp-border-medium)', background: 'var(--corp-header-bg)'}}
-                                                    onClick={() => onSelectCluster(cluster)}
-                                                >
-                                                    <span className="w-2 h-2 rounded-full topo-status-glow" style={{background: 'var(--color-success)'}} />
-                                                    <Icons.Server className="w-3.5 h-3.5" style={{color: 'var(--corp-accent)'}} />
-                                                    <span className="text-[13px] font-semibold" style={{color: 'var(--color-text)'}}>{cluster.display_name || cluster.name}</span>
-                                                    <div className="flex items-center gap-2 ml-auto">
-                                                        {allGuests.length > 0 && (
-                                                            <div className="flex items-center gap-2">
-                                                                <div className="flex items-center gap-1">
-                                                                    <MiniDonut pct={clAvgCpu} color={barColor(clAvgCpu)} sz={24} />
-                                                                    <span className="text-[9px] font-medium" style={{color: barColor(clAvgCpu)}}>{clAvgCpu.toFixed(0)}%</span>
-                                                                </div>
-                                                                <div className="flex items-center gap-1">
-                                                                    <MiniDonut pct={clMemPct} color={barColor(clMemPct)} sz={24} />
-                                                                    <span className="text-[9px] font-medium" style={{color: barColor(clMemPct)}}>{clMemPct.toFixed(0)}%</span>
-                                                                </div>
-                                                            </div>
-                                                        )}
-                                                        <span className="text-[10px]" style={{color: 'var(--corp-text-muted)'}}>
-                                                            {nodeEntries.length}N &middot; {allGuests.length}G
-                                                        </span>
-                                                    </div>
-                                                </div>
-
-                                                {/* node cards */}
-                                                <div className="p-3 space-y-2.5">
-                                                    {nodeEntries.map(([nodeName, nd]) => {
-                                                        const isOnline = true; // connected cluster = reachable
-                                                        const runG = nd.guests.filter(g => g.status === 'running').length;
-                                                        const totalGuestCpu = nd.guests.reduce((s, g) => s + ((g.cpu || 0) * 100), 0);
-                                                        const totalGuestMem = nd.guests.reduce((s, g) => s + (g.mem || 0), 0);
-                                                        const totalGuestMaxMem = nd.guests.reduce((s, g) => s + (g.maxmem || 0), 0);
-                                                        const avgCpu = nd.guests.length > 0 ? totalGuestCpu / nd.guests.length : 0;
-                                                        const memPct = totalGuestMaxMem > 0 ? (totalGuestMem / totalGuestMaxMem * 100) : 0;
-
-                                                        return (
-                                                            <div key={nodeName} style={{
-                                                                background: 'var(--corp-surface-1)',
-                                                                border: '1px solid var(--corp-border-medium)',
-                                                                borderLeft: `3px solid ${isOnline ? 'var(--color-success)' : 'var(--color-error)'}`,
-                                                                boxShadow: 'var(--corp-shadow-sm)',
-                                                            }}>
-                                                                <div className="flex items-center gap-2 px-3 py-2" style={{borderBottom: nd.guests.length ? '1px solid var(--corp-border-medium)' : 'none'}}>
-                                                                    <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0${isOnline ? ' topo-status-glow' : ''}`} style={{background: isOnline ? '#60b515' : '#f54f47'}} />
-                                                                    <Icons.Server className="w-3 h-3 flex-shrink-0" style={{color: isOnline ? 'var(--corp-text-secondary)' : '#f54f47'}} />
-                                                                    <span className="text-[12px] font-medium" style={{color: isOnline ? 'var(--color-text)' : '#f54f47'}}>{nodeName}</span>
-                                                                    {!isOnline && <span className="text-[9px] font-bold px-1.5 py-0.5" style={{background: 'rgba(245,79,71,0.15)', color: '#f54f47'}}>OFFLINE</span>}
-                                                                    {isOnline && (
-                                                                        <div className="flex items-center gap-3 ml-auto">
-                                                                            <div className="flex items-center gap-1">
-                                                                                <MiniDonut pct={avgCpu} color={barColor(avgCpu)} sz={28} />
-                                                                                <span className="text-[10px] font-medium" style={{color: barColor(avgCpu)}}>{avgCpu.toFixed(0)}%</span>
-                                                                            </div>
-                                                                            <div className="flex items-center gap-1">
-                                                                                <MiniDonut pct={memPct} color={barColor(memPct)} sz={28} />
-                                                                                <span className="text-[10px] font-medium" style={{color: barColor(memPct)}}>{memPct.toFixed(0)}%</span>
-                                                                            </div>
-                                                                            <span className="text-[10px]" style={{color: 'var(--corp-text-muted)'}}>{runG}/{nd.guests.length}</span>
-                                                                        </div>
-                                                                    )}
-                                                                </div>
-
-                                                                {/* guest rows */}
-                                                                {nd.guests.length > 0 && (
-                                                                    <div className="py-1">
-                                                                        {nd.guests.sort((a,b) => (b.status === 'running' ? 1 : 0) - (a.status === 'running' ? 1 : 0) || a.vmid - b.vmid).map(g => (
-                                                                            <div key={g.vmid}
-                                                                                className="flex items-center gap-2 px-3 py-1 cursor-pointer"
-                                                                                style={{':hover': {background: 'rgba(255,255,255,0.03)'}}}
-                                                                                onMouseOver={e => e.currentTarget.style.background = 'rgba(255,255,255,0.04)'}
-                                                                                onMouseOut={e => e.currentTarget.style.background = 'transparent'}
-                                                                                onClick={() => onSelectVm && onSelectVm(cluster, g.vmid, g.node, g)}
-                                                                            >
-                                                                                <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{background: g.status === 'running' ? '#60b515' : 'var(--corp-text-muted)'}} />
-                                                                                {g.type === 'qemu' ? <Icons.VM /> : <Icons.Container />}
-                                                                                <span className="text-[11px] truncate" style={{color: g.status === 'running' ? 'var(--color-text)' : 'var(--corp-text-muted)', maxWidth: '130px'}}>
-                                                                                    {g.name || `${g.type === 'qemu' ? 'VM' : 'CT'} ${g.vmid}`}
-                                                                                </span>
-                                                                                <span className="text-[10px]" style={{color: 'var(--corp-text-muted)'}}>{g.vmid}</span>
-                                                                                <span className="text-[9px] px-1 rounded" style={{
-                                                                                    background: g.type === 'qemu' ? 'rgba(73,175,217,0.12)' : 'rgba(161,120,217,0.12)',
-                                                                                    color: g.type === 'qemu' ? '#49afd9' : '#a178d9'
-                                                                                }}>{g.type === 'qemu' ? 'VM' : 'LXC'}</span>
-                                                                                {g.status === 'running' && (
-                                                                                    <span className="ml-auto text-[10px] flex-shrink-0" style={{color: 'var(--corp-text-muted)'}}>
-                                                                                        {((g.cpu || 0) * 100).toFixed(0)}% &middot; {fmtMem(g.mem)}
-                                                                                    </span>
-                                                                                )}
-                                                                            </div>
-                                                                        ))}
-                                                                    </div>
-                                                                )}
-                                                            </div>
-                                                        );
-                                                    })}
-
-                                                    {nodeEntries.length === 0 && (
-                                                        <div className="px-2 py-3 text-center text-[11px]" style={{color: 'var(--corp-text-muted)'}}>
-                                                            {t('loading') || 'Loading...'}
-                                                        </div>
-                                                    )}
-                                                </div>
-
-                                                {/* PBS section */}
-                                                {clusterPbs.length > 0 && (
-                                                    <div className="px-3 pb-2.5 pt-0.5">
-                                                        <div className="flex flex-wrap gap-2">
-                                                            {clusterPbs.map(pbs => (
-                                                                <div key={pbs.id} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px]" style={{
-                                                                    border: '1px dashed var(--color-success)',
-                                                                    borderRadius: '2px',
-                                                                    background: 'rgba(96,181,21,0.04)'
-                                                                }}>
-                                                                    <Icons.HardDrive className="w-3 h-3" style={{color: 'var(--color-success)'}} />
-                                                                    <span style={{color: 'var(--corp-text-secondary)'}}>{pbs.name || pbs.host}</span>
-                                                                </div>
-                                                            ))}
-                                                        </div>
-                                                    </div>
-                                                )}
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                            </div>
-                            );
-                        })()}
-
-                        {clusters.length === 0 && (
-                            <div className="py-8 text-center text-[13px]" style={{color: '#728b9a'}}>
-                                <Icons.Server className="w-6 h-6 mx-auto mb-2" style={{color: 'var(--corp-border-medium)'}} />
-                                {haStandby ? haNoClusters : (t('noClustersConfigured') || 'No clusters configured')}
-                                {onAutoInstall && !haStandby && (
-                                    <div className="mt-2">
-                                        <button onClick={onAutoInstall} className="hover:underline" style={{color: 'var(--corp-accent)'}}>
-                                            {t('autoInstallFirstHost')}
-                                        </button>
-                                    </div>
-                                )}
-                            </div>
-                        )}
-                    </div>
-                );
-            }
 
             // Modern layout (original)
             return (
@@ -10100,7 +7349,7 @@
         // Cluster Health Widget
         // NS Oct 2026 - the score is the load of the nodes, and it said 'excellent' with Ceph in
         // HEALTH_ERR (#948). The Ceph factor of /health holds it down now and shows under it
-        function ClusterHealth({ metrics, isCorporate, clusterId, authFetch }) {
+        function ClusterHealth({ metrics, clusterId, authFetch }) {
             const { t } = useTranslation();
             const { user } = useAuth();
             const who = user?.username || '';
@@ -10146,36 +7395,6 @@
 
             // LW: Feb 2026 - corporate compact variant (Clarity dark theme)
             const corpHealthColor = healthScore >= 80 ? '#60b515' : healthScore >= 60 ? '#60b515' : healthScore >= 40 ? '#efc006' : '#f54f47';
-            if (isCorporate) {
-                return (
-                    <div data-cluster-health="" className="p-3" style={{background: 'var(--corp-header-bg)', border: '1px solid var(--corp-border-medium)'}}>
-                        <h3 className="text-[11px] font-semibold uppercase tracking-wider mb-2" style={{color: 'var(--corp-text-muted)'}}>{t('clusterHealth')}</h3>
-                        <div className="flex items-center gap-4 flex-wrap">
-                            <div className="flex items-center gap-2">
-                                <div className="w-20 h-2 overflow-hidden" style={{background: 'var(--corp-bar-track)', borderRadius: '1px'}}>
-                                    <div className="h-full" style={{width: `${healthScore}%`, backgroundColor: corpHealthColor, borderRadius: '1px'}}></div>
-                                </div>
-                                <span className="text-[13px] font-medium" style={{color: 'var(--color-text)'}}>{healthScore.toFixed(0)}</span>
-                                <span className="text-[11px]" style={{color: 'var(--corp-text-muted)'}}>{healthLabel}</span>
-                            </div>
-                            <span className="text-[12px]" style={{color: 'var(--corp-text-secondary)'}}>{t('nodesOnline')}: <span style={{color: 'var(--color-text)'}}>{onlineNodes}/{nodes.length}</span></span>
-                            <span className="text-[12px]" style={{color: 'var(--corp-text-secondary)'}}>CPU: <span style={{color: 'var(--color-text)'}}>{avgCpu.toFixed(1)}%</span></span>
-                            <span className="text-[12px]" style={{color: 'var(--corp-text-secondary)'}}>RAM: <span style={{color: 'var(--color-text)'}}>{avgMem.toFixed(1)}%</span></span>
-                            {ceph && (
-                                <span data-cluster-health-ceph={ceph.status || 'unknown'} className="text-[12px]" style={{color: 'var(--corp-text-secondary)'}} title={cephChecks}>
-                                    Ceph: <span style={{color: corpCephColor}}>{cephText}</span>
-                                </span>
-                            )}
-                            {cephNote && <span className="text-[11px]" style={{color: 'var(--corp-text-muted)'}}>{cephNote}</span>}
-                            {maintenanceNodes > 0 && (
-                                <span className="text-[12px] flex items-center gap-1" style={{color: 'var(--color-warning)'}}>
-                                    <Icons.Wrench className="w-3 h-3" /> {maintenanceNodes} {t('maintenance')}
-                                </span>
-                            )}
-                        </div>
-                    </div>
-                );
-            }
 
             return (
                 <div data-cluster-health="" className="bg-proxmox-card border border-proxmox-border rounded-xl p-5">
@@ -10250,7 +7469,7 @@
         // Create Snapshot Modal - NS: Feb 2026 enhanced with efficient mode
         function CreateSnapshotModal({ isQemu, onSubmit, onClose, loading, efficientInfo }) {
             const { t } = useTranslation();
-            const { isCorporate } = useLayout(); // LW: corporate corporate chrome
+             // LW: corporate corporate chrome
             const [snapname, setSnapname] = useState(`snap_${Date.now()}`);
             const [description, setDescription] = useState('');
             const [vmstate, setVmstate] = useState(false);
@@ -10275,161 +7494,6 @@
                 onSubmit(snapname.trim(), description, vmstate, isEfficient ? { mode: 'efficient', snap_size_gb: snapSizeGb } : { mode: 'standard' });
             };
 
-            // LW: corporate path — corporate modal chrome (matches ConfigModal/CreateVmModal)
-            if (isCorporate) {
-                return (
-                    <div className="corp-vm-modal-overlay" onClick={onClose}>
-                        <div
-                            className="corp-vm-modal"
-                            style={{maxWidth: canEfficient ? '640px' : '520px', width: '100%'}}
-                            onClick={e => e.stopPropagation()}
-                        >
-                            <div className="corp-vm-modal-header">
-                                <div className="flex items-center gap-3 min-w-0 flex-1">
-                                    <Icons.Camera className="w-5 h-5" style={{color:'var(--corp-accent, #49afd9)'}} />
-                                    <div className="min-w-0">
-                                        <div className="corp-vm-modal-title truncate">{t('createSnapshot')}</div>
-                                        <div className="corp-vm-modal-meta">{isQemu ? 'QEMU' : 'LXC'}{canEfficient ? ' · efficient capable' : ''}</div>
-                                    </div>
-                                </div>
-                                <div className="corp-vm-modal-actions">
-                                    <button onClick={onClose} className="corp-vm-btn corp-vm-btn-ghost" title={t('close') || 'Close'}>
-                                        <Icons.X />
-                                    </button>
-                                </div>
-                            </div>
-                            <div className="corp-vm-modal-body">
-                                <div className="space-y-4">
-                                    {canEfficient && (
-                                        <div>
-                                            <div className="corp-vm-section-title">{t('snapshotMode')}</div>
-                                            <div className="flex gap-2 mt-1">
-                                                <button
-                                                    onClick={() => setMode('standard')}
-                                                    className={`flex-1 px-3 py-2 text-[13px] border transition-colors ${
-                                                        !isEfficient
-                                                            ? 'text-white'
-                                                            : 'text-gray-400 hover:text-white'
-                                                    }`}
-                                                    style={!isEfficient
-                                                        ? {borderColor: 'var(--corp-accent, #49afd9)', background: 'rgba(73,175,217,0.10)', color: 'var(--corp-accent, #49afd9)'}
-                                                        : {borderColor: 'var(--corp-border-medium)', background: 'transparent'}}
-                                                >
-                                                    {t('normalMode')}
-                                                </button>
-                                                <button
-                                                    onClick={() => setMode('efficient')}
-                                                    className="flex-1 px-3 py-2 text-[13px] border transition-colors flex items-center justify-center gap-1"
-                                                    style={isEfficient
-                                                        ? {borderColor: '#60b515', background: 'rgba(96,181,21,0.10)', color: '#60b515'}
-                                                        : {borderColor: 'var(--corp-border-medium)', background: 'transparent', color: 'var(--corp-text-secondary)'}}
-                                                >
-                                                    <Icons.Zap className="w-3.5 h-3.5" />
-                                                    {t('efficientMode')}
-                                                </button>
-                                            </div>
-                                        </div>
-                                    )}
-
-                                    {isEfficient && efficientInfo && (
-                                        <div className="p-3 space-y-3" style={{background:'var(--corp-surface-2)', border:'1px solid rgba(96,181,21,0.30)'}}>
-                                            <div className="text-[13px] font-medium flex items-center gap-1" style={{color:'#60b515'}}>
-                                                <Icons.Zap className="w-3.5 h-3.5" />
-                                                {t('spaceSavings')}: {efficientInfo.savings_percent}%
-                                            </div>
-                                            <div>
-                                                <div className="flex justify-between text-[11px] mb-1" style={{color:'var(--corp-text-secondary)'}}>
-                                                    <span>{t('normalSnapshotSize')}</span>
-                                                    <span>{efficientInfo.total_disk_size_gb?.toFixed(1)} GB</span>
-                                                </div>
-                                                <div className="w-full h-2 overflow-hidden" style={{background:'var(--corp-surface-3, #1f2c34)'}}>
-                                                    <div className="h-full" style={{width:'100%', background:'#f54f47'}}></div>
-                                                </div>
-                                            </div>
-                                            <div>
-                                                <div className="flex justify-between text-[11px] mb-1" style={{color:'var(--corp-text-secondary)'}}>
-                                                    <span>{t('efficientSnapshotSize')}</span>
-                                                    <span>~{snapSizeGb?.toFixed(1)} GB</span>
-                                                </div>
-                                                <div className="w-full h-2 overflow-hidden" style={{background:'var(--corp-surface-3, #1f2c34)'}}>
-                                                    <div className="h-full" style={{width:`${Math.max(3,(snapSizeGb / efficientInfo.total_disk_size_gb) * 100)}%`, background:'#60b515'}}></div>
-                                                </div>
-                                            </div>
-                                            <div>
-                                                <label className="block text-[11px] mb-1" style={{color:'var(--corp-text-secondary)'}}>
-                                                    {t('snapshotSizeGb')} ({t('recommended')}: {efficientInfo.recommended_snap_size_gb?.toFixed(1)} GB)
-                                                </label>
-                                                <input
-                                                    type="number"
-                                                    value={snapSizeGb}
-                                                    onChange={(e) => setSnapSizeGb(parseFloat(e.target.value) || 1)}
-                                                    min="1"
-                                                    max={efficientInfo.vg_free_gb - 2}
-                                                    step="1"
-                                                />
-                                            </div>
-                                            <div className="text-[11px] flex items-center gap-1" style={{color: efficientInfo.has_guest_agent ? '#60b515' : '#efc006'}}>
-                                                {efficientInfo.has_guest_agent ? <Icons.CheckCircle className="w-3 h-3" /> : <Icons.AlertTriangle className="w-3 h-3" />}
-                                                {efficientInfo.has_guest_agent ? t('guestAgentDetected') : t('noGuestAgent')}
-                                            </div>
-                                            <div className="text-[11px] italic" style={{color:'var(--corp-text-muted, #728b9a)'}}>
-                                                {t('managedByPegaprox')}
-                                            </div>
-                                        </div>
-                                    )}
-
-                                    <div>
-                                        <div className="corp-vm-section-title">{t('name')}</div>
-                                        <input
-                                            type="text"
-                                            value={snapname}
-                                            onChange={(e) => setSnapname(e.target.value)}
-                                            placeholder="snapshot-name"
-                                        />
-                                        {nameValidationError && (
-                                            <div className="text-[11px] mt-1 flex items-center gap-1" style={{color: '#efc006'}}>
-                                                <Icons.AlertTriangle className="w-3 h-3" />
-                                                <span>{nameValidationError}</span>
-                                            </div>
-                                        )}
-                                    </div>
-                                    <div>
-                                        <div className="corp-vm-section-title">{t('description')} <span style={{color:'var(--corp-text-muted)', fontWeight:400}}>({t('optional')})</span></div>
-                                        <input
-                                            type="text"
-                                            value={description}
-                                            onChange={(e) => setDescription(e.target.value)}
-                                            placeholder={t('snapshotDescription')}
-                                        />
-                                    </div>
-                                    {isQemu && !isEfficient && (
-                                        <label className="flex items-center gap-2 text-[13px]" style={{color:'var(--corp-text-secondary)'}}>
-                                            <input
-                                                type="checkbox"
-                                                checked={vmstate}
-                                                onChange={(e) => setVmstate(e.target.checked)}
-                                            />
-                                            {t('saveRamState')}
-                                        </label>
-                                    )}
-                                </div>
-                            </div>
-                            <div className="corp-vm-modal-footer">
-                                <button onClick={onClose} className="corp-vm-btn corp-vm-btn-ghost">{t('cancel')}</button>
-                                <button
-                                    onClick={handleSubmit}
-                                    disabled={loading || !snapname.trim() || !!nameValidationError}
-                                    className="corp-vm-btn corp-vm-btn-create flex items-center gap-2"
-                                >
-                                    {loading && <Icons.RotateCw className="w-3.5 h-3.5 animate-spin" />}
-                                    {isEfficient && <Icons.Zap className="w-3.5 h-3.5" />}
-                                    {t('create')}
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                );
-            }
 
             return (
                 <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60">

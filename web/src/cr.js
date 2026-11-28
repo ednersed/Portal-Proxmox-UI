@@ -25,11 +25,6 @@
             } catch (_) { return null; }
         }
         function crClamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
-        // t() answers the key itself for a key no language has: the fallback is said then
-        function crTOr(t, key, fallback) {
-            const v = t(key);
-            return v && v !== key ? v : fallback;
-        }
 
         // LW Nov 2026 - what a module store of the redesign holds was read by one account. A logout
         // does not reload the page and the next account may see less, so each store says how it
@@ -59,13 +54,6 @@
             if (home) home.focus({ preventScroll: true });
         }
 
-        // the sidebar of the redesign: its own keys, so switching layouts never moves the classic one
-        // liveRows: up to this many tree rows the sidebar follows the drag live
-        const CR_SIDEBAR = { min: 180, max: 520, def: 264, rail: 44, liveRows: 1500 };
-        function crSidebarWidth() {
-            const n = parseInt(crRead('cr-sidebar-w'), 10);
-            return Number.isFinite(n) ? crClamp(n, CR_SIDEBAR.min, CR_SIDEBAR.max) : CR_SIDEBAR.def;
-        }
 
         // LW Nov 2026 - numbers and dates of the redesign go by the UI language, not by the browser:
         // a German browser must not put "17,4 Mrd." next to "7.1 TB" in an English page. crLocale()
@@ -74,9 +62,6 @@
         // in (crUiLocale) before the views below it render, so a helper outside a component has it too
         const CR_LOCALE_TAGS = { de: 'de', en: 'en', zh: 'zh-CN', pl: 'pl', fr: 'fr', es: 'es', pt: 'pt', ko: 'ko', it: 'it', ru: 'ru' };
         const crUi = { lang: 'en' };
-        function crUiLocale(lang) {
-            if (CR_LOCALE_TAGS[lang]) crUi.lang = lang;
-        }
         function crLocale(lang = crUi.lang) {
             return CR_LOCALE_TAGS[lang] || 'en';
         }
@@ -104,9 +89,7 @@
             }
             return f.format(dt);
         }
-        const crFmtDate = (d, opts) => crDtf('D', d, opts);
         const crFmtTime = (d) => crDtf('T', d, null);
-        const crFmtClock = (d, opts) => crDtf('M', d, opts);
 
         // --- small building blocks ----------------------------------------------
 
@@ -125,138 +108,6 @@
             );
         }
 
-        function CrPanel({ title, actions, children, className = '', bodyClassName = '', ...rest }) {
-            return (
-                <section className={`cr-panel ${className}`} {...rest}>
-                    {(title || actions) && (
-                        <header className="cr-panel-header">
-                            <h3 className="cr-panel-title">{title}</h3>
-                            {actions && <div className="cr-panel-actions">{actions}</div>}
-                        </header>
-                    )}
-                    <div className={`cr-panel-body ${bodyClassName}`}>{children}</div>
-                </section>
-            );
-        }
-
-        // --- CrBoundary ---------------------------------------------------------
-        // Around a page of the redesign: an answer of a shape the page does not expect stops that
-        // page with a note, not the whole app. Retry draws it again from the same props.
-        function CrBoundaryNote({ id, error, onRetry }) {
-            const { t } = useTranslation();
-            const text = error && error.message ? String(error.message).slice(0, 300) : '';
-            return (
-                <div className="cr-callout cr-callout-error cr-boundary" role="alert" data-cr-boundary={id || ''}>
-                    <Icons.AlertCircle className="w-4 h-4" />
-                    <div>
-                        <p className="cr-strong">{t('crBoundaryTitle')}</p>
-                        <p className="cr-muted">{t('crBoundaryHint')}{text ? ` (${text})` : ''}</p>
-                    </div>
-                    <button type="button" className="cr-btn cr-btn-xs" onClick={onRetry} data-cr-boundary-retry="">{t('retry')}</button>
-                </div>
-            );
-        }
-        class CrBoundary extends React.Component {
-            constructor(props) {
-                super(props);
-                this.state = { error: null };
-            }
-            static getDerivedStateFromError(error) { return { error }; }
-            componentDidCatch(error) { console.warn('[cr] a view could not be drawn:', error && error.message); }
-            render() {
-                if (!this.state.error) return this.props.children;
-                return <CrBoundaryNote id={this.props.id} error={this.state.error} onRetry={() => this.setState({ error: null })} />;
-            }
-        }
-
-        // --- CrSidePanel --------------------------------------------------------
-        // The detail panel on the right, one for every module of the redesign. It sits between the
-        // header and the bottom bars, so the task bar stays reachable, and it is not modal: the
-        // page behind stays usable and the next row opens in the same panel. Opening moves the
-        // focus into it (again when focusKey changes), closing hands it back to where it came from
-        // (returnFocus() when that element is gone). Escape closes it, unless the task center, an
-        // open menu or another dialog had the key first.
-        let crPanelSeq = 0;
-        // a fixed element that covers most of the window (a classic modal and its backdrop)
-        function crInOverlay(el) {
-            for (let n = el; n && n !== document.body; n = n.parentElement) {
-                if (getComputedStyle(n).position !== 'fixed') continue;
-                const r = n.getBoundingClientRect();
-                if (r.width >= window.innerWidth * 0.9 && r.height >= window.innerHeight * 0.9) return true;
-            }
-            return false;
-        }
-        function CrSidePanel({ open, id, title, sub, onClose, footer, children, focusKey, returnFocus, label }) {
-            const { t } = useTranslation();
-            const ref = useRef(null);
-            const back = useRef(null);
-            const [titleId] = useState(() => `cr-sp-title-${++crPanelSeq}`);
-            const closeRef = useRef(onClose);
-            closeRef.current = onClose;
-            const returnRef = useRef(returnFocus);
-            returnRef.current = returnFocus;
-
-            const wasOpen = useRef(false);
-            useEffect(() => {
-                if (!open) return;
-                wasOpen.current = true;
-                const a = document.activeElement;
-                if (a && a !== document.body && !(ref.current && ref.current.contains(a))) back.current = a;
-                if (ref.current) ref.current.focus({ preventScroll: true });
-            }, [open, focusKey]);
-            useEffect(() => {
-                if (open || !wasOpen.current) return;
-                wasOpen.current = false;
-                let to = back.current;
-                back.current = null;
-                if (!to || !to.isConnected) to = returnRef.current ? returnRef.current() : null;
-                if (to && typeof to.focus === 'function') to.focus({ preventScroll: true });
-            }, [open]);
-            useEffect(() => {
-                if (!open) return undefined;
-                const onKey = (e) => {
-                    if (e.key !== 'Escape' || e.defaultPrevented) return;
-                    const el = e.target && e.target.closest ? e.target : null;
-                    const mine = !!(el && ref.current && ref.current.contains(el));
-                    if (el && el.closest('.cr-taskcenter, .cr-tc-layer, .cr-menu, [role="menu"], [role="listbox"]')) return;
-                    const dlg = el && el.closest('[role="dialog"], [role="alertdialog"]');
-                    if (dlg && dlg !== ref.current) return;
-                    // the classic dialogs have no role: a fixed layer over the page is one of them. The focus
-                    // can also be left on the page while one covers it (a click on its text)
-                    if (!mine) {
-                        if (el && crInOverlay(el)) return;
-                        const top = document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2);
-                        if (top && !(ref.current && ref.current.contains(top)) && crInOverlay(top)) return;
-                    }
-                    // a search box outside clears itself first
-                    if (!mine && el && el.tagName === 'INPUT' && el.value) return;
-                    e.preventDefault();
-                    closeRef.current();
-                };
-                document.addEventListener('keydown', onKey);
-                return () => document.removeEventListener('keydown', onKey);
-            }, [open]);
-
-            if (!open) return null;
-            return ReactDOM.createPortal(
-                <div className="cr-sidepanel" role="dialog" aria-modal="false" aria-labelledby={label ? undefined : titleId}
-                    aria-label={label} tabIndex={-1} ref={ref} data-cr-sidepanel={id || ''}>
-                    <header className="cr-sp-head">
-                        <div className="cr-sp-titles">
-                            <h2 className="cr-sp-title" id={titleId}>{title}</h2>
-                            {sub && <div className="cr-sp-sub">{sub}</div>}
-                        </div>
-                        <button type="button" className="cr-icon-btn" onClick={() => closeRef.current()} data-cr-sp-close=""
-                            aria-label={t('close')} title={`${t('close')} (Esc)`}>
-                            <span className="cr-ico" aria-hidden="true"><Icons.X /></span>
-                        </button>
-                    </header>
-                    <div className="cr-sp-body">{children}</div>
-                    {footer && <footer className="cr-sp-foot">{footer}</footer>}
-                </div>,
-                document.body
-            );
-        }
 
         // --- CrTable ------------------------------------------------------------
         // A dense table for every list of the redesign. Columns:
@@ -598,227 +449,6 @@
                             </tbody>
                         </table>
                     </div>
-                </div>
-            );
-        }
-
-        // --- header -------------------------------------------------------------
-
-        function CrBreadcrumbs({ crumbs }) {
-            const { t } = useTranslation();
-            if (!crumbs || !crumbs.length) return null;
-            return (
-                <nav className="cr-crumbs" aria-label={t('crBreadcrumbs')}>
-                    <ol>
-                        {crumbs.map((c, i) => {
-                            const last = i === crumbs.length - 1;
-                            const body = <>{c.icon && <span className="cr-ico" aria-hidden="true">{c.icon}</span>}<span className="cr-crumb-text">{c.label}</span></>;
-                            return (
-                                <li key={c.key} data-cr-crumb={c.key}>
-                                    {i > 0 && <span className="cr-crumb-sep" aria-hidden="true">/</span>}
-                                    {c.onClick && !last
-                                        ? <button type="button" className="cr-crumb" onClick={c.onClick}>{body}</button>
-                                        : <span className={`cr-crumb${last ? ' cr-crumb-current' : ''}`} aria-current={last ? 'page' : undefined}>{body}</span>}
-                                </li>
-                            );
-                        })}
-                    </ol>
-                </nav>
-            );
-        }
-
-        // The compact header of the redesign. The search, the theme switch, the settings and
-        // task buttons and the user menu are the very elements the classic header renders
-        // (built once in the dashboard), only laid out differently here. Like classic Corporate
-        // it has no language switcher (that lives in My Profile) and no cluster picker, the
-        // tree and the breadcrumbs already do that job.
-        function CrHeader({ drawerToggle, logo, search, themeToggle, settings, taskToggle, userMenu, crumbs, onOpenPalette }) {
-            const { t } = useTranslation();
-            const mac = typeof navigator !== 'undefined' && (navigator.platform || '').includes('Mac');
-            const ref = useRef(null);
-            // the classic header buttons carry a title only; here they get a name that follows it
-            useEffect(() => {
-                const root = ref.current;
-                if (!root) return;
-                root.querySelectorAll('.cr-header-tools button').forEach(b => {
-                    const text = b.textContent.trim();
-                    // an icon, maybe with a count badge: the title says what it is
-                    if (!b.title || (text && !/^\d+$/.test(text)) || (b.getAttribute('aria-label') && !b.hasAttribute('data-cr-named'))) return;
-                    const name = text ? `${b.title} (${text})` : b.title;
-                    if (b.getAttribute('aria-label') !== name) b.setAttribute('aria-label', name);
-                    b.setAttribute('data-cr-named', '');
-                });
-                const menu = root.querySelector('[data-user-menu]');
-                if (menu) {
-                    menu.setAttribute('aria-label', t('crUserMenu'));
-                    menu.setAttribute('aria-haspopup', 'menu');
-                    menu.setAttribute('aria-expanded', menu.nextElementSibling ? 'true' : 'false');
-                }
-            });
-            const skip = (e) => {
-                const main = document.getElementById('cr-main');
-                if (!main) return;
-                e.preventDefault();
-                main.focus({ preventScroll: false });
-            };
-            return (
-                <header className="cr-header pp-header-row" data-cr-header="" ref={ref}>
-                    <a className="cr-skip" href="#cr-main" onClick={skip} data-cr-skip="">{t('crSkipToContent')}</a>
-                    <div className="cr-header-left">
-                        {drawerToggle}
-                        <div className="cr-brand">{logo}</div>
-                        <CrBreadcrumbs crumbs={crumbs} />
-                    </div>
-                    <div className="cr-header-right pp-header-actions">
-                        <div className="cr-header-search">{search}</div>
-                        <button type="button" className="cr-kbd-hint" onClick={onOpenPalette} data-cr-palette=""
-                            title={t('crCommandPalette')} aria-label={`${t('crCommandPalette')} (${mac ? 'Cmd' : 'Ctrl'}+K)`}
-                            aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'}>
-                            <kbd>{mac ? '⌘' : 'Ctrl'}</kbd><kbd>K</kbd>
-                        </button>
-                        <span className="cr-header-divider" aria-hidden="true" />
-                        <div className="cr-header-tools">
-                            {themeToggle}
-                            {settings}
-                            {taskToggle}
-                        </div>
-                        {userMenu}
-                    </div>
-                </header>
-            );
-        }
-
-        // --- sidebar ------------------------------------------------------------
-
-        // The tree keys on a row of the inventory tree: Right opens a cluster or steps into it,
-        // Left closes it or steps out to the cluster, Up/Down/Home/End walk the rows on screen.
-        // Up and Down of a child row stay with the classic handler of the row.
-        function crTreeKey(e, expanded, toggle) {
-            const row = e.currentTarget;
-            const tree = row.closest('[role="tree"]');
-            if (!tree) return;
-            const rows = Array.from(tree.querySelectorAll('[role="treeitem"]'));
-            const at = rows.indexOf(row);
-            const go = (i) => { if (rows[i]) { e.preventDefault(); rows[i].focus(); } };
-            if (e.key === 'ArrowDown') go(at + 1);
-            else if (e.key === 'ArrowUp') go(at - 1);
-            else if (e.key === 'Home') go(0);
-            else if (e.key === 'End') go(rows.length - 1);
-            else if (e.key === 'ArrowRight' && expanded === false && toggle) { e.preventDefault(); toggle(); }
-            else if (e.key === 'ArrowRight' && expanded) go(at + 1);
-            else if (e.key === 'ArrowLeft' && expanded && toggle) { e.preventDefault(); toggle(); }
-            else if (e.key === 'ArrowLeft' && expanded === undefined) {
-                const group = row.closest('[role="group"]');
-                const parent = group && group.previousElementSibling;
-                if (parent && parent.getAttribute('role') === 'treeitem') { e.preventDefault(); parent.focus(); }
-            }
-        }
-
-        // Drag handle between the sidebar and the content. While dragging only the sidebar's own
-        // width changes in the DOM; the dashboard state follows once on release, so a sidebar
-        // with thousands of rows does not re-render on every pointer move. With a big tree even
-        // the relayout of a width change is too slow to follow the pointer (measured ~180 ms per
-        // move at 10k guests), so then a guide line moves and the width lands on release.
-        function CrSidebarHandle({ width, collapsed, onCommit, onToggle }) {
-            const { t } = useTranslation();
-            const sidebar = (grip) => grip.parentElement && grip.parentElement.querySelector('.pp-sidebar.cr-sidebar');
-            const start = (e) => {
-                if (collapsed || e.button !== 0) return;
-                e.preventDefault();
-                const grip = e.currentTarget;
-                const side = sidebar(grip);
-                const x0 = e.clientX;
-                const left = side ? side.getBoundingClientRect().left : 0;
-                let w = width;
-                let guide = null;
-                if (side && side.getElementsByClassName('corp-tree-child').length > CR_SIDEBAR.liveRows) {
-                    guide = document.createElement('div');
-                    guide.className = 'cr-side-guide';
-                    guide.style.left = (left + width) + 'px';
-                    document.body.appendChild(guide);
-                }
-                try { grip.setPointerCapture(e.pointerId); } catch (_) {}
-                document.body.classList.add('cr-col-resizing');
-                const move = (ev) => {
-                    w = crClamp(Math.round(width + ev.clientX - x0), CR_SIDEBAR.min, CR_SIDEBAR.max);
-                    if (guide) guide.style.left = (left + w) + 'px';
-                    else if (side) side.style.width = w + 'px';
-                };
-                const up = () => {
-                    grip.removeEventListener('pointermove', move);
-                    grip.removeEventListener('pointerup', up);
-                    grip.removeEventListener('pointercancel', up);
-                    document.body.classList.remove('cr-col-resizing');
-                    if (guide) guide.remove();
-                    onCommit(w);
-                };
-                grip.addEventListener('pointermove', move);
-                grip.addEventListener('pointerup', up);
-                grip.addEventListener('pointercancel', up);
-            };
-            const onKey = (e) => {
-                if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-                    e.preventDefault();
-                    if (!collapsed) onCommit(crClamp(width + (e.key === 'ArrowRight' ? 16 : -16), CR_SIDEBAR.min, CR_SIDEBAR.max));
-                } else if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    onToggle();
-                } else if (e.key === 'Home') {
-                    e.preventDefault();
-                    onCommit(CR_SIDEBAR.def);
-                }
-            };
-            return (
-                <div className={`cr-side-handle${collapsed ? ' cr-side-handle-off' : ''}`} role="separator"
-                    aria-orientation="vertical" aria-valuenow={collapsed ? CR_SIDEBAR.rail : width}
-                    aria-valuemin={CR_SIDEBAR.min} aria-valuemax={CR_SIDEBAR.max} tabIndex={0}
-                    aria-label={t('crResizeSidebar')} title={t('crResizeSidebar')} data-cr-side-handle=""
-                    onPointerDown={start} onKeyDown={onKey} onDoubleClick={() => !collapsed && onCommit(CR_SIDEBAR.def)} />
-            );
-        }
-
-        // the folded sidebar: a rail with the view switcher, a way back and the filter.
-        // LW Nov 2026 - and the global views of the Tools section ({id, icon, label, active, onClick}),
-        // which open from here without unfolding the sidebar
-        function CrSidebarRail({ views, active, onView, onExpand, tools }) {
-            const { t } = useTranslation();
-            const focusFilter = () => {
-                onExpand();
-                setTimeout(() => {
-                    const input = document.querySelector('.pp-sidebar.cr-sidebar .corp-sidebar-search');
-                    if (input) input.focus();
-                }, 0);
-            };
-            return (
-                <div className="cr-rail" role="toolbar" aria-orientation="vertical" aria-label={t('crInventory')}>
-                    <button type="button" className="cr-rail-btn" onClick={onExpand} data-cr-expand=""
-                        aria-label={t('crExpandSidebar')} title={t('crExpandSidebar')}>
-                        <Icons.ChevronRight className="w-4 h-4" />
-                    </button>
-                    <span className="cr-rail-sep" aria-hidden="true" />
-                    {views.map(v => (
-                        <button key={v.id} type="button" className={`cr-rail-btn${active === v.id ? ' active' : ''}`}
-                            aria-pressed={active === v.id} aria-label={v.label} title={v.label}
-                            onClick={() => { onView(v.id); onExpand(); }}>
-                            <v.icon className="w-4 h-4" />
-                        </button>
-                    ))}
-                    <button type="button" className="cr-rail-btn" onClick={focusFilter}
-                        aria-label={t('filterSidebar')} title={t('filterSidebar')}>
-                        <Icons.Search className="w-4 h-4" />
-                    </button>
-                    {tools && tools.length > 0 && (
-                        <>
-                            <span className="cr-rail-sep" aria-hidden="true" />
-                            {tools.map(tool => (
-                                <button key={tool.id} type="button" className={`cr-rail-btn${tool.active ? ' active' : ''}`}
-                                    aria-pressed={!!tool.active} aria-label={tool.label} title={tool.label} data-cr-rail-tool={tool.id}
-                                    onClick={tool.onClick}>
-                                    <tool.icon className="w-4 h-4" />
-                                </button>
-                            ))}
-                        </>
-                    )}
                 </div>
             );
         }

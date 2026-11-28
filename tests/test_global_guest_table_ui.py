@@ -122,18 +122,18 @@ def test_it_reads_one_route_and_acts_through_the_bulk_dialogs():
 def test_a_standby_gets_no_selection_and_no_action():
     view = _view()
     assert 'const acts = !haReadOnly;' in view
-    # the checkboxes and both action bars hang off acts
-    assert view.count('{acts && pickedList.length > 0 && (') == 2
-    assert view.count('{acts && <th') == 2 and view.count('{acts && <td') == 2
+    # the checkboxes and the action bar hang off acts (the Corporate bar went with Corporate)
+    assert view.count('{acts && pickedList.length > 0 && (') == 1
+    assert view.count('{acts && <th') == 1 and view.count('{acts && <td') == 1
 
 
-def test_both_layouts_have_an_entry_and_the_overview_links_to_it():
+def test_the_sidebar_has_an_entry_and_the_overview_links_to_it():
+    # (the entry of the Corporate Redesigned icon rail went with Corporate)
     dash = _read('web', 'src', 'dashboard.js')
     assert 'onClick={openGuests}' in _sidebar() and 'data-sidebar-guests' in _sidebar()
-    assert "{ id: 'guests', show: true, active: sidebarGuests, label: t('allGuestsTitle'), onClick: openGuests," in dash
     assert dash.index(') : sidebarGuests ? (') < dash.index('<AllClustersOverview')
     assert 'onOpenGuests={openGuests}' in dash
-    assert _links().count('onClick={onOpenGuests}') == 2
+    assert _links().count('onClick={onOpenGuests}') == 1
 
 
 def test_the_bundle_was_rebuilt():
