@@ -14145,7 +14145,7 @@
 
         function PegaProxDashboard() {
             const { t } = useTranslation();
-            const { user, sessionId, logout, getAuthHeaders, isAdmin, passwordExpiry, updatePreferences, ha, haReadOnly, haStandby, haConsolesElsewhere, haServing, refreshHa } = useAuth();
+            const { user, sessionId, logout, getAuthHeaders, isAdmin, passwordExpiry, ha, haReadOnly, haStandby, haConsolesElsewhere, haServing, refreshHa } = useAuth();
             // #625: a standby shows the clusters read-only, or none at all with its live view off.
             // Since forwarding, haReadOnly holds only while it does not forward, haStandby on
             // every standby, haConsolesElsewhere on one that does not serve users
@@ -14168,7 +14168,7 @@
             // not can(): the auto-install routes also refuse tenant/cluster-confined callers
             // (capped admins included), the server folds that into this flag for us
             const canAutoInstall = !!user?.autoinstall_access;
-            const { isCloud, layoutLocked } = useLayout(); // LW: Feb 2026 - corporate layout / NS 2026-06: + cloud (Preview)
+            const { isCloud } = useLayout();
             const [clusters, setClusters] = useState([]);
             // LW Nov 2026 - linked mode: the clusters of the other sites of the federation, each site
             // asked through this one (/api/federation/linked). Kept apart from `clusters`, which the
@@ -19981,9 +19981,1351 @@
                 document.body
             );
 
+            // LW Nov 2026 - the settings of the selected cluster (balancing, excluded guests, HA,
+            // the API token, transfer network, SMBIOS) and the dialogs that add, rename,
+            // re-configure, check, group and delete clusters. Cloud and Modern draw the same ones;
+            // Cloud leaves out what it shows on pages of its own (Update Manager, Proxmox HA).
+            const renderClusterSettings = (cloud) => (
+                <>
+                    <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-6 space-y-6">
+                        <h3 className="font-semibold">{t('balancingConfig')}</h3>
+
+                        <Slider
+                            label={t('migrationThreshold')}
+                            description={t('migrationThresholdDesc')}
+                            value={selectedCluster.migration_threshold}
+                            onChange={v => updateConfig('migration_threshold', v)}
+                            min={5}
+                            max={100}
+                        />
+
+                        <Slider
+                            label={t('migrationTolerance') || 'Migration Tolerance'}
+                            description={t('migrationToleranceDesc') || 'Deadband to prevent VMs from being migrated back and forth (0 = disabled)'}
+                            value={selectedCluster.migration_tolerance ?? 10}
+                            onChange={v => updateConfig('migration_tolerance', v)}
+                            min={0}
+                            max={20}
+                        />
+
+                        <Slider
+                            label={t('checkInterval')}
+                            description={t('intervalBetweenChecks')}
+                            value={selectedCluster.check_interval}
+                            onChange={v => updateConfig('check_interval', v)}
+                            min={60}
+                            max={3600}
+                            step={60}
+                            unit="s"
+                        />
+
+                        {/* LW Oct 2026 - the pause before the balancer moves the same guest again, in
+                            minutes here and seconds on the server; the active's to change (#625).
+                            Steps, not a slider: 1 min to 24 h on one track left no room for 5 to 60 */}
+                        <fieldset disabled={haReadOnly || !can('cluster.config')} className="min-w-0"
+                            data-ha-locked={haReadOnly ? '' : undefined} data-bal-cooldown>
+                            {(() => {
+                                const mins = Math.max(1, Math.round((selectedCluster.migration_cooldown ?? 900) / 60));
+                                const steps = [1, 5, 10, 15, 30, 60, 120, 240, 480, 720, 1440];
+                                const shown = steps.includes(mins) ? steps : [...steps, mins].sort((a, b) => a - b);
+                                const label = (m) => m % 60 === 0 && m >= 60 ? `${m / 60}${t('balCooldownHours')}` : `${m}${t('balCooldownUnit')}`;
+                                return (
+                                    <div className="flex items-center justify-between gap-3">
+                                        <div className="min-w-0">
+                                            <label htmlFor="bal-cooldown" className="text-sm font-medium text-gray-200">{t('balCooldown')}</label>
+                                            <p className="text-xs text-gray-500">{t('balCooldownDesc')}</p>
+                                        </div>
+                                        <select id="bal-cooldown" value={mins}
+                                            onChange={e => updateConfig('migration_cooldown', Number(e.target.value) * 60)}
+                                            className="flex-shrink-0 bg-proxmox-dark border border-proxmox-border rounded-lg px-3 py-1.5 text-sm font-mono font-semibold text-proxmox-orange disabled:opacity-50 disabled:cursor-not-allowed">
+                                            {shown.map(m => <option key={m} value={m}>{label(m)}</option>)}
+                                        </select>
+                                    </div>
+                                );
+                            })()}
+                        </fieldset>
+
+                        {/* LW: Excluded Nodes Section - GitHub Feature Request */}
+                        <div className="pt-4 border-t border-proxmox-border">
+                            <h4 className="text-sm font-medium text-gray-400 mb-3 flex items-center gap-2">
+                                <Icons.Ban className="w-4 h-4 text-red-400" />
+                                {t('excludedNodes') || 'Excluded Nodes'}
+                            </h4>
+                            <p className="text-xs text-gray-500 mb-3">
+                                {t('excludedNodesDesc') || 'These nodes will never be targets for automatic VM balancing.'}
+                            </p>
+
+                            {/* Current excluded nodes */}
+                            {(selectedCluster.excluded_nodes || []).length > 0 ? (
+                                <div className="space-y-2 mb-3">
+                                    {(selectedCluster.excluded_nodes || []).map(nodeName => (
+                                        <div key={nodeName} className="flex items-center justify-between bg-proxmox-dark rounded-lg p-2">
+                                            <div className="flex items-center gap-2">
+                                                <Icons.Server className="w-4 h-4 text-red-400" />
+                                                <span className="text-sm">{nodeName}</span>
+                                            </div>
+                                            <button
+                                                onClick={async () => {
+                                                    try {
+                                                        const res = await fetch(`${API_URL}/clusters/${selectedCluster.id}/excluded-nodes/${nodeName}`, {
+                                                            method: 'DELETE',
+                                                            credentials: 'include',
+                                                            headers: getAuthHeaders()
+                                                        });
+                                                        if (res.ok) {
+                                                            fetchClusters();
+                                                            addToast(`${nodeName} ${t('reincludedInBalancing') || 're-included in balancing'}`, 'success');
+                                                        }
+                                                    } catch(e) { console.error(e); }
+                                                }}
+                                                className="text-xs text-green-400 hover:text-green-300"
+                                            >
+                                                {t('include') || 'Include'}
+                                            </button>
+                                        </div>
+                                    ))}
+                                </div>
+                            ) : (
+                                <div className="text-xs text-gray-600 mb-3 p-2 bg-proxmox-dark rounded-lg">
+                                    {t('noExcludedNodes') || 'No nodes excluded'}
+                                </div>
+                            )}
+
+                            {/* Add node dropdown */}
+                            <div className="flex gap-2">
+                                <select
+                                    id="excludeNodeSelect"
+                                    className="flex-1 bg-proxmox-dark border border-proxmox-border rounded-lg px-3 py-2 text-sm"
+                                    defaultValue=""
+                                >
+                                    <option value="" disabled>{t('selectNodeToExclude') || 'Select node to exclude...'}</option>
+                                    {Object.keys(clusterMetrics || {})
+                                        .filter(n => !(selectedCluster.excluded_nodes || []).includes(n))
+                                        .map(nodeName => (
+                                            <option key={nodeName} value={nodeName}>{nodeName}</option>
+                                        ))
+                                    }
+                                </select>
+                                <button
+                                    onClick={async () => {
+                                        const select = document.getElementById('excludeNodeSelect');
+                                        const nodeName = select?.value;
+                                        if (!nodeName) return;
+                                        try {
+                                            const res = await fetch(`${API_URL}/clusters/${selectedCluster.id}/excluded-nodes/${nodeName}`, {
+                                                method: 'POST',
+                                                credentials: 'include',
+                                                headers: getAuthHeaders()
+                                            });
+                                            if (res.ok) {
+                                                fetchClusters();
+                                                addToast(`${nodeName} ${t('excludedFromBalancing') || 'excluded from balancing'}`, 'success');
+                                                select.value = '';
+                                            }
+                                        } catch(e) { console.error(e); }
+                                    }}
+                                    className="px-3 py-2 bg-red-500/20 text-red-400 rounded-lg hover:bg-red-500/30 text-sm flex items-center gap-1"
+                                >
+                                    <Icons.Ban className="w-4 h-4" />
+                                    {t('exclude') || 'Exclude'}
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* MK: Excluded VMs Section */}
+                        <div className="pt-4 border-t border-proxmox-border">
+                            <h4 className="text-sm font-medium text-gray-400 mb-3 flex items-center gap-2">
+                                <Icons.Monitor className="w-4 h-4 text-red-400" />
+                                {t('excludedVMs') || 'Excluded VMs'}
+                            </h4>
+                            <p className="text-xs text-gray-500 mb-3">
+                                {t('excludedVMsDesc') || 'These VMs will never be automatically migrated during load balancing.'}
+                            </p>
+
+                            {/* Current excluded VMs */}
+                            <ExcludedVMsList clusterId={selectedCluster.id} clusterMetrics={clusterMetrics} addToast={addToast} getAuthHeaders={getAuthHeaders} />
+
+                            {/* NS: Excluded Pools */}
+                            <div className="mt-6 pt-4 border-t border-proxmox-border">
+                                <h4 className="text-sm font-medium text-gray-400 mb-3 flex items-center gap-2">
+                                    <Icons.Layers className="w-4 h-4 text-red-400" />
+                                    {t('excludedPools') || 'Excluded Pools'}
+                                </h4>
+                                <p className="text-xs text-gray-500 mb-3">
+                                    {t('excludedPoolsDesc') || 'All VMs in these pools will be skipped during auto-balancing.'}
+                                </p>
+                                <ExcludedPoolsList clusterId={selectedCluster.id} addToast={addToast} getAuthHeaders={getAuthHeaders} />
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-6 space-y-6">
+                        <h3 className="font-semibold">{t('optionsTitle')}</h3>
+
+                        <div className="space-y-4">
+                            <Toggle
+                                checked={selectedCluster.enabled}
+                                onChange={v => updateConfig('enabled', v)}
+                                label={t('balancingEnabled')}
+                            />
+                            <div className="flex items-center justify-between">
+                                <Toggle
+                                    checked={selectedCluster.auto_migrate}
+                                    onChange={v => updateConfig('auto_migrate', v)}
+                                    label={t('autoMigrate')}
+                                />
+                                {!haReadOnly && (
+                                <button
+                                    onClick={handleBalanceNow}
+                                    disabled={balanceRunning || !selectedCluster.connected}
+                                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-proxmox-orange/20 text-proxmox-orange hover:bg-proxmox-orange/30 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                                    title={t('balanceNow') || 'Balance Now'}
+                                >
+                                    {balanceRunning
+                                        ? React.createElement('span', {className: 'w-3.5 h-3.5 border-2 border-proxmox-orange/40 border-t-proxmox-orange rounded-full animate-spin'})
+                                        : React.createElement(Icons.RefreshCw, {className: 'w-3.5 h-3.5'})
+                                    }
+                                    {t('balanceNow') || 'Balance Now'}
+                                </button>
+                                )}
+                            </div>
+                            <Toggle
+                                checked={selectedCluster.dry_run}
+                                onChange={v => updateConfig('dry_run', v)}
+                                label={t('dryRun')}
+                            />
+
+                            {/* Container Balancing */}
+                            <div className="pt-3 border-t border-gray-700/50">
+                                <Toggle
+                                    checked={selectedCluster.balance_containers || false}
+                                    onChange={v => updateConfig('balance_containers', v)}
+                                    label={t('balanceContainers')}
+                                />
+                                {selectedCluster.balance_containers && (
+                                    <div className="mt-2 ml-12 p-3 bg-yellow-500/10 border border-yellow-500/30 rounded-lg">
+                                        <div className="flex items-start gap-2">
+                                            <span className="text-yellow-500">⚠️</span>
+                                            <div className="text-xs text-yellow-200">
+                                                {t('containerBalanceWarning')}
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Local Disk Balancing - NS: new feature, use with caution */}
+                            <div className="pt-3 border-t border-gray-700/50">
+                                <Toggle
+                                    checked={selectedCluster.balance_local_disks || false}
+                                    onChange={v => updateConfig('balance_local_disks', v)}
+                                    label={t('balanceLocalDisks')}
+                                />
+                                <div className="text-xs text-gray-500 pl-12 mt-1">
+                                    {t('balanceLocalDisksDesc')}
+                                </div>
+                                {selectedCluster.balance_local_disks && (
+                                    <div className="mt-2 ml-12 p-3 bg-orange-500/10 border border-orange-500/30 rounded-lg">
+                                        <div className="flex items-start gap-2">
+                                            <span className="text-orange-500">💾</span>
+                                            <div className="text-xs text-orange-200">
+                                                {t('localDiskBalanceWarning')}
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* NS: Apr 2026 - Predictive Load Balancing (DRS-like) */}
+                            <div className="pt-3 border-t border-gray-700/50">
+                                <Toggle
+                                    checked={selectedCluster.predictive_balancing || false}
+                                    onChange={v => updateConfig('predictive_balancing', v)}
+                                    label={t('predictiveBalancing') || 'Predictive Load Balancing'}
+                                />
+                                <div className="text-xs text-gray-500 pl-12 mt-1">
+                                    {t('predictiveBalancingDesc') || 'Migrates VMs before nodes become overloaded based on trend analysis (DRS-style).'}
+                                </div>
+                                {selectedCluster.predictive_balancing && (
+                                    <div className="ml-12 mt-3 space-y-3">
+                                        <Slider
+                                            label={t('predictiveThreshold') || 'Predictive Threshold'}
+                                            description={t('predictiveThresholdDesc') || 'Score above which a node is considered trending towards overload'}
+                                            value={selectedCluster.predictive_threshold || 75}
+                                            onChange={v => updateConfig('predictive_threshold', v)}
+                                            min={50} max={95}
+                                        />
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* MK Jul 2026 (#426) — drive placement from ProxLB VM tags */}
+                            <div className="pt-3 border-t border-gray-700/50">
+                                <Toggle
+                                    checked={selectedCluster.proxlb_tags_enabled || false}
+                                    onChange={v => updateConfig('proxlb_tags_enabled', v)}
+                                    label={t('proxlbTags') || 'ProxLB VM Tags'}
+                                />
+                                <div className="text-xs text-gray-500 pl-12 mt-1">
+                                    {t('proxlbTagsDesc') || 'Derive affinity, anti-affinity, ignore and pin rules from ProxLB-style VM tags. Off = no effect.'}
+                                </div>
+                                {selectedCluster.proxlb_tags_enabled && (
+                                    <div className="mt-2 ml-12 p-3 bg-blue-500/10 border border-blue-500/30 rounded-lg text-xs text-blue-200 space-y-1">
+                                        <div><code className="font-mono">plb_affinity_&lt;group&gt;</code> — {t('proxlbTagAffinity') || 'keep tagged guests together'}</div>
+                                        <div><code className="font-mono">plb_anti_affinity_&lt;group&gt;</code> — {t('proxlbTagAnti') || 'keep tagged guests apart'}</div>
+                                        <div><code className="font-mono">plb_ignore</code> — {t('proxlbTagIgnore') || 'never auto-migrate this guest'}</div>
+                                        <div><code className="font-mono">plb_pin_&lt;node&gt;</code> — {t('proxlbTagPin') || 'restrict this guest to the named node'}</div>
+                                    </div>
+                                )}
+                                {/* LW Oct 2026 (#811) - what a pin does in a node drain, whether a guest goes
+                                    back on its own, and who is off their pin now. PVE tags, so not on XCP-ng */}
+                                {selectedCluster.proxlb_tags_enabled && (selectedCluster.cluster_type || 'proxmox') === 'proxmox' && (<>
+                                    <fieldset disabled={haReadOnly} className="mt-3 ml-12 space-y-3 min-w-0" data-ha-locked={haReadOnly ? '' : undefined} data-proxlb-pin-switches>
+                                        {[
+                                            ['proxlb_pins_strict', 'proxlbPinsStrict', 'proxlbPinsStrictDesc'],
+                                            ['proxlb_pins_auto_migrate', 'proxlbPinsAutoMigrate', 'proxlbPinsAutoMigrateDesc'],
+                                        ].map(([field, label, hint]) => (
+                                            <div key={field}>
+                                                <div className="flex items-center gap-3">
+                                                    <button id={`pin-switch-${field}`} type="button" role="switch" aria-checked={!!selectedCluster[field]}
+                                                        data-pin-switch={field} disabled={!can('cluster.config')}
+                                                        onClick={() => updateConfig(field, !selectedCluster[field])}
+                                                        className={`toggle-switch flex-shrink-0 disabled:opacity-50 disabled:cursor-not-allowed ${selectedCluster[field] ? 'active' : ''}`} />
+                                                    <label htmlFor={`pin-switch-${field}`} className="text-sm text-gray-300 cursor-pointer">{t(label)}</label>
+                                                </div>
+                                                <div className="text-xs text-gray-500 pl-12 mt-1">{t(hint)}</div>
+                                            </div>
+                                        ))}
+                                        {selectedCluster.proxlb_pins_auto_migrate && (!selectedCluster.auto_migrate || selectedCluster.dry_run) && (
+                                            <div className="text-xs text-yellow-400 pl-12" data-pin-held-back>{t('proxlbPinsHeldBack')}</div>
+                                        )}
+                                    </fieldset>
+                                    <ProxlbPinGuests key={selectedCluster.id} clusterId={selectedCluster.id} authFetch={authFetch}
+                                        addToast={addToast} t={t} canMigrate={can('vm.migrate')} dryRun={!!selectedCluster.dry_run}
+                                        resources={clusterResources} />
+                                </>)}
+                            </div>
+
+                            {/* LW: collapsible advanced LB settings */}
+                            <details className="pt-3 border-t border-gray-700/50 group">
+                                <summary className="flex items-center gap-2 cursor-pointer text-sm font-medium text-gray-400 hover:text-gray-300 transition-colors list-none">
+                                    <svg className="w-3.5 h-3.5 transition-transform group-open:rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 18l6-6-6-6"/></svg>
+                                    <Icons.Settings className="w-4 h-4" />
+                                    {t('scoreWeights') || 'Score Weights'}
+                                    <span className="text-xs text-gray-600 font-normal ml-1">
+                                        ({selectedCluster.balance_cpu_weight ?? 1.0}/{selectedCluster.balance_mem_weight ?? 1.0}/{selectedCluster.balance_io_weight ?? 0.0})
+                                    </span>
+                                </summary>
+                                <div className="mt-3 ml-6 space-y-2">
+                                    <div className="text-xs text-gray-500 mb-2">
+                                        {t('scoreWeightsDesc') || 'Adjust how CPU, RAM, and Disk I/O contribute to the balancing score.'}
+                                    </div>
+                                    <Slider label="CPU Weight" value={selectedCluster.balance_cpu_weight ?? 1.0}
+                                        onChange={v => updateConfig('balance_cpu_weight', v)} min={0} max={2} step={0.1} unit="" />
+                                    <Slider label="RAM Weight" value={selectedCluster.balance_mem_weight ?? 1.0}
+                                        onChange={v => updateConfig('balance_mem_weight', v)} min={0} max={2} step={0.1} unit="" />
+                                    <Slider label="Disk I/O Weight" value={selectedCluster.balance_io_weight ?? 0.0}
+                                        onChange={v => updateConfig('balance_io_weight', v)} min={0} max={2} step={0.1} unit="" />
+                                </div>
+                            </details>
+
+                            {/* CPU Baseline / CPU Compatibility Mode — collapsible */}
+                            <details className="pt-3 border-t border-gray-700/50 group">
+                                <summary className="flex items-center gap-2 cursor-pointer text-sm font-medium text-gray-400 hover:text-gray-300 transition-colors list-none">
+                                    <svg className="w-3.5 h-3.5 transition-transform group-open:rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 18l6-6-6-6"/></svg>
+                                    <Icons.Cpu className="w-4 h-4" />
+                                    {t('cpuBaseline') || 'CPU Baseline (CPU Compatibility Mode)'}
+                                    {selectedCluster.cpu_baseline && selectedCluster.cpu_baseline !== 'none' && (
+                                        <span className="text-xs bg-blue-500/20 text-blue-400 px-1.5 py-0.5 rounded font-normal">{selectedCluster.cpu_baseline}</span>
+                                    )}
+                                </summary>
+                                <div className="mt-3 ml-6">
+                                    <div className="text-xs text-gray-500 mb-2">
+                                        {t('cpuBaselineDesc') || 'Set a CPU compatibility baseline. VMs with a higher CPU type won\'t be auto-migrated. Ensures live migration compatibility.'}
+                                    </div>
+                                    <select
+                                        value={selectedCluster.cpu_baseline || 'none'}
+                                        onChange={e => updateConfig('cpu_baseline', e.target.value === 'none' ? null : e.target.value)}
+                                        className="w-full bg-proxmox-dark border border-proxmox-border rounded-lg px-3 py-2 text-sm text-white"
+                                    >
+                                        <option value="none">{t('cpuBaselineNone') || 'None (no restriction)'}</option>
+                                        <optgroup label="Generic (Recommended)">
+                                            <option value="x86-64-v2">x86-64-v2</option>
+                                            <option value="x86-64-v2-AES">x86-64-v2-AES</option>
+                                            <option value="x86-64-v3">x86-64-v3</option>
+                                            <option value="x86-64-v4">x86-64-v4</option>
+                                        </optgroup>
+                                        <optgroup label="Intel">
+                                            <option value="Broadwell">Broadwell</option>
+                                            <option value="Skylake-Server">Skylake-Server</option>
+                                            <option value="Cascadelake-Server">Cascadelake-Server</option>
+                                            <option value="Icelake-Server">Icelake-Server</option>
+                                            <option value="SapphireRapids">SapphireRapids</option>
+                                        </optgroup>
+                                        <optgroup label="AMD">
+                                            <option value="EPYC">EPYC (Naples)</option>
+                                            <option value="EPYC-Rome">EPYC-Rome</option>
+                                            <option value="EPYC-Milan">EPYC-Milan</option>
+                                        </optgroup>
+                                    </select>
+                                    {selectedCluster.cpu_baseline && selectedCluster.cpu_baseline !== 'none' && (
+                                        <div className="mt-2 p-3 bg-blue-500/10 border border-blue-500/30 rounded-lg">
+                                            <div className="flex items-start gap-2">
+                                                <span className="text-blue-400">🔒</span>
+                                                <div className="text-xs text-blue-200">
+                                                    {t('cpuBaselineActive') || `Baseline active: VMs with CPU type above "${selectedCluster.cpu_baseline}" will not be auto-migrated.`}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            </details>
+                        </div>
+
+                        {/* LW: Auth mode info - so admins know what auth is in use (#110) */}
+                        <div className="pt-4 border-t border-proxmox-border">
+                            <h4 className="text-sm font-medium text-gray-400 mb-3 flex items-center gap-2">
+                                <Icons.Key className="w-4 h-4" />
+                                {t('authentication') || 'Authentication'}
+                            </h4>
+                            <div className="space-y-2">
+                                <div className="flex items-center gap-2 text-sm">
+                                    <span className={selectedCluster.connected ? 'text-green-400' : 'text-red-400'}>●</span>
+                                    <span className="text-gray-300">
+                                        {selectedCluster.api_token_active
+                                            ? (t('authModeToken') || 'API: Token (2FA-safe)')
+                                            : (t('authModePassword') || 'API: Password')}
+                                    </span>
+                                    <span className="text-gray-500 mx-1">|</span>
+                                    <span className="text-gray-300">{t('sshAuthMode') || 'SSH: Password'}</span>
+                                </div>
+                                <p className="text-xs text-gray-500">{t('dontChangePvePassword') || "Don't change the PVE password without updating it here"}</p>
+                                {/* LW May 2026 — PVE 9.2 in-place token regenerate. Pre-9.2
+                                    falls back to delete+create with explicit "ACLs lost"
+                                    warning. Admin-only. */}
+                                {isAdmin && selectedCluster.api_token_active && (
+                                    <button
+                                        onClick={async () => {
+                                            if (!confirm(t('confirmRotateToken') ||
+                                                ('Rotate the API token for this cluster?\n\n' +
+                                                 'PVE 9.2: secret is regenerated in-place, ACLs preserved.\n' +
+                                                 'PVE 8.x / 9.0 / 9.1: token is deleted + recreated — any ACL entries on the token will be lost.'))) return;
+                                            try {
+                                                const r = await authFetch(`${API_URL}/clusters/${selectedCluster.id}/api-token/rotate`, {method: 'POST'});
+                                                const d = await r.json();
+                                                if (r.ok && d.success) {
+                                                    addToast(d.message || (t('tokenRotated') || 'API token rotated'),
+                                                        d.acls_preserved ? 'success' : 'warning');
+                                                } else {
+                                                    addToast(d.error || (t('rotateFailed') || 'Rotation failed'), 'error');
+                                                }
+                                            } catch (e) {
+                                                addToast(String(e), 'error');
+                                            }
+                                        }}
+                                        className="mt-2 px-3 py-1.5 bg-proxmox-dark hover:bg-proxmox-border border border-proxmox-border rounded text-xs text-gray-300 hover:text-white flex items-center gap-1.5">
+                                        <Icons.RefreshCw className="w-3 h-3" />
+                                        {t('rotateApiToken') || 'Rotate API Token'}
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+
+                        {/* LW Oct 2026 - where remote migrations into this cluster dial its nodes,
+                            next to how Portal Proxmox UI connects; a standby shows it locked */}
+                        {(selectedCluster.cluster_type || 'proxmox') === 'proxmox' && can('cluster.view') && (
+                            <div className="pt-4 border-t border-proxmox-border">
+                                <TransferNetworkSection key={selectedCluster.id} cluster={selectedCluster} clusters={clusters}
+                                    authFetch={authFetch} addToast={addToast} t={t}
+                                    canEdit={can('cluster.config')} haReadOnly={haReadOnly}
+                                    onSaved={v => setSelectedCluster(prev => prev ? {...prev, transfer_network: v} : prev)} />
+                            </div>
+                        )}
+
+                        {/* HA Section */}
+                        <div className="pt-4 border-t border-proxmox-border">
+                            <h4 className="text-sm font-medium text-gray-400 mb-3">{t('highAvailability')}</h4>
+                            <div className="space-y-3">
+                                {/* LW Oct 2026 (#625) - switching HA on or off wants ha.config */}
+                                <div className={haWrite ? '' : 'opacity-50 pointer-events-none'} aria-disabled={!haWrite}>
+                                    <Toggle
+                                        checked={selectedCluster.ha_enabled || false}
+                                        onChange={v => { if (haWrite) updateConfig('ha_enabled', v); }}
+                                        label={t('haEnabled')}
+                                    />
+                                </div>
+                                <div className="text-xs text-gray-500 pl-12">
+                                    {t('haMonitorDesc')}
+                                </div>
+                                {selectedCluster.ha_enabled && (
+                                    <>
+                                        <div className="ml-12 p-3 bg-green-500/10 border border-green-500/20 rounded-lg">
+                                            <div className="flex items-center gap-2 text-green-400 text-sm">
+                                                <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
+                                                {t('haMonitorActive')}
+                                            </div>
+                                        </div>
+
+                                        {/* Auto-discovered Fallback Hosts */}
+                                        <div className="ml-12 mt-3 p-3 bg-proxmox-dark rounded-lg border border-proxmox-border">
+                                            <div className="text-xs text-gray-400 mb-2">
+                                                {t('fallbackHostsAuto')}
+                                            </div>
+                                            <div className="flex items-center gap-2">
+                                                <span className="text-gray-500">{t('primary')}:</span>
+                                                <span className="font-mono text-sm text-white">{selectedCluster.host}</span>
+                                                {selectedCluster.current_host && selectedCluster.current_host !== selectedCluster.host && (
+                                                    <span className="text-yellow-400 text-xs">({t('fallback')})</span>
+                                                )}
+                                            </div>
+                                            {selectedCluster.fallback_hosts && selectedCluster.fallback_hosts.length > 0 ? (
+                                                <div className="flex items-center gap-2 mt-1">
+                                                    <span className="text-gray-500">{t('fallbacks')}:</span>
+                                                    <span className="font-mono text-sm text-gray-300">
+                                                        {selectedCluster.fallback_hosts.join(', ')}
+                                                    </span>
+                                                </div>
+                                            ) : (
+                                                <div className="text-xs text-gray-600 mt-1">
+                                                    {t('noFallbackHosts')}
+                                                </div>
+                                            )}
+                                        </div>
+                                    </>
+                                )}
+
+                                {/* Split-Brain Prevention Settings Button */}
+                                {selectedCluster.ha_enabled && (
+                                    <button
+                                        onClick={() => { setShowHaSettings(true); setHaAgentCheck(null); setHaStatus(null); setHaStatusError(null); setHaSettings(haSettingsDefaults); fetchHAStatus(selectedCluster.id); }}
+                                        className="ml-12 mt-2 text-xs text-proxmox-orange hover:text-orange-400 flex items-center gap-1"
+                                    >
+                                        <Icons.Settings className="w-3 h-3" />
+                                        {t('splitBrainPrevention')} ({t('important2NodeCluster')})
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+
+                        {/* Proxmox Native HA Section */}
+                        {!cloud && (
+                            <div className="pt-4 border-t border-proxmox-border">
+                                <h4 className="text-sm font-medium text-gray-400 mb-3">{t('proxmoxNativeHa')}</h4>
+                                <div className="text-xs text-gray-500 mb-3">
+                                    {t('nativeHaDesc')}
+                                </div>
+                                <ProxmoxHaSection clusterId={selectedCluster.id} />
+                            </div>
+                        )}
+
+                        <div className="pt-4 border-t border-proxmox-border">
+                            <h4 className="text-sm font-medium text-gray-400 mb-3">{t('clusterInfo')}</h4>
+                            <div className="space-y-2 text-sm">
+                                <div className="flex justify-between">
+                                    <span className="text-gray-500">{t('primaryHost')}</span>
+                                    <span className="font-mono">{selectedCluster.host}</span>
+                                </div>
+                                {selectedCluster.current_host && selectedCluster.current_host !== selectedCluster.host && (
+                                    <div className="flex justify-between">
+                                        <span className="text-gray-500">{t('connectedTo')}</span>
+                                        <span className="font-mono text-yellow-400">{selectedCluster.current_host} ({t('fallback')})</span>
+                                    </div>
+                                )}
+                                {selectedCluster.fallback_hosts && selectedCluster.fallback_hosts.length > 0 && (
+                                    <div className="flex justify-between">
+                                        <span className="text-gray-500">{t('fallbackHosts')}</span>
+                                        <span className="font-mono text-xs text-gray-400">{selectedCluster.fallback_hosts.length} {t('configured')}</span>
+                                    </div>
+                                )}
+                                <div className="flex justify-between">
+                                    <span className="text-gray-500">{t('status')}</span>
+                                    <span className={selectedCluster.status === 'running' ? 'text-green-400' : 'text-gray-400'}>
+                                        {selectedCluster.status === 'running' ? t('running') : selectedCluster.status}
+                                    </span>
+                                </div>
+                                {selectedCluster.last_run && (
+                                    <div className="flex justify-between">
+                                        <span className="text-gray-500">{t('lastCheck')}</span>
+                                        <span>{fmtDate(selectedCluster.last_run)}</span>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* LW Oct 2026 - the balancer's moves with why, under its settings */}
+                    {can('cluster.view') && (
+                        <div className={`lg:col-span-2 min-w-0 bg-proxmox-card border border-proxmox-border rounded-xl p-6`}>
+                            <BalancerHistory key={selectedCluster.id} clusterId={selectedCluster.id} authFetch={authFetch} t={t} />
+                        </div>
+                    )}
+
+                    {/* Update Manager Section */}
+                    {!cloud && (
+                        <div className="lg:col-span-2" data-update-manager>
+                            {<UpdateManagerSection key={selectedCluster.id} clusterId={selectedCluster.id} clusterName={selectedCluster.display_name || selectedCluster.name} addToast={addToast} />}
+                        </div>
+                    )}
+
+                    {/* SMBIOS Auto-Configurator Section */}
+                    <div className={`lg:col-span-2 bg-proxmox-card border border-proxmox-border rounded-xl p-6`}>
+                        <SmbiosAutoConfigSection
+                            clusterId={selectedCluster?.id}
+                            addToast={addToast}
+                        />
+                    </div>
+
+                </>
+            );
+            const renderClusterDialogs = () => (
+                <>
+                    {/* Add Cluster Modal */}
+                    <AddClusterModal
+                        isOpen={showAddModal}
+                        initialType={addClusterType}
+                        onClose={() => {
+                            setShowAddModal(false);
+                            setReconfigureConfig(null);
+                            setError(null);
+                        }}
+                        reconfigureConfig={reconfigureConfig}
+                        onSubmit={reconfigureConfig ? async (config) => {
+                            setLoading(true); setError(null);
+                            try {
+                                const r = await authFetch(`${API_URL}/clusters/${reconfigureConfig._cluster_id}/reconfigure`, {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({ ...config, current_password: reconfigureConfig._current_password })
+                                });
+                                const data = await r?.json();
+                                if (r?.ok && data?.success) {
+                                    addToast(t('clusterReconfigured') || 'Cluster re-configured successfully', 'success');
+                                    // LW Oct 2026 (#1136) - pointed elsewhere, the nodes' own passwords were dropped
+                                    if ((data.node_passwords_cleared || []).length) {
+                                        setNodeCredsNotice({ clusterId: reconfigureConfig._cluster_id, name: config.name, host: config.host,
+                                            nodes: data.node_passwords_cleared, reason: 'moved' });
+                                    }
+                                    setShowAddModal(false); setReconfigureConfig(null);
+                                    fetchClusters();
+                                } else {
+                                    setError(data?.error || 'Re-configure failed');
+                                }
+                            } catch(e) { setError('Connection error'); }
+                            setLoading(false);
+                        } : handleAddCluster}
+                        onAddPBS={async (config) => {
+                            const result = await handleAddPBS(config);
+                            if (result?.success) { setShowAddModal(false); setError(null); }
+                            else setError(result?.error || 'Failed to add PBS server');
+                        }}
+                        loading={loading}
+                        error={error}
+                    />
+
+                    {/* Group Manager Modal */}
+                    {showGroupManager && (
+                        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+                            <div className="bg-proxmox-card border border-proxmox-border rounded-xl w-full max-w-lg p-6 max-h-[80vh] overflow-auto">
+                                <div className="flex items-center justify-between mb-4">
+                                    <h3 className="text-lg font-semibold">{t('clusterGroups')}</h3>
+                                    <button onClick={() => setShowGroupManager(false)} className="text-gray-400 hover:text-white">
+                                        <Icons.X />
+                                    </button>
+                                </div>
+
+                                <p className="text-sm text-gray-400 mb-4">
+                                    {t('clusterGroupsDesc')}
+                                </p>
+
+                                {/* Add New Group */}
+                                <div className="mb-4 p-3 bg-proxmox-dark rounded-lg">
+                                    <div className="flex gap-2">
+                                        <input
+                                            type="text"
+                                            placeholder={t('groupName') + '...'}
+                                            id="newGroupName"
+                                            className="flex-1 px-3 py-2 bg-proxmox-darker border border-proxmox-border rounded text-white text-sm"
+                                        />
+                                        <input
+                                            type="color"
+                                            defaultValue="#E86F2D"
+                                            id="newGroupColor"
+                                            className="w-10 h-10 rounded cursor-pointer"
+                                        />
+                                        <button
+                                            onClick={async () => {
+                                                const name = document.getElementById('newGroupName').value;
+                                                const color = document.getElementById('newGroupColor').value;
+                                                if (!name) return;
+                                                try {
+                                                    const r = await fetch(`${API_URL}/cluster-groups`, {
+                                                        method: 'POST',
+                                                        credentials: 'include',
+                                                        headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+                                                        body: JSON.stringify({ name, color })
+                                                    });
+                                                    if (r.ok) {
+                                                        document.getElementById('newGroupName').value = '';
+                                                        fetchClusterGroups();
+                                                        addToast(t('groupCreated'), 'success');
+                                                    }
+                                                } catch(e) {}
+                                            }}
+                                            className="px-4 py-2 bg-proxmox-orange hover:bg-orange-600 rounded text-sm font-medium"
+                                        >
+                                            {t('add')}
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {/* Groups List */}
+                                <div className="space-y-2">
+                                    {clusterGroups.length === 0 ? (
+                                        <p className="text-gray-500 text-center py-4">{t('noGroupsYet')}</p>
+                                    ) : (
+                                        clusterGroups.map(group => {
+                                            const groupClusters = clusters.filter(c => c.group_id === group.id);
+                                            const tenant = group.tenant_id ? 
+                                                // We don't have tenants here, show ID
+                                                group.tenant_id : null;
+                                            return (
+                                                <div key={group.id} className="flex items-center justify-between p-3 bg-proxmox-dark rounded-lg">
+                                                    <div className="flex items-center gap-3">
+                                                        <div className="w-3 h-3 rounded-full" style={{ backgroundColor: group.color || '#E86F2D' }} />
+                                                        <div>
+                                                            <span className="text-white font-medium">{group.name}</span>
+                                                            <span className="text-xs text-gray-500 ml-2">({groupClusters.length} clusters)</span>
+                                                            {tenant && (
+                                                                <span className="ml-2 px-1.5 py-0.5 text-[10px] bg-blue-500/20 text-blue-400 rounded">
+                                                                    Tenant: {tenant}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                    <button
+                                                        onClick={async () => {
+                                                            if (!confirm(`Delete group "${group.name}"?`)) return;
+                                                            try {
+                                                                const r = await fetch(`${API_URL}/cluster-groups/${group.id}`, {
+                                                                    method: 'DELETE',
+                                                                    credentials: 'include',
+                                                                    headers: getAuthHeaders()
+                                                                });
+                                                                if (r.ok) {
+                                                                    fetchClusterGroups();
+                                                                    fetchClusters();
+                                                                    addToast('Group deleted', 'success');
+                                                                }
+                                                            } catch(e) {}
+                                                        }}
+                                                        className="p-1 text-red-400 hover:bg-red-500/20 rounded"
+                                                    >
+                                                        <Icons.Trash className="w-4 h-4" />
+                                                    </button>
+                                                </div>
+                                            );
+                                        })
+                                    )}
+                                </div>
+
+                                <div className="mt-4 pt-4 border-t border-proxmox-border">
+                                    <p className="text-xs text-gray-500">
+                                        {t('groupsTip')}
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Assign Group Modal */}
+                    {showAssignGroup && (
+                        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+                            <div className="bg-proxmox-card border border-proxmox-border rounded-xl w-full max-w-sm p-6">
+                                <div className="flex items-center justify-between mb-4">
+                                    <h3 className="text-lg font-semibold">{t('assignToGroup')}</h3>
+                                    <button onClick={() => setShowAssignGroup(null)} className="text-gray-400 hover:text-white">
+                                        <Icons.X />
+                                    </button>
+                                </div>
+
+                                <p className="text-sm text-gray-400 mb-4">
+                                    {t('assignToGroup')}: <span className="text-white font-medium">{showAssignGroup.name}</span>
+                                </p>
+
+                                <div className="space-y-2">
+                                    <button
+                                        onClick={async () => {
+                                            try {
+                                                const r = await fetch(`${API_URL}/clusters/${showAssignGroup.id}/group`, {
+                                                    method: 'PUT',
+                                                    credentials: 'include',
+                                                    headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+                                                    body: JSON.stringify({ group_id: null })
+                                                });
+                                                if (r.ok) {
+                                                    fetchClusters();
+                                                    setShowAssignGroup(null);
+                                                    addToast(t('removeFromGroup'), 'success');
+                                                }
+                                            } catch(e) {}
+                                        }}
+                                        className={`w-full p-3 rounded-lg text-left transition-colors ${
+                                            !showAssignGroup.group_id ? 'bg-proxmox-orange/20 border border-proxmox-orange' : 'bg-proxmox-dark hover:bg-proxmox-hover border border-transparent'
+                                        }`}
+                                    >
+                                        <div className="flex items-center gap-3">
+                                            <Icons.Server className="w-4 h-4 text-gray-400" />
+                                            <span className="text-gray-300">{t('noGroup')} ({t('ungrouped')})</span>
+                                        </div>
+                                    </button>
+
+                                    {clusterGroups.map(group => (
+                                        <button
+                                            key={group.id}
+                                            onClick={async () => {
+                                                try {
+                                                    const r = await fetch(`${API_URL}/clusters/${showAssignGroup.id}/group`, {
+                                                        method: 'PUT',
+                                                        credentials: 'include',
+                                                        headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+                                                        body: JSON.stringify({ group_id: group.id })
+                                                    });
+                                                    if (r.ok) {
+                                                        fetchClusters();
+                                                        setShowAssignGroup(null);
+                                                        addToast(t('groupUpdated'), 'success');
+                                                    }
+                                                } catch(e) {}
+                                            }}
+                                            className={`w-full p-3 rounded-lg text-left transition-colors ${
+                                                showAssignGroup.group_id === group.id ? 'bg-proxmox-orange/20 border border-proxmox-orange' : 'bg-proxmox-dark hover:bg-proxmox-hover border border-transparent'
+                                            }`}
+                                        >
+                                            <div className="flex items-center gap-3">
+                                                <Icons.Folder className="w-4 h-4" style={{ color: group.color || '#E86F2D' }} />
+                                                <span className="text-gray-300">{group.name}</span>
+                                            </div>
+                                        </button>
+                                    ))}
+                                </div>
+
+                                {clusterGroups.length === 0 && (
+                                    <p className="text-sm text-gray-500 text-center mt-4">
+                                        {t('createGroupFirst')}
+                                    </p>
+                                )}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Rename Cluster Modal — NS Mar 2026 */}
+                    {connCheckCluster && (
+                        <ConnectionCheckModal cluster={connCheckCluster} onClose={() => setConnCheckCluster(null)}
+                            authFetch={authFetch} apiUrl={API_URL} t={t} />
+                    )}
+
+                    {renamingCluster && (
+                        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setRenamingCluster(null)}>
+                            <div className="bg-proxmox-card border-proxmox-border border rounded-xl w-full max-w-md p-6" onClick={e => e.stopPropagation()}>
+                                <div className="flex items-center justify-between mb-1">
+                                    <h3 className="text-lg font-semibold">{t('renameCluster') || 'Rename Cluster'}</h3>
+                                    <button onClick={() => setRenamingCluster(null)} className="text-gray-400 hover:text-white"><Icons.X className="w-4 h-4" /></button>
+                                </div>
+                                <p className="text-sm text-gray-400 mb-4">{renamingCluster.name} — {renamingCluster.host}</p>
+                                <div>
+                                    <label className="block text-sm text-gray-400 mb-1">{t('displayName') || 'Display Name'}</label>
+                                    <input
+                                        type="text"
+                                        value={renameValue}
+                                        onChange={e => setRenameValue(e.target.value)}
+                                        onKeyDown={e => { if (e.key === 'Enter' && renameValue.trim()) handleRenameCluster(); }}
+                                        placeholder={renamingCluster.name}
+                                        className="w-full px-3 py-2 bg-proxmox-dark border-proxmox-border border rounded-lg text-white"
+                                        autoFocus
+                                    />
+                                    <p className="text-xs text-gray-500 mt-1">{t('renameHint') || 'Leave empty to reset to original name'}</p>
+                                </div>
+                                <div className="flex justify-end gap-3 mt-5">
+                                    <button onClick={() => setRenamingCluster(null)} className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg text-sm">
+                                        {t('cancel') || 'Cancel'}
+                                    </button>
+                                    <button
+                                        onClick={handleRenameCluster}
+                                        className="px-4 py-2 rounded-lg text-sm font-medium bg-proxmox-orange hover:bg-orange-600"
+                                    >
+                                        {t('rename') || 'Rename'}
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* LW Oct 2026 (#1136) - nodes of a new cluster that refused the login, or whose
+                        own passwords a re-configure to another address dropped */}
+                    {nodeLoginsAfterAdd && (
+                        <NodeLoginsAfterAddModal cluster={nodeLoginsAfterAdd} onClose={() => setNodeLoginsAfterAdd(null)} />
+                    )}
+                    {nodeCredsNotice && (
+                        <div data-node-creds-notice={nodeCredsNotice.clusterId} data-node-creds-reason={nodeCredsNotice.reason || 'refused'}
+                            className="fixed bottom-6 right-6 z-50 w-full max-w-sm p-4 rounded-xl border border-red-500/30 bg-proxmox-card shadow-2xl">
+                            <div className="flex items-start gap-3">
+                                <Icons.AlertTriangle />
+                                <div className="min-w-0 flex-1">
+                                    <p className="text-sm text-gray-300">
+                                        {(nodeCredsNotice.reason === 'moved' ? t('nodeCredsClearedByMove') : t('nodeCredsRefusedNotice')).replace('{nodes}', nodeCredsNotice.nodes.join(', ')).replace('{cluster}', nodeCredsNotice.name || '')}
+                                    </p>
+                                    <div className="flex flex-wrap gap-2 mt-3">
+                                        {!haReadOnly && (
+                                            <button onClick={() => openNodeCredentials(nodeCredsNotice)}
+                                                className="px-3 py-1.5 rounded-lg text-sm font-medium bg-proxmox-orange hover:bg-orange-600 text-white">
+                                                {t('nodeCredsOpen')}
+                                            </button>
+                                        )}
+                                        <button onClick={() => setNodeCredsNotice(null)}
+                                            className="px-3 py-1.5 rounded-lg text-sm bg-proxmox-dark border border-proxmox-border text-gray-300 hover:bg-proxmox-hover">
+                                            {t('close')}
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* #256: Re-configure cluster password dialog */}
+                    {reconfigureCluster && (
+                        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => { setReconfigureCluster(null); setReconfigurePassword(''); reconfigureFocusRef.current = null; }}>
+                            <div className="bg-proxmox-card border border-proxmox-border rounded-2xl w-full max-w-sm shadow-2xl animate-scale-in overflow-hidden" onClick={e => e.stopPropagation()}>
+                                <div className="px-6 py-4 border-b border-proxmox-border bg-gradient-to-r from-orange-500/10 to-yellow-500/5">
+                                    <div className="flex items-center justify-between">
+                                        <h3 className="text-base font-semibold flex items-center gap-2 text-white">
+                                            <Icons.Settings className="w-4 h-4 text-proxmox-orange" />
+                                            {t('reconfigureCluster') || 'Re-configure Cluster'}
+                                        </h3>
+                                        <button onClick={() => { setReconfigureCluster(null); setReconfigurePassword(''); reconfigureFocusRef.current = null; }} className="text-gray-400 hover:text-white transition-colors"><Icons.X className="w-4 h-4" /></button>
+                                    </div>
+                                    <p className="text-xs text-gray-400 mt-1">{reconfigureCluster.display_name || reconfigureCluster.name} — {reconfigureCluster.host}</p>
+                                </div>
+                                <form onSubmit={e => { e.preventDefault(); handleReconfigureAuth(); }} className="p-6">
+                                    {user?.auth_source && !['local', 'ldap'].includes(user.auth_source) ? (
+                                        <div className="p-3 bg-blue-500/10 border border-blue-500/20 rounded-lg mb-4">
+                                            <p className="text-xs text-blue-300">
+                                                {t('oidcReauthHint') || `You're signed in via ${user.auth_source === 'entra' ? 'Microsoft Entra ID' : 'SSO'}. No password required — your session will be verified.`}
+                                            </p>
+                                        </div>
+                                    ) : (
+                                        <>
+                                        <p className="text-xs text-gray-500 mb-4">{t('reconfigureHint') || 'Enter your Portal Proxmox UI password to verify your identity.'}</p>
+                                        <input
+                                            type="password"
+                                            value={reconfigurePassword}
+                                            onChange={e => setReconfigurePassword(e.target.value)}
+                                            placeholder={t('yourPassword') || 'Your password'}
+                                            className="w-full px-3 py-2.5 bg-proxmox-dark border border-proxmox-border rounded-lg text-white text-sm focus:border-proxmox-orange focus:outline-none transition-colors"
+                                            autoFocus
+                                            required
+                                        />
+                                        </>
+                                    )}
+                                    <div className="flex justify-end gap-3 mt-6">
+                                        <button type="button" onClick={() => { setReconfigureCluster(null); setReconfigurePassword(''); reconfigureFocusRef.current = null; }} className="px-4 py-2 bg-proxmox-dark border border-proxmox-border hover:bg-proxmox-hover rounded-lg text-sm text-gray-300 transition-colors">
+                                            {t('cancel') || 'Cancel'}
+                                        </button>
+                                        <button
+                                            type="submit"
+                                            disabled={reconfigureLoading || !reconfigurePassword}
+                                            className="px-5 py-2 rounded-lg text-sm font-medium bg-proxmox-orange hover:bg-orange-600 text-white disabled:opacity-50 transition-colors"
+                                        >
+                                            {reconfigureLoading ? (
+                                                <span className="flex items-center gap-2"><div className="animate-spin w-3 h-3 border-2 border-white border-t-transparent rounded-full"></div>{t('connecting') || 'Connecting...'}</span>
+                                            ) : (t('reconfigure') || 'Re-configure')}
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* LW: Feb 2026 - group settings modal */}
+                    {showGroupSettings && (() => {
+                        // local state via closure - keeps it simple without extra component
+                        const grp = showGroupSettings;
+                        return (
+                            <GroupSettingsModal
+                                group={grp}
+                                groupClusters={clusters.filter(c => c.group_id === grp.id)}
+                                authFetch={authFetch}
+                                addToast={addToast}
+                                onClose={() => setShowGroupSettings(null)}
+                                onSave={async (updatedFields) => {
+                                    try {
+                                        const r = await authFetch(`${API_URL}/cluster-groups/${grp.id}`, {
+                                            method: 'PUT',
+                                            headers: { 'Content-Type': 'application/json' },
+                                            body: JSON.stringify(updatedFields)
+                                        });
+                                        if (r && r.ok) {
+                                            fetchClusterGroups();
+                                            // update selectedGroup if it's the same one
+                                            if (selectedGroup?.id === grp.id) {
+                                                setSelectedGroup(prev => ({ ...prev, ...updatedFields }));
+                                            }
+                                            addToast('Group settings saved', 'success');
+                                            setShowGroupSettings(null);
+                                        } else {
+                                            addToast('Failed to save group settings', 'error');
+                                        }
+                                    } catch (e) {
+                                        addToast('Error saving group settings', 'error');
+                                    }
+                                }}
+                            />
+                        );
+                    })()}
+
+                    {/* HA Split-Brain Prevention Settings Modal */}
+                    {showHaSettings && selectedCluster && (
+                        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4" onClick={() => setShowHaSettings(false)}>
+                            <div data-ha-cluster-settings className={`bg-proxmox-card border border-proxmox-border rounded-xl w-full ${haNodePartsShown(haStatus) ? 'max-w-3xl' : 'max-w-xl'} max-h-[85vh] overflow-hidden`} onClick={e => e.stopPropagation()}>
+                                <div className="flex justify-between items-center p-4 border-b border-proxmox-border bg-proxmox-dark">
+                                    <div>
+                                        <h2 className="text-lg font-semibold text-white flex items-center gap-2">
+                                            <Icons.Shield className="text-green-400" />
+                                            {t('splitBrainProtection')}
+                                        </h2>
+                                        <p className="text-sm text-gray-500">{selectedCluster.name}</p>
+                                    </div>
+                                    <button onClick={() => setShowHaSettings(false)} className="p-2 hover:bg-proxmox-hover rounded-lg">
+                                        <Icons.X />
+                                    </button>
+                                </div>
+
+                                <div className="p-4 overflow-y-auto" style={{ maxHeight: 'calc(85vh - 140px)' }}>
+                                    {/* the form fills from this cluster's status: until that is here it shows nothing
+                                        and Save stays off, so no value of the cluster before is written to this one */}
+                                    {!haStatus ? (
+                                        haStatusError ? (
+                                            <div role="alert" data-ha-settings-error className="p-3 rounded-lg border bg-red-500/10 border-red-500/30 text-sm text-red-300 space-y-1">
+                                                <p>{t('haSettingsLoadFailed')}</p>
+                                                {haStatusError.text && <p style={{ overflowWrap: 'anywhere' }}>{haStatusError.text}</p>}
+                                            </div>
+                                        ) : (
+                                            <p data-ha-settings-loading className="flex items-center gap-2 text-sm text-gray-400">
+                                                <span className="inline-flex animate-spin"><Icons.RefreshCw className="w-4 h-4" /></span>
+                                                {t('loading')}
+                                            </p>
+                                        )
+                                    ) : (<>
+                                        <HaNodeWarnings status={haStatus} t={t} />
+                                        {/* LW Oct 2026 (#625) - runs a former leader left half done: its routes want ha.config */}
+                                        {haWrite && (
+                                            <HaNodeInterrupted key={selectedCluster.id} t={t} clusterId={selectedCluster.id} status={haStatus}
+                                                resources={clusterResources} authFetch={authFetch} addToast={addToast} onReload={reloadHaStatus} />
+                                        )}
+
+                                        {/* MK 2026-06-03: HA fence-strategy banner - surfaces the result of
+                                            _ha_detect_fence_strategy from the server. 'wait' = 2-node-no-qdevice,
+                                            we explicitly skip auto-fencing so a planned reboot can't take the cluster
+                                            down. Banner is the load-bearing signal: admins reading the HA dashboard
+                                            now SEE that auto-fencing is disabled and why, instead of having to grep
+                                            /var/log/pegaprox-agent.log on each node. */}
+                                        {(() => {
+                                            const fs = haStatus?.split_brain_prevention?.fence_strategy;
+                                            const warn = haStatus?.split_brain_prevention?.fence_strategy_warning;
+                                            if (!fs && !warn) return null;
+                                            const strat = fs?.strategy || 'unknown';
+                                            const colour = (
+                                                strat === 'wait'    ? 'bg-yellow-500/10 border-yellow-500/30 text-yellow-300' :
+                                                strat === 'quorum'  ? 'bg-blue-500/10 border-blue-500/30 text-blue-300' :
+                                                                      'bg-gray-500/10 border-gray-500/30 text-gray-300'
+                                            );
+                                            const icon = strat === 'wait' ? '⚠️' : strat === 'quorum' ? '🛡️' : 'ℹ️';
+                                            return (
+                                                <div className={`p-4 ${colour} border rounded-xl mb-4`}>
+                                                    <div className="flex items-center gap-2 mb-2">
+                                                        <span className="text-xl">{icon}</span>
+                                                        <h4 className="font-medium">
+                                                            {t('fenceStrategyLabel') || 'Fence strategy'}: <span className="font-mono text-sm uppercase">{strat}</span>
+                                                        </h4>
+                                                        {fs?.expected_votes != null && (
+                                                            <span className="text-xs opacity-70 ml-auto">
+                                                                {fs.expected_votes} votes · qdevice: {fs.has_qdevice ? 'yes' : 'no'}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    {warn && (
+                                                        <p className="text-sm mb-2">{warn}</p>
+                                                    )}
+                                                    {fs?.reason && (
+                                                        <p className="text-xs opacity-80">{fs.reason}</p>
+                                                    )}
+                                                    {fs?.detected_at && (
+                                                        <p className="text-xs opacity-60 mt-2">
+                                                            {t('detectedAt') || 'detected'}: {new Date(fs.detected_at).toLocaleString()}
+                                                        </p>
+                                                    )}
+                                                </div>
+                                            );
+                                        })()}
+
+                                        {/* SELF-FENCE - Main Feature */}
+                                        <div className="p-4 bg-green-500/10 border border-green-500/30 rounded-xl mb-4">
+                                            <div className="flex items-center gap-2 mb-3">
+                                                <span className="text-2xl">🛡️</span>
+                                                <h4 className="text-green-400 font-medium">{t('selfFenceProtection')}</h4>
+                                                <span className="px-2 py-1 rounded text-xs bg-green-500/20 text-green-400 ml-auto">
+                                                    {t('recommended')}
+                                                </span>
+                                            </div>
+
+                                            <p className="text-sm text-gray-300 mb-3">
+                                                {t('selfFenceExplain')}
+                                            </p>
+
+                                            {/* Status */}
+                                            {haStatus?.self_fence_installed ? (
+                                                <div className="p-3 bg-green-500/20 rounded-lg">
+                                                    <div className="flex items-center justify-between">
+                                                        <div>
+                                                            <p className="text-green-400 font-medium">✅ {t('selfFenceActive')}</p>
+                                                            <p className="text-xs text-gray-400 mt-1">
+                                                                {t('agentInstalledOnNodes')}: {haStatus.self_fence_nodes?.join(', ') || t('allNodes')}
+                                                            </p>
+                                                        </div>
+                                                        {/* the route wants ha.config, as the install does */}
+                                                        {haWrite && (
+                                                            <button
+                                                                onClick={async () => {
+                                                                    if (!confirm(t('confirmUninstallAgent'))) return;
+                                                                    try {
+                                                                        const res = await authFetch(`${API_URL}/clusters/${selectedCluster.id}/ha/uninstall-self-fence`, { method: 'POST' });
+                                                                        if (res.ok) {
+                                                                            addToast(t('selfFenceUninstalling'), 'success');
+                                                                            setTimeout(() => fetchHAStatus(selectedCluster.id), 3000);
+                                                                        }
+                                                                    } catch (e) {
+                                                                        addToast(t('error') + ': ' + e.message, 'error');
+                                                                    }
+                                                                }}
+                                                                className="px-3 py-1 text-xs bg-red-500/20 hover:bg-red-500/30 text-red-400 rounded-lg"
+                                                            >
+                                                                {t('uninstall')}
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            ) : (
+                                                <div className="p-3 bg-yellow-500/20 rounded-lg">
+                                                    <p className="text-yellow-400 font-medium">⚡ {t('selfFenceNotInstalled')}</p>
+                                                    <p className="text-xs text-gray-300 mt-1">{t('selfFenceInstallHint')}</p>
+                                                </div>
+                                            )}
+
+                                            {/* the install is also how an agent of an earlier PegaProx is replaced,
+                                                and how what the agent check found is put right (#625) */}
+                                            {(() => {
+                                                const fa = haStatus?.fence_agent;
+                                                const upgrade = Array.isArray(fa?.outdated) && fa.outdated.length > 0;
+                                                const repair = !!haAgentCheck && Object.values(haAgentCheck.nodes || {})
+                                                    .some(n => n && n.fence_agent && !n.fence_agent.current);
+                                                if (!haWrite || (haStatus?.self_fence_installed && !upgrade && !repair)) return null;
+                                                return (
+                                                    <button
+                                                        onClick={installSelfFence}
+                                                        data-ha-node-install={upgrade ? 'upgrade' : repair && haStatus?.self_fence_installed ? 'again' : 'install'}
+                                                        className="w-full mt-3 px-4 py-2 bg-green-600 hover:bg-green-500 rounded-lg text-white font-medium"
+                                                    >
+                                                        🛡️ {upgrade ? t('haNodeUpgradeAgent').replace('{version}', () => fa.expected_version || 2)
+                                                            : repair && haStatus?.self_fence_installed ? t('haNodeInstallAgain')
+                                                            : t('installSelfFenceAgent')}
+                                                    </button>
+                                                );
+                                            })()}
+
+                                            <HaNodeAgents t={t} clusterId={selectedCluster.id} status={haStatus}
+                                                check={haAgentCheck} onCheck={haFor(selectedCluster.id, setHaAgentCheck)} authFetch={authFetch}
+                                                onReload={reloadHaStatus} locked={haReadOnly || !haWrite} />
+
+                                            <div className="mt-3 text-xs text-gray-400">
+                                                ✓ {t('noSharedStorageNeeded')} • ✓ {t('worksWithLvmIscsi')}
+                                            </div>
+
+                                            {/* PegaProx VM Auto-Recovery */}
+                                            {haStatus?.self_fence_installed && (
+                                                <div className="mt-3 p-3 bg-blue-500/10 border border-blue-500/30 rounded-lg">
+                                                    <label className="block text-sm text-blue-400 font-medium mb-1">
+                                                        {t('pegaproxVmRecovery')}
+                                                    </label>
+                                                    <p className="text-xs text-gray-400 mb-2">{t('pegaproxVmRecoveryDesc')}</p>
+                                                    <fieldset disabled={!haWrite || haReadOnly} className="min-w-0">
+                                                        <select
+                                                            value={haSettings.pegaprox_vmid}
+                                                            onChange={(e) => setHaSettings({...haSettings, pegaprox_vmid: e.target.value})}
+                                                            className="w-full bg-proxmox-dark border border-proxmox-border rounded px-3 py-2 text-white text-sm disabled:opacity-50"
+                                                        >
+                                                            <option value="">{t('noVmSelected')}</option>
+                                                            {(clusterResources || [])
+                                                                .filter(v => v.type === 'qemu')
+                                                                .sort((a, b) => a.vmid - b.vmid)
+                                                                .map(v => (
+                                                                    <option key={v.vmid} value={v.vmid}>
+                                                                        {v.vmid} - {v.name} ({v.node})
+                                                                    </option>
+                                                                ))
+                                                            }
+                                                        </select>
+                                                    </fieldset>
+                                                    {haSettings.pegaprox_vmid && (
+                                                        <p className="text-xs text-blue-300 mt-1">{t('pegaproxVmRecoveryActive')}</p>
+                                                    )}
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        {/* 2-Node Cluster Mode */}
+                                        <fieldset disabled={!haWrite || haReadOnly} className="min-w-0">
+                                            <label className="flex items-center gap-3 p-3 bg-proxmox-dark border border-proxmox-border rounded-xl mb-4 cursor-pointer hover:border-proxmox-orange/50">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={haSettings.two_node_mode}
+                                                    onChange={(e) => setHaSettings({...haSettings, two_node_mode: e.target.checked})}
+                                                    className="w-5 h-5 rounded border-proxmox-border bg-proxmox-darker text-proxmox-orange disabled:opacity-50"
+                                                />
+                                                <div>
+                                                    <span className="text-white font-medium">{t('enable2NodeMode')}</span>
+                                                    <p className="text-xs text-gray-500">{t('twoNodeModeDesc')}</p>
+                                                </div>
+                                            </label>
+                                        </fieldset>
+
+                                        <HaNodeSafety t={t} clusterId={selectedCluster.id} status={haStatus} authFetch={authFetch}
+                                            addToast={addToast} onStatus={haStatusFor(selectedCluster.id)} locked={haReadOnly || !haWrite} />
+
+                                        <fieldset disabled={!haWrite || haReadOnly} className="min-w-0">
+                                            {/* Basic Settings */}
+                                            <div className="grid grid-cols-2 gap-4 mb-4">
+                                                <div>
+                                                    <label className="block text-sm text-gray-400 mb-1">{t('recoveryDelay')}</label>
+                                                    <input
+                                                        type="number"
+                                                        min="10"
+                                                        max="300"
+                                                        value={haSettings.recovery_delay}
+                                                        onChange={(e) => setHaSettings({...haSettings, recovery_delay: parseInt(e.target.value) || 30})}
+                                                        className="w-full bg-proxmox-dark border border-proxmox-border rounded-lg px-3 py-2 text-white disabled:opacity-50"
+                                                    />
+                                                    <p className="text-xs text-gray-500 mt-1">{t('recoveryDelayHint')}</p>
+                                                </div>
+                                                <div>
+                                                    <label className="block text-sm text-gray-400 mb-1">{t('failureThreshold')}</label>
+                                                    <input
+                                                        type="number"
+                                                        min="1"
+                                                        max="10"
+                                                        value={haSettings.failure_threshold}
+                                                        onChange={(e) => setHaSettings({...haSettings, failure_threshold: parseInt(e.target.value) || 3})}
+                                                        className="w-full bg-proxmox-dark border border-proxmox-border rounded-lg px-3 py-2 text-white disabled:opacity-50"
+                                                    />
+                                                    <p className="text-xs text-gray-500 mt-1">{t('failureThresholdHint')}</p>
+                                                </div>
+                                            </div>
+
+                                            {/* Advanced Settings - Collapsed */}
+                                            {/* MK #652: native <details> needs the `group` class + group-open:rotate on the
+                                                chevron, otherwise the arrow stays put and never signals the open state */}
+                                            <details className="group bg-proxmox-dark border border-proxmox-border rounded-xl overflow-hidden">
+                                                <summary className="p-3 cursor-pointer hover:bg-proxmox-hover flex items-center justify-between text-sm">
+                                                    <span className="text-gray-400">{t('advancedSettings')}</span>
+                                                    <Icons.ChevronDown className="w-4 h-4 text-gray-400 transition-transform group-open:rotate-180" />
+                                                </summary>
+                                                <div className="p-3 pt-0 space-y-3 border-t border-proxmox-border">
+                                                    <div className="grid grid-cols-2 gap-3">
+                                                        <label className="flex items-center gap-2 p-2 bg-proxmox-darker rounded-lg">
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={haSettings.self_fence_enabled}
+                                                                onChange={(e) => setHaSettings({...haSettings, self_fence_enabled: e.target.checked})}
+                                                                className="w-4 h-4 rounded disabled:opacity-50"
+                                                            />
+                                                            <span className="text-sm text-white">{t('selfFencing')}</span>
+                                                        </label>
+                                                        <label className="flex items-center gap-2 p-2 bg-proxmox-darker rounded-lg">
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={haSettings.verify_network}
+                                                                onChange={(e) => setHaSettings({...haSettings, verify_network: e.target.checked})}
+                                                                className="w-4 h-4 rounded disabled:opacity-50"
+                                                            />
+                                                            <span className="text-sm text-white">{t('networkCheck')}</span>
+                                                        </label>
+                                                    </div>
+
+                                                    <div>
+                                                        <label className="block text-xs text-gray-400 mb-1">{t('additionalQuorumHosts')}</label>
+                                                        <input
+                                                            type="text"
+                                                            value={haSettings.quorum_hosts}
+                                                            onChange={(e) => setHaSettings({...haSettings, quorum_hosts: e.target.value})}
+                                                            placeholder="8.8.8.8, 1.1.1.1"
+                                                            className="w-full bg-proxmox-darker border border-proxmox-border rounded-lg px-3 py-2 text-white text-sm disabled:opacity-50"
+                                                        />
+                                                    </div>
+
+                                                    <div>
+                                                        <label className="block text-xs text-gray-400 mb-1">{t('gatewayIp')}</label>
+                                                        <input
+                                                            type="text"
+                                                            value={haSettings.quorum_gateway}
+                                                            onChange={(e) => setHaSettings({...haSettings, quorum_gateway: e.target.value})}
+                                                            placeholder="192.168.1.1"
+                                                            className="w-full bg-proxmox-darker border border-proxmox-border rounded-lg px-3 py-2 text-white text-sm disabled:opacity-50"
+                                                        />
+                                                    </div>
+                                                </div>
+                                            </details>
+                                        </fieldset>
+
+                                        {/* each saves on its own, apart from the form above */}
+                                        {(haStatus?.split_brain_prevention?.fencing || haStatus?.cluster_claim) && (
+                                            <div className="mt-4">
+                                                <HaNodeFencing t={t} clusterId={selectedCluster.id} status={haStatus}
+                                                    nodeNames={Object.keys(clusterMetrics || {})} authFetch={authFetch}
+                                                    addToast={addToast} onStatus={haStatusFor(selectedCluster.id)} locked={haReadOnly || !haWrite} />
+                                                <HaNodeClaim t={t} clusterId={selectedCluster.id} status={haStatus} authFetch={authFetch}
+                                                    addToast={addToast} onStatus={haStatusFor(selectedCluster.id)} locked={haReadOnly} />
+                                            </div>
+                                        )}
+                                    </>)}
+                                </div>
+
+                                {/* Footer */}
+                                <div className="flex justify-end gap-2 p-4 border-t border-proxmox-border bg-proxmox-dark">
+                                    <button
+                                        onClick={() => setShowHaSettings(false)}
+                                        className="px-4 py-2 bg-proxmox-dark hover:bg-proxmox-hover border border-proxmox-border rounded-lg"
+                                    >
+                                        {t('cancel')}
+                                    </button>
+                                    <button
+                                        onClick={handleSaveHASettings}
+                                        disabled={!haStatus || !haWrite || haReadOnly}
+                                        className="flex items-center gap-2 px-4 py-2 bg-proxmox-orange hover:bg-orange-600 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
+                                    >
+                                        <Icons.Save className="w-4 h-4" />
+                                        {t('saveSettings')}
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                    {haDisableReport && (
+                        <HaNodeDisableReport report={haDisableReport} onClose={() => setHaDisableReport(null)} t={t} />
+                    )}
+                </>
+            );
+
             // NS 2026-06-05 — Cloud skin (Preview): the whole console layout is its own
             // self-contained shell (cloud.js). Mount it instead of the Modern/Corporate
-            // chrome. onExitCloud flips back to Modern so the user is never locked in.
+            // chrome.
             if (isCloud) {
                 // bundle the existing dashboard handlers/modal-openers so the Cloud shell
                 // wires the SAME real endpoints (cluster-id threading, confirms, optimistic
@@ -20010,6 +21352,17 @@
                     configNode: (node) => setConfigNode(node),
                     openSettings: () => setShowSettings(true),
                     openProfile: () => setShowProfile(true),
+                    // the cluster list of Modern, with its gates: re-configure, the check and the
+                    // groups for admins, rename and delete for whoever may (the API decides)
+                    clusterAdmin: {
+                        add: isAdmin ? () => { setReconfigureConfig(null); setError(null); setAddClusterType('proxmox'); setShowAddModal(true); } : undefined,
+                        rename: (c) => { setRenamingCluster(c); setRenameValue(c.display_name || c.name || ''); },
+                        reconfigure: isAdmin ? (c) => setReconfigureCluster(c) : undefined,
+                        check: isAdmin ? (c) => setConnCheckCluster(c) : undefined,
+                        assignGroup: isAdmin ? (c) => setShowAssignGroup(c) : undefined,
+                        groups: isAdmin ? () => setShowGroupManager(true) : undefined,
+                        del: (c) => handleDeleteCluster(c.id),
+                    },
                     refresh: () => {
                         if (!selectedCluster) return;
                         fetchClusterMetrics(selectedCluster.id);
@@ -20029,7 +21382,7 @@
                 }
                 if (haReadOnly) {
                     ['vmAction', 'forceStop', 'migrate', 'clone', 'del', 'bulkGuests', 'bulkMigrate',
-                     'crossMigrate', 'snapshot', 'createVm', 'nodeAction', 'maintenanceToggle', 'startUpdate']
+                     'crossMigrate', 'snapshot', 'createVm', 'nodeAction', 'maintenanceToggle', 'startUpdate', 'clusterAdmin']
                         .forEach(k => { delete cloudActions[k]; });
                 }
                 return (
@@ -20055,9 +21408,7 @@
                             t={t}
                             authFetch={authFetch}
                             addToast={addToast}
-                            /* #1189 - no way out of a pinned Cloud: the Exit Cloud item only
-                               shows with a handler */
-                            onExitCloud={layoutLocked ? undefined : () => updatePreferences({ ui_layout: 'modern', theme: 'proxmoxDark' })}
+                            renderClusterSettings={() => renderClusterSettings(true)}
                             onOpenSettings={() => setShowSettings(true)}
                             onOpenProfile={() => setShowProfile(true)}
                             onOpenApiReference={() => setShowApiReference(true)}
@@ -20116,6 +21467,7 @@
                         <UserProfileModal isOpen={showProfile} onClose={() => setShowProfile(false)} addToast={addToast} />
                         <PegaProxSettingsModal isOpen={showSettings} onClose={() => setShowSettings(false)} addToast={addToast} onGroupsChanged={fetchClusterGroups} />
                         {showApiReference && <ApiReferenceModal onClose={() => setShowApiReference(false)} />}
+                        {renderClusterDialogs()}
                         {maintDialog && (
                             <MaintenanceDialog clusterId={maintDialog.clusterId} node={maintDialog.node} options={maintDialog.options}
                                 onOptions={(o) => setMaintDialog(prev => prev ? { ...prev, options: o } : prev)}
@@ -20638,9 +21990,7 @@
                                                     <div className="absolute right-0 top-full mt-2 w-64 bg-proxmox-card border border-proxmox-border rounded-xl shadow-2xl z-50 overflow-hidden animate-scale-in">
                                                         {[
                                                             { id: 'proxmox', label: 'Proxmox VE', desc: t('pveClusterDesc') || 'Virtual machines & containers', icon: Icons.Server, color: 'text-orange-400', bg: 'bg-orange-500/10' },
-                                                            { id: 'xcpng', label: 'XCP-ng (Tech Preview)', desc: t('xcpngDesc') || 'XCP-ng / Xen pool management', icon: Icons.Cpu, color: 'text-cyan-400', bg: 'bg-cyan-500/10' },
                                                             { id: 'pbs', label: 'Proxmox Backup Server', desc: t('pbsDesc') || 'Backup management', icon: Icons.Shield, color: 'text-blue-400', bg: 'bg-blue-500/10' },
-                                                            { id: 'vmware', label: 'ESXi', desc: t('vmwareDesc') || 'ESXi infrastructure', icon: Icons.Cloud, color: 'text-emerald-400', bg: 'bg-emerald-500/10' },
                                                         ].map(item => (
                                                             <button
                                                                 key={item.id}
@@ -24025,590 +25375,7 @@
                                         {/* Settings Tab */}
                                         {activeTab === 'settings' && (
                                             <div className={`grid grid-cols-1 lg:grid-cols-2 gap-6`}>
-                                                <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-6 space-y-6">
-                                                    <h3 className="font-semibold">{t('balancingConfig')}</h3>
-                                                    
-                                                    <Slider
-                                                        label={t('migrationThreshold')}
-                                                        description={t('migrationThresholdDesc')}
-                                                        value={selectedCluster.migration_threshold}
-                                                        onChange={v => updateConfig('migration_threshold', v)}
-                                                        min={5}
-                                                        max={100}
-                                                    />
-
-                                                    <Slider
-                                                        label={t('migrationTolerance') || 'Migration Tolerance'}
-                                                        description={t('migrationToleranceDesc') || 'Deadband to prevent VMs from being migrated back and forth (0 = disabled)'}
-                                                        value={selectedCluster.migration_tolerance ?? 10}
-                                                        onChange={v => updateConfig('migration_tolerance', v)}
-                                                        min={0}
-                                                        max={20}
-                                                    />
-
-                                                    <Slider
-                                                        label={t('checkInterval')}
-                                                        description={t('intervalBetweenChecks')}
-                                                        value={selectedCluster.check_interval}
-                                                        onChange={v => updateConfig('check_interval', v)}
-                                                        min={60}
-                                                        max={3600}
-                                                        step={60}
-                                                        unit="s"
-                                                    />
-
-                                                    {/* LW Oct 2026 - the pause before the balancer moves the same guest again, in
-                                                        minutes here and seconds on the server; the active's to change (#625).
-                                                        Steps, not a slider: 1 min to 24 h on one track left no room for 5 to 60 */}
-                                                    <fieldset disabled={haReadOnly || !can('cluster.config')} className="min-w-0"
-                                                        data-ha-locked={haReadOnly ? '' : undefined} data-bal-cooldown>
-                                                        {(() => {
-                                                            const mins = Math.max(1, Math.round((selectedCluster.migration_cooldown ?? 900) / 60));
-                                                            const steps = [1, 5, 10, 15, 30, 60, 120, 240, 480, 720, 1440];
-                                                            const shown = steps.includes(mins) ? steps : [...steps, mins].sort((a, b) => a - b);
-                                                            const label = (m) => m % 60 === 0 && m >= 60 ? `${m / 60}${t('balCooldownHours')}` : `${m}${t('balCooldownUnit')}`;
-                                                            return (
-                                                                <div className="flex items-center justify-between gap-3">
-                                                                    <div className="min-w-0">
-                                                                        <label htmlFor="bal-cooldown" className="text-sm font-medium text-gray-200">{t('balCooldown')}</label>
-                                                                        <p className="text-xs text-gray-500">{t('balCooldownDesc')}</p>
-                                                                    </div>
-                                                                    <select id="bal-cooldown" value={mins}
-                                                                        onChange={e => updateConfig('migration_cooldown', Number(e.target.value) * 60)}
-                                                                        className="flex-shrink-0 bg-proxmox-dark border border-proxmox-border rounded-lg px-3 py-1.5 text-sm font-mono font-semibold text-proxmox-orange disabled:opacity-50 disabled:cursor-not-allowed">
-                                                                        {shown.map(m => <option key={m} value={m}>{label(m)}</option>)}
-                                                                    </select>
-                                                                </div>
-                                                            );
-                                                        })()}
-                                                    </fieldset>
-
-                                                    {/* LW: Excluded Nodes Section - GitHub Feature Request */}
-                                                    <div className="pt-4 border-t border-proxmox-border">
-                                                        <h4 className="text-sm font-medium text-gray-400 mb-3 flex items-center gap-2">
-                                                            <Icons.Ban className="w-4 h-4 text-red-400" />
-                                                            {t('excludedNodes') || 'Excluded Nodes'}
-                                                        </h4>
-                                                        <p className="text-xs text-gray-500 mb-3">
-                                                            {t('excludedNodesDesc') || 'These nodes will never be targets for automatic VM balancing.'}
-                                                        </p>
-                                                        
-                                                        {/* Current excluded nodes */}
-                                                        {(selectedCluster.excluded_nodes || []).length > 0 ? (
-                                                            <div className="space-y-2 mb-3">
-                                                                {(selectedCluster.excluded_nodes || []).map(nodeName => (
-                                                                    <div key={nodeName} className="flex items-center justify-between bg-proxmox-dark rounded-lg p-2">
-                                                                        <div className="flex items-center gap-2">
-                                                                            <Icons.Server className="w-4 h-4 text-red-400" />
-                                                                            <span className="text-sm">{nodeName}</span>
-                                                                        </div>
-                                                                        <button
-                                                                            onClick={async () => {
-                                                                                try {
-                                                                                    const res = await fetch(`${API_URL}/clusters/${selectedCluster.id}/excluded-nodes/${nodeName}`, {
-                                                                                        method: 'DELETE',
-                                                                                        credentials: 'include',
-                                                                                        headers: getAuthHeaders()
-                                                                                    });
-                                                                                    if (res.ok) {
-                                                                                        fetchClusters();
-                                                                                        addToast(`${nodeName} ${t('reincludedInBalancing') || 're-included in balancing'}`, 'success');
-                                                                                    }
-                                                                                } catch(e) { console.error(e); }
-                                                                            }}
-                                                                            className="text-xs text-green-400 hover:text-green-300"
-                                                                        >
-                                                                            {t('include') || 'Include'}
-                                                                        </button>
-                                                                    </div>
-                                                                ))}
-                                                            </div>
-                                                        ) : (
-                                                            <div className="text-xs text-gray-600 mb-3 p-2 bg-proxmox-dark rounded-lg">
-                                                                {t('noExcludedNodes') || 'No nodes excluded'}
-                                                            </div>
-                                                        )}
-                                                        
-                                                        {/* Add node dropdown */}
-                                                        <div className="flex gap-2">
-                                                            <select
-                                                                id="excludeNodeSelect"
-                                                                className="flex-1 bg-proxmox-dark border border-proxmox-border rounded-lg px-3 py-2 text-sm"
-                                                                defaultValue=""
-                                                            >
-                                                                <option value="" disabled>{t('selectNodeToExclude') || 'Select node to exclude...'}</option>
-                                                                {Object.keys(clusterMetrics || {})
-                                                                    .filter(n => !(selectedCluster.excluded_nodes || []).includes(n))
-                                                                    .map(nodeName => (
-                                                                        <option key={nodeName} value={nodeName}>{nodeName}</option>
-                                                                    ))
-                                                                }
-                                                            </select>
-                                                            <button
-                                                                onClick={async () => {
-                                                                    const select = document.getElementById('excludeNodeSelect');
-                                                                    const nodeName = select?.value;
-                                                                    if (!nodeName) return;
-                                                                    try {
-                                                                        const res = await fetch(`${API_URL}/clusters/${selectedCluster.id}/excluded-nodes/${nodeName}`, {
-                                                                            method: 'POST',
-                                                                            credentials: 'include',
-                                                                            headers: getAuthHeaders()
-                                                                        });
-                                                                        if (res.ok) {
-                                                                            fetchClusters();
-                                                                            addToast(`${nodeName} ${t('excludedFromBalancing') || 'excluded from balancing'}`, 'success');
-                                                                            select.value = '';
-                                                                        }
-                                                                    } catch(e) { console.error(e); }
-                                                                }}
-                                                                className="px-3 py-2 bg-red-500/20 text-red-400 rounded-lg hover:bg-red-500/30 text-sm flex items-center gap-1"
-                                                            >
-                                                                <Icons.Ban className="w-4 h-4" />
-                                                                {t('exclude') || 'Exclude'}
-                                                            </button>
-                                                        </div>
-                                                    </div>
-                                                    
-                                                    {/* MK: Excluded VMs Section */}
-                                                    <div className="pt-4 border-t border-proxmox-border">
-                                                        <h4 className="text-sm font-medium text-gray-400 mb-3 flex items-center gap-2">
-                                                            <Icons.Monitor className="w-4 h-4 text-red-400" />
-                                                            {t('excludedVMs') || 'Excluded VMs'}
-                                                        </h4>
-                                                        <p className="text-xs text-gray-500 mb-3">
-                                                            {t('excludedVMsDesc') || 'These VMs will never be automatically migrated during load balancing.'}
-                                                        </p>
-                                                        
-                                                        {/* Current excluded VMs */}
-                                                        <ExcludedVMsList clusterId={selectedCluster.id} clusterMetrics={clusterMetrics} addToast={addToast} getAuthHeaders={getAuthHeaders} />
-
-                                                        {/* NS: Excluded Pools */}
-                                                        <div className="mt-6 pt-4 border-t border-proxmox-border">
-                                                            <h4 className="text-sm font-medium text-gray-400 mb-3 flex items-center gap-2">
-                                                                <Icons.Layers className="w-4 h-4 text-red-400" />
-                                                                {t('excludedPools') || 'Excluded Pools'}
-                                                            </h4>
-                                                            <p className="text-xs text-gray-500 mb-3">
-                                                                {t('excludedPoolsDesc') || 'All VMs in these pools will be skipped during auto-balancing.'}
-                                                            </p>
-                                                            <ExcludedPoolsList clusterId={selectedCluster.id} addToast={addToast} getAuthHeaders={getAuthHeaders} />
-                                                        </div>
-                                                    </div>
-                                                </div>
-
-                                                <div className="bg-proxmox-card border border-proxmox-border rounded-xl p-6 space-y-6">
-                                                    <h3 className="font-semibold">{t('optionsTitle')}</h3>
-                                                    
-                                                    <div className="space-y-4">
-                                                        <Toggle
-                                                            checked={selectedCluster.enabled}
-                                                            onChange={v => updateConfig('enabled', v)}
-                                                            label={t('balancingEnabled')}
-                                                        />
-                                                        <div className="flex items-center justify-between">
-                                                            <Toggle
-                                                                checked={selectedCluster.auto_migrate}
-                                                                onChange={v => updateConfig('auto_migrate', v)}
-                                                                label={t('autoMigrate')}
-                                                            />
-                                                            {!haReadOnly && (
-                                                            <button
-                                                                onClick={handleBalanceNow}
-                                                                disabled={balanceRunning || !selectedCluster.connected}
-                                                                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-proxmox-orange/20 text-proxmox-orange hover:bg-proxmox-orange/30 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                                                                title={t('balanceNow') || 'Balance Now'}
-                                                            >
-                                                                {balanceRunning
-                                                                    ? React.createElement('span', {className: 'w-3.5 h-3.5 border-2 border-proxmox-orange/40 border-t-proxmox-orange rounded-full animate-spin'})
-                                                                    : React.createElement(Icons.RefreshCw, {className: 'w-3.5 h-3.5'})
-                                                                }
-                                                                {t('balanceNow') || 'Balance Now'}
-                                                            </button>
-                                                            )}
-                                                        </div>
-                                                        <Toggle
-                                                            checked={selectedCluster.dry_run}
-                                                            onChange={v => updateConfig('dry_run', v)}
-                                                            label={t('dryRun')}
-                                                        />
-                                                        
-                                                        {/* Container Balancing */}
-                                                        <div className="pt-3 border-t border-gray-700/50">
-                                                            <Toggle
-                                                                checked={selectedCluster.balance_containers || false}
-                                                                onChange={v => updateConfig('balance_containers', v)}
-                                                                label={t('balanceContainers')}
-                                                            />
-                                                            {selectedCluster.balance_containers && (
-                                                                <div className="mt-2 ml-12 p-3 bg-yellow-500/10 border border-yellow-500/30 rounded-lg">
-                                                                    <div className="flex items-start gap-2">
-                                                                        <span className="text-yellow-500">⚠️</span>
-                                                                        <div className="text-xs text-yellow-200">
-                                                                            {t('containerBalanceWarning')}
-                                                                        </div>
-                                                                    </div>
-                                                                </div>
-                                                            )}
-                                                        </div>
-                                                        
-                                                        {/* Local Disk Balancing - NS: new feature, use with caution */}
-                                                        <div className="pt-3 border-t border-gray-700/50">
-                                                            <Toggle
-                                                                checked={selectedCluster.balance_local_disks || false}
-                                                                onChange={v => updateConfig('balance_local_disks', v)}
-                                                                label={t('balanceLocalDisks')}
-                                                            />
-                                                            <div className="text-xs text-gray-500 pl-12 mt-1">
-                                                                {t('balanceLocalDisksDesc')}
-                                                            </div>
-                                                            {selectedCluster.balance_local_disks && (
-                                                                <div className="mt-2 ml-12 p-3 bg-orange-500/10 border border-orange-500/30 rounded-lg">
-                                                                    <div className="flex items-start gap-2">
-                                                                        <span className="text-orange-500">💾</span>
-                                                                        <div className="text-xs text-orange-200">
-                                                                            {t('localDiskBalanceWarning')}
-                                                                        </div>
-                                                                    </div>
-                                                                </div>
-                                                            )}
-                                                        </div>
-
-                                                        {/* NS: Apr 2026 - Predictive Load Balancing (DRS-like) */}
-                                                        <div className="pt-3 border-t border-gray-700/50">
-                                                            <Toggle
-                                                                checked={selectedCluster.predictive_balancing || false}
-                                                                onChange={v => updateConfig('predictive_balancing', v)}
-                                                                label={t('predictiveBalancing') || 'Predictive Load Balancing'}
-                                                            />
-                                                            <div className="text-xs text-gray-500 pl-12 mt-1">
-                                                                {t('predictiveBalancingDesc') || 'Migrates VMs before nodes become overloaded based on trend analysis (DRS-style).'}
-                                                            </div>
-                                                            {selectedCluster.predictive_balancing && (
-                                                                <div className="ml-12 mt-3 space-y-3">
-                                                                    <Slider
-                                                                        label={t('predictiveThreshold') || 'Predictive Threshold'}
-                                                                        description={t('predictiveThresholdDesc') || 'Score above which a node is considered trending towards overload'}
-                                                                        value={selectedCluster.predictive_threshold || 75}
-                                                                        onChange={v => updateConfig('predictive_threshold', v)}
-                                                                        min={50} max={95}
-                                                                    />
-                                                                </div>
-                                                            )}
-                                                        </div>
-
-                                                        {/* MK Jul 2026 (#426) — drive placement from ProxLB VM tags */}
-                                                        <div className="pt-3 border-t border-gray-700/50">
-                                                            <Toggle
-                                                                checked={selectedCluster.proxlb_tags_enabled || false}
-                                                                onChange={v => updateConfig('proxlb_tags_enabled', v)}
-                                                                label={t('proxlbTags') || 'ProxLB VM Tags'}
-                                                            />
-                                                            <div className="text-xs text-gray-500 pl-12 mt-1">
-                                                                {t('proxlbTagsDesc') || 'Derive affinity, anti-affinity, ignore and pin rules from ProxLB-style VM tags. Off = no effect.'}
-                                                            </div>
-                                                            {selectedCluster.proxlb_tags_enabled && (
-                                                                <div className="mt-2 ml-12 p-3 bg-blue-500/10 border border-blue-500/30 rounded-lg text-xs text-blue-200 space-y-1">
-                                                                    <div><code className="font-mono">plb_affinity_&lt;group&gt;</code> — {t('proxlbTagAffinity') || 'keep tagged guests together'}</div>
-                                                                    <div><code className="font-mono">plb_anti_affinity_&lt;group&gt;</code> — {t('proxlbTagAnti') || 'keep tagged guests apart'}</div>
-                                                                    <div><code className="font-mono">plb_ignore</code> — {t('proxlbTagIgnore') || 'never auto-migrate this guest'}</div>
-                                                                    <div><code className="font-mono">plb_pin_&lt;node&gt;</code> — {t('proxlbTagPin') || 'restrict this guest to the named node'}</div>
-                                                                </div>
-                                                            )}
-                                                            {/* LW Oct 2026 (#811) - what a pin does in a node drain, whether a guest goes
-                                                                back on its own, and who is off their pin now. PVE tags, so not on XCP-ng */}
-                                                            {selectedCluster.proxlb_tags_enabled && (selectedCluster.cluster_type || 'proxmox') === 'proxmox' && (<>
-                                                                <fieldset disabled={haReadOnly} className="mt-3 ml-12 space-y-3 min-w-0" data-ha-locked={haReadOnly ? '' : undefined} data-proxlb-pin-switches>
-                                                                    {[
-                                                                        ['proxlb_pins_strict', 'proxlbPinsStrict', 'proxlbPinsStrictDesc'],
-                                                                        ['proxlb_pins_auto_migrate', 'proxlbPinsAutoMigrate', 'proxlbPinsAutoMigrateDesc'],
-                                                                    ].map(([field, label, hint]) => (
-                                                                        <div key={field}>
-                                                                            <div className="flex items-center gap-3">
-                                                                                <button id={`pin-switch-${field}`} type="button" role="switch" aria-checked={!!selectedCluster[field]}
-                                                                                    data-pin-switch={field} disabled={!can('cluster.config')}
-                                                                                    onClick={() => updateConfig(field, !selectedCluster[field])}
-                                                                                    className={`toggle-switch flex-shrink-0 disabled:opacity-50 disabled:cursor-not-allowed ${selectedCluster[field] ? 'active' : ''}`} />
-                                                                                <label htmlFor={`pin-switch-${field}`} className="text-sm text-gray-300 cursor-pointer">{t(label)}</label>
-                                                                            </div>
-                                                                            <div className="text-xs text-gray-500 pl-12 mt-1">{t(hint)}</div>
-                                                                        </div>
-                                                                    ))}
-                                                                    {selectedCluster.proxlb_pins_auto_migrate && (!selectedCluster.auto_migrate || selectedCluster.dry_run) && (
-                                                                        <div className="text-xs text-yellow-400 pl-12" data-pin-held-back>{t('proxlbPinsHeldBack')}</div>
-                                                                    )}
-                                                                </fieldset>
-                                                                <ProxlbPinGuests key={selectedCluster.id} clusterId={selectedCluster.id} authFetch={authFetch}
-                                                                    addToast={addToast} t={t} canMigrate={can('vm.migrate')} dryRun={!!selectedCluster.dry_run}
-                                                                    resources={clusterResources} />
-                                                            </>)}
-                                                        </div>
-
-                                                        {/* LW: collapsible advanced LB settings */}
-                                                        <details className="pt-3 border-t border-gray-700/50 group">
-                                                            <summary className="flex items-center gap-2 cursor-pointer text-sm font-medium text-gray-400 hover:text-gray-300 transition-colors list-none">
-                                                                <svg className="w-3.5 h-3.5 transition-transform group-open:rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 18l6-6-6-6"/></svg>
-                                                                <Icons.Settings className="w-4 h-4" />
-                                                                {t('scoreWeights') || 'Score Weights'}
-                                                                <span className="text-xs text-gray-600 font-normal ml-1">
-                                                                    ({selectedCluster.balance_cpu_weight ?? 1.0}/{selectedCluster.balance_mem_weight ?? 1.0}/{selectedCluster.balance_io_weight ?? 0.0})
-                                                                </span>
-                                                            </summary>
-                                                            <div className="mt-3 ml-6 space-y-2">
-                                                                <div className="text-xs text-gray-500 mb-2">
-                                                                    {t('scoreWeightsDesc') || 'Adjust how CPU, RAM, and Disk I/O contribute to the balancing score.'}
-                                                                </div>
-                                                                <Slider label="CPU Weight" value={selectedCluster.balance_cpu_weight ?? 1.0}
-                                                                    onChange={v => updateConfig('balance_cpu_weight', v)} min={0} max={2} step={0.1} unit="" />
-                                                                <Slider label="RAM Weight" value={selectedCluster.balance_mem_weight ?? 1.0}
-                                                                    onChange={v => updateConfig('balance_mem_weight', v)} min={0} max={2} step={0.1} unit="" />
-                                                                <Slider label="Disk I/O Weight" value={selectedCluster.balance_io_weight ?? 0.0}
-                                                                    onChange={v => updateConfig('balance_io_weight', v)} min={0} max={2} step={0.1} unit="" />
-                                                            </div>
-                                                        </details>
-
-                                                        {/* CPU Baseline / CPU Compatibility Mode — collapsible */}
-                                                        <details className="pt-3 border-t border-gray-700/50 group">
-                                                            <summary className="flex items-center gap-2 cursor-pointer text-sm font-medium text-gray-400 hover:text-gray-300 transition-colors list-none">
-                                                                <svg className="w-3.5 h-3.5 transition-transform group-open:rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 18l6-6-6-6"/></svg>
-                                                                <Icons.Cpu className="w-4 h-4" />
-                                                                {t('cpuBaseline') || 'CPU Baseline (CPU Compatibility Mode)'}
-                                                                {selectedCluster.cpu_baseline && selectedCluster.cpu_baseline !== 'none' && (
-                                                                    <span className="text-xs bg-blue-500/20 text-blue-400 px-1.5 py-0.5 rounded font-normal">{selectedCluster.cpu_baseline}</span>
-                                                                )}
-                                                            </summary>
-                                                            <div className="mt-3 ml-6">
-                                                                <div className="text-xs text-gray-500 mb-2">
-                                                                    {t('cpuBaselineDesc') || 'Set a CPU compatibility baseline. VMs with a higher CPU type won\'t be auto-migrated. Ensures live migration compatibility.'}
-                                                                </div>
-                                                                <select
-                                                                    value={selectedCluster.cpu_baseline || 'none'}
-                                                                    onChange={e => updateConfig('cpu_baseline', e.target.value === 'none' ? null : e.target.value)}
-                                                                    className="w-full bg-proxmox-dark border border-proxmox-border rounded-lg px-3 py-2 text-sm text-white"
-                                                                >
-                                                                    <option value="none">{t('cpuBaselineNone') || 'None (no restriction)'}</option>
-                                                                    <optgroup label="Generic (Recommended)">
-                                                                        <option value="x86-64-v2">x86-64-v2</option>
-                                                                        <option value="x86-64-v2-AES">x86-64-v2-AES</option>
-                                                                        <option value="x86-64-v3">x86-64-v3</option>
-                                                                        <option value="x86-64-v4">x86-64-v4</option>
-                                                                    </optgroup>
-                                                                    <optgroup label="Intel">
-                                                                        <option value="Broadwell">Broadwell</option>
-                                                                        <option value="Skylake-Server">Skylake-Server</option>
-                                                                        <option value="Cascadelake-Server">Cascadelake-Server</option>
-                                                                        <option value="Icelake-Server">Icelake-Server</option>
-                                                                        <option value="SapphireRapids">SapphireRapids</option>
-                                                                    </optgroup>
-                                                                    <optgroup label="AMD">
-                                                                        <option value="EPYC">EPYC (Naples)</option>
-                                                                        <option value="EPYC-Rome">EPYC-Rome</option>
-                                                                        <option value="EPYC-Milan">EPYC-Milan</option>
-                                                                    </optgroup>
-                                                                </select>
-                                                                {selectedCluster.cpu_baseline && selectedCluster.cpu_baseline !== 'none' && (
-                                                                    <div className="mt-2 p-3 bg-blue-500/10 border border-blue-500/30 rounded-lg">
-                                                                        <div className="flex items-start gap-2">
-                                                                            <span className="text-blue-400">🔒</span>
-                                                                            <div className="text-xs text-blue-200">
-                                                                                {t('cpuBaselineActive') || `Baseline active: VMs with CPU type above "${selectedCluster.cpu_baseline}" will not be auto-migrated.`}
-                                                                            </div>
-                                                                        </div>
-                                                                    </div>
-                                                                )}
-                                                            </div>
-                                                        </details>
-                                                    </div>
-
-                                                    {/* LW: Auth mode info - so admins know what auth is in use (#110) */}
-                                                    <div className="pt-4 border-t border-proxmox-border">
-                                                        <h4 className="text-sm font-medium text-gray-400 mb-3 flex items-center gap-2">
-                                                            <Icons.Key className="w-4 h-4" />
-                                                            {t('authentication') || 'Authentication'}
-                                                        </h4>
-                                                        <div className="space-y-2">
-                                                            <div className="flex items-center gap-2 text-sm">
-                                                                <span className={selectedCluster.connected ? 'text-green-400' : 'text-red-400'}>●</span>
-                                                                <span className="text-gray-300">
-                                                                    {selectedCluster.api_token_active
-                                                                        ? (t('authModeToken') || 'API: Token (2FA-safe)')
-                                                                        : (t('authModePassword') || 'API: Password')}
-                                                                </span>
-                                                                <span className="text-gray-500 mx-1">|</span>
-                                                                <span className="text-gray-300">{t('sshAuthMode') || 'SSH: Password'}</span>
-                                                            </div>
-                                                            <p className="text-xs text-gray-500">{t('dontChangePvePassword') || "Don't change the PVE password without updating it here"}</p>
-                                                            {/* LW May 2026 — PVE 9.2 in-place token regenerate. Pre-9.2
-                                                                falls back to delete+create with explicit "ACLs lost"
-                                                                warning. Admin-only. */}
-                                                            {isAdmin && selectedCluster.api_token_active && (
-                                                                <button
-                                                                    onClick={async () => {
-                                                                        if (!confirm(t('confirmRotateToken') ||
-                                                                            ('Rotate the API token for this cluster?\n\n' +
-                                                                             'PVE 9.2: secret is regenerated in-place, ACLs preserved.\n' +
-                                                                             'PVE 8.x / 9.0 / 9.1: token is deleted + recreated — any ACL entries on the token will be lost.'))) return;
-                                                                        try {
-                                                                            const r = await authFetch(`${API_URL}/clusters/${selectedCluster.id}/api-token/rotate`, {method: 'POST'});
-                                                                            const d = await r.json();
-                                                                            if (r.ok && d.success) {
-                                                                                addToast(d.message || (t('tokenRotated') || 'API token rotated'),
-                                                                                    d.acls_preserved ? 'success' : 'warning');
-                                                                            } else {
-                                                                                addToast(d.error || (t('rotateFailed') || 'Rotation failed'), 'error');
-                                                                            }
-                                                                        } catch (e) {
-                                                                            addToast(String(e), 'error');
-                                                                        }
-                                                                    }}
-                                                                    className="mt-2 px-3 py-1.5 bg-proxmox-dark hover:bg-proxmox-border border border-proxmox-border rounded text-xs text-gray-300 hover:text-white flex items-center gap-1.5">
-                                                                    <Icons.RefreshCw className="w-3 h-3" />
-                                                                    {t('rotateApiToken') || 'Rotate API Token'}
-                                                                </button>
-                                                            )}
-                                                        </div>
-                                                    </div>
-
-                                                    {/* LW Oct 2026 - where remote migrations into this cluster dial its nodes,
-                                                        next to how Portal Proxmox UI connects; a standby shows it locked */}
-                                                    {(selectedCluster.cluster_type || 'proxmox') === 'proxmox' && can('cluster.view') && (
-                                                        <div className="pt-4 border-t border-proxmox-border">
-                                                            <TransferNetworkSection key={selectedCluster.id} cluster={selectedCluster} clusters={clusters}
-                                                                authFetch={authFetch} addToast={addToast} t={t}
-                                                                canEdit={can('cluster.config')} haReadOnly={haReadOnly}
-                                                                onSaved={v => setSelectedCluster(prev => prev ? {...prev, transfer_network: v} : prev)} />
-                                                        </div>
-                                                    )}
-
-                                                    {/* HA Section */}
-                                                    <div className="pt-4 border-t border-proxmox-border">
-                                                        <h4 className="text-sm font-medium text-gray-400 mb-3">{t('highAvailability')}</h4>
-                                                        <div className="space-y-3">
-                                                            {/* LW Oct 2026 (#625) - switching HA on or off wants ha.config */}
-                                                            <div className={haWrite ? '' : 'opacity-50 pointer-events-none'} aria-disabled={!haWrite}>
-                                                                <Toggle
-                                                                    checked={selectedCluster.ha_enabled || false}
-                                                                    onChange={v => { if (haWrite) updateConfig('ha_enabled', v); }}
-                                                                    label={t('haEnabled')}
-                                                                />
-                                                            </div>
-                                                            <div className="text-xs text-gray-500 pl-12">
-                                                                {t('haMonitorDesc')}
-                                                            </div>
-                                                            {selectedCluster.ha_enabled && (
-                                                                <>
-                                                                    <div className="ml-12 p-3 bg-green-500/10 border border-green-500/20 rounded-lg">
-                                                                        <div className="flex items-center gap-2 text-green-400 text-sm">
-                                                                            <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
-                                                                            {t('haMonitorActive')}
-                                                                        </div>
-                                                                    </div>
-                                                                    
-                                                                    {/* Auto-discovered Fallback Hosts */}
-                                                                    <div className="ml-12 mt-3 p-3 bg-proxmox-dark rounded-lg border border-proxmox-border">
-                                                                        <div className="text-xs text-gray-400 mb-2">
-                                                                            {t('fallbackHostsAuto')}
-                                                                        </div>
-                                                                        <div className="flex items-center gap-2">
-                                                                            <span className="text-gray-500">{t('primary')}:</span>
-                                                                            <span className="font-mono text-sm text-white">{selectedCluster.host}</span>
-                                                                            {selectedCluster.current_host && selectedCluster.current_host !== selectedCluster.host && (
-                                                                                <span className="text-yellow-400 text-xs">({t('fallback')})</span>
-                                                                            )}
-                                                                        </div>
-                                                                        {selectedCluster.fallback_hosts && selectedCluster.fallback_hosts.length > 0 ? (
-                                                                            <div className="flex items-center gap-2 mt-1">
-                                                                                <span className="text-gray-500">{t('fallbacks')}:</span>
-                                                                                <span className="font-mono text-sm text-gray-300">
-                                                                                    {selectedCluster.fallback_hosts.join(', ')}
-                                                                                </span>
-                                                                            </div>
-                                                                        ) : (
-                                                                            <div className="text-xs text-gray-600 mt-1">
-                                                                                {t('noFallbackHosts')}
-                                                                            </div>
-                                                                        )}
-                                                                    </div>
-                                                                </>
-                                                            )}
-                                                            
-                                                            {/* Split-Brain Prevention Settings Button */}
-                                                            {selectedCluster.ha_enabled && (
-                                                                <button
-                                                                    onClick={() => { setShowHaSettings(true); setHaAgentCheck(null); setHaStatus(null); setHaStatusError(null); setHaSettings(haSettingsDefaults); fetchHAStatus(selectedCluster.id); }}
-                                                                    className="ml-12 mt-2 text-xs text-proxmox-orange hover:text-orange-400 flex items-center gap-1"
-                                                                >
-                                                                    <Icons.Settings className="w-3 h-3" />
-                                                                    {t('splitBrainPrevention')} ({t('important2NodeCluster')})
-                                                                </button>
-                                                            )}
-                                                        </div>
-                                                    </div>
-
-                                                    {/* Proxmox Native HA Section */}
-                                                    <div className="pt-4 border-t border-proxmox-border">
-                                                        <h4 className="text-sm font-medium text-gray-400 mb-3">{t('proxmoxNativeHa')}</h4>
-                                                        <div className="text-xs text-gray-500 mb-3">
-                                                            {t('nativeHaDesc')}
-                                                        </div>
-                                                        <ProxmoxHaSection clusterId={selectedCluster.id} />
-                                                    </div>
-
-                                                    <div className="pt-4 border-t border-proxmox-border">
-                                                        <h4 className="text-sm font-medium text-gray-400 mb-3">{t('clusterInfo')}</h4>
-                                                        <div className="space-y-2 text-sm">
-                                                            <div className="flex justify-between">
-                                                                <span className="text-gray-500">{t('primaryHost')}</span>
-                                                                <span className="font-mono">{selectedCluster.host}</span>
-                                                            </div>
-                                                            {selectedCluster.current_host && selectedCluster.current_host !== selectedCluster.host && (
-                                                                <div className="flex justify-between">
-                                                                    <span className="text-gray-500">{t('connectedTo')}</span>
-                                                                    <span className="font-mono text-yellow-400">{selectedCluster.current_host} ({t('fallback')})</span>
-                                                                </div>
-                                                            )}
-                                                            {selectedCluster.fallback_hosts && selectedCluster.fallback_hosts.length > 0 && (
-                                                                <div className="flex justify-between">
-                                                                    <span className="text-gray-500">{t('fallbackHosts')}</span>
-                                                                    <span className="font-mono text-xs text-gray-400">{selectedCluster.fallback_hosts.length} {t('configured')}</span>
-                                                                </div>
-                                                            )}
-                                                            <div className="flex justify-between">
-                                                                <span className="text-gray-500">{t('status')}</span>
-                                                                <span className={selectedCluster.status === 'running' ? 'text-green-400' : 'text-gray-400'}>
-                                                                    {selectedCluster.status === 'running' ? t('running') : selectedCluster.status}
-                                                                </span>
-                                                            </div>
-                                                            {selectedCluster.last_run && (
-                                                                <div className="flex justify-between">
-                                                                    <span className="text-gray-500">{t('lastCheck')}</span>
-                                                                    <span>{fmtDate(selectedCluster.last_run)}</span>
-                                                                </div>
-                                                            )}
-                                                        </div>
-                                                    </div>
-                                                </div>
-
-                                                {/* LW Oct 2026 - the balancer's moves with why, under its settings */}
-                                                {can('cluster.view') && (
-                                                    <div className={`lg:col-span-2 min-w-0 bg-proxmox-card border border-proxmox-border rounded-xl p-6`}>
-                                                        <BalancerHistory key={selectedCluster.id} clusterId={selectedCluster.id} authFetch={authFetch} t={t} />
-                                                    </div>
-                                                )}
-
-                                                {/* Update Manager Section */}
-                                                <div className="lg:col-span-2" data-update-manager>
-                                                    {<UpdateManagerSection key={selectedCluster.id} clusterId={selectedCluster.id} clusterName={selectedCluster.display_name || selectedCluster.name} addToast={addToast} />}
-                                                </div>
-                                                
-                                                {/* SMBIOS Auto-Configurator Section */}
-                                                <div className={`lg:col-span-2 bg-proxmox-card border border-proxmox-border rounded-xl p-6`}>
-                                                    <SmbiosAutoConfigSection
-                                                        clusterId={selectedCluster?.id}
-                                                        addToast={addToast}
-                                                    />
-                                                </div>
-                                                
+                                                {renderClusterSettings(false)}
                                                 {/* Appearance Info - Now in My Profile */}
                                                 <div className={`lg:col-span-2 bg-proxmox-card border border-proxmox-border rounded-xl p-6`}>
                                                     <h3 className="font-semibold mb-4 flex items-center gap-2">
@@ -29344,345 +30111,6 @@
                         />
                     )}
 
-                    {/* HA Split-Brain Prevention Settings Modal */}
-                    {showHaSettings && selectedCluster && (
-                        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4" onClick={() => setShowHaSettings(false)}>
-                            <div data-ha-cluster-settings className={`bg-proxmox-card border border-proxmox-border rounded-xl w-full ${haNodePartsShown(haStatus) ? 'max-w-3xl' : 'max-w-xl'} max-h-[85vh] overflow-hidden`} onClick={e => e.stopPropagation()}>
-                                <div className="flex justify-between items-center p-4 border-b border-proxmox-border bg-proxmox-dark">
-                                    <div>
-                                        <h2 className="text-lg font-semibold text-white flex items-center gap-2">
-                                            <Icons.Shield className="text-green-400" />
-                                            {t('splitBrainProtection')}
-                                        </h2>
-                                        <p className="text-sm text-gray-500">{selectedCluster.name}</p>
-                                    </div>
-                                    <button onClick={() => setShowHaSettings(false)} className="p-2 hover:bg-proxmox-hover rounded-lg">
-                                        <Icons.X />
-                                    </button>
-                                </div>
-                                
-                                <div className="p-4 overflow-y-auto" style={{ maxHeight: 'calc(85vh - 140px)' }}>
-                                    {/* the form fills from this cluster's status: until that is here it shows nothing
-                                        and Save stays off, so no value of the cluster before is written to this one */}
-                                    {!haStatus ? (
-                                        haStatusError ? (
-                                            <div role="alert" data-ha-settings-error className="p-3 rounded-lg border bg-red-500/10 border-red-500/30 text-sm text-red-300 space-y-1">
-                                                <p>{t('haSettingsLoadFailed')}</p>
-                                                {haStatusError.text && <p style={{ overflowWrap: 'anywhere' }}>{haStatusError.text}</p>}
-                                            </div>
-                                        ) : (
-                                            <p data-ha-settings-loading className="flex items-center gap-2 text-sm text-gray-400">
-                                                <span className="inline-flex animate-spin"><Icons.RefreshCw className="w-4 h-4" /></span>
-                                                {t('loading')}
-                                            </p>
-                                        )
-                                    ) : (<>
-                                        <HaNodeWarnings status={haStatus} t={t} />
-                                        {/* LW Oct 2026 (#625) - runs a former leader left half done: its routes want ha.config */}
-                                        {haWrite && (
-                                            <HaNodeInterrupted key={selectedCluster.id} t={t} clusterId={selectedCluster.id} status={haStatus}
-                                                resources={clusterResources} authFetch={authFetch} addToast={addToast} onReload={reloadHaStatus} />
-                                        )}
-
-                                        {/* MK 2026-06-03: HA fence-strategy banner - surfaces the result of
-                                            _ha_detect_fence_strategy from the server. 'wait' = 2-node-no-qdevice,
-                                            we explicitly skip auto-fencing so a planned reboot can't take the cluster
-                                            down. Banner is the load-bearing signal: admins reading the HA dashboard
-                                            now SEE that auto-fencing is disabled and why, instead of having to grep
-                                            /var/log/pegaprox-agent.log on each node. */}
-                                        {(() => {
-                                            const fs = haStatus?.split_brain_prevention?.fence_strategy;
-                                            const warn = haStatus?.split_brain_prevention?.fence_strategy_warning;
-                                            if (!fs && !warn) return null;
-                                            const strat = fs?.strategy || 'unknown';
-                                            const colour = (
-                                                strat === 'wait'    ? 'bg-yellow-500/10 border-yellow-500/30 text-yellow-300' :
-                                                strat === 'quorum'  ? 'bg-blue-500/10 border-blue-500/30 text-blue-300' :
-                                                                      'bg-gray-500/10 border-gray-500/30 text-gray-300'
-                                            );
-                                            const icon = strat === 'wait' ? '⚠️' : strat === 'quorum' ? '🛡️' : 'ℹ️';
-                                            return (
-                                                <div className={`p-4 ${colour} border rounded-xl mb-4`}>
-                                                    <div className="flex items-center gap-2 mb-2">
-                                                        <span className="text-xl">{icon}</span>
-                                                        <h4 className="font-medium">
-                                                            {t('fenceStrategyLabel') || 'Fence strategy'}: <span className="font-mono text-sm uppercase">{strat}</span>
-                                                        </h4>
-                                                        {fs?.expected_votes != null && (
-                                                            <span className="text-xs opacity-70 ml-auto">
-                                                                {fs.expected_votes} votes · qdevice: {fs.has_qdevice ? 'yes' : 'no'}
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                    {warn && (
-                                                        <p className="text-sm mb-2">{warn}</p>
-                                                    )}
-                                                    {fs?.reason && (
-                                                        <p className="text-xs opacity-80">{fs.reason}</p>
-                                                    )}
-                                                    {fs?.detected_at && (
-                                                        <p className="text-xs opacity-60 mt-2">
-                                                            {t('detectedAt') || 'detected'}: {new Date(fs.detected_at).toLocaleString()}
-                                                        </p>
-                                                    )}
-                                                </div>
-                                            );
-                                        })()}
-
-                                        {/* SELF-FENCE - Main Feature */}
-                                        <div className="p-4 bg-green-500/10 border border-green-500/30 rounded-xl mb-4">
-                                            <div className="flex items-center gap-2 mb-3">
-                                                <span className="text-2xl">🛡️</span>
-                                                <h4 className="text-green-400 font-medium">{t('selfFenceProtection')}</h4>
-                                                <span className="px-2 py-1 rounded text-xs bg-green-500/20 text-green-400 ml-auto">
-                                                    {t('recommended')}
-                                                </span>
-                                            </div>
-
-                                            <p className="text-sm text-gray-300 mb-3">
-                                                {t('selfFenceExplain')}
-                                            </p>
-
-                                            {/* Status */}
-                                            {haStatus?.self_fence_installed ? (
-                                                <div className="p-3 bg-green-500/20 rounded-lg">
-                                                    <div className="flex items-center justify-between">
-                                                        <div>
-                                                            <p className="text-green-400 font-medium">✅ {t('selfFenceActive')}</p>
-                                                            <p className="text-xs text-gray-400 mt-1">
-                                                                {t('agentInstalledOnNodes')}: {haStatus.self_fence_nodes?.join(', ') || t('allNodes')}
-                                                            </p>
-                                                        </div>
-                                                        {/* the route wants ha.config, as the install does */}
-                                                        {haWrite && (
-                                                            <button
-                                                                onClick={async () => {
-                                                                    if (!confirm(t('confirmUninstallAgent'))) return;
-                                                                    try {
-                                                                        const res = await authFetch(`${API_URL}/clusters/${selectedCluster.id}/ha/uninstall-self-fence`, { method: 'POST' });
-                                                                        if (res.ok) {
-                                                                            addToast(t('selfFenceUninstalling'), 'success');
-                                                                            setTimeout(() => fetchHAStatus(selectedCluster.id), 3000);
-                                                                        }
-                                                                    } catch (e) {
-                                                                        addToast(t('error') + ': ' + e.message, 'error');
-                                                                    }
-                                                                }}
-                                                                className="px-3 py-1 text-xs bg-red-500/20 hover:bg-red-500/30 text-red-400 rounded-lg"
-                                                            >
-                                                                {t('uninstall')}
-                                                            </button>
-                                                        )}
-                                                    </div>
-                                                </div>
-                                            ) : (
-                                                <div className="p-3 bg-yellow-500/20 rounded-lg">
-                                                    <p className="text-yellow-400 font-medium">⚡ {t('selfFenceNotInstalled')}</p>
-                                                    <p className="text-xs text-gray-300 mt-1">{t('selfFenceInstallHint')}</p>
-                                                </div>
-                                            )}
-
-                                            {/* the install is also how an agent of an earlier PegaProx is replaced,
-                                                and how what the agent check found is put right (#625) */}
-                                            {(() => {
-                                                const fa = haStatus?.fence_agent;
-                                                const upgrade = Array.isArray(fa?.outdated) && fa.outdated.length > 0;
-                                                const repair = !!haAgentCheck && Object.values(haAgentCheck.nodes || {})
-                                                    .some(n => n && n.fence_agent && !n.fence_agent.current);
-                                                if (!haWrite || (haStatus?.self_fence_installed && !upgrade && !repair)) return null;
-                                                return (
-                                                    <button
-                                                        onClick={installSelfFence}
-                                                        data-ha-node-install={upgrade ? 'upgrade' : repair && haStatus?.self_fence_installed ? 'again' : 'install'}
-                                                        className="w-full mt-3 px-4 py-2 bg-green-600 hover:bg-green-500 rounded-lg text-white font-medium"
-                                                    >
-                                                        🛡️ {upgrade ? t('haNodeUpgradeAgent').replace('{version}', () => fa.expected_version || 2)
-                                                            : repair && haStatus?.self_fence_installed ? t('haNodeInstallAgain')
-                                                            : t('installSelfFenceAgent')}
-                                                    </button>
-                                                );
-                                            })()}
-
-                                            <HaNodeAgents t={t} clusterId={selectedCluster.id} status={haStatus}
-                                                check={haAgentCheck} onCheck={haFor(selectedCluster.id, setHaAgentCheck)} authFetch={authFetch}
-                                                onReload={reloadHaStatus} locked={haReadOnly || !haWrite} />
-
-                                            <div className="mt-3 text-xs text-gray-400">
-                                                ✓ {t('noSharedStorageNeeded')} • ✓ {t('worksWithLvmIscsi')}
-                                            </div>
-
-                                            {/* PegaProx VM Auto-Recovery */}
-                                            {haStatus?.self_fence_installed && (
-                                                <div className="mt-3 p-3 bg-blue-500/10 border border-blue-500/30 rounded-lg">
-                                                    <label className="block text-sm text-blue-400 font-medium mb-1">
-                                                        {t('pegaproxVmRecovery')}
-                                                    </label>
-                                                    <p className="text-xs text-gray-400 mb-2">{t('pegaproxVmRecoveryDesc')}</p>
-                                                    <fieldset disabled={!haWrite || haReadOnly} className="min-w-0">
-                                                        <select
-                                                            value={haSettings.pegaprox_vmid}
-                                                            onChange={(e) => setHaSettings({...haSettings, pegaprox_vmid: e.target.value})}
-                                                            className="w-full bg-proxmox-dark border border-proxmox-border rounded px-3 py-2 text-white text-sm disabled:opacity-50"
-                                                        >
-                                                            <option value="">{t('noVmSelected')}</option>
-                                                            {(clusterResources || [])
-                                                                .filter(v => v.type === 'qemu')
-                                                                .sort((a, b) => a.vmid - b.vmid)
-                                                                .map(v => (
-                                                                    <option key={v.vmid} value={v.vmid}>
-                                                                        {v.vmid} - {v.name} ({v.node})
-                                                                    </option>
-                                                                ))
-                                                            }
-                                                        </select>
-                                                    </fieldset>
-                                                    {haSettings.pegaprox_vmid && (
-                                                        <p className="text-xs text-blue-300 mt-1">{t('pegaproxVmRecoveryActive')}</p>
-                                                    )}
-                                                </div>
-                                            )}
-                                        </div>
-
-                                        {/* 2-Node Cluster Mode */}
-                                        <fieldset disabled={!haWrite || haReadOnly} className="min-w-0">
-                                            <label className="flex items-center gap-3 p-3 bg-proxmox-dark border border-proxmox-border rounded-xl mb-4 cursor-pointer hover:border-proxmox-orange/50">
-                                                <input
-                                                    type="checkbox"
-                                                    checked={haSettings.two_node_mode}
-                                                    onChange={(e) => setHaSettings({...haSettings, two_node_mode: e.target.checked})}
-                                                    className="w-5 h-5 rounded border-proxmox-border bg-proxmox-darker text-proxmox-orange disabled:opacity-50"
-                                                />
-                                                <div>
-                                                    <span className="text-white font-medium">{t('enable2NodeMode')}</span>
-                                                    <p className="text-xs text-gray-500">{t('twoNodeModeDesc')}</p>
-                                                </div>
-                                            </label>
-                                        </fieldset>
-
-                                        <HaNodeSafety t={t} clusterId={selectedCluster.id} status={haStatus} authFetch={authFetch}
-                                            addToast={addToast} onStatus={haStatusFor(selectedCluster.id)} locked={haReadOnly || !haWrite} />
-
-                                        <fieldset disabled={!haWrite || haReadOnly} className="min-w-0">
-                                            {/* Basic Settings */}
-                                            <div className="grid grid-cols-2 gap-4 mb-4">
-                                                <div>
-                                                    <label className="block text-sm text-gray-400 mb-1">{t('recoveryDelay')}</label>
-                                                    <input
-                                                        type="number"
-                                                        min="10"
-                                                        max="300"
-                                                        value={haSettings.recovery_delay}
-                                                        onChange={(e) => setHaSettings({...haSettings, recovery_delay: parseInt(e.target.value) || 30})}
-                                                        className="w-full bg-proxmox-dark border border-proxmox-border rounded-lg px-3 py-2 text-white disabled:opacity-50"
-                                                    />
-                                                    <p className="text-xs text-gray-500 mt-1">{t('recoveryDelayHint')}</p>
-                                                </div>
-                                                <div>
-                                                    <label className="block text-sm text-gray-400 mb-1">{t('failureThreshold')}</label>
-                                                    <input
-                                                        type="number"
-                                                        min="1"
-                                                        max="10"
-                                                        value={haSettings.failure_threshold}
-                                                        onChange={(e) => setHaSettings({...haSettings, failure_threshold: parseInt(e.target.value) || 3})}
-                                                        className="w-full bg-proxmox-dark border border-proxmox-border rounded-lg px-3 py-2 text-white disabled:opacity-50"
-                                                    />
-                                                    <p className="text-xs text-gray-500 mt-1">{t('failureThresholdHint')}</p>
-                                                </div>
-                                            </div>
-
-                                            {/* Advanced Settings - Collapsed */}
-                                            {/* MK #652: native <details> needs the `group` class + group-open:rotate on the
-                                                chevron, otherwise the arrow stays put and never signals the open state */}
-                                            <details className="group bg-proxmox-dark border border-proxmox-border rounded-xl overflow-hidden">
-                                                <summary className="p-3 cursor-pointer hover:bg-proxmox-hover flex items-center justify-between text-sm">
-                                                    <span className="text-gray-400">{t('advancedSettings')}</span>
-                                                    <Icons.ChevronDown className="w-4 h-4 text-gray-400 transition-transform group-open:rotate-180" />
-                                                </summary>
-                                                <div className="p-3 pt-0 space-y-3 border-t border-proxmox-border">
-                                                    <div className="grid grid-cols-2 gap-3">
-                                                        <label className="flex items-center gap-2 p-2 bg-proxmox-darker rounded-lg">
-                                                            <input
-                                                                type="checkbox"
-                                                                checked={haSettings.self_fence_enabled}
-                                                                onChange={(e) => setHaSettings({...haSettings, self_fence_enabled: e.target.checked})}
-                                                                className="w-4 h-4 rounded disabled:opacity-50"
-                                                            />
-                                                            <span className="text-sm text-white">{t('selfFencing')}</span>
-                                                        </label>
-                                                        <label className="flex items-center gap-2 p-2 bg-proxmox-darker rounded-lg">
-                                                            <input
-                                                                type="checkbox"
-                                                                checked={haSettings.verify_network}
-                                                                onChange={(e) => setHaSettings({...haSettings, verify_network: e.target.checked})}
-                                                                className="w-4 h-4 rounded disabled:opacity-50"
-                                                            />
-                                                            <span className="text-sm text-white">{t('networkCheck')}</span>
-                                                        </label>
-                                                    </div>
-
-                                                    <div>
-                                                        <label className="block text-xs text-gray-400 mb-1">{t('additionalQuorumHosts')}</label>
-                                                        <input
-                                                            type="text"
-                                                            value={haSettings.quorum_hosts}
-                                                            onChange={(e) => setHaSettings({...haSettings, quorum_hosts: e.target.value})}
-                                                            placeholder="8.8.8.8, 1.1.1.1"
-                                                            className="w-full bg-proxmox-darker border border-proxmox-border rounded-lg px-3 py-2 text-white text-sm disabled:opacity-50"
-                                                        />
-                                                    </div>
-
-                                                    <div>
-                                                        <label className="block text-xs text-gray-400 mb-1">{t('gatewayIp')}</label>
-                                                        <input
-                                                            type="text"
-                                                            value={haSettings.quorum_gateway}
-                                                            onChange={(e) => setHaSettings({...haSettings, quorum_gateway: e.target.value})}
-                                                            placeholder="192.168.1.1"
-                                                            className="w-full bg-proxmox-darker border border-proxmox-border rounded-lg px-3 py-2 text-white text-sm disabled:opacity-50"
-                                                        />
-                                                    </div>
-                                                </div>
-                                            </details>
-                                        </fieldset>
-
-                                        {/* each saves on its own, apart from the form above */}
-                                        {(haStatus?.split_brain_prevention?.fencing || haStatus?.cluster_claim) && (
-                                            <div className="mt-4">
-                                                <HaNodeFencing t={t} clusterId={selectedCluster.id} status={haStatus}
-                                                    nodeNames={Object.keys(clusterMetrics || {})} authFetch={authFetch}
-                                                    addToast={addToast} onStatus={haStatusFor(selectedCluster.id)} locked={haReadOnly || !haWrite} />
-                                                <HaNodeClaim t={t} clusterId={selectedCluster.id} status={haStatus} authFetch={authFetch}
-                                                    addToast={addToast} onStatus={haStatusFor(selectedCluster.id)} locked={haReadOnly} />
-                                            </div>
-                                        )}
-                                    </>)}
-                                </div>
-                                
-                                {/* Footer */}
-                                <div className="flex justify-end gap-2 p-4 border-t border-proxmox-border bg-proxmox-dark">
-                                    <button
-                                        onClick={() => setShowHaSettings(false)}
-                                        className="px-4 py-2 bg-proxmox-dark hover:bg-proxmox-hover border border-proxmox-border rounded-lg"
-                                    >
-                                        {t('cancel')}
-                                    </button>
-                                    <button
-                                        onClick={handleSaveHASettings}
-                                        disabled={!haStatus || !haWrite || haReadOnly}
-                                        className="flex items-center gap-2 px-4 py-2 bg-proxmox-orange hover:bg-orange-600 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
-                                    >
-                                        <Icons.Save className="w-4 h-4" />
-                                        {t('saveSettings')}
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                    )}
-
-                    {haDisableReport && (
-                        <HaNodeDisableReport report={haDisableReport} onClose={() => setHaDisableReport(null)} t={t} />
-                    )}
 
                     {/* Sponsor footer.
 
@@ -30600,53 +31028,6 @@
                         </div>
                     )}
 
-                    {/* Add Cluster Modal */}
-                    <AddClusterModal
-                        isOpen={showAddModal}
-                        initialType={addClusterType}
-                        onClose={() => {
-                            setShowAddModal(false);
-                            setReconfigureConfig(null);
-                            setError(null);
-                        }}
-                        reconfigureConfig={reconfigureConfig}
-                        onSubmit={reconfigureConfig ? async (config) => {
-                            setLoading(true); setError(null);
-                            try {
-                                const r = await authFetch(`${API_URL}/clusters/${reconfigureConfig._cluster_id}/reconfigure`, {
-                                    method: 'POST',
-                                    headers: { 'Content-Type': 'application/json' },
-                                    body: JSON.stringify({ ...config, current_password: reconfigureConfig._current_password })
-                                });
-                                const data = await r?.json();
-                                if (r?.ok && data?.success) {
-                                    addToast(t('clusterReconfigured') || 'Cluster re-configured successfully', 'success');
-                                    // LW Oct 2026 (#1136) - pointed elsewhere, the nodes' own passwords were dropped
-                                    if ((data.node_passwords_cleared || []).length) {
-                                        setNodeCredsNotice({ clusterId: reconfigureConfig._cluster_id, name: config.name, host: config.host,
-                                            nodes: data.node_passwords_cleared, reason: 'moved' });
-                                    }
-                                    setShowAddModal(false); setReconfigureConfig(null);
-                                    fetchClusters();
-                                } else {
-                                    setError(data?.error || 'Re-configure failed');
-                                }
-                            } catch(e) { setError('Connection error'); }
-                            setLoading(false);
-                        } : handleAddCluster}
-                        onAddPBS={async (config) => {
-                            const result = await handleAddPBS(config);
-                            if (result?.success) { setShowAddModal(false); setError(null); }
-                            else setError(result?.error || 'Failed to add PBS server');
-                        }}
-                        onAddVMware={async (config) => {
-                            const result = await handleAddVMware(config);
-                            if (result?.success) { setShowAddModal(false); setError(null); }
-                            else setError(result?.error || t('esxiServerAddFailed'));
-                        }}
-                        loading={loading}
-                        error={error}
-                    />
                     
                     {/* User Profile Modal */}
                     <UserProfileModal
@@ -30784,365 +31165,9 @@
                         );
                     })()}
 
-                    {/* Group Manager Modal */}
-                    {showGroupManager && (
-                        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-                            <div className="bg-proxmox-card border border-proxmox-border rounded-xl w-full max-w-lg p-6 max-h-[80vh] overflow-auto">
-                                <div className="flex items-center justify-between mb-4">
-                                    <h3 className="text-lg font-semibold">{t('clusterGroups')}</h3>
-                                    <button onClick={() => setShowGroupManager(false)} className="text-gray-400 hover:text-white">
-                                        <Icons.X />
-                                    </button>
-                                </div>
-                                
-                                <p className="text-sm text-gray-400 mb-4">
-                                    {t('clusterGroupsDesc')}
-                                </p>
-                                
-                                {/* Add New Group */}
-                                <div className="mb-4 p-3 bg-proxmox-dark rounded-lg">
-                                    <div className="flex gap-2">
-                                        <input
-                                            type="text"
-                                            placeholder={t('groupName') + '...'}
-                                            id="newGroupName"
-                                            className="flex-1 px-3 py-2 bg-proxmox-darker border border-proxmox-border rounded text-white text-sm"
-                                        />
-                                        <input
-                                            type="color"
-                                            defaultValue="#E86F2D"
-                                            id="newGroupColor"
-                                            className="w-10 h-10 rounded cursor-pointer"
-                                        />
-                                        <button
-                                            onClick={async () => {
-                                                const name = document.getElementById('newGroupName').value;
-                                                const color = document.getElementById('newGroupColor').value;
-                                                if (!name) return;
-                                                try {
-                                                    const r = await fetch(`${API_URL}/cluster-groups`, {
-                                                        method: 'POST',
-                                                        credentials: 'include',
-                                                        headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
-                                                        body: JSON.stringify({ name, color })
-                                                    });
-                                                    if (r.ok) {
-                                                        document.getElementById('newGroupName').value = '';
-                                                        fetchClusterGroups();
-                                                        addToast(t('groupCreated'), 'success');
-                                                    }
-                                                } catch(e) {}
-                                            }}
-                                            className="px-4 py-2 bg-proxmox-orange hover:bg-orange-600 rounded text-sm font-medium"
-                                        >
-                                            {t('add')}
-                                        </button>
-                                    </div>
-                                </div>
-                                
-                                {/* Groups List */}
-                                <div className="space-y-2">
-                                    {clusterGroups.length === 0 ? (
-                                        <p className="text-gray-500 text-center py-4">{t('noGroupsYet')}</p>
-                                    ) : (
-                                        clusterGroups.map(group => {
-                                            const groupClusters = clusters.filter(c => c.group_id === group.id);
-                                            const tenant = group.tenant_id ? 
-                                                // We don't have tenants here, show ID
-                                                group.tenant_id : null;
-                                            return (
-                                                <div key={group.id} className="flex items-center justify-between p-3 bg-proxmox-dark rounded-lg">
-                                                    <div className="flex items-center gap-3">
-                                                        <div className="w-3 h-3 rounded-full" style={{ backgroundColor: group.color || '#E86F2D' }} />
-                                                        <div>
-                                                            <span className="text-white font-medium">{group.name}</span>
-                                                            <span className="text-xs text-gray-500 ml-2">({groupClusters.length} clusters)</span>
-                                                            {tenant && (
-                                                                <span className="ml-2 px-1.5 py-0.5 text-[10px] bg-blue-500/20 text-blue-400 rounded">
-                                                                    Tenant: {tenant}
-                                                                </span>
-                                                            )}
-                                                        </div>
-                                                    </div>
-                                                    <button
-                                                        onClick={async () => {
-                                                            if (!confirm(`Delete group "${group.name}"?`)) return;
-                                                            try {
-                                                                const r = await fetch(`${API_URL}/cluster-groups/${group.id}`, {
-                                                                    method: 'DELETE',
-                                                                    credentials: 'include',
-                                                                    headers: getAuthHeaders()
-                                                                });
-                                                                if (r.ok) {
-                                                                    fetchClusterGroups();
-                                                                    fetchClusters();
-                                                                    addToast('Group deleted', 'success');
-                                                                }
-                                                            } catch(e) {}
-                                                        }}
-                                                        className="p-1 text-red-400 hover:bg-red-500/20 rounded"
-                                                    >
-                                                        <Icons.Trash className="w-4 h-4" />
-                                                    </button>
-                                                </div>
-                                            );
-                                        })
-                                    )}
-                                </div>
-                                
-                                <div className="mt-4 pt-4 border-t border-proxmox-border">
-                                    <p className="text-xs text-gray-500">
-                                        {t('groupsTip')}
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
-                    )}
+                    {renderClusterDialogs()}
                     
-                    {/* Assign Group Modal */}
-                    {showAssignGroup && (
-                        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-                            <div className="bg-proxmox-card border border-proxmox-border rounded-xl w-full max-w-sm p-6">
-                                <div className="flex items-center justify-between mb-4">
-                                    <h3 className="text-lg font-semibold">{t('assignToGroup')}</h3>
-                                    <button onClick={() => setShowAssignGroup(null)} className="text-gray-400 hover:text-white">
-                                        <Icons.X />
-                                    </button>
-                                </div>
-                                
-                                <p className="text-sm text-gray-400 mb-4">
-                                    {t('assignToGroup')}: <span className="text-white font-medium">{showAssignGroup.name}</span>
-                                </p>
-                                
-                                <div className="space-y-2">
-                                    <button
-                                        onClick={async () => {
-                                            try {
-                                                const r = await fetch(`${API_URL}/clusters/${showAssignGroup.id}/group`, {
-                                                    method: 'PUT',
-                                                    credentials: 'include',
-                                                    headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
-                                                    body: JSON.stringify({ group_id: null })
-                                                });
-                                                if (r.ok) {
-                                                    fetchClusters();
-                                                    setShowAssignGroup(null);
-                                                    addToast(t('removeFromGroup'), 'success');
-                                                }
-                                            } catch(e) {}
-                                        }}
-                                        className={`w-full p-3 rounded-lg text-left transition-colors ${
-                                            !showAssignGroup.group_id ? 'bg-proxmox-orange/20 border border-proxmox-orange' : 'bg-proxmox-dark hover:bg-proxmox-hover border border-transparent'
-                                        }`}
-                                    >
-                                        <div className="flex items-center gap-3">
-                                            <Icons.Server className="w-4 h-4 text-gray-400" />
-                                            <span className="text-gray-300">{t('noGroup')} ({t('ungrouped')})</span>
-                                        </div>
-                                    </button>
-                                    
-                                    {clusterGroups.map(group => (
-                                        <button
-                                            key={group.id}
-                                            onClick={async () => {
-                                                try {
-                                                    const r = await fetch(`${API_URL}/clusters/${showAssignGroup.id}/group`, {
-                                                        method: 'PUT',
-                                                        credentials: 'include',
-                                                        headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
-                                                        body: JSON.stringify({ group_id: group.id })
-                                                    });
-                                                    if (r.ok) {
-                                                        fetchClusters();
-                                                        setShowAssignGroup(null);
-                                                        addToast(t('groupUpdated'), 'success');
-                                                    }
-                                                } catch(e) {}
-                                            }}
-                                            className={`w-full p-3 rounded-lg text-left transition-colors ${
-                                                showAssignGroup.group_id === group.id ? 'bg-proxmox-orange/20 border border-proxmox-orange' : 'bg-proxmox-dark hover:bg-proxmox-hover border border-transparent'
-                                            }`}
-                                        >
-                                            <div className="flex items-center gap-3">
-                                                <Icons.Folder className="w-4 h-4" style={{ color: group.color || '#E86F2D' }} />
-                                                <span className="text-gray-300">{group.name}</span>
-                                            </div>
-                                        </button>
-                                    ))}
-                                </div>
-                                
-                                {clusterGroups.length === 0 && (
-                                    <p className="text-sm text-gray-500 text-center mt-4">
-                                        {t('createGroupFirst')}
-                                    </p>
-                                )}
-                            </div>
-                        </div>
-                    )}
-                    
-                    {/* Rename Cluster Modal — NS Mar 2026 */}
-                    {connCheckCluster && (
-                        <ConnectionCheckModal cluster={connCheckCluster} onClose={() => setConnCheckCluster(null)}
-                            authFetch={authFetch} apiUrl={API_URL} t={t} />
-                    )}
 
-                    {renamingCluster && (
-                        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setRenamingCluster(null)}>
-                            <div className="bg-proxmox-card border-proxmox-border border rounded-xl w-full max-w-md p-6" onClick={e => e.stopPropagation()}>
-                                <div className="flex items-center justify-between mb-1">
-                                    <h3 className="text-lg font-semibold">{t('renameCluster') || 'Rename Cluster'}</h3>
-                                    <button onClick={() => setRenamingCluster(null)} className="text-gray-400 hover:text-white"><Icons.X className="w-4 h-4" /></button>
-                                </div>
-                                <p className="text-sm text-gray-400 mb-4">{renamingCluster.name} — {renamingCluster.host}</p>
-                                <div>
-                                    <label className="block text-sm text-gray-400 mb-1">{t('displayName') || 'Display Name'}</label>
-                                    <input
-                                        type="text"
-                                        value={renameValue}
-                                        onChange={e => setRenameValue(e.target.value)}
-                                        onKeyDown={e => { if (e.key === 'Enter' && renameValue.trim()) handleRenameCluster(); }}
-                                        placeholder={renamingCluster.name}
-                                        className="w-full px-3 py-2 bg-proxmox-dark border-proxmox-border border rounded-lg text-white"
-                                        autoFocus
-                                    />
-                                    <p className="text-xs text-gray-500 mt-1">{t('renameHint') || 'Leave empty to reset to original name'}</p>
-                                </div>
-                                <div className="flex justify-end gap-3 mt-5">
-                                    <button onClick={() => setRenamingCluster(null)} className="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg text-sm">
-                                        {t('cancel') || 'Cancel'}
-                                    </button>
-                                    <button
-                                        onClick={handleRenameCluster}
-                                        className="px-4 py-2 rounded-lg text-sm font-medium bg-proxmox-orange hover:bg-orange-600"
-                                    >
-                                        {t('rename') || 'Rename'}
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                    )}
-
-                    {/* LW Oct 2026 (#1136) - nodes of a new cluster that refused the login, or whose
-                        own passwords a re-configure to another address dropped */}
-                    {nodeLoginsAfterAdd && (
-                        <NodeLoginsAfterAddModal cluster={nodeLoginsAfterAdd} onClose={() => setNodeLoginsAfterAdd(null)} />
-                    )}
-                    {nodeCredsNotice && (
-                        <div data-node-creds-notice={nodeCredsNotice.clusterId} data-node-creds-reason={nodeCredsNotice.reason || 'refused'}
-                            className="fixed bottom-6 right-6 z-50 w-full max-w-sm p-4 rounded-xl border border-red-500/30 bg-proxmox-card shadow-2xl">
-                            <div className="flex items-start gap-3">
-                                <Icons.AlertTriangle />
-                                <div className="min-w-0 flex-1">
-                                    <p className="text-sm text-gray-300">
-                                        {(nodeCredsNotice.reason === 'moved' ? t('nodeCredsClearedByMove') : t('nodeCredsRefusedNotice')).replace('{nodes}', nodeCredsNotice.nodes.join(', ')).replace('{cluster}', nodeCredsNotice.name || '')}
-                                    </p>
-                                    <div className="flex flex-wrap gap-2 mt-3">
-                                        {!haReadOnly && (
-                                            <button onClick={() => openNodeCredentials(nodeCredsNotice)}
-                                                className="px-3 py-1.5 rounded-lg text-sm font-medium bg-proxmox-orange hover:bg-orange-600 text-white">
-                                                {t('nodeCredsOpen')}
-                                            </button>
-                                        )}
-                                        <button onClick={() => setNodeCredsNotice(null)}
-                                            className="px-3 py-1.5 rounded-lg text-sm bg-proxmox-dark border border-proxmox-border text-gray-300 hover:bg-proxmox-hover">
-                                            {t('close')}
-                                        </button>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    )}
-
-                    {/* #256: Re-configure cluster password dialog */}
-                    {reconfigureCluster && (
-                        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => { setReconfigureCluster(null); setReconfigurePassword(''); reconfigureFocusRef.current = null; }}>
-                            <div className="bg-proxmox-card border border-proxmox-border rounded-2xl w-full max-w-sm shadow-2xl animate-scale-in overflow-hidden" onClick={e => e.stopPropagation()}>
-                                <div className="px-6 py-4 border-b border-proxmox-border bg-gradient-to-r from-orange-500/10 to-yellow-500/5">
-                                    <div className="flex items-center justify-between">
-                                        <h3 className="text-base font-semibold flex items-center gap-2 text-white">
-                                            <Icons.Settings className="w-4 h-4 text-proxmox-orange" />
-                                            {t('reconfigureCluster') || 'Re-configure Cluster'}
-                                        </h3>
-                                        <button onClick={() => { setReconfigureCluster(null); setReconfigurePassword(''); reconfigureFocusRef.current = null; }} className="text-gray-400 hover:text-white transition-colors"><Icons.X className="w-4 h-4" /></button>
-                                    </div>
-                                    <p className="text-xs text-gray-400 mt-1">{reconfigureCluster.display_name || reconfigureCluster.name} — {reconfigureCluster.host}</p>
-                                </div>
-                                <form onSubmit={e => { e.preventDefault(); handleReconfigureAuth(); }} className="p-6">
-                                    {user?.auth_source && !['local', 'ldap'].includes(user.auth_source) ? (
-                                        <div className="p-3 bg-blue-500/10 border border-blue-500/20 rounded-lg mb-4">
-                                            <p className="text-xs text-blue-300">
-                                                {t('oidcReauthHint') || `You're signed in via ${user.auth_source === 'entra' ? 'Microsoft Entra ID' : 'SSO'}. No password required — your session will be verified.`}
-                                            </p>
-                                        </div>
-                                    ) : (
-                                        <>
-                                        <p className="text-xs text-gray-500 mb-4">{t('reconfigureHint') || 'Enter your Portal Proxmox UI password to verify your identity.'}</p>
-                                        <input
-                                            type="password"
-                                            value={reconfigurePassword}
-                                            onChange={e => setReconfigurePassword(e.target.value)}
-                                            placeholder={t('yourPassword') || 'Your password'}
-                                            className="w-full px-3 py-2.5 bg-proxmox-dark border border-proxmox-border rounded-lg text-white text-sm focus:border-proxmox-orange focus:outline-none transition-colors"
-                                            autoFocus
-                                            required
-                                        />
-                                        </>
-                                    )}
-                                    <div className="flex justify-end gap-3 mt-6">
-                                        <button type="button" onClick={() => { setReconfigureCluster(null); setReconfigurePassword(''); reconfigureFocusRef.current = null; }} className="px-4 py-2 bg-proxmox-dark border border-proxmox-border hover:bg-proxmox-hover rounded-lg text-sm text-gray-300 transition-colors">
-                                            {t('cancel') || 'Cancel'}
-                                        </button>
-                                        <button
-                                            type="submit"
-                                            disabled={reconfigureLoading || !reconfigurePassword}
-                                            className="px-5 py-2 rounded-lg text-sm font-medium bg-proxmox-orange hover:bg-orange-600 text-white disabled:opacity-50 transition-colors"
-                                        >
-                                            {reconfigureLoading ? (
-                                                <span className="flex items-center gap-2"><div className="animate-spin w-3 h-3 border-2 border-white border-t-transparent rounded-full"></div>{t('connecting') || 'Connecting...'}</span>
-                                            ) : (t('reconfigure') || 'Re-configure')}
-                                        </button>
-                                    </div>
-                                </form>
-                            </div>
-                        </div>
-                    )}
-
-                    {/* LW: Feb 2026 - group settings modal */}
-                    {showGroupSettings && (() => {
-                        // local state via closure - keeps it simple without extra component
-                        const grp = showGroupSettings;
-                        return (
-                            <GroupSettingsModal
-                                group={grp}
-                                groupClusters={clusters.filter(c => c.group_id === grp.id)}
-                                authFetch={authFetch}
-                                addToast={addToast}
-                                onClose={() => setShowGroupSettings(null)}
-                                onSave={async (updatedFields) => {
-                                    try {
-                                        const r = await authFetch(`${API_URL}/cluster-groups/${grp.id}`, {
-                                            method: 'PUT',
-                                            headers: { 'Content-Type': 'application/json' },
-                                            body: JSON.stringify(updatedFields)
-                                        });
-                                        if (r && r.ok) {
-                                            fetchClusterGroups();
-                                            // update selectedGroup if it's the same one
-                                            if (selectedGroup?.id === grp.id) {
-                                                setSelectedGroup(prev => ({ ...prev, ...updatedFields }));
-                                            }
-                                            addToast('Group settings saved', 'success');
-                                            setShowGroupSettings(null);
-                                        } else {
-                                            addToast('Failed to save group settings', 'error');
-                                        }
-                                    } catch (e) {
-                                        addToast('Error saving group settings', 'error');
-                                    }
-                                }}
-                            />
-                        );
-                    })()}
 
                     {/* Task Bar */}
                     {showTaskBar && (

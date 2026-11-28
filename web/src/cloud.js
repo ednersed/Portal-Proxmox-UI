@@ -434,6 +434,7 @@
                 ] },
                 { label: t('cloudNavInfrastructure'), items: [
                     { id: 'clusters', label: t('cloudNavClusters'), icon: 'Cloud' },
+                    { id: 'clustersettings', label: t('clusterSettings'), icon: 'Scale' },
                     { id: 'nodes', label: t('hosts'), icon: 'Cpu' },
                     // LW Oct 2026 - directory, PCI and USB mappings of the selected cluster
                     { id: 'mappings', label: t('rmTitle'), icon: 'Link' },
@@ -510,7 +511,7 @@
         }
 
         // ── top bar (masthead) ─────────────────────────────────────
-        function CloudTopbar({ crumbs, clusters, selectedCluster, setSelectedCluster, theme, onToggleTheme, onRefresh, onExitCloud, onOpenSettings, onOpenProfile, onOpenApiReference, onLogout, isAdmin, currentUser, t }) {
+        function CloudTopbar({ crumbs, clusters, selectedCluster, setSelectedCluster, theme, onToggleTheme, onRefresh, onOpenSettings, onOpenProfile, onOpenApiReference, onLogout, isAdmin, currentUser, t }) {
             const safe = Array.isArray(clusters) ? clusters : [];
             const selId = selectedCluster && (selectedCluster.id != null ? selectedCluster.id : selectedCluster.name);
             const onChange = (e) => {
@@ -527,7 +528,6 @@
                 isAdmin && { label: t('cloud.settings') || 'Settings', icon: 'Settings', onClick: () => onOpenSettings && onOpenSettings() },
                 (typeof onOpenApiReference === 'function') && { label: t('apiRefTitle'), icon: 'Book', onClick: onOpenApiReference },
                 { divider: true },
-                (typeof onExitCloud === 'function') && { label: t('cloud.exit') || 'Exit Cloud (Modern view)', icon: 'Grid', onClick: onExitCloud },
                 (typeof onLogout === 'function') && { label: t('logout') || 'Sign out', icon: 'LogOut', danger: true, onClick: onLogout },
             ].filter(Boolean);
 
@@ -1076,13 +1076,32 @@
 
 
         // ── clusters ───────────────────────────────────────────────
-        function CloudClusters({ clusters, resources, allClusterMetrics, t }) {
+        // LW Nov 2026 - what the cluster list of Modern offered: add, rename, re-configure, check the
+        // connection, group and delete. The dashboard hands over only what this user may do here, a
+        // standby none of it (#625)
+        function CloudClusters({ clusters, resources, allClusterMetrics, admin, onOpenSettings, t }) {
             const safe = Array.isArray(clusters) ? clusters : [];
             const res = Array.isArray(resources) ? resources : [];
+            const a = admin || {};
+            const addBtn = a.add && (
+                <button type="button" className="cloud-btn cloud-btn-primary" onClick={a.add} data-cloud-add-cluster><Icons.Plus /> {t('addCluster')}</button>
+            );
+            const menuOf = (c) => [
+                onOpenSettings && { label: t('clusterSettings'), icon: 'Settings', onClick: () => onOpenSettings(c) },
+                a.rename && { label: t('renameCluster'), icon: 'Edit', onClick: () => a.rename(c) },
+                a.reconfigure && { label: t('reconfigureCluster'), icon: 'Wrench', onClick: () => a.reconfigure(c) },
+                a.check && { label: t('connCheckTitle'), icon: 'Activity', onClick: () => a.check(c) },
+                a.assignGroup && { label: t('assignToGroup'), icon: 'FolderInput', onClick: () => a.assignGroup(c) },
+                a.del && { divider: true },
+                a.del && { label: t('delete'), icon: 'Trash', danger: true, onClick: () => a.del(c) },
+            ].filter(Boolean);
             return (
                 <div className="cloud-body">
-                    <CloudPageHeader title={t('cloud.clustersTitle') || 'Clusters'} sub={`${safe.filter(c => c.connected).length} / ${safe.length} ${t('cloud.online') || 'online'}`} />
-                    {safe.length === 0 ? <div className="cloud-card"><CloudEmpty icon="Cloud" title={t('cloud.noClusters') || 'No clusters configured'} /></div> : (
+                    <CloudPageHeader title={t('cloud.clustersTitle') || 'Clusters'} sub={`${safe.filter(c => c.connected).length} / ${safe.length} ${t('cloud.online') || 'online'}`}>
+                        {a.groups && <button type="button" className="cloud-btn" onClick={a.groups} data-cloud-cluster-groups><Icons.FolderPlus /> {t('manageGroups')}</button>}
+                        {addBtn}
+                    </CloudPageHeader>
+                    {safe.length === 0 ? <div className="cloud-card"><CloudEmpty icon="Cloud" title={t('cloud.noClusters') || 'No clusters configured'} action={addBtn} /></div> : (
                         <div className="cloud-card-grid">
                             {safe.map(c => {
                                 const cid = c && (c.id != null ? c.id : c.name);
@@ -1095,12 +1114,12 @@
                                     <div className="cloud-card cloud-cluster-card" key={String(cid)}>
                                         <div className="cloud-cluster-head">
                                             <span className="cloud-cluster-name"><Icons.Cloud /> {(c && (c.display_name || c.name)) || 'cluster'}</span>
-                                            <CloudConnChip connected={!!(c && c.connected)} t={t} />
+                                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                                <CloudConnChip connected={!!(c && c.connected)} t={t} />
+                                                {menuOf(c).length > 0 && <CloudActionMenu items={menuOf(c)} label={t('cloud.actions') || 'Actions'} />}
+                                            </span>
                                         </div>
-                                        {!(c && c.fed) && (
                                         <div className="cloud-cluster-host">{(c && c.host) || '—'}</div>
-                                        )}
-                                        {c && c.fed && <div className="cloud-cluster-host">{c.fed.site}</div>}
                                         <div className="cloud-cluster-badges">
                                             <span className="cloud-chip cloud-chip-soft">{cloudClusterTypeLabel(c && c.cluster_type)}</span>
                                             {dc?.cluster?.quorate === true && <span className="cloud-chip cloud-chip-soft">Quorate</span>}
@@ -1248,23 +1267,6 @@
                                     </tbody>
                                 </table>
                             </div>
-                        )}
-                    </div>
-                </div>
-            );
-        }
-
-        // honest launcher for sections that live in the classic layout
-        function CloudClassicLauncher({ title, icon, text, onExit, t }) {
-            const Ico = Icons[icon] || Icons.Box;
-            return (
-                <div className="cloud-body">
-                    <CloudPageHeader title={title} />
-                    <div className="cloud-card cloud-launcher">
-                        <div className="cloud-launcher-icon"><Ico /></div>
-                        <div className="cloud-launcher-text">{text}</div>
-                        {typeof onExit === 'function' && (
-                            <button type="button" className="cloud-btn cloud-btn-primary" onClick={onExit}><Icons.ExternalLink /> {t('cloud.openClassic') || 'Open in classic layout'}</button>
                         )}
                     </div>
                 </div>
@@ -2175,7 +2177,7 @@
             );
         }
 
-        function CloudShell({ clusters, selectedCluster, setSelectedCluster, clusterResources, clusterMetrics, allClusterMetrics, clusterDatastores, clusterNetworks, clusterPools, tasks, knownNodes, actions, isAdmin, currentUser, t, authFetch, addToast, onExitCloud, onOpenSettings, onOpenProfile, onOpenApiReference, onLogout }) {
+        function CloudShell({ clusters, selectedCluster, setSelectedCluster, clusterResources, clusterMetrics, allClusterMetrics, clusterDatastores, clusterNetworks, clusterPools, tasks, knownNodes, actions, isAdmin, currentUser, t, authFetch, addToast, renderClusterSettings, onOpenSettings, onOpenProfile, onOpenApiReference, onLogout }) {
             const [section, setSection] = React.useState('overview');
             const [detailRes, setDetailRes] = React.useState(null);
             const [collapsed, setCollapsed] = React.useState(false);
@@ -2280,6 +2282,7 @@
                 pools: T('cloud.pools') || 'Resource Pools',
                 networks: T('cloud.networks') || 'Networks',
                 clusters: T('cloud.clustersTitle') || 'Clusters',
+                clustersettings: T('clusterSettings') || 'Cluster Settings',
                 nodes: T('cloud.hosts') || 'Hosts',
                 mappings: T('rmTitle') || 'Resource Mappings',
                 ha: T('cloud.ha') || 'High Availability',
@@ -2394,7 +2397,16 @@
                         body = <div className="cloud-mounted"><NetworkTab clusterId={cid} addToast={addToast} /></div>;
                         break;
                     case 'clusters':
-                        body = <CloudClusters clusters={safeClusters} resources={safeResources} allClusterMetrics={allClusterMetrics} t={T} />;
+                        body = <CloudClusters clusters={safeClusters} resources={safeResources} allClusterMetrics={allClusterMetrics} admin={actions?.clusterAdmin}
+                            onOpenSettings={renderClusterSettings ? (c) => { setSelectedCluster(c); selectSection('clustersettings'); } : undefined} t={T} />;
+                        break;
+                    case 'clustersettings':
+                        // LW Nov 2026 - the settings tab of Modern: balancing, excluded guests, HA, token, SMBIOS
+                        body = selectedCluster && renderClusterSettings ? (
+                            <div className="cloud-mounted" data-cloud-cluster-settings>
+                                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">{renderClusterSettings()}</div>
+                            </div>
+                        ) : <div className="cloud-body"><div className="cloud-card"><CloudEmpty icon="Cloud" title={T('cloud.noClusters') || 'No clusters configured'} /></div></div>;
                         break;
                     case 'nodes':
                         body = <CloudNodes metrics={clusterMetrics} act={act} isAdmin={isAdmin} t={T} />;
@@ -2501,12 +2513,6 @@
                     case 'tasks':
                         body = <CloudTasks tasks={tasks} t={T} />;
                         break;
-                    case 'users':
-                        body = <CloudClassicLauncher title={T('cloud.users') || 'Users'} icon="Users" text={T('cloud.usersClassic') || 'User, group and ACL management is available in the classic Portal Proxmox UI layout.'} onExit={onExitCloud} t={T} />;
-                        break;
-                    case 'settings':
-                        body = <CloudClassicLauncher title={T('cloud.settings') || 'Settings'} icon="Settings" text={T('cloud.settingsClassic') || 'Full settings (auth, backups, monitoring, integrations) live in the classic Portal Proxmox UI layout.'} onExit={onExitCloud} t={T} />;
-                        break;
                     default:
                         body = <CloudDashboard clusters={safeClusters} resources={safeResources} metrics={clusterMetrics} dcStatus={dcStatus} tasks={tasks} onNav={selectSection} t={T} />;
                 }
@@ -2524,7 +2530,6 @@
                             theme={theme}
                             onToggleTheme={() => setTheme(th => th === 'light' ? 'dark' : 'light')}
                             onRefresh={() => actions?.refresh?.()}
-                            onExitCloud={onExitCloud}
                             onOpenSettings={onOpenSettings}
                             onOpenProfile={onOpenProfile}
                             onOpenApiReference={onOpenApiReference}

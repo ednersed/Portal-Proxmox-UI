@@ -346,9 +346,9 @@ def node_ui(dash):
 
 @pytest.fixture(scope='module')
 def modal(dash):
-    """The HA settings of a cluster, the modal the dashboard renders."""
+    """The HA settings of a cluster, the modal the dashboard renders: the last of its cluster dialogs."""
     start = dash.index('{/* HA Split-Brain Prevention Settings Modal */}')
-    return dash[start:dash.index('{/* Sponsor footer.', start)]
+    return dash[start:dash.index('\n                </>\n            );\n', start)]
 
 
 @pytest.fixture(scope='module')
