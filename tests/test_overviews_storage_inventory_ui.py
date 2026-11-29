@@ -397,7 +397,7 @@ def test_runtime_the_inventory_of_every_cluster_as_csv(open_app):
     assert button.get_attribute('title') == \
         'The guests you may see, as CSV: vCPU, memory, disk, IP addresses, HA state, pool and tags'
     name, rows = _download(page, button)
-    assert re.fullmatch(r'pegaprox-inventory-\d{4}-\d{2}-\d{2}\.csv', name), name
+    assert re.fullmatch(r'portal-proxmox-inventory-\d{4}-\d{2}-\d{2}\.csv', name), name
     assert rows[0] == HEADER
     assert rows[1] == ['Branch', '201', 'erp', 'qemu', 'b1', 'running', '', '8', '50', '8192', '16384',
                        '100.0', '', '', '', '', '']
@@ -432,7 +432,7 @@ def test_runtime_the_cluster_export_carries_the_inventory(open_app):
     button = page.locator('[data-inventory-csv="c1"]')
     assert button.inner_text().strip() == 'Export CSV'
     name, rows = _download(page, button)
-    assert re.fullmatch(r'pegaprox-Testi-vms-\d{4}-\d{2}-\d{2}\.csv', name), name
+    assert re.fullmatch(r'portal-proxmox-Testi-vms-\d{4}-\d{2}-\d{2}\.csv', name), name
     assert rows[0] == HEADER and [r[1] for r in rows[1:]] == ['100', '102']
     assert rows[1][7:] == ['2', '5', '1024', '4096', '32.0', '12.0', '10.0.0.11 fd00::11', 'started', 'prod', 'prod;web']
     assert [u for u in app.server.urls if '/api/inventory/guests' in u][-1].endswith('/api/inventory/guests?cluster=c1')

@@ -1594,7 +1594,7 @@ def download_orphan(name):
         return jsonify({'error': 'There is no such copy'}), 404
     log_audit(_user(), 'ha.changes_downloaded', f'{name}, a copy of changes not carried over')
     return Response(data, status=200, mimetype='application/gzip', headers={
-        'Content-Disposition': f'attachment; filename="pegaprox-ha-{name}.json.gz"',
+        'Content-Disposition': f'attachment; filename="portal-proxmox-ha-{name}.json.gz"',
         'Cache-Control': 'no-store'})
 
 

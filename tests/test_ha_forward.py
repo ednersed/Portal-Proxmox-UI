@@ -231,7 +231,7 @@ def test_a_route_that_asks_for_the_password_gets_it_from_the_body(fwd, seed):
         r = admin.post('/api/config/backup', json={'user_password': ADMIN_PW, 'backup_password': 'long-enough'})
     assert r.status_code == 200, r.data
     assert r.headers['Content-Type'] == 'application/octet-stream'
-    assert r.headers['Content-Disposition'].startswith('attachment; filename=pegaprox-backup-')
+    assert r.headers['Content-Disposition'].startswith('attachment; filename=portal-proxmox-backup-')
     assert len(r.get_data()) > 100
     assert g.pulls == ['b']
 

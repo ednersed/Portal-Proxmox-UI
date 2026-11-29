@@ -3325,7 +3325,7 @@ def test_an_admin_downloads_a_copy_with_the_password_again(ha_env, db, seed):
 
     r = admin.post(path, json={'user_password': ADMIN_PW})
     assert r.status_code == 200 and r.mimetype == 'application/gzip'
-    assert f'pegaprox-ha-{name}.json.gz' in r.headers['Content-Disposition']
+    assert f'portal-proxmox-ha-{name}.json.gz' in r.headers['Content-Disposition']
     doc = json.loads(gzip.decompress(r.get_data()))
     assert _kept(doc, 'vm_tags', 'tag_name') == {'only-here'}
     assert name in _audit('ha.changes_downloaded')[0]['details']

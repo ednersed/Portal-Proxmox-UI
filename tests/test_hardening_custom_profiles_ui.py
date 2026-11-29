@@ -449,7 +449,7 @@ def test_runtime_export_and_import(open_app, tmp_path):
     with page.expect_download() as dl:
         dialog.locator(f'[data-hp-row="{P1["id"]}"]').get_by_role('button', name='Export').click()
     download = dl.value
-    assert download.suggested_filename == 'pegaprox-hardening-profile-web-tier.json'
+    assert download.suggested_filename == 'portal-proxmox-hardening-profile-web-tier.json'
     exported = json.loads(open(download.path(), encoding='utf-8').read())
     assert exported == {'format': FORMAT, 'version': 1, 'name': 'Web tier', 'description': P1['description'],
                         'controls': P1['controls'], 'params': P1['params']}

@@ -95,7 +95,7 @@ def test_every_class_is_in_the_static_tailwind_build(block):
         txt = re.sub(r"\$\{|\}|'", ' ', m.group(1) if m.group(1) is not None else m.group(2))
         names.update(n for n in txt.split() if token.match(n) and '-' in n)
     # the spec's own field names and the download's file name
-    names = {n for n in names if not n.startswith(('x-pegaprox-', 'pegaprox-openapi-', 'area:'))}
+    names = {n for n in names if not n.startswith(('x-pegaprox-', 'portal-proxmox-openapi-', 'area:'))}
     assert {'opacity-50', 'rotate-90', 'border-red-500/50', 'whitespace-pre-wrap'} <= names
     assert len(names) > 60
     missing = sorted(n for n in names if n not in have)
@@ -252,7 +252,7 @@ def test_runtime_it_lists_searches_and_explains_every_route(open_app):
     # the download is the document itself
     with page.expect_download() as dl:
         page.locator('[data-api-reference] button', has_text='Download openapi.json').click()
-    assert dl.value.suggested_filename == f"pegaprox-openapi-{SPEC['info']['version']}.json"
+    assert dl.value.suggested_filename == f"portal-proxmox-openapi-{SPEC['info']['version']}.json"
     with open(dl.value.path(), encoding='utf-8') as fh:
         assert json.load(fh)['paths'].keys() == SPEC['paths'].keys()
 

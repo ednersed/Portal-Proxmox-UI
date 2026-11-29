@@ -1018,7 +1018,7 @@
                         { key: 'sale_subscription/id', label: 'sale_subscription/id', map: () => '' },
                         { key: 'sale_order/id', label: 'sale_order/id', map: () => '' },
                     ];
-                    const filename = `pegaprox-${clusterName || 'cluster'}-subscriptions-${new Date().toISOString().slice(0, 10)}.csv`;
+                    const filename = `portal-proxmox-${clusterName || 'cluster'}-subscriptions-${new Date().toISOString().slice(0, 10)}.csv`;
                     window.PegaProxDownloadCsv?.(filename, rows, columns);
                     addToast(`Exported ${rows.length} subscription rows`, 'success');
                 } catch (e) {
