@@ -1,9 +1,9 @@
-"""The bulk bar of the guest table, all guests of a node, and the favorites group.
+"""The bulk bar of the VM list, all guests of a host, and the favorites.
 
 The bulk bar acts on the guests ticked in the table through the per-guest routes a single
 row uses, a few at a time, and lists what each guest answered. A node starts, shuts down
-or migrates all its guests through the node route. Starred clusters, nodes and guests show
-in a group at the top of the sidebar.
+or migrates all its guests from the menu of its host card. Starred clusters, hosts and guests
+show in a card of the Cloud overview.
 
 The source checks read web/src and the bundle. The runtime tests drive the built bundle in
 headless Chromium: the page around it comes from the fake server of tests/test_ha_ui.py,
@@ -89,7 +89,7 @@ def test_placeholders_survive_translation():
             assert sorted(re.findall(r'\{\w+\}', value)) == sorted(re.findall(r'\{\w+\}', en)), (lang, key)
 
 
-def test_the_austrian_flag_stays_on_german():
+def test_the_russian_flag_stays_on_russian():
     assert "{ code: 'ru', flag: '\U0001F1F7\U0001F1FA', label: 'RU'," in _read('web', 'src', 'contexts.js')
 
 
@@ -163,8 +163,8 @@ GUESTS = [
     dict(_LOAD, vmid=100, name='web01', type='qemu', status='running', node='pve1', tags='prod;web'),
     dict(_LOAD, vmid=101, name='db01', type='qemu', status='running', node='pve1'),
     dict(_LOAD, vmid=102, name='tpl01', type='qemu', status='stopped', node='pve1', template=1),
-    dict(_LOAD, vmid=200, name='ct01', type='lxc', status='running', node='pve2', tags='prod'),
-    dict(_LOAD, vmid=201, name='ct02', type='lxc', status='stopped', node='pve1'),
+    dict(_LOAD, vmid=200, name='app01', type='qemu', status='running', node='pve2', tags='prod'),
+    dict(_LOAD, vmid=201, name='app02', type='qemu', status='stopped', node='pve1'),
 ]
 _NODE = {'status': 'online', 'cpu_percent': 5.0, 'mem_percent': 20.0, 'disk_percent': 10.0, 'score': 42.0,
          'uptime': 86400, 'loadavg': [0.1, 0.2, 0.3], 'netin': 0, 'netout': 0, 'mem_used': 6871947673,
@@ -292,16 +292,11 @@ def _shot(app, name):
         app.page.screenshot(path=os.path.join(SHOTS, f'{name}.png'))
 
 
-def _open_resources(app, layout, first='web01'):
+def _open_resources(app, first='web01'):
+    """The Cloud list of the virtual machines, with its boxes to tick."""
     page = app.page
-    if layout == 'corporate':
-        page.locator('.corp-tree-item', has_text='Testi').first.click()
-    else:
-        page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Resources').first.click()
+    page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*Virtual Machines\s*$')).first.click()
     page.get_by_text(first).first.wait_for(timeout=5000)
-    if layout == 'modern':
-        page.locator('button[title="List View"]').first.click()
     page.locator('table thead input[type="checkbox"]').first.wait_for(timeout=5000)
     page.wait_for_timeout(200)
 
@@ -313,8 +308,13 @@ def _tick(app, *vmids):
         row.locator('input[type="checkbox"]').first.check()
 
 
+BULK_LABEL = {'start': 'Start', 'shutdown': 'Shutdown', 'reboot': 'Reboot', 'stop': 'Stop',
+              'snapshot': 'Snapshot', 'tags': 'Tags'}
+
+
 def _bulk(app, action):
-    app.page.locator(f'button[data-bulk="{action}"]').first.click()
+    app.page.locator('.cloud-bulkbar button').filter(
+        has_text=re.compile(r'^\s*%s\s*$' % BULK_LABEL[action])).first.click()
     modal = app.page.locator('[data-testid="guest-bulk-modal"]')
     modal.wait_for(timeout=3000)
     return modal
@@ -336,26 +336,25 @@ def _wait_states(app, want, seconds=8):
     assert _states(app) == want
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_bulk_shutdown_lists_each_guest_and_the_failure(real_app, layout):
-    app = real_app(layout=layout, fail=(101,))
+def test_runtime_bulk_shutdown_lists_each_guest_and_the_failure(real_app):
+    app = real_app(layout='cloud', fail=(101,))
     page = app.page
-    _open_resources(app, layout)
+    _open_resources(app)
     _tick(app, 100, 101, 102, 201)
     modal = _bulk(app, 'shutdown')
     text = modal.inner_text()
     assert 'Shutdown: 4 guests' in text
-    # the stopped container and the template stay out, and say why
+    # the stopped VM and the template stay out, and say why
     skipped = modal.locator('[data-testid="guest-bulk-skipped"]').inner_text()
-    assert 'tpl01' in skipped and 'ct02' in skipped and 'not running' in skipped and 'template' in skipped
-    _shot(app, f'bulk-shutdown-confirm-{layout}')
+    assert 'tpl01' in skipped and 'app02' in skipped and 'not running' in skipped and 'template' in skipped
+    _shot(app, 'bulk-shutdown-confirm')
     modal.locator('[data-testid="guest-bulk-run"]').click()
     _wait_states(app, {'100': 'started', '101': 'failed'})
     results = modal.locator('[data-testid="guest-bulk-results"]').inner_text()
     # the reason Proxmox gave, as text and not as its JSON
     assert 'VM 101 is locked (backup)' in results and '"message"' not in results
     assert '1 of 2 done, 1 failed' in modal.inner_text()
-    _shot(app, f'bulk-shutdown-results-{layout}')
+    _shot(app, 'bulk-shutdown-results')
     assert sorted(app.pve.of('power')) == [('pve1', 100, 'qemu', 'shutdown', False),
                                             ('pve1', 101, 'qemu', 'shutdown', False)]
     assert sorted(c for c in app.server.sent if '/vms/' in c[1]) == [
@@ -370,9 +369,9 @@ MANY = [dict(_LOAD, vmid=300 + i, name=f'lab{i:02d}', type='qemu', status='stopp
 
 
 def test_runtime_four_requests_at_a_time_and_none_lost(real_app):
-    app = real_app(layout='corporate', guests=MANY)
+    app = real_app(layout='cloud', guests=MANY)
     page = app.page
-    _open_resources(app, 'corporate', first='lab00')
+    _open_resources(app, first='lab00')
     page.locator('table thead input[type="checkbox"]').first.check()
     modal = _bulk(app, 'start')
     assert 'Start: 10 guests' in modal.inner_text()
@@ -401,27 +400,26 @@ def test_runtime_four_requests_at_a_time_and_none_lost(real_app):
 
 
 def test_runtime_force_stop_warns_and_sends_what_a_single_force_stop_sends(real_app):
-    app = real_app(layout='modern')
-    _open_resources(app, 'modern')
+    app = real_app(layout='cloud')
+    _open_resources(app)
     _tick(app, 100, 200)
     modal = _bulk(app, 'stop')
     assert 'Force Stop: 2 guests' in modal.inner_text()
     assert 'like pulling the plug' in modal.inner_text()
-    _shot(app, 'bulk-force-stop-modern')
+    _shot(app, 'bulk-force-stop')
     modal.locator('[data-testid="guest-bulk-run"]').click()
     _wait_states(app, {'100': 'started', '200': 'started'})
     assert sorted(c for c in app.server.sent if '/vms/' in c[1]) == [
         ('POST', '/api/clusters/c1/vms/pve1/qemu/100/stop', {'force': True}),
-        ('POST', '/api/clusters/c1/vms/pve2/lxc/200/stop', {'force': True})]
-    assert sorted(app.pve.of('power')) == [('pve1', 100, 'qemu', 'stop', True), ('pve2', 200, 'lxc', 'stop', True)]
+        ('POST', '/api/clusters/c1/vms/pve2/qemu/200/stop', {'force': True})]
+    assert sorted(app.pve.of('power')) == [('pve1', 100, 'qemu', 'stop', True), ('pve2', 200, 'qemu', 'stop', True)]
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_snapshot_of_several_guests_with_ram_where_it_applies(real_app, layout):
-    app = real_app(layout=layout)
+def test_runtime_snapshot_of_several_guests_with_ram_where_it_applies(real_app):
+    app = real_app(layout='cloud')
     page = app.page
-    _open_resources(app, layout)
+    _open_resources(app)
     _tick(app, 100, 102, 200, 201)
     modal = _bulk(app, 'snapshot')
     # the template takes no snapshot
@@ -433,36 +431,35 @@ def test_runtime_snapshot_of_several_guests_with_ram_where_it_applies(real_app, 
     name.fill('before-patch')
     modal.locator('input[placeholder="Snapshot description..."]').fill('patch night')
     modal.locator('[data-testid="guest-bulk-vmstate"]').check()
-    _shot(app, f'bulk-snapshot-{layout}')
+    _shot(app, 'bulk-snapshot')
     modal.locator('[data-testid="guest-bulk-run"]').click()
     _wait_states(app, {'100': 'started', '200': 'started', '201': 'started'})
-    # RAM only for the running VM: a container has none to save, a stopped VM neither
+    # RAM only for the running VMs: a stopped VM has none to save
     assert sorted(app.pve.of('snapshot')) == [
         ('pve1', 100, 'qemu', 'before-patch', 'patch night', True),
-        ('pve1', 201, 'lxc', 'before-patch', 'patch night', False),
-        ('pve2', 200, 'lxc', 'before-patch', 'patch night', False)]
+        ('pve1', 201, 'qemu', 'before-patch', 'patch night', False),
+        ('pve2', 200, 'qemu', 'before-patch', 'patch night', True)]
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_tags_are_added_and_removed_on_the_proxmox_config(real_app, layout):
-    app = real_app(layout=layout)
+def test_runtime_tags_are_added_and_removed_on_the_proxmox_config(real_app):
+    app = real_app(layout='cloud')
     page = app.page
-    _open_resources(app, layout)
+    _open_resources(app)
     _tick(app, 100, 101, 200)
     modal = _bulk(app, 'tags')
     text = modal.locator('[data-testid="guest-bulk-tagtext"]')
     text.fill('web, -bad')
     assert modal.locator('[data-testid="guest-bulk-run"]').is_disabled()
     text.fill('web, Patch2026')
-    _shot(app, f'bulk-tags-{layout}')
+    _shot(app, 'bulk-tags')
     modal.locator('[data-testid="guest-bulk-run"]').click()
     _wait_states(app, {'100': 'done', '101': 'done', '200': 'done'})
     # what a guest had stays, in its order; a tag it had in another case is not added twice
     assert sorted(app.pve.of('config')) == [
         ('pve1', 100, 'qemu', {'tags': 'prod;web;Patch2026'}),
         ('pve1', 101, 'qemu', {'tags': 'web;Patch2026'}),
-        ('pve2', 200, 'lxc', {'tags': 'prod;web;Patch2026'})]
+        ('pve2', 200, 'qemu', {'tags': 'prod;web;Patch2026'})]
     modal.locator('[data-testid="guest-bulk-close"]').click()
 
     app.pve.calls.clear()
@@ -475,7 +472,7 @@ def test_runtime_tags_are_added_and_removed_on_the_proxmox_config(real_app, layo
     assert 'no change' in modal.locator('[data-testid="guest-bulk-results"]').inner_text()
     assert sorted(app.pve.of('config')) == [
         ('pve1', 100, 'qemu', {'tags': 'web'}),
-        ('pve2', 200, 'lxc', {'delete': 'tags'})]
+        ('pve2', 200, 'qemu', {'delete': 'tags'})]
     assert not app.errors, app.errors
 
 
@@ -484,8 +481,8 @@ def test_runtime_the_server_refuses_per_guest_and_the_dialog_says_so(real_app, s
     route asks about each guest, and the refusal of the other one is listed."""
     seed.tenant('acme', clusters=['c1'])
     seed.vm_acl('c1', 100, users=['portal'])
-    app = real_app(user=seed.user('portal', role='user', tenant_id='acme'), layout='corporate')
-    _open_resources(app, 'corporate')
+    app = real_app(user=seed.user('portal', role='user', tenant_id='acme'), layout='cloud')
+    _open_resources(app)
     _tick(app, 100, 101)
     modal = _bulk(app, 'reboot')
     modal.locator('[data-testid="guest-bulk-run"]').click()
@@ -495,15 +492,17 @@ def test_runtime_the_server_refuses_per_guest_and_the_dialog_says_so(real_app, s
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_standby_offers_no_bulk_action_and_no_star(real_app, layout):
-    app = real_app(layout=layout, role='standby')
+def test_runtime_a_standby_offers_no_bulk_action_and_no_star(real_app):
+    app = real_app(layout='cloud', role='standby')
     page = app.page
-    _open_resources(app, layout)
+    _open_resources(app)
     _tick(app, 100, 101)
     page.wait_for_timeout(200)
-    assert page.locator('button[data-bulk]').count() == 0
-    assert page.locator('button[data-fav]').count() == 0
+    assert page.locator('.cloud-bulkbar').count() == 0
+    # the page of a guest offers no star to set either
+    page.get_by_text('web01').first.click()
+    page.locator('.cloud-detail-actions').wait_for(timeout=3000)
+    assert page.locator('[data-cloud-fav-guest]').count() == 0
     assert app.pve.calls == []
     assert not app.errors, app.errors
 
@@ -511,8 +510,7 @@ def test_runtime_a_standby_offers_no_bulk_action_and_no_star(real_app, layout):
 def test_runtime_cloud_runs_its_bulk_bar_through_the_dialog(real_app):
     app = real_app(layout='cloud')
     page = app.page
-    page.get_by_text('Virtual Machines').first.click()
-    page.get_by_text('web01').first.wait_for(timeout=5000)
+    _open_resources(app)
     asked = []
     page.on('dialog', lambda d: (asked.append(d.message), d.dismiss()))
     for name in ('web01', 'db01'):
@@ -534,30 +532,30 @@ def test_runtime_cloud_runs_its_bulk_bar_through_the_dialog(real_app):
 
 # -- all guests of a node ------------------------------------------------------------------------
 
-def _node_menu(app, node):
+def _host_menu(app, node):
+    """The Actions menu of a host card on the Cloud hosts page, open; its entries."""
     page = app.page
-    page.locator('.corp-tree-item', has_text='Testi').first.click()
-    child = page.locator('.corp-inline-tree .corp-tree-child', has_text=node).first
-    child.wait_for(timeout=5000)
-    child.click(button='right')
-    menu = page.locator('.corp-context-menu').first
+    page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*Hosts\s*$')).first.click()
+    card = page.locator('.cloud-node-card', has_text=node).first
+    card.wait_for(timeout=5000)
+    card.locator('button[title="Actions"]').first.click()
+    menu = page.locator('.cloud-menu').first
     menu.wait_for(timeout=3000)
-    return menu
+    return menu, [x.strip() for x in menu.inner_text().split('\n') if x.strip()]
 
 
-def _submenu(app, menu, parent, item):
-    menu.locator('.corp-ctx-item', has_text=parent).first.hover()
-    sub = app.page.locator('.corp-context-menu').nth(1)
-    sub.wait_for(timeout=3000)
-    sub.locator('.corp-ctx-item', has_text=item).first.click()
+def _entry(menu, label):
+    menu.get_by_text(label, exact=True).first.click()
 
 
-def test_runtime_shut_down_all_guests_of_a_node_from_the_corporate_tree(real_app):
-    app = real_app(layout='corporate')
+def test_runtime_shut_down_all_guests_of_a_node_from_the_host_menu(real_app):
+    app = real_app(layout='cloud')
     page = app.page
-    menu = _node_menu(app, 'pve1')
-    _shot(app, 'node-menu-corporate')
-    _submenu(app, menu, 'All guests', 'Shut down all')
+    menu, entries = _host_menu(app, 'pve1')
+    # the guests of the host first, in this order
+    assert entries.index('Start all') < entries.index('Shut down all') < entries.index('Migrate all'), entries
+    _shot(app, 'node-menu')
+    _entry(menu, 'Shut down all')
     modal = page.locator('[data-testid="node-guests-modal"]')
     modal.wait_for(timeout=3000)
     assert 'Shut down guests on pve1' in modal.inner_text()
@@ -566,7 +564,7 @@ def test_runtime_shut_down_all_guests_of_a_node_from_the_corporate_tree(real_app
     assert '2 of 2 selected' in modal.inner_text()
     modal.locator('label[data-guest="101"] input').uncheck()
     assert '1 of 2 selected' in modal.inner_text()
-    _shot(app, 'node-shutdown-all-corporate')
+    _shot(app, 'node-shutdown-all')
     modal.locator('[data-testid="node-guests-run"]').click()
     modal.locator('[data-testid="node-guests-result"]').wait_for(timeout=5000)
     assert 'Task started on pve1 for 1 guests.' in modal.inner_text()
@@ -578,26 +576,20 @@ def test_runtime_shut_down_all_guests_of_a_node_from_the_corporate_tree(real_app
     assert not app.errors, app.errors
 
 
-def test_runtime_migrate_all_guests_of_a_node_from_the_modern_card(real_app):
+def test_runtime_migrate_all_guests_of_a_node_from_the_host_menu(real_app):
     """#952: the guests of a node move as a bulk run of the server, which follows each
     migration (tests/test_bulk_migrate_ui_952.py drives the run itself); the answers of the
     run routes here are canned."""
     run = {'id': 'feedc0de00000001', 'cluster_id': 'c1', 'target': 'pve3', 'mode': 'parallel', 'parallel': 2,
            'state': 'running', 'mine': True, 'total': 4, 'counts': {'wait': 4}, 'current': [], 'rows': [],
            'cancelled_by': '', 'reason': '', 'may_cancel': True}
-    app = real_app(layout='modern', extra={
+    app = real_app(layout='cloud', extra={
         ('POST', '/api/clusters/c1/vms/bulk-migrate'): (202, {'run': run}),
         ('GET', '/api/bulk-migrations'): (200, {'runs': [run]}),
         ('GET', f"/api/bulk-migrations/{run['id']}"): (200, {'run': run})})
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button[data-node-guests="pve1"]').wait_for(timeout=5000)
-    page.locator('button[data-node-guests="pve1"]').click()
-    menu = page.locator('[role="menu"]').first
-    assert [a for a in menu.locator('[data-action]').evaluate_all('els => els.map(e => e.dataset.action)')] == [
-        'startall', 'stopall', 'migrateall']
-    _shot(app, 'node-menu-modern')
-    menu.locator('[data-action="migrateall"]').click()
+    menu, _ = _host_menu(app, 'pve1')
+    _entry(menu, 'Migrate all')
     modal = page.locator('[data-testid="node-guests-modal"]')
     modal.wait_for(timeout=3000)
     # every guest of pve1, the template too; the targets are the other nodes
@@ -611,13 +603,13 @@ def test_runtime_migrate_all_guests_of_a_node_from_the_modern_card(real_app):
     modal.locator('[data-mig-mode="parallel"] input[type="radio"]').check()
     modal.locator('[data-testid="mig-run-parallel"]').fill('2')
     modal.locator('label', has_text='Move local disks along').locator('input').check()
-    _shot(app, 'node-migrate-all-modern')
+    _shot(app, 'node-migrate-all')
     modal.locator('[data-testid="node-guests-run"]').click()
     page.locator('[data-testid="mig-run-modal"]').wait_for(timeout=5000)
     assert page.locator('[data-testid="node-guests-modal"]').count() == 0
     assert app.server.bodies['/api/clusters/c1/vms/bulk-migrate'] == [{
         'vms': [{'vmid': 100, 'node': 'pve1', 'type': 'qemu'}, {'vmid': 101, 'node': 'pve1', 'type': 'qemu'},
-                {'vmid': 102, 'node': 'pve1', 'type': 'qemu'}, {'vmid': 201, 'node': 'pve1', 'type': 'lxc'}],
+                {'vmid': 102, 'node': 'pve1', 'type': 'qemu'}, {'vmid': 201, 'node': 'pve1', 'type': 'qemu'}],
         'target': 'pve3', 'online': True, 'with_local_disks': True, 'mode': 'parallel', 'parallel': 2}]
     # the node endpoint of Proxmox is not asked for it any more
     assert [c for c in app.server.sent if '/guests/' in c[1]] == [] and app.pve.of('node') == []
@@ -625,11 +617,10 @@ def test_runtime_migrate_all_guests_of_a_node_from_the_modern_card(real_app):
 
 
 def test_runtime_a_refusal_of_proxmox_stays_in_the_dialog(real_app):
-    app = real_app(layout='modern', fail=('node',))
+    app = real_app(layout='cloud', fail=('node',))
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button[data-node-guests="pve1"]').click()
-    page.locator('[role="menu"] [data-action="startall"]').click()
+    menu, _ = _host_menu(app, 'pve1')
+    _entry(menu, 'Start all')
     modal = page.locator('[data-testid="node-guests-modal"]')
     modal.wait_for(timeout=3000)
     assert sorted(modal.locator('[data-guest]').evaluate_all('els => els.map(e => e.dataset.guest)')) == ['201']
@@ -645,29 +636,20 @@ def test_runtime_a_refusal_of_proxmox_stays_in_the_dialog(real_app):
 def test_runtime_who_may_not_act_gets_no_guests_entry(real_app):
     """A viewer still stars, the guests of a node are not theirs to act on; a standby
     shows neither."""
-    app = real_app(layout='corporate', admin=False)
-    menu = _node_menu(app, 'pve1')
-    text = menu.inner_text()
-    assert 'All guests' not in text and 'Add to favorites' in text, text
+    app = real_app(layout='cloud', admin=False)
+    _, entries = _host_menu(app, 'pve1')
+    assert 'Start all' not in entries and 'Add to favorites' in entries, entries
     app.page.keyboard.press('Escape')
 
-    standby = real_app(layout='corporate', role='standby')
-    menu = _node_menu(standby, 'pve1')
-    text = menu.inner_text()
-    assert 'All guests' not in text and 'favorites' not in text, text
+    standby = real_app(layout='cloud', role='standby')
+    _, entries = _host_menu(standby, 'pve1')
+    assert 'Start all' not in entries and 'Add to favorites' not in entries, entries
     standby.page.keyboard.press('Escape')
-    standby.page.mouse.click(5, 900)
-    standby.page.locator('.corp-inline-tree .corp-tree-child', has_text='db01').first.click(button='right')
-    vm_menu = standby.page.locator('.corp-context-menu').first
-    vm_menu.wait_for(timeout=3000)
-    assert 'favorites' not in vm_menu.inner_text()
-
-    modern = real_app(layout='modern', role='standby')
-    modern.page.get_by_text('Testi').first.click()
-    modern.page.locator('button[title="Node Configuration"]').first.wait_for(timeout=5000)
-    assert modern.page.locator('button[data-node-guests]').count() == 0
-    assert modern.page.locator('button[data-fav]').count() == 0
-    for a in (app, standby, modern):
+    _open_resources(standby)
+    standby.page.get_by_text('db01').first.click()
+    standby.page.locator('.cloud-detail-actions').wait_for(timeout=3000)
+    assert standby.page.locator('[data-cloud-fav-guest]').count() == 0
+    for a in (app, standby):
         assert not a.errors, a.errors
 
 
@@ -679,8 +661,14 @@ def _fav_rows():
         'SELECT username, kind, cluster_id, vmid, node FROM user_favorites'))
 
 
+def _overview(app):
+    app.page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*Overview\s*$')).first.click()
+    app.page.wait_for_timeout(300)
+
+
 def _group(app):
-    return app.page.locator('[data-testid="sidebar-favorites"]')
+    """The favorites card of the Cloud overview."""
+    return app.page.locator('[data-cloud-favorites]')
 
 
 def _group_rows(app):
@@ -692,111 +680,76 @@ def _wait_rows(app, want, seconds=5):
         if _group(app).count() and sorted(_group_rows(app)) == sorted(want):
             return
         app.page.wait_for_timeout(100)
-    assert sorted(_group_rows(app)) == sorted(want)
+    assert _group(app).count() and sorted(_group_rows(app)) == sorted(want)
 
 
-def _ctx_click(app, locator, entry):
-    locator.click(button='right')
-    menu = app.page.locator('.corp-context-menu').first
-    menu.wait_for(timeout=3000)
-    menu.locator('.corp-ctx-item', has_text=entry).first.click()
-    app.page.wait_for_timeout(300)
+def _open_vm(app, name):
+    _open_resources(app)
+    app.page.get_by_text(name).first.click()
+    app.page.locator('.cloud-detail-actions').wait_for(timeout=3000)
+    return app.page.locator('[data-cloud-fav-guest]')
 
 
-def test_runtime_stars_from_the_corporate_menus_fill_the_group_and_stay(real_app):
-    app = real_app(layout='corporate')
+def test_runtime_stars_of_a_guest_a_host_and_a_cluster_fill_the_card_and_stay(real_app):
+    app = real_app(layout='cloud')
     page = app.page
+    _overview(app)
     assert _group(app).count() == 0
-    page.locator('.corp-tree-item', has_text='Testi').first.click()
-    page.locator('.corp-inline-tree .corp-tree-child', has_text='db01').first.wait_for(timeout=5000)
-    _ctx_click(app, page.locator('.corp-inline-tree .corp-tree-child', has_text='db01').first, 'Add to favorites')
-    _ctx_click(app, page.locator('.corp-inline-tree .corp-tree-child', has_text='pve2').first, 'Add to favorites')
-    _ctx_click(app, page.locator('.corp-tree-item', has_text='Testi').first, 'Add to favorites')
+    # the star of the guest page
+    star = _open_vm(app, 'db01')
+    assert star.get_attribute('title') == 'Add to favorites'
+    star.click()
+    page.wait_for_timeout(300)
+    assert star.get_attribute('title') == 'Remove from favorites'
+    # the menu of a host card
+    menu, _ = _host_menu(app, 'pve2')
+    _entry(menu, 'Add to favorites')
+    page.wait_for_timeout(300)
+    # the menu of a cluster card
+    page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*Clusters\s*$')).first.click()
+    card = page.locator('.cloud-card-grid .cloud-card', has_text='Testi').first
+    card.locator('button[title="Actions"]').first.click()
+    _entry(page.locator('.cloud-menu').first, 'Add to favorites')
+    page.wait_for_timeout(300)
+    _overview(app)
     _wait_rows(app, ['c:c1', 'n:c1:pve2', 'v:c1:101'])
     assert _fav_rows() == [('admin', 'cluster', 'c1', None, ''), ('admin', 'node', 'c1', None, 'pve2'),
                            ('admin', 'vm', 'c1', 101, '')]
-    # the menu says what a second click does
-    page.locator('.corp-inline-tree .corp-tree-child', has_text='db01').first.click(button='right')
-    assert 'Remove from favorites' in page.locator('.corp-context-menu').first.inner_text()
+    # the host menu says what a second click does
+    _, entries = _host_menu(app, 'pve2')
+    assert 'Remove from favorites' in entries, entries
     page.keyboard.press('Escape')
-    page.mouse.click(5, 900)
-    # above the clusters, flat rows
-    assert page.evaluate('''() => {
-        const g = document.querySelector('[data-testid="sidebar-favorites"]');
-        const c = document.querySelector('.corp-tree-item');
-        return !!(g.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING);
-    }''')
-    assert _group(app).locator('.corp-inline-tree, .corp-pool-tree').count() == 0
-    _shot(app, 'favorites-corporate')
+    _overview(app)
+    _shot(app, 'favorites')
 
     # a new page reads them from the server, and a row opens what it names
     page.reload()
     app.wait_for_app()
+    _overview(app)
     _wait_rows(app, ['c:c1', 'n:c1:pve2', 'v:c1:101'])
     _group(app).locator('[data-fav-row="v:c1:101"]').click()
-    page.locator('.corp-breadcrumb-current', has_text='db01').first.wait_for(timeout=5000)
-
-    # shut and open per viewer, through a reload
-    page.locator('[data-testid="sidebar-favorites-toggle"]').click()
-    assert _group(app).locator('[data-fav-row]').count() == 0
-    assert page.evaluate("() => localStorage.getItem('pegaprox-sidebar-favorites-admin')") == '1'
-    page.reload()
-    app.wait_for_app()
-    _group(app).wait_for(timeout=5000)
-    page.wait_for_timeout(500)
-    assert _group(app).locator('[data-fav-row]').count() == 0
-    page.locator('[data-testid="sidebar-favorites-toggle"]').click()
-    _wait_rows(app, ['c:c1', 'n:c1:pve2', 'v:c1:101'])
+    page.locator('.cloud-detail-actions').wait_for(timeout=5000)
+    assert page.locator('[data-cloud-fav-guest]').get_attribute('title') == 'Remove from favorites'
 
     # the star of a row takes it off
+    _overview(app)
     _group(app).locator('[data-unstar="n:c1:pve2"]').click()
     _wait_rows(app, ['c:c1', 'v:c1:101'])
     assert _fav_rows() == [('admin', 'cluster', 'c1', None, ''), ('admin', 'vm', 'c1', 101, '')]
+    # and the star of the guest page too
+    _open_vm(app, 'db01').click()
+    _overview(app)
+    _wait_rows(app, ['c:c1'])
+    assert _fav_rows() == [('admin', 'cluster', 'c1', None, '')]
     assert not app.errors, app.errors
 
 
-def test_runtime_stars_in_modern_from_the_card_menu_and_the_node_card(real_app):
-    app = real_app(layout='modern')
-    page = app.page
-    page.get_by_text('Testi').first.click()
-    star = page.locator('xpath=//h3[normalize-space()="pve2"]/ancestor::div[contains(@class,"card-hover")][1]//button[@data-fav]')
-    star.wait_for(timeout=5000)
-    star.click()
-    page.locator('button', has_text='Resources').first.click()
-    page.get_by_text('db01').first.wait_for(timeout=5000)
-    card = page.locator('xpath=//div[contains(@class,"rounded-xl") and contains(@class,"overflow-hidden")]'
-                        '[.//div[normalize-space()="db01"]]').first
-    card.locator('button[title="More Actions"]').click()
-    page.locator('button[data-fav="off"]', has_text='Add to favorites').first.click()
-    _wait_rows(app, ['n:c1:pve2', 'v:c1:101'])
-    _shot(app, 'favorites-modern')
-    # the table shows the star lit
-    page.locator('button[title="List View"]').first.click()
-    lit = page.locator('table tbody tr', has_text='db01').locator('button[data-fav]')
-    assert lit.get_attribute('data-fav') == 'on'
-    assert lit.get_attribute('title') == 'Remove from favorites'
-    # the node row opens the overview of the node
-    _group(app).locator('[data-fav-row="n:c1:pve2"]').click()
-    page.wait_for_timeout(600)
-    assert page.locator('button', has_text='Overview').first.get_attribute('class').find('bg-proxmox-orange') >= 0
-    page.reload()
-    app.wait_for_app()
-    _wait_rows(app, ['n:c1:pve2', 'v:c1:101'])
-    # unstar from the table
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Resources').first.click()
-    page.locator('button[title="List View"]').first.click()
-    page.locator('table tbody tr', has_text='db01').locator('button[data-fav="on"]').click()
-    _wait_rows(app, ['n:c1:pve2'])
-    assert _fav_rows() == [('admin', 'node', 'c1', None, 'pve2')]
-    assert not app.errors, app.errors
-
-
-def test_runtime_a_standby_shows_the_group_without_stars_to_change(real_app, seed):
+def test_runtime_a_standby_shows_the_card_without_stars_to_change(real_app, seed):
     from test_favorites import _insert
     admin = seed.user('admin', role='admin')
     _insert('admin', vmid=100, vm_type='qemu', name='web01', cluster_id='c1')
-    app = real_app(user=admin, layout='modern', role='standby')
+    app = real_app(user=admin, layout='cloud', role='standby')
+    _overview(app)
     _wait_rows(app, ['v:c1:100'])
     assert _group(app).locator('[data-unstar]').count() == 0
     assert not app.errors, app.errors
