@@ -1,7 +1,7 @@
 """The search expressions in the UI: the command palette and the text filter of the All
 Guests table.
 
-Each search box has a '?' with examples to click into it and shows where the server stopped
+The palette and the table have a '?' with examples to click into them and show where the server stopped
 reading a query it cannot read. The header search of Modern, with its tag pills that
 completed the term at the end of the query, went with Modern; the search button of the
 Cloud top bar opens the palette. The palette lists every guest the
@@ -95,7 +95,7 @@ def test_no_em_dash_and_every_class_is_in_the_static_build():
     assert not missing, f'not in static/css/tailwind.min.css: {missing}'
 
 
-def test_the_three_boxes_carry_the_help_and_the_bundle_was_rebuilt():
+def test_the_two_boxes_carry_the_help_and_the_bundle_was_rebuilt():
     dash, tables = _read('web', 'src', 'dashboard.js'), _read('web', 'src', 'tables.js')
     assert dash.count('<SearchSyntaxHelp ') == 1 and tables.count('<SearchSyntaxHelp ') == 1
     bundle = _read('web', 'index.html')
@@ -111,7 +111,6 @@ VM = gs.VM
 C1_VMS = [dict(VM, vmid=100, name='web01', type='qemu', status='running', node='pve1', tags='web;prod')]
 C2_VMS = [dict(VM, vmid=201, name='db-primary', type='qemu', status='stopped', node='pve2', tags='db;prod'),
           dict(VM, vmid=301, name='cache', type='lxc', status='running', node='pve2', tags='cache')]
-PLACEHOLDER = gs.PLACEHOLDER
 
 
 @pytest.fixture
@@ -134,109 +133,46 @@ def search_app(browser, api, seed):  # noqa: F811
         app.ctx.close()
 
 
-def _box(app, layout):
-    return app.page.locator(f'input[placeholder="{PLACEHOLDER[layout]}"]')
+# (the header search of Modern and Corporate read the expressions too, with tag pills that completed
+# the last term; it went with them, and its tests: the search button of Cloud opens the palette)
 
-
-def _dropdown_names(page):
-    return sorted(set(page.locator('.pp-search-results .font-medium.truncate').all_inner_texts()))
-
-
-def _open_help(page):
-    # the harness has no live updates: after a while their banner lies over the header,
-    # and a pointer click would land on it
-    page.locator('header [data-search-syntax]').dispatch_event('click')
-
-
-def _wait_names(page, want, seconds=6):
-    for _ in range(int(seconds * 10)):
-        if _dropdown_names(page) == want:
-            return
-        page.wait_for_timeout(100)
-    assert _dropdown_names(page) == want
-
-
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_header_search_reads_expressions_and_says_where_one_breaks(search_app, layout):
-    app = search_app(layout=layout)
+def test_runtime_the_help_of_the_palette_lists_examples_that_go_into_it(search_app):
+    app = search_app()
     page = app.page
-    box = _box(app, layout)
-    box.fill('tag:prod -tag:web')
-    _wait_names(page, ['db-primary'])
-    box.fill('tag:cache OR name:web')
-    _wait_names(page, ['cache', 'web01'])
-    box.fill('(tag:web OR db')
-    err = page.locator('.pp-search-results [data-search-syntax-error]')
-    err.wait_for(timeout=5000)
-    assert err.inner_text().strip() == 'The ( at character 1 is not closed'
-    assert _dropdown_names(page) == []
-    # fixed: the error goes, the hits come
-    box.fill('(tag:web OR db)')
-    _wait_names(page, ['db-primary', 'web01'])
-    assert page.locator('[data-search-syntax-error]').count() == 0
-    assert not app.errors, app.errors
-
-
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_tag_pill_completes_the_term_after_and(search_app, layout):
-    app = search_app(layout=layout)
-    page = app.page
-    box = _box(app, layout)
-    box.fill('node:pve2 AND tag:pr')
-    pill = page.locator('.pp-search-results [data-search-tag-pill="prod"]')
-    pill.wait_for(timeout=5000)
-    pill.click()
-    assert box.input_value() == 'node:pve2 AND tag:prod'
-    _wait_names(page, ['db-primary'])
-    # a bare word at the end becomes a tag: term in its place
-    box.fill('tag:prod OR cac')
-    pill = page.locator('.pp-search-results [data-search-tag-pill="cache"]')
-    pill.wait_for(timeout=5000)
-    pill.click()
-    assert box.input_value() == 'tag:prod OR tag:cache'
-    _wait_names(page, ['cache', 'db-primary', 'web01'])
-    assert not app.errors, app.errors
-
-
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_help_lists_examples_that_go_into_the_box(search_app, layout):
-    app = search_app(layout=layout)
-    page = app.page
-    _open_help(page)
+    box = gs._palette(app, '')
+    page.locator('[data-search-syntax]').first.click()
     help_ = page.locator('[data-search-syntax-help]')
     help_.wait_for(timeout=3000)
     assert help_.locator('[data-search-syntax-example]').count() == 7
     assert 'Search syntax' in help_.inner_text() and 'cluster:' in help_.inner_text()
-    # it is not cut off by the search box it belongs to
-    box = help_.bounding_box()
-    assert box and box['height'] > 200 and box['x'] >= 0 and box['x'] + box['width'] <= 1600
+    # it is not cut off by the palette it belongs to
+    rect = help_.bounding_box()
+    assert rect and rect['height'] > 200 and rect['x'] >= 0 and rect['x'] + rect['width'] <= 1600
     help_.locator('[data-search-syntax-example="tag:web OR tag:api"]').click()
     assert page.locator('[data-search-syntax-help]').count() == 0
-    assert _box(app, layout).input_value() == 'tag:web OR tag:api'
-    _wait_names(page, ['web01'])
-    # with the dropdown open the help still opens, and Escape closes it
-    _open_help(page)
-    help_.wait_for(timeout=3000)
-    page.keyboard.press('Escape')
-    page.locator('[data-search-syntax-help]').wait_for(state='detached', timeout=3000)
+    assert box.input_value() == 'tag:web OR tag:api'
+    page.locator('[data-cmdpal-idx]', has_text='web01').wait_for(timeout=5000)
     assert not app.errors, app.errors
 
 
-def test_runtime_german_messages(search_app):
-    app = search_app(layout='modern', language='de')
+def test_runtime_russian_messages(search_app):
+    app = search_app(language='ru')
     page = app.page
-    page.fill('input[placeholder="Alle Cluster durchsuchen..."]', 'web AND')
-    err = page.locator('.pp-search-results [data-search-syntax-error]')
+    page.locator('body').click(position={'x': 5, 'y': 400})
+    page.keyboard.press('Control+k')
+    box = page.get_by_placeholder('Поиск кластеров, VM, действий…')
+    box.wait_for(timeout=5000)
+    box.fill('web AND')
+    err = page.locator('[data-cmdpal-syntax-error]')
     err.wait_for(timeout=5000)
-    assert err.inner_text().strip() == 'AND an Zeichen 5 braucht danach einen Begriff'
-    _open_help(page)
-    page.locator('[data-search-syntax-help]', has_text='Suchsyntax').wait_for(timeout=3000)
+    assert err.inner_text().strip() == 'После AND в позиции 5 нужно условие'
+    page.locator('[data-search-syntax]').first.click()
+    page.locator('[data-search-syntax-help]', has_text='Синтаксис поиска').wait_for(timeout=3000)
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_palette_lists_what_an_expression_finds(search_app, layout):
-    app = search_app(layout=layout)
+def test_runtime_the_palette_lists_what_an_expression_finds(search_app):
+    app = search_app()
     page = app.page
     box = gs._palette(app, 'tag:prod -tag:web')
     row = page.locator('[data-cmdpal-idx]', has_text='db-primary')
@@ -260,7 +196,7 @@ def test_runtime_the_palette_lists_what_an_expression_finds(search_app, layout):
 
 def test_runtime_names_still_stay_with_the_open_cluster_in_the_palette(search_app):
     """A plain query: the palette adds only what the index knows, as before."""
-    app = search_app(layout='modern')
+    app = search_app()
     page = app.page
     gs._palette(app, 'db-primary')
     page.wait_for_function('() => !document.querySelector("[data-cmdpal-searching]")', timeout=5000)
@@ -278,10 +214,12 @@ def test_runtime_a_pool_user_finds_their_guest_only(search_app, seed):
     with rbac._pool_cache_lock:
         rbac._pool_membership_cache['c2'] = {'data': {'301:lxc': 'pool_1'}, 'timestamp': time.time(),
                                              'refreshing': False}
-    app = search_app(user=user, layout='modern', admin=False)
+    app = search_app(user=user, admin=False)
     page = app.page
-    _box(app, 'modern').fill('-tag:nothing type:vm OR type:ct')
-    _wait_names(page, ['cache'])
+    gs._palette(app, '-tag:nothing type:vm OR type:ct')
+    page.locator('[data-cmdpal-idx]', has_text='cache').wait_for(timeout=5000)
+    page.wait_for_function('() => !document.querySelector("[data-cmdpal-searching]")', timeout=5000)
+    assert page.locator('[data-cmdpal-idx]', has_text='db-primary').count() == 0
     assert not app.errors, app.errors
 
 
@@ -301,11 +239,10 @@ def table_app(browser, api, seed):  # noqa: F811
         app.ctx.close()
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_guest_table_filter_takes_expressions(table_app, layout):
-    app = table_app(layout=layout)
+def test_runtime_the_guest_table_filter_takes_expressions(table_app):
+    app = table_app()
     page = app.page
-    gt._open_table(app, layout)
+    gt._open_table(app)
     search = page.locator('[data-all-guests-search]')
     search.fill('tag:prod -tag:web')
     gt._wait_rows(app, ['c1:200'])
