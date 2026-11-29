@@ -8714,6 +8714,10 @@
             // NS: Task update timestamp to prevent race conditions
             // This was causing tasks to "jump back" when SSE and polling raced
             const taskUpdateTimestamp = useRef(0);
+            // Portal Proxmox UI: when the live stream last brought the selected cluster's
+            // nodes or guests. The stream sends both at least every 10 s, so the poll below
+            // only reads them once a minute while it is up
+            const liveFrameAt = useRef(0);
             const initialTaskFetchPending = useRef(true);  // NS: skip stale check on initial load
             const taskFetchGen = useRef(0);  // LW Oct 2026 (#828) - moves on with every cluster switch
             // LW Nov 2026 - a closed task bar stays closed in this browser until it is opened again
@@ -10378,6 +10382,7 @@
                                 // Only update detailed clusterMetrics for the selected cluster
                                 // LW: allClusterMetrics is updated via fetchClusters using datacenter/status API
                                 if (currentCluster && data.cluster_id === currentCluster.id) {
+                                    liveFrameAt.current = Date.now();
                                     setClusterMetrics(data.data);
 
                                     // NS: Track all nodes - nodes in metrics are online
@@ -10409,6 +10414,7 @@
                                 }
                             } else if (data.type === 'resources') {
                                 if (currentCluster && data.cluster_id === currentCluster.id) {
+                                    liveFrameAt.current = Date.now();
                                     // NS Jul 2026 (render-perf): skip the array swap on a no-op/
                                     // keepalive frame so the VM grid doesn't re-filter/re-render
                                     // every second (window.pegaproxVmList is the last-applied list)
@@ -10586,7 +10592,8 @@
             useEffect(() => {
                 fetchClusters();
                 fetchClusterGroups();
-                const interval = setInterval(fetchClusters, 30000);
+                // Portal Proxmox UI: a hidden tab reads nothing
+                const interval = setInterval(() => { if (!document.hidden) fetchClusters(); }, 30000);
                 return () => clearInterval(interval);
             }, []);
 
@@ -10945,6 +10952,7 @@
                     fetchPBSNotifications(selectedPBS.id);
                     fetchPBSTrafficControl(selectedPBS.id);
                     const interval = setInterval(() => {
+                        if (document.hidden) return;
                         fetchPBSStatus(selectedPBS.id);
                         fetchPBSDatastores(selectedPBS.id);
                         fetchPBSJobs(selectedPBS.id);
@@ -11217,22 +11225,47 @@
                     // SSE provides real-time updates, polling is just a fallback
                     const taskInterval = setInterval(() => {
                         // Skip polling if SSE just updated us (within last 3 seconds)
-                        if (Date.now() - taskUpdateTimestamp.current < 3000) {
+                        if (document.hidden || Date.now() - taskUpdateTimestamp.current < 3000) {
                             return;
                         }
                         fetchTasks(selectedCluster.id);
                     }, 5000);
 
+                    // Portal Proxmox UI: nothing is read for a hidden tab, and it reads
+                    // everything at once when it shows again. While the live stream is up
+                    // (a frame in the last 20 s) nodes and guests are read every 4th tick,
+                    // for the backup marks and the offline nodes only the read brings
+                    liveFrameAt.current = 0;
+                    let tick = 0;
+                    const refresh = (all) => {
+                        const id = selectedCluster.id;
+                        if (all || Date.now() - liveFrameAt.current >= 20000 || tick % 4 === 0) {
+                            fetchClusterMetrics(id);
+                            fetchClusterResources(id);
+                        }
+                        fetchClusterPools(id);  // NS: piggyback pool refresh
+                        fetchClusterDatastores(id);  // NS: storage figures went stale — datastores weren't in the refresh loop, only fetched on select
+                    };
                     const resourceInterval = setInterval(() => {
-                        fetchClusterMetrics(selectedCluster.id);
-                        fetchClusterResources(selectedCluster.id);
-                        fetchClusterPools(selectedCluster.id);  // NS: piggyback pool refresh
-                        fetchClusterDatastores(selectedCluster.id);  // NS: storage figures went stale — datastores weren't in the refresh loop, only fetched on select
+                        if (document.hidden) return;
+                        tick += 1;
+                        refresh(false);
                     }, 15000);
+                    let hiddenAt = 0;
+                    const onVisibility = () => {
+                        if (document.hidden) { hiddenAt = Date.now(); return; }
+                        if (hiddenAt && Date.now() - hiddenAt >= 15000) {
+                            fetchTasks(selectedCluster.id);
+                            refresh(true);
+                        }
+                        hiddenAt = 0;
+                    };
+                    document.addEventListener('visibilitychange', onVisibility);
 
                     return () => {
                         clearInterval(taskInterval);
                         clearInterval(resourceInterval);
+                        document.removeEventListener('visibilitychange', onVisibility);
                     };
                 }
             }, [selectedCluster?.id]);
