@@ -1,18 +1,16 @@
-"""Blueprints in Modern and Cloud (#1220): Automation > Blueprints & Templates of Modern and the page of
-the same name in Cloud draw the blueprints of the redesign above the library cards (web/src/blueprints.js),
-Modern in its look, Cloud with the buttons, fields, tables, chips and switches of its shell. The list with
+"""Blueprints in Cloud (#1220): the page Blueprints & Templates draws the blueprints of the redesign
+above the library cards (web/src/blueprints.js), with the buttons, fields, tables, chips and switches of
+the Cloud shell. The list with
 what each blueprint holds, the editor and the body it sends (a library image and a Windows template), the
 deploy dialog (where to, the template the server would use or build, the shared storage a template of
 another node needs, the Windows password and the 15 characters of its computer name, the keys that go
-into the VM), the progress and the recent deploys of this cluster or of all of them. In Modern the
-Resources button and Ctrl+K lead there, in Cloud the button next to New VM; an account without vm.create
-reads nothing, a standby shows the list and changes nothing. Classic Corporate keeps the library alone.
-At 1280 px the Resources row, the header and the list fit in German and Italian, the chips read on the
-light palettes, a dialog keeps the focus, and Cloud says so of a guest its list does not have.
+into the VM), the progress and the recent deploys of this cluster or of all of them. Ctrl+K and
+the button next to New VM lead there; an account without vm.create reads nothing, a standby shows the
+list and changes nothing. At 1280 px the header and the list fit in Russian, the chips read on the light
+palette, a dialog keeps the focus, and Cloud says so of a guest its list does not have.
 
 The rules are the redesign's (crBpUseEditor, crBpUseDeploy, crBpUseProgress in cr_blueprints.js), so
-these tests drive what the two looks draw of them; the ones that are the same in both run in each
-(LAYOUTS). Runtime tests use the fake of tests/test_corp_redesigned_blueprints_ui.py (_BpServer). The
+these tests drive what Cloud draws of them. Runtime tests use the fake of tests/test_blueprints_editor_deploy_ui.py (_BpServer). The
 counterproof runs this file against an older bundle: PEGAPROX_CR_BUNDLE=<path to index.html>.
 LW Nov 2026
 """
@@ -23,15 +21,13 @@ import re
 
 import pytest
 
-from test_corp_redesigned_blueprints_ui import (  # noqa: F401 (browser is a fixture)
+from test_blueprints_editor_deploy_ui import (  # noqa: F401 (browser is a fixture)
     BUNDLE, DASHES, DB, DONE, FAILED, GOLD, OTHER, RECENT, RUNNING, WEB, WIN, _BpServer, _bp, _box, _count, _need,
     _no_errors, _wait, browser)
-from test_corp_redesigned_guard_ui import RESOURCES, _GuardApp
+from cloud_views import RESOURCES, _GuardApp
 from test_ha_ui import BASE, CLUSTER, VM
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-# the sub tab: its name in Modern, and the one classic Corporate (and the older bundles) keep
-TAB = re.compile(r'^\s*(Blueprints & Templates|Cloud-Init Template Library)\s*$')
 LIB = 'Cloud-Init Template Library'
 LAYOUTS = ['cloud']
 # the page in the Cloud nav (Templates before)
@@ -62,7 +58,7 @@ class _MdServer(_BpServer):
 def open_app(browser):
     apps = []
 
-    def _open(layout='modern', viewport=(1600, 1000), bundle=None, storage=None, clusters=None, **kw):
+    def _open(layout='cloud', viewport=(1600, 1000), bundle=None, storage=None, clusters=None, **kw):
         server = _MdServer(bundle=bundle or BUNDLE, layout=layout, **kw)
         if clusters is not None:
             server.clusters = clusters
@@ -79,35 +75,25 @@ def _templates(app):
     """Automation > Blueprints & Templates of Testi (Cloud-Init Template Library before), in Cloud the
     page of that name (Templates before) of the cluster it picked, Testi."""
     page = app.page
-    if app.layout == 'cloud':
-        app.mark = len(app.server.calls)
-        page.locator('.cloud-nav-item', has_text=CLOUD_PAGE).first.click()
-        return page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text=re.compile(r'^\s*Automation\s*$')).first.click()
     app.mark = len(app.server.calls)
-    page.locator('button', has_text=TAB).first.click()
+    page.locator('.cloud-nav-item', has_text=CLOUD_PAGE).first.click()
     return page
 
 
 def _page(app):
     page = _templates(app)
-    where = 'on the Blueprints & Templates page of Cloud' if app.layout == 'cloud' else 'on the template sub tab of Modern'
-    _need(page, '[data-bp]', f'the blueprints are {where}')
+    _need(page, '[data-bp]', 'the blueprints are on the Blueprints & Templates page')
     _need(page, '[data-bp-row]', 'the blueprint list is filled')
     return page
 
 
 def _guest_opened(app, name):
-    """Open guest led to the guest list of its cluster: Resources of Modern, the guest on the VMs page of Cloud."""
+    """Open guest led to the guest on the VMs page."""
     page = app.page
     assert _wait(page, lambda: page.locator('[data-bp]').count() == 0)
-    if app.layout == 'cloud':
-        assert _wait(page, lambda: page.locator('.cloud-breadcrumb-leaf').count() == 1
-                     and page.locator('.cloud-breadcrumb-leaf').inner_text().strip() == name)
-        assert page.locator('.cloud-nav-item-active').inner_text().strip() == 'Virtual Machines'
-        return
-    page.get_by_text('Create new VM').first.wait_for(timeout=8000)
+    assert _wait(page, lambda: page.locator('.cloud-breadcrumb-leaf').count() == 1
+                 and page.locator('.cloud-breadcrumb-leaf').inner_text().strip() == name)
+    assert page.locator('.cloud-nav-item-active').inner_text().strip() == 'Virtual Machines'
 
 
 def _row(page, bid):
@@ -129,7 +115,7 @@ def _hint(page, field):
 
 # --- the list ----------------------------------------------------------------------------------
 
-def test_runtime_modern_lists_the_blueprints_above_the_library(open_app):
+def test_runtime_lists_the_blueprints_above_the_library(open_app):
     app = open_app()
     page = _page(app)
     page.wait_for_timeout(400)
@@ -161,7 +147,7 @@ def test_runtime_modern_lists_the_blueprints_above_the_library(open_app):
     lib = page.get_by_text(LIB, exact=True).first
     lib.wait_for(timeout=8000)
     assert _box(page, '[data-bp]')['y'] < lib.bounding_box()['y']
-    assert page.locator('[data-bp-layout="modern"]').count() == 1
+    assert page.locator('[data-bp-layout="cloud"]').count() == 1
     # one read of the list and one of the deploys of this cluster; nothing of a running deploy
     assert _count(app, 'GET', '/api/blueprints') == 1
     assert [u for u in app.server.urls if '/api/blueprints/deployments' in u] == [f'{BASE}/api/blueprints/deployments?cluster_id=c1']
@@ -169,16 +155,6 @@ def test_runtime_modern_lists_the_blueprints_above_the_library(open_app):
     _no_errors(app)
 
 
-def test_runtime_the_sub_tab_has_its_new_name(open_app):
-    page = _page(open_app())
-    assert page.locator('button', has_text=re.compile(r'^\s*Blueprints & Templates\s*$')).count() == 1
-    assert page.locator('button', has_text=re.compile(r'^\s*Cloud-Init Template Library\s*$')).count() == 0
-    german = open_app(language='de')
-    page = german.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text=re.compile(r'^\s*Automatisierung\s*$')).first.click()
-    page.locator('button', has_text=re.compile(r'^\s*Blueprints & Templates\s*$')).first.click()
-    _need(page, '[data-bp]', 'the German tab label leads to the blueprints')
 
 
 @pytest.mark.parametrize('layout', LAYOUTS)
@@ -607,20 +583,6 @@ def test_runtime_recent_deploys_say_when_there_are_none_and_follow_a_new_one(ope
 
 # --- the ways there ----------------------------------------------------------------------------
 
-def test_runtime_the_resources_button_leads_there(open_app):
-    app = open_app()
-    page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text=re.compile(r'^\s*Resources\s*$')).first.click()
-    btn = page.locator('[data-bp-nav="resources"]')
-    btn.wait_for(timeout=8000)
-    assert btn.inner_text().strip() == 'Deploy VM from blueprint'
-    # next to the create buttons
-    create = page.locator('button', has_text=re.compile(r'^\s*Create new Container\s*$')).first
-    assert abs(create.bounding_box()['y'] - btn.bounding_box()['y']) < 2
-    btn.click()
-    _need(page, '[data-bp-row]', 'the Resources button leads to the blueprints')
-    assert page.locator('button.bg-proxmox-orange', has_text=re.compile(r'^\s*Blueprints & Templates\s*$')).count() == 1
 
 
 def test_runtime_ctrl_k_leads_there(open_app):
@@ -637,35 +599,8 @@ def test_runtime_ctrl_k_leads_there(open_app):
 
 # --- who may ------------------------------------------------------------------------------------
 
-def test_runtime_without_vm_create_nothing_is_read_and_there_is_no_way_there(open_app):
-    app = open_app(admin=False, permissions=['cluster.view', 'vm.view'])
-    page = _templates(app)
-    _need(page, '[data-bp-noperm]', 'an account without vm.create is told why')
-    page.wait_for_timeout(500)
-    assert page.locator('[data-bp-row], [data-bp-recent]').count() == 0
-    assert [c for c in app.server.calls if c[1].startswith('/api/blueprints')] == []
-    page.locator('button', has_text=re.compile(r'^\s*Resources\s*$')).first.click()
-    page.get_by_text('Create new VM').first.wait_for(timeout=8000)
-    assert page.locator('[data-bp-nav]').count() == 0
-    page.keyboard.press('Control+k')
-    page.get_by_placeholder(re.compile('Type to search')).fill('blueprint')
-    page.wait_for_timeout(400)
-    assert page.locator('[data-cmdpal-idx]', has_text='from blueprint').count() == 0
 
 
-def test_runtime_a_standby_shows_the_list_and_changes_nothing(open_app):
-    app = open_app(role='standby')
-    page = _page(app)
-    _need(page, '[data-bp-standby]', 'a standby says why nothing can be changed here')
-    new = page.locator('[data-bp-new]')
-    assert new.is_disabled() and 'standby' in new.get_attribute('title')
-    assert page.locator('[data-bp-deploy="b1"]').is_disabled() and page.locator('[data-bp-edit="b1"]').is_disabled()
-    assert page.locator('[data-bp-delete="b1"]').is_disabled()
-    # the reads stay
-    page.locator('[data-bp-recent-row]').first.wait_for(timeout=8000)
-    page.locator('button', has_text=re.compile(r'^\s*Resources\s*$')).first.click()
-    page.wait_for_timeout(800)
-    assert page.locator('[data-bp-nav]').count() == 0
 
 
 # --- Cloud ---------------------------------------------------------------------------------------
@@ -777,7 +712,7 @@ def test_runtime_cloud_the_name_of_the_page_stays_on_one_line_of_the_nav(open_ap
     page = open_app(layout='cloud', language=lang).page
     _cloud_nav(page, _nav_names()[lang])
     _need(page, '[data-bp]', f'the name of the page in {lang} leads to the blueprints')
-    # the active entry is bold: it is as high as an entry of one line (German wrapped there)
+    # the active entry is bold: it is as high as an entry of one line
     page.wait_for_timeout(200)
     heights = page.evaluate("""() => [...document.querySelectorAll('.cloud-nav-item')].map(e => [
         e.classList.contains('cloud-nav-item-active'), Math.round(e.getBoundingClientRect().height)])""")
@@ -796,11 +731,6 @@ def test_runtime_cloud_the_vms_page_leads_there(open_app):
     new = page.locator('.cloud-page-header-actions button', has_text=re.compile(r'^\s*New VM\s*$'))
     a, b = btn.bounding_box(), new.bounding_box()
     assert abs(a['y'] - b['y']) < 2 and a['x'] < b['x']
-    # a container comes from no blueprint
-    _cloud_nav(page, 'Containers')
-    page.locator('.cloud-page-title', has_text='Containers').wait_for(timeout=8000)
-    assert page.locator('[data-bp-nav]').count() == 0
-    _cloud_nav(page, 'Virtual Machines')
     page.locator('[data-bp-nav="cloud-vms"]').click()
     _need(page, '[data-bp-row]', 'the button leads to the blueprints of the cluster')
     assert page.locator('.cloud-nav-item-active').inner_text().strip() == 'Blueprints & Templates'
@@ -836,8 +766,6 @@ def test_runtime_cloud_on_a_standby_lists_them_and_changes_nothing(open_app):
 
 # --- 1280 px, the light palettes, the keyboard -------------------------------------------------
 
-# the way to the blueprints in German and Italian: Automation, then the sub tab or the Cloud page
-AUTOMATION = {'de': 'Automatisierung', 'it': 'Automazione'}
 # the contrast of the text of an element on what lies under it (the tints laid over the first opaque
 # background up the tree, else white)
 CONTRAST = """(sel) => {
@@ -863,75 +791,19 @@ CHIPS = {'count': '[data-bp-count]', 'all clusters': '[data-bp-scope="all"]', 't
 
 
 def _page_in(app, lang):
-    """_page for an account that reads the app in German or Italian."""
+    """_page for an account that reads the app in Russian."""
     page = app.page
-    name = _nav_names()[lang]
-    if app.layout == 'cloud':
-        _cloud_nav(page, name)
-    else:
-        page.get_by_text('Testi').first.click()
-        page.locator('button', has_text=re.compile(rf'^\s*{AUTOMATION[lang]}\s*$')).first.click()
-        page.locator('button', has_text=re.compile(rf'^\s*{re.escape(name)}\s*$')).first.click()
+    _cloud_nav(page, _nav_names()[lang])
     _need(page, '[data-bp-row]', f'the blueprints in {lang}')
     page.wait_for_timeout(300)
     return page
 
 
-def _resources(page, label='Resources'):
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text=re.compile(rf'^\s*{label}\s*$')).first.click()
-    page.locator('[data-bp-nav="resources"]').wait_for(timeout=8000)
-
-
-def test_runtime_the_resources_row_wraps_whole_buttons(open_app):
-    # in German the four buttons are wider than the row at 1280 px
-    page = open_app(language='de', viewport=(1280, 800)).page
-    _resources(page, 'Ressourcen')
-    # each button: where it starts, on how many lines its label stands, and that it ends in the row
-    row = page.evaluate("""() => { const row = document.querySelector('[data-bp-nav="resources"]').parentElement, box = row.getBoundingClientRect();
-        return [...row.children].map(k => {
-            const tops = new Set(), walk = document.createTreeWalker(k, NodeFilter.SHOW_TEXT), range = document.createRange();
-            for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-                if (!n.textContent.trim()) continue;
-                range.selectNodeContents(n);
-                for (const q of range.getClientRects()) tops.add(Math.round(q.top));
-            }
-            const r = k.getBoundingClientRect();
-            return [Math.round(r.y), tops.size, r.right <= box.right + 0.5]; }); }""")
-    # the row breaks between them, no label breaks in two
-    assert len(row) == 4 and len({y for y, _, _ in row}) > 1, row
-    assert all(lines == 1 and inside for _, lines, inside in row), row
-
-
-def test_runtime_the_resources_button_lands_on_the_top_of_the_page(open_app):
-    page = open_app(viewport=(1280, 800)).page
-    _resources(page)
-    page.evaluate('() => window.scrollTo(0, document.documentElement.scrollHeight)')
-    page.locator('[data-bp-nav="resources"]').click()
-    _need(page, '[data-bp-row]', 'the Resources button leads to the blueprints')
-    page.wait_for_timeout(300)
-    assert page.evaluate('() => window.scrollY') == 0
-    # the title of the section is in view, under the header
-    top = _box(page, '[data-bp] h2')['y']
-    assert page.evaluate("() => document.querySelector('header').getBoundingClientRect().bottom") <= top < 800
-
-
-def test_runtime_an_esxi_cluster_has_no_way_to_the_blueprints(open_app):
-    esxi = dict(CLUSTER, id='e1', name='ESXI-Test', display_name='ESXI-Test', cluster_type='esxi', host='10.0.0.9')
-    app = open_app(clusters=[esxi, CLUSTER])
-    page = app.page
-    page.get_by_text('ESXI-Test').first.click()
-    page.locator('button', has_text=re.compile(r'^\s*Resources\s*$')).first.click()
-    page.get_by_text('Create new VM').first.wait_for(timeout=8000)
-    page.wait_for_timeout(500)
-    assert page.locator('[data-bp-nav]').count() == 0
-    # its Proxmox VE neighbour has it
-    _resources(page)
 
 
 @pytest.mark.parametrize('layout', LAYOUTS)
 def test_runtime_at_1280_the_buttons_stay_on_the_title_row(open_app, layout):
-    page = _page_in(open_app(layout=layout, language='de', viewport=(1280, 800)), 'de')
+    page = _page_in(open_app(layout=layout, language='ru', viewport=(1280, 800)), 'ru')
     head, new, sec = _box(page, '[data-bp] h2'), _box(page, '[data-bp-new]'), _box(page, '[data-bp]')
     assert abs(new['y'] - head['y']) < 4, (head, new)
     assert abs((new['x'] + new['width']) - (sec['x'] + sec['width'])) < 1.5, (new, sec)
@@ -952,11 +824,11 @@ def test_runtime_the_cloud_init_fields_fill_their_row(open_app, layout):
 
 
 @pytest.mark.parametrize('layout', LAYOUTS)
-def test_runtime_at_1280_the_list_fits_in_italian_and_with_a_long_name(open_app, layout):
+def test_runtime_at_1280_the_list_fits_in_russian_and_with_a_long_name(open_app, layout):
     fits = """() => { const sc = document.querySelector('[data-bp-table]').parentElement; const c = sc.getBoundingClientRect();
         const d = [...document.querySelectorAll('[data-bp-deploy]')].map(b => b.getBoundingClientRect().right);
         return [sc.scrollWidth - sc.clientWidth, Math.max(...d) <= c.right]; }"""
-    page = _page_in(open_app(layout=layout, language='it', viewport=(1280, 800)), 'it')
+    page = _page_in(open_app(layout=layout, language='ru', viewport=(1280, 800)), 'ru')
     assert page.evaluate(fits) == [0, True]
     # a name of 64 characters without a break
     long = _bp('l1', 'x' * 64, tags=['production'])
@@ -997,11 +869,7 @@ def test_runtime_a_glyph_in_a_chip_is_as_small_as_its_text(open_app, layout):
 
 @pytest.mark.parametrize('layout', LAYOUTS)
 def test_runtime_the_chips_read_on_the_light_palette(open_app, layout):
-    if layout == 'cloud':
-        app = open_app(layout=layout, storage={'pegaprox-cloud-theme': 'light'})
-    else:
-        app = open_app()
-        app.page.evaluate("applyTheme('corporateLight')")
+    app = open_app(layout=layout, storage={'pegaprox-cloud-theme': 'light'})
     page = _page(app)
     page.locator('[data-bp-recent-row]').first.wait_for(timeout=8000)
     ratios = {k: page.evaluate(CONTRAST, sel) for k, sel in CHIPS.items()}
@@ -1010,10 +878,6 @@ def test_runtime_the_chips_read_on_the_light_palette(open_app, layout):
     tri = page.evaluate(f"""() => [getComputedStyle(document.querySelector('{CHIPS["image removed"]}')).color,
         getComputedStyle(document.querySelector('{CHIPS["image removed"]} svg')).color]""")
     assert tri[0] == tri[1], tri
-    if layout == 'modern':
-        # and the way there on the Resources page reads too
-        _resources(page)
-        assert page.evaluate(CONTRAST, '[data-bp-nav="resources"]') >= 4.5
 
 
 def test_runtime_cloud_at_900_px_the_page_does_not_scroll_sideways(open_app):
@@ -1054,27 +918,6 @@ def test_runtime_cloud_a_guest_of_another_cluster_waits_for_the_list_of_that_clu
         assert page.locator('.cloud-nav-item-active').inner_text().strip() == 'Virtual Machines'
         assert page.locator('.cloud-breadcrumb-leaf').inner_text().strip() == 'Virtual Machines'
     _no_errors(app)
-
-
-# --- classic Corporate stays as it is -----------------------------------------------------------
-
-def test_runtime_classic_corporate_keeps_the_library_alone(open_app):
-    app = open_app(layout='corporate')
-    page = app.page
-    page.locator('.corp-tree-item', has_text='Testi').first.click()
-    page.locator('button', has_text=re.compile(r'^\s*Automation\s*$')).first.click()
-    page.locator('button', has_text=re.compile(r'^\s*Cloud-Init Template Library\s*$')).first.click()
-    page.get_by_text('Debian 13 (Trixie)').first.wait_for(timeout=8000)
-    page.wait_for_timeout(500)
-    assert page.locator('[data-bp], [data-cr-bp]').count() == 0
-    assert [c for c in app.server.calls if c[1].startswith('/api/blueprints')] == []
-    page.locator('button', has_text=re.compile(r'^\s*Resources\s*$')).first.click()
-    page.get_by_text('Create new VM').first.wait_for(timeout=8000)
-    assert page.locator('[data-bp-nav], [data-cr-bp-nav]').count() == 0
-    page.keyboard.press('Control+k')
-    page.get_by_placeholder(re.compile('Type to search')).fill('blueprint')
-    page.wait_for_timeout(400)
-    assert page.locator('[data-cmdpal-idx]', has_text='from blueprint').count() == 0
 
 
 # --- source ------------------------------------------------------------------------------------

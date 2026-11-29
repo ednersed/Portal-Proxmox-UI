@@ -168,7 +168,7 @@ def chromium():
 
 @pytest.mark.parametrize('name', list(CASES))
 def test_runtime_the_line_under_the_field_shows_the_state(chromium, name):
-    from test_corp_redesigned_guard_ui import _GuardApp, _GuardServer
+    from cloud_views import _GuardApp, _GuardServer
     lang, state, behind_proxy, wanted = CASES[name]
     settings = {'domain': '', 'port': 5000, 'http_redirect_port': -1, 'http_redirect_state': state,
                 'reverse_proxy_enabled': behind_proxy}

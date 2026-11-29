@@ -22,7 +22,20 @@ Corporate Redesigned guest tests and skips where Playwright is not installed.
 import pytest
 
 from test_translation_backfill_ui import LANGS, _blocks, _used
-from test_corp_redesigned_vm_ui import _open_guest, browser, open_app, playwright  # noqa: F401
+from cloud_views import _GuardApp, _GuardServer, browser, open_config  # noqa: F401
+
+
+@pytest.fixture
+def open_app(browser):  # noqa: F811
+    apps = []
+
+    def _open():
+        app = _GuardApp(browser, _GuardServer(layout='cloud'))
+        apps.append(app)
+        return app
+    yield _open
+    for app in apps:
+        app.close()
 
 
 def _asked_for():
@@ -39,11 +52,8 @@ def test_every_key_the_ui_asks_for_is_defined():
 def test_runtime_a_snapshot_name_with_a_leading_digit_is_explained(open_app):
     app = open_app()
     page = app.page
-    _open_guest(page, 'web01')
-    page.locator('[data-cr-objhead="vm"] .cr-objhead-actions > button', has_text='Configure').click()
-    modal = page.locator('.corp-vm-modal')
-    modal.wait_for(timeout=8000)
-    page.locator('.corp-vm-modal-tab', has_text='Snapshots').first.click()
+    open_config(page)
+    page.locator('button', has_text='Snapshots').last.click()
     page.locator('button', has_text='Create Snapshot').first.click()
     name = page.locator('input[placeholder="snapshot-name"]').first
     name.wait_for(timeout=5000)

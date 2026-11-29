@@ -12,7 +12,7 @@ import os
 
 import pytest
 
-from test_corp_redesigned_guard_ui import _exact, _GuardApp, _GuardServer, browser  # noqa: F401
+from cloud_views import _exact, _GuardApp, _GuardServer, browser  # noqa: F401
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EN = {'cloud.vms': 'Virtual Machines', 'edit': 'Edit', 'hardware': 'Hardware', 'optionsTab': 'Options',

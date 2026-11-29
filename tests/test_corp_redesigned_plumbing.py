@@ -4,8 +4,10 @@ corporate-redesigned is Corporate with a scoped skin on top. The server stores i
 other layout, a lock may name it (MK Nov 2026), and a lock to corporate pins its users to the
 classic one. In the browser useLayout() reports it as Corporate (isCorporate) plus isCorpRedesigned,
 the body keeps data-layout="corporate" and carries data-corp-variant="redesigned"; every
-other layout ends without that attribute. The runtime part drives the built bundle through
-the fake server of tests/test_ha_ui.py and skips without Playwright. LW Oct 2026
+other layout ends without that attribute. LW Oct 2026
+
+Portal Proxmox UI draws Cloud only: the runtime tests of the layouts went with Corporate and Modern,
+the server and source checks stay.
 """
 import json
 import os
@@ -120,106 +122,3 @@ def test_the_css_block_is_one_and_every_rule_is_scoped():
 def test_no_em_dash_in_the_new_files():
     for name in CR_FILES:
         assert '\u2014' not in _read('web', 'src', name), name
-
-
-# --- runtime -----------------------------------------------------------------------------------
-
-from test_corp_redesigned_guard_ui import DETERMINISTIC, _GuardApp, _GuardServer  # noqa: E402
-
-
-@pytest.fixture(scope='module')
-def browser():
-    try:
-        from playwright.sync_api import sync_playwright
-    except ImportError:
-        pytest.skip('Playwright is not installed')
-    try:
-        pw = sync_playwright().start()
-    except Exception as e:
-        pytest.skip(f'Playwright does not start here: {e}')
-    try:
-        br = pw.chromium.launch(headless=True, args=DETERMINISTIC)
-    except Exception as e:
-        pw.stop()
-        pytest.skip(f'no Chromium for Playwright: {e}')
-    yield br
-    br.close()
-    pw.stop()
-
-
-@pytest.fixture
-def open_app(browser):
-    apps = []
-
-    def _open(layout, corp_theme='', **kw):
-        app = _GuardApp(browser, _GuardServer(layout=layout, **kw), corp_theme=corp_theme)
-        apps.append(app)
-        return app
-    yield _open
-    for app in apps:
-        app.close()
-
-
-BODY = '() => [document.body.dataset.layout || null, document.body.dataset.corpVariant || null]'
-LOCK = {'layout': 'corporate', 'language': '', 'admins': True}
-
-
-@pytest.mark.parametrize('layout,want', [
-    ('corporate', ['corporate', None]),
-    ('corporate-redesigned', ['corporate', 'redesigned']),
-    ('modern', ['modern', None]),
-])
-def test_runtime_the_body_says_which_layout(open_app, layout, want):
-    app = open_app(layout)
-    assert app.page.evaluate(BODY) == want
-    assert (app.page.locator('.cr-header').count() == 1) == (layout == 'corporate-redesigned')
-    assert not app.errors, app.errors
-
-
-def test_runtime_cloud_never_carries_the_variant(open_app):
-    app = open_app('cloud')
-    app.page.locator('.cloud-shell').first.wait_for(timeout=8000)
-    assert app.page.evaluate('() => document.body.dataset.corpVariant || null') is None
-    assert not app.errors, app.errors
-
-
-def test_runtime_a_corporate_lock_shows_the_classic_layout(open_app):
-    app = open_app('corporate-redesigned', extra={('GET', '/api/interface/lock'): (200, LOCK)})
-    page = app.page
-    page.wait_for_function('() => !document.body.dataset.corpVariant', timeout=8000)
-    assert page.evaluate(BODY) == ['corporate', None]
-    assert page.locator('.cr-header').count() == 0
-    assert page.locator('header.sticky').count() == 1
-    assert not app.errors, app.errors
-
-
-def test_runtime_light_paints_the_light_tokens(open_app):
-    app = open_app('corporate-redesigned', corp_theme='light')
-    css = app.page.evaluate('''() => { const s = getComputedStyle(document.body);
-        return [document.body.dataset.corpTheme, s.getPropertyValue('--cr-bg-panel').trim(),
-                s.getPropertyValue('--cr-accent').trim(), s.backgroundColor,
-                document.documentElement.style.getPropertyValue('--color-primary').trim()]; }''')
-    # the shell palette is corporateLight, the skin's own tokens sit on top
-    assert css == ['light', '#ffffff', '#0b6f99', 'rgb(238, 242, 245)', '#0079b8'], css
-    dark = open_app('corporate-redesigned')
-    assert dark.page.evaluate('() => getComputedStyle(document.body).getPropertyValue("--cr-bg-panel").trim()') == '#20333e'
-
-
-def test_runtime_the_profile_card_picks_the_preview(open_app):
-    app = open_app('corporate', extra={('PUT', '/api/user/preferences'): (200, {
-        'success': True, 'theme': 'corporateDark', 'language': 'en', 'ui_layout': 'corporate-redesigned',
-        'layout_chosen': True, 'taskbar_auto_expand': True, 'sidebar_show_vmid': False})})
-    page = app.page
-    page.locator('[data-user-menu]').click()
-    page.get_by_text('My Profile').first.click()
-    card = page.locator('[data-layout-pick="corporate-redesigned"]')
-    card.wait_for(timeout=5000)
-    text = card.text_content()
-    # LW Nov 2026 - the layout is no preview, the card says its name only
-    assert 'Corporate Redesigned' in text and 'preview' not in text.lower(), text
-    card.click()
-    page.wait_for_function('() => document.body.dataset.corpVariant === "redesigned"', timeout=5000)
-    sent = [b for b in app.server.bodies.get('/api/user/preferences', []) if b.get('ui_layout')]
-    assert sent[-1] == {'ui_layout': 'corporate-redesigned', 'theme': 'corporateDark'}
-    assert page.evaluate(BODY) == ['corporate', 'redesigned']
-    assert not app.errors, app.errors

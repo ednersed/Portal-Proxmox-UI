@@ -13,7 +13,7 @@ import re
 
 import pytest
 
-from test_corp_redesigned_guard_ui import _GuardApp, _GuardServer
+from cloud_views import _GuardApp, _GuardServer
 
 ENGINES = ['chromium', 'firefox']
 LAYOUTS = ['cloud']

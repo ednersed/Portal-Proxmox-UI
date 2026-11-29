@@ -12,7 +12,7 @@ import re
 
 import pytest
 
-from test_corp_redesigned_guard_ui import _GuardApp, _GuardServer, VIEW_READS, VIEW_RESOURCES, VIEW_STORAGE, go
+from cloud_views import _GuardApp, _GuardServer, VIEW_READS, VIEW_RESOURCES, VIEW_STORAGE, go
 from test_ha_ui import CLUSTER, NODE_METRICS, SSE_TOKEN, VM, _App, _FakeServer, browser  # noqa: F401
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -46,7 +46,7 @@ def test_runtime_nothing_in_the_page_runs_out_of_the_window(browser, layout, vie
     server = _GuardServer(bundle=BUNDLE.read_bytes(), layout=layout, extra=VIEW_READS.get(view), resources=VIEW_RESOURCES.get(view))
     app = _GuardApp(browser, server, storage=VIEW_STORAGE.get(view))
     try:
-        go(app, layout, view)
+        go(app, view)
         page = app.page
         lost = {}
         for width in WIDTHS:
@@ -94,7 +94,7 @@ def test_runtime_more_actions_of_a_resource_card_opens_with_the_mouse(browser, w
 def _node_view(browser, layout, view, width):  # noqa: F811
     server = _GuardServer(bundle=BUNDLE.read_bytes(), layout=layout, extra=VIEW_READS.get(view), resources=VIEW_RESOURCES.get(view))
     app = _GuardApp(browser, server, storage=VIEW_STORAGE.get(view), viewport=(width, 700))
-    go(app, layout, view)
+    go(app, view)
     return app
 
 

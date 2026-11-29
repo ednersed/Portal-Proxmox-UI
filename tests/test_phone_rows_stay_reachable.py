@@ -11,7 +11,7 @@ import pathlib
 
 import pytest
 
-from test_corp_redesigned_guard_ui import _GuardApp, _GuardServer, VIEW_READS, VIEW_RESOURCES, VIEW_STORAGE, go
+from cloud_views import _GuardApp, _GuardServer, VIEW_READS, VIEW_RESOURCES, VIEW_STORAGE, go
 from test_ha_ui import browser  # noqa: F401
 
 BUNDLE = pathlib.Path(__file__).resolve().parent.parent / 'web' / 'index.html'
@@ -77,7 +77,7 @@ def test_runtime_nothing_in_the_page_runs_off_a_phone(browser, layout, view):  #
     server = _GuardServer(bundle=BUNDLE.read_bytes(), layout=layout, extra=VIEW_READS.get(view), resources=VIEW_RESOURCES.get(view))
     app = _GuardApp(browser, server, storage=VIEW_STORAGE.get(view))
     try:
-        go(app, layout, view)
+        go(app, view)
         page = app.page
         lost = {}
         for width in WIDTHS:

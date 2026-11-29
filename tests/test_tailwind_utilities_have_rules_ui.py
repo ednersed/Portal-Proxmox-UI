@@ -19,7 +19,7 @@ import re
 
 import pytest
 
-from test_corp_redesigned_guard_ui import _GuardApp, _GuardServer, browser  # noqa: F401
+from cloud_views import _GuardApp, _GuardServer, browser  # noqa: F401
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
