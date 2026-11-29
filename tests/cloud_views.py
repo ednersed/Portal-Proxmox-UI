@@ -655,3 +655,14 @@ def open_config(page, name='web01'):
     page.locator('.cloud-detail-actions button[title="Actions"]').click()
     _cloud_menu_item(page, 'Edit')
     page.locator(f'input[value="{name}"]').first.wait_for(timeout=8000)
+
+
+def open_host(page, node='pve1', tab=None):
+    """The host dialog of a node: its card on the Hosts page, Actions, Manage host; then a tab of it."""
+    _cloud_nav(page, 'Hosts')
+    card = page.locator('.cloud-node-card', has_text=node).first
+    card.wait_for(timeout=8000)
+    card.locator('button[title="Actions"]').first.click()
+    _cloud_menu_item(page, 'Manage host')
+    if tab:
+        page.locator('button', has_text=_exact(tab)).last.click()
