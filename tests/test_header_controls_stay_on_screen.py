@@ -1,8 +1,8 @@
 """Every control of the header stays in the window, at every width a desktop browser has.
 
 The shell clips sideways (#727), so what does not fit into the header has no scrollbar to reach it
-by. At 1366 wide the Modern layout lost Add Cluster and the user menu with its logout, and at 1024
-wide the Cloud layout lost its settings as well.
+by. At 1366 wide the old Modern layout lost Add Cluster and the user menu with its logout, and at
+1024 wide the Cloud layout lost its settings as well.
 
 Drives the built bundle in headless Chromium and Firefox with the fake server of the pixel guard;
 skips where Playwright or the browser is not installed.
@@ -121,28 +121,28 @@ def test_runtime_every_control_of_the_header_is_in_the_window(open_at, engine, l
 
 
 @pytest.mark.parametrize('engine', ENGINES)
-@pytest.mark.parametrize('language', ['de', 'fr', 'pl', 'ru'])
-def test_runtime_the_modern_header_fits_in_its_longer_languages(open_at, engine, language):
-    """Their labels are longer than the English ones: the French row needs 1826 for one line."""
-    app = open_at(engine, 'modern', language=language)
-    # measured in English the row would fit: wait for the header to speak the language
-    label = json.loads((ROOT / 'web' / 'i18n' / f'{language}.json').read_text(encoding='utf-8'))['addCluster']
-    app.page.locator('header').get_by_text(label).first.wait_for(timeout=10000)
+def test_runtime_the_cloud_top_bar_fits_in_russian(open_at, engine):
+    """The Russian labels are longer than the English ones."""
+    app = open_at(engine, 'cloud', language='ru')
+    # measured in English the row would fit: wait for the page to speak the language
+    label = json.loads((ROOT / 'web' / 'i18n' / 'ru.json').read_text(encoding='utf-8'))['cloud.vms']
+    app.page.locator('.cloud-nav-item', has_text=label).first.wait_for(timeout=10000)
     lost = _controls_lost(app.page, WIDTHS[:7])
     assert not lost, lost
 
 
 @pytest.mark.parametrize('engine', ENGINES)
 @pytest.mark.parametrize('width', [1366, 1024, 900])
-def test_runtime_the_logout_can_be_reached_with_the_mouse_in_modern(open_at, engine, width):
-    app = open_at(engine, 'modern', width=width)
+def test_runtime_the_sign_out_can_be_reached_with_the_mouse(open_at, engine, width):
+    app = open_at(engine, 'cloud', width=width)
     page = app.page
     page.wait_for_timeout(500)
-    box = page.locator('[data-user-menu]').first.bounding_box()
+    box = page.locator('.cloud-user-btn').first.bounding_box()
     assert box['x'] + box['width'] <= width, box
     page.mouse.click(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
-    entry = page.locator('[data-user-menu] ~ div.absolute button').last
+    entry = page.locator('.cloud-menu-item').last
     entry.wait_for(timeout=5000)
+    assert entry.inner_text().strip() == 'Logout'
     item = entry.bounding_box()
     assert 0 <= item['x'] and item['x'] + item['width'] <= width, item
 
@@ -172,18 +172,6 @@ def test_runtime_the_cloud_top_bar_stays_in_the_window_of_a_phone(open_at, engin
     page.wait_for_timeout(500)
     seen = page.evaluate(OUT)
     assert seen['roots'] == 1 and seen['out'] == [], seen
-
-
-@pytest.mark.parametrize('engine', ENGINES)
-@pytest.mark.parametrize('layout', ['modern', 'corporate-redesigned'])
-@pytest.mark.parametrize('width', [820, 412])
-def test_runtime_the_phone_keeps_the_action_row_it_had(open_at, engine, layout, width):
-    """Wrapping is for desktop widths: below 821 the row of (#189) stays where it began."""
-    app = open_at(engine, layout, width=width)
-    page = app.page
-    page.wait_for_timeout(500)
-    got = page.evaluate("getComputedStyle(document.querySelector('.pp-header-actions')).justifyContent")
-    assert got != 'flex-end', got
 
 
 def test_the_wrap_rules_are_in_the_source():
