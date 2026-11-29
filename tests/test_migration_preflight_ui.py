@@ -20,6 +20,7 @@ import pytest
 
 from test_ha_ui import (BASE, LANGS, _App, _blocks, _classes,  # noqa: F401 (browser is a fixture)
                         browser, CLUSTER as C1, VM)
+from cloud_views import _cloud_menu_item, _cloud_nav
 from test_bulk_migrate_ui_952 import (_Server as _BulkServer, _dialog, _open_resources, _tick, _until,
                                       GUESTS, METRICS)
 from test_migration_preflight import (_fresh, _Pve, _guest, _node, _store, _net, CFG,  # noqa: F401 (autouse)
@@ -174,10 +175,10 @@ def app_of(browser, api, seed, monkeypatch):  # noqa: F811
     monkeypatch.setattr(bulk, 'POLL_SECONDS', 0.05)
     apps = []
 
-    def _open(layout='modern', configs=None, guests=None, **kw):
+    def _open(configs=None, guests=None, **kw):
         cluster = _Pve(api, cid='cluster_1', guests=guests or _server_guests(), configs=configs,
                        nodes={'pve1': _node(), 'pve2': _node(), 'pve3': _node(status='offline')})
-        app = _App(browser, _Server(api.as_user(seed.user('admin', role='admin')), layout=layout, **kw))
+        app = _App(browser, _Server(api.as_user(seed.user('admin', role='admin')), layout='cloud', **kw))
         app.cluster = cluster
         apps.append(app)
         return app
@@ -203,13 +204,13 @@ def _check(modal):
     return modal.locator('[data-testid="mig-pf"]')
 
 
-def test_runtime_modern_check_groups_override_and_start(app_of):
+def test_runtime_check_groups_override_and_start(app_of):
     configs = {100: CFG, 101: dict(CFG, hostpci0='mapping=gpu1,pcie=1'), 102: CFG}
     guests = _server_guests()
     guests[2]['maxmem'] = 200 * GB
-    app = app_of(layout='modern', configs=configs, guests=guests)
+    app = app_of(configs=configs, guests=guests)
     page = app.page
-    _open_resources(app, 'modern')
+    _open_resources(app)
     _tick(app, 100, 101, 102)
     modal = _dialog(app)
     assert 'per guest ready, with warnings or blocked' in modal.locator('[data-testid="mig-pf-hint"]').inner_text()
@@ -231,7 +232,7 @@ def test_runtime_modern_check_groups_override_and_start(app_of):
     assert steps.locator('li[data-step="migrate"]').count() == 2
     assert 'Skip 102 (cache01): pve2 runs out of memory' in steps.locator('li[data-step="skip"]').inner_text()
     assert 'Cancelling the run starts no further guest' in steps.inner_text()
-    _shot(app, 'preflight-bulk-modern')
+    _shot(app, 'preflight-bulk')
     # an override wants its confirmation first
     view.locator('[data-pf-override="102"]').check()
     assert not run.is_enabled()
@@ -255,11 +256,11 @@ def test_runtime_modern_check_groups_override_and_start(app_of):
     assert not app.errors, app.errors
 
 
-def test_runtime_corporate_start_sends_only_what_moves(app_of):
+def test_runtime_start_sends_only_what_moves(app_of):
     configs = {100: CFG, 101: dict(CFG, lock='backup'), 102: CFG}
-    app = app_of(layout='corporate', configs=configs)
+    app = app_of(configs=configs)
     page = app.page
-    _open_resources(app, 'corporate')
+    _open_resources(app)
     _tick(app, 100, 101, 102)
     modal = _dialog(app)
     view = _check(modal)
@@ -269,7 +270,7 @@ def test_runtime_corporate_start_sends_only_what_moves(app_of):
     assert view.locator('[data-pf-override]').count() == 0
     run = modal.locator('[data-testid="bulk-migrate-run"]')
     assert run.inner_text().strip() == 'Migrate 2 guests'
-    _shot(app, 'preflight-bulk-corporate')
+    _shot(app, 'preflight-bulk-locked')
     run.click()
     page.locator('[data-testid="mig-run-modal"]').wait_for(timeout=8000)
     body = _sent(app, '/vms/bulk-migrate')[0]
@@ -279,8 +280,8 @@ def test_runtime_corporate_start_sends_only_what_moves(app_of):
 
 def test_runtime_nothing_movable_disables_start(app_of):
     configs = {100: dict(CFG, lock='backup'), 101: dict(CFG, lock='snapshot')}
-    app = app_of(layout='modern', configs=configs)
-    _open_resources(app, 'modern')
+    app = app_of(configs=configs)
+    _open_resources(app)
     _tick(app, 100, 101)
     modal = _dialog(app)
     _check(modal)
@@ -291,7 +292,7 @@ def test_runtime_nothing_movable_disables_start(app_of):
 
 
 def test_runtime_cloud_checks_its_selection(app_of):
-    app = app_of(layout='cloud', configs={100: CFG, 101: dict(CFG, net0='virtio=x,bridge=vmbr9')})
+    app = app_of(configs={100: CFG, 101: dict(CFG, net0='virtio=x,bridge=vmbr9')})
     page = app.page
     page.get_by_text('Virtual Machines').first.click()
     page.get_by_text('web01').first.wait_for(timeout=5000)
@@ -307,26 +308,27 @@ def test_runtime_cloud_checks_its_selection(app_of):
     assert not app.errors, app.errors
 
 
-def test_runtime_german_says_it_in_german(app_of):
-    app = app_of(layout='modern', language='de', configs={100: CFG})
-    _open_resources_de(app)
+def test_runtime_russian_says_it_in_russian(app_of):
+    app = app_of(language='ru', configs={100: CFG})
+    _open_resources(app, nav='Виртуальные машины')
     _tick(app, 100)
     modal = _dialog(app)
-    assert 'pro Gast bereit, mit Warnungen oder blockiert' in modal.inner_text()
+    assert 'для каждого гостя готовность, предупреждения или блокировка' in modal.inner_text()
     view = _check(modal)
-    assert view.locator('[data-testid="mig-pf-totals"]').inner_text() == '1 bereit, 0 mit Warnungen, 0 blockiert'
+    assert view.locator('[data-testid="mig-pf-totals"]').inner_text() == \
+        'Готовы: 1, с предупреждениями: 0, заблокированы: 0'
     assert 'migPf' not in modal.inner_text()
     assert not app.errors, app.errors
 
 
-def test_runtime_german_shows_a_reason_in_german_with_its_values(app_of):
+def test_runtime_russian_shows_a_reason_in_russian_with_its_values(app_of):
     # NS Oct 2026 - the reason comes as code and args, the wording from the key
-    app = app_of(layout='modern', language='de', configs={100: dict(CFG, lock='backup')})
-    _open_resources_de(app)
+    app = app_of(language='ru', configs={100: dict(CFG, lock='backup')})
+    _open_resources(app, nav='Виртуальные машины')
     _tick(app, 100)
     view = _check(_dialog(app))
     reason = view.locator('[data-pf-guest="100"] [data-pf-reason="locked"]')
-    assert reason.inner_text() == 'Es ist gesperrt (backup): Proxmox migriert keinen gesperrten Gast'
+    assert reason.inner_text() == 'Она заблокирована (backup): Proxmox не мигрирует заблокированных гостей'
     assert 'It is locked' not in view.inner_text()
     assert not app.errors, app.errors
 
@@ -338,23 +340,13 @@ def test_runtime_a_code_without_a_key_shows_the_servers_english(app_of, monkeypa
     def renamed(level, code, text, overridable=False, args=None, variant=None):
         return made(level, 'a_code_no_language_has' if code == 'locked' else code, text, overridable, args, variant)
     monkeypatch.setattr(pf, '_reason', renamed)
-    app = app_of(layout='modern', language='de', configs={100: dict(CFG, lock='backup')})
-    _open_resources_de(app)
+    app = app_of(language='ru', configs={100: dict(CFG, lock='backup')})
+    _open_resources(app, nav='Виртуальные машины')
     _tick(app, 100)
     view = _check(_dialog(app))
     reason = view.locator('[data-pf-guest="100"] [data-pf-reason="a_code_no_language_has"]')
     assert reason.inner_text() == 'It is locked (backup): Proxmox migrates no locked guest'
     assert not app.errors, app.errors
-
-
-def _open_resources_de(app):
-    page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Ressourcen').first.click()
-    page.get_by_text('web01').first.wait_for(timeout=5000)
-    page.locator('button[title="Listenansicht"], button[title="List View"]').first.click()
-    page.locator('table thead input[type="checkbox"]').first.wait_for(timeout=5000)
-    page.wait_for_timeout(200)
 
 
 # -- runtime: the cross-cluster dialog ------------------------------------------------------------
@@ -369,7 +361,7 @@ STARTED = {'message': 'Cross-cluster migration started: qemu/100 from cluster_1 
 def xc_app(browser, api, seed):  # noqa: F811
     apps = []
 
-    def _open(layout='modern', src_cfg=None, far_guests=()):
+    def _open(src_cfg=None, far_guests=()):
         _Pve(api, cid='cluster_1', guests=[_guest(100, name='web01')], configs={100: src_cfg or SRC_CFG})
         _Pve(api, cid='cluster_2', name='Far', guests=far_guests, nodes={'pve3': _node()},
              storages=[_store('pve3', 'local-lvm')], networks={'pve3': _net('vmbr0')})
@@ -380,7 +372,7 @@ def xc_app(browser, api, seed):  # noqa: F811
                  ('GET', '/api/clusters/cluster_2/nodes/pve3/networks'): (200, [{'iface': 'vmbr0', 'type': 'bridge'}]),
                  ('POST', '/api/cross-cluster-migrate'): (200, STARTED)}
         vm = dict(VM)
-        server = _Server(api.as_user(seed.user('admin', role='admin')), layout=layout,
+        server = _Server(api.as_user(seed.user('admin', role='admin')), layout='cloud',
                          clusters=[dict(C1, id='cluster_1'), FAR], resources=[vm], metrics=METRICS, extra=extra)
         app = _App(browser, server)
         apps.append(app)
@@ -392,14 +384,13 @@ def xc_app(browser, api, seed):  # noqa: F811
 
 def _cross_dialog(app):
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Resources').first.click()
-    page.get_by_text('web01').first.wait_for(timeout=5000)
-    page.get_by_text('web01').first.click()
-    page.get_by_role('button', name='More Actions').first.click()
-    page.get_by_role('button', name='Cross-Cluster Migrate').first.click()
+    _cloud_nav(page, 'Virtual Machines')
+    page.locator('.cloud-table-row', has_text='web01').first.click()
+    page.locator('.cloud-detail-actions button[title="Actions"]').click()
+    _cloud_menu_item(page, 'Migrate to cluster…')
     page.get_by_text('Cross-Cluster Migration').first.wait_for(timeout=5000)
-    page.locator('select', has=page.locator('option', has_text='Far')).first.select_option('cluster_2')
+    # the target cluster of the dialog, not the cluster picker of the Cloud top bar
+    page.locator('select', has=page.locator('option', has_text='Select cluster')).select_option('cluster_2')
     check = page.locator('[data-testid="xc-migrate-check"]')
     _until(app, lambda: check.count() == 1 and check.is_enabled() and
            page.locator('[data-testid="xc-migrate-run"]').is_enabled(), what='the target to load')
@@ -418,7 +409,7 @@ def test_runtime_cross_cluster_a_block_keeps_start_off(xc_app):
     assert not page.locator('[data-testid="xc-migrate-run"]').is_enabled()
     view.locator('[data-testid="mig-pf-steps-toggle"]').click()
     assert 'Create a temporary API token on Far' in view.locator('[data-testid="mig-pf-steps"]').inner_text()
-    _shot(app, 'preflight-cross-modern')
+    _shot(app, 'preflight-cross')
     assert 'POST' not in [m for m, p in app.server.calls if p == '/api/cross-cluster-migrate']
     assert not app.errors, app.errors
 
