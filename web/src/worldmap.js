@@ -65,14 +65,7 @@
                 return () => { cancelled = true; };
             }, []);
 
-            const isLight = (typeof document !== 'undefined' &&
-                             document.body?.getAttribute('data-corp-theme') === 'light');
-            const palette = isLight ? {
-                '--wm-ocean':          '#eef3f8',
-                '--wm-country-fill':   '#cfd9e2',
-                '--wm-country-stroke': '#a8b5c2',
-                '--wm-country-hover':  '#b9c6d3',
-            } : {
+            const palette = {
                 '--wm-ocean':          '#0a1424',
                 '--wm-country-fill':   '#22344a',
                 '--wm-country-stroke': '#3a5070',
@@ -212,7 +205,7 @@
                     style={{
                         ...palette,
                         background: 'var(--wm-ocean)',
-                        borderColor: isLight ? '#cbd5e0' : '#1a2738',
+                        borderColor: '#1a2738',
                         aspectRatio: '2 / 1',
                         maxHeight: compact ? '14rem' : '62vh',
                         cursor: view.scale > 1 ? (dragRef.current ? 'grabbing' : 'grab') : 'default',
@@ -229,7 +222,7 @@
                     )}
                     {!err && !svgText && (
                         <div className="absolute inset-0 flex items-center justify-center text-sm"
-                             style={{color: isLight ? '#6b7280' : '#94a3b8'}}>
+                             style={{color: '#94a3b8'}}>
                             {t('worldMapLoading') || 'Loading map…'}
                         </div>
                     )}
@@ -253,13 +246,13 @@
                                 {visibleCapitals.map((cap, i) => (
                                     <g key={`cap-${i}`}>
                                         <circle cx={cap._x} cy={cap._y} r={capDotR}
-                                                fill={isLight ? '#475569' : '#94a3b8'}
+                                                fill="#94a3b8"
                                                 opacity="0.85" />
                                         {cap._labelOk && (
                                             <text x={cap._x + capDotR + 1.5} y={cap._y + 1.5}
                                                   fontSize={fontSize}
-                                                  fill={isLight ? '#1e293b' : '#cbd5e1'}
-                                                  style={{paintOrder: 'stroke', stroke: isLight ? '#ffffff' : '#0a1424', strokeWidth: 0.4 * sizeFactor}}>
+                                                  fill="#cbd5e1"
+                                                  style={{paintOrder: 'stroke', stroke: '#0a1424', strokeWidth: 0.4 * sizeFactor}}>
                                                 {cap.n}
                                             </text>
                                         )}
@@ -282,9 +275,9 @@
                                                 <animate attributeName="r" from={ringR * 0.6} to={ringR * 2.2} dur="2.6s" repeatCount="indefinite" />
                                                 <animate attributeName="opacity" from="0.45" to="0" dur="2.6s" repeatCount="indefinite" />
                                             </circle>
-                                            <circle cx={x} cy={y} r={dotR + 1.5*sizeFactor} fill={isLight ? '#fff' : '#0a1424'} opacity="0.85" />
+                                            <circle cx={x} cy={y} r={dotR + 1.5*sizeFactor} fill="#0a1424" opacity="0.85" />
                                             <circle cx={x} cy={y} r={dotR} fill={color}
-                                                    stroke={isLight ? '#0a1424' : '#fff'} strokeWidth={1.2 * sizeFactor} />
+                                                    stroke="#fff" strokeWidth={1.2 * sizeFactor} />
                                         </g>
                                     );
                                 })}
@@ -299,9 +292,9 @@
                                     <div
                                         className="absolute pointer-events-none rounded-xl border shadow-2xl px-3 py-2 text-sm z-10 min-w-[12rem]"
                                         style={{
-                                            background: isLight ? '#ffffff' : '#0f172aee',
-                                            borderColor: isLight ? '#cbd5e0' : '#334155',
-                                            color: isLight ? '#0f172a' : '#f1f5f9',
+                                            background: '#0f172aee',
+                                            borderColor: '#334155',
+                                            color: '#f1f5f9',
                                             left: `calc(${xPct}% + 14px)`,
                                             top: `calc(${yPct}% + 14px)`,
                                         }}
@@ -333,21 +326,21 @@
                                 <div className="absolute top-3 right-3 flex flex-col gap-1.5 z-20">
                                     <button onClick={zoomIn} title={t('zoomIn') || 'Zoom in'}
                                             className="w-8 h-8 rounded-md flex items-center justify-center shadow-md font-bold text-lg leading-none"
-                                            style={{background: isLight ? '#ffffffd0' : '#0f172ad0', color: isLight ? '#0f172a' : '#f1f5f9', backdropFilter: 'blur(4px)'}}>+</button>
+                                            style={{background: '#0f172ad0', color: '#f1f5f9', backdropFilter: 'blur(4px)'}}>+</button>
                                     <button onClick={zoomOut} title={t('zoomOut') || 'Zoom out'} disabled={view.scale === 1}
                                             className="w-8 h-8 rounded-md flex items-center justify-center shadow-md font-bold text-lg leading-none disabled:opacity-40"
-                                            style={{background: isLight ? '#ffffffd0' : '#0f172ad0', color: isLight ? '#0f172a' : '#f1f5f9', backdropFilter: 'blur(4px)'}}>−</button>
+                                            style={{background: '#0f172ad0', color: '#f1f5f9', backdropFilter: 'blur(4px)'}}>−</button>
                                     <button onClick={resetView} title={t('resetZoom') || 'Reset zoom'} disabled={view.scale === 1 && view.panX === 0 && view.panY === 0}
                                             className="w-8 h-8 rounded-md flex items-center justify-center shadow-md text-xs disabled:opacity-40"
-                                            style={{background: isLight ? '#ffffffd0' : '#0f172ad0', color: isLight ? '#0f172a' : '#f1f5f9', backdropFilter: 'blur(4px)'}}>⟲</button>
+                                            style={{background: '#0f172ad0', color: '#f1f5f9', backdropFilter: 'blur(4px)'}}>⟲</button>
                                     <button onClick={() => setShowCapitals(s => !s)}
                                             title={showCapitals ? (t('hideCapitals') || 'Hide capitals') : (t('showCapitals') || 'Show capitals')}
                                             className="w-8 h-8 rounded-md flex items-center justify-center shadow-md text-xs"
                                             style={{
                                                 background: showCapitals
-                                                    ? (isLight ? '#0072a3d0' : '#1d4ed8d0')
-                                                    : (isLight ? '#ffffffd0' : '#0f172ad0'),
-                                                color: showCapitals ? '#ffffff' : (isLight ? '#0f172a' : '#f1f5f9'),
+                                                    ? '#1d4ed8d0'
+                                                    : '#0f172ad0',
+                                                color: showCapitals ? '#ffffff' : '#f1f5f9',
                                                 backdropFilter: 'blur(4px)',
                                             }}>★</button>
                                 </div>
@@ -358,8 +351,8 @@
                                 <div
                                     className="absolute bottom-3 left-3 px-3 py-1.5 rounded-lg text-xs font-medium shadow-md pointer-events-none"
                                     style={{
-                                        background: isLight ? '#ffffffd0' : '#0f172ad0',
-                                        color: isLight ? '#0f172a' : '#f1f5f9',
+                                        background: '#0f172ad0',
+                                        color: '#f1f5f9',
                                         backdropFilter: 'blur(4px)',
                                     }}
                                 >
@@ -373,9 +366,9 @@
                                     <div
                                         className="rounded-xl border px-6 py-5 text-center max-w-md shadow-xl"
                                         style={{
-                                            background: isLight ? '#ffffff' : '#0f172aee',
-                                            borderColor: isLight ? '#cbd5e0' : '#334155',
-                                            color: isLight ? '#0f172a' : '#f1f5f9',
+                                            background: '#0f172aee',
+                                            borderColor: '#334155',
+                                            color: '#f1f5f9',
                                         }}
                                     >
                                         <div className="font-semibold mb-1">{t('worldMapNoneSet') || 'No clusters plotted yet.'}</div>

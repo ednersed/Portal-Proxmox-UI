@@ -226,14 +226,3 @@ def test_no_string_of_the_layout_calls_it_this_preview():
             if re.search(_THIS_PREVIEW[lang], m.group(3), re.I):
                 hits.append((lang, m.group(1), m.group(3)[:80]))
     assert hits == [], hits
-
-
-def test_the_style_block_of_the_redesign_calls_it_no_preview():
-    import re
-    src = open('web/index.html.original', encoding='utf-8').read()
-    start = src.index('LW Oct 2026 - Corporate Layout - Redesigned')
-    block = src[start:src.index('</style>', start)]
-    said = [c[:120] for c in re.findall(r'/\*.*?\*/', block, re.S) if re.search(r'\bpreview\b', c, re.I)]
-    # the one left is the dialog of the hardening that previews its change
-    assert [c for c in said if 'preview dialog' not in c] == [], said
-    assert 'Every rule of the preview' not in src

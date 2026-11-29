@@ -1375,7 +1375,7 @@ def test_the_node_modal_has_no_shell_and_locks_what_changes_on_a_standby():
     for needle in ("handleSave('dns'", "handleSave('hosts'", 'showCertUpload: !data.showCertUpload'):
         assert locked('system', needle), needle
     for needle in ('title="Initialize GPT"', 'title="Wipe Disk"', "openDiskModal('lvm')",
-                   "openDiskModal('zfs')", "openDiskModal('sr')"):
+                   "openDiskModal('zfs')"):
         assert locked('disks', needle), needle
     assert locked('subscription', 'value={data.newLicenseKey')
     assert locked('subscription', "{t('activateLicense')}")
