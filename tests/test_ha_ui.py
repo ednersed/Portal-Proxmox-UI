@@ -1327,7 +1327,8 @@ def test_cloud_offers_only_what_it_was_handed(cloud):
     assert "{selCount > 0 && canPower ? (" in cloud
     assert "const canCreate = act.has('createVm');" in cloud
     assert "action={!(q || statusFilter !== 'all') && canCreate ? (" in cloud
-    assert "const nodeActions = !isAdmin ? [] : !act.has('nodeAction') ? [" in cloud
+    # a standby and an account that is no admin keep Manage host only
+    assert "const nodeActions = !isAdmin || !act.has('nodeAction') ? [" in cloud
 
 
 def test_the_node_modal_has_no_shell_and_locks_what_changes_on_a_standby():
