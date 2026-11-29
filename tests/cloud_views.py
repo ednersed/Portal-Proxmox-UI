@@ -231,143 +231,11 @@ SYNC_READS = {
     ('GET', '/api/clusters/c1/iso-sync/last-result'): (200, {}),
 }
 
-# the Reports summary and the Insights sub tab of a cluster, in the shapes pegaprox/api/reports.py,
-# alerts.py and insights.py answer: a day of snapshots (times with the server's offset), the
-# top-vms list, a forecast with a storage, right-sizing with two flagged guests, top talkers and
-# tag rollups. Round 3 builds the preview's two pages on them, so the classic ones are guarded too
-def _report_ts(n, step):
-    return [datetime.datetime.fromtimestamp(FIXED - step * (n - 1 - i), tz=datetime.timezone.utc).isoformat()
-            for i in range(n)]
 
-
-def _wave(n, base, spread):
-    return [round(base + spread * ((i * 7) % 11) / 10, 1) for i in range(n)]
-
-
-REPORT_DAY = {
-    'period': 'day', 'cluster_id': 'c1', 'cluster_name': 'Testi', 'data_points': 48,
-    'timestamps': _report_ts(48, 1800),
-    'cpu': {'avg': 9.6, 'min': 4.0, 'max': 15.0, 'current': 11.7, 'samples': _wave(48, 4, 11)},
-    'memory': {'avg': 33.4, 'min': 28.0, 'max': 39.0, 'current': 35.0, 'samples': _wave(48, 28, 11)},
-    'vms_running': {'avg': 2.5, 'min': 2, 'max': 3, 'current': 2, 'samples': [2 + (i % 2) for i in range(48)]},
-    'live': {'cpu_percent': 8.5, 'mem_percent': 27.5, 'vms_running': 1, 'cts_running': 1, 'cpu_total': 0,
-             'mem_total': 68719476736, 'mem_used': 18897856102},
-}
 TOP_VMS = [{'vmid': 100, 'name': 'web01', 'node': 'pve1', 'type': 'qemu', 'cpu': 0.05, 'mem': 1073741824,
             'maxmem': 4294967296, 'mem_percent': 25.0},
            {'vmid': 101, 'name': 'ct01', 'node': 'pve1', 'type': 'lxc', 'cpu': 0.02, 'mem': 268435456,
             'maxmem': 1073741824, 'mem_percent': 25.0}]
-INSIGHTS_FORECAST = {
-    'cluster_id': 'c1', 'window_days': 30, 'threshold_pct': 90.0, 'snapshots_in_window': 720, 'enough_data': True,
-    'forecasts': [
-        {'metric': 'cluster_cpu', 'kind': 'cluster', 'current_pct': 11.7, 'slope_per_day_pct': 0.012, 'r_squared': 0.04,
-         'threshold_pct': 90.0, 'eta_days': None, 'eta_iso': None, 'status': 'stable', 'samples': 720},
-        {'metric': 'cluster_memory', 'kind': 'cluster', 'current_pct': 35.0, 'slope_per_day_pct': 0.41, 'r_squared': 0.18,
-         'threshold_pct': 90.0, 'eta_days': 134.1, 'eta_iso': '2027-03-13T11:24:00', 'status': 'trending_up', 'samples': 720},
-        {'metric': 'local-lvm', 'kind': 'storage', 'current_pct': 81.2, 'slope_per_day_pct': 0.9, 'r_squared': 0.86,
-         'threshold_pct': 90.0, 'eta_days': 9.8, 'eta_iso': '2026-11-09T04:12:00', 'status': 'warning', 'samples': 720,
-         'storage': 'local-lvm'},
-    ]}
-INSIGHTS_RIGHTSIZING = {
-    'cluster_id': 'c1', 'window_days': 30, 'snapshots_in_window': 720, 'min_samples_required': 24,
-    'summary': {'oversized_cpu': 1, 'oversized_mem': 1, 'undersized_cpu': 0, 'undersized_mem': 0, 'idle': 0,
-                'no_data': 1, 'ok': 0},
-    'total_vms': 3, 'computed_at': '2026-10-30T08:58:00+00:00', 'refreshing': False,
-    'recommendations': [
-        {'vmid': '100', 'type': 'qemu', 'name': 'web01', 'node': 'pve1', 'cpu_avg': 2.1, 'cpu_p95': 9.4, 'mem_avg': 18.0,
-         'mem_max': 31.0, 'maxcpu': 4, 'maxmem_gb': 4.0, 'samples': 700, 'flags': [
-             {'kind': 'oversized_cpu', 'severity': 'info', 'detail': 'avg 2.1% / p95 9.4% on 4 cores', 'current': 4,
-              'recommended': 2, 'rationale': 'low CPU utilisation across window - halve cores'},
-             {'kind': 'oversized_mem', 'severity': 'info', 'detail': 'avg 18.0% / max 31.0% of 4.0 GB',
-              'current_gb': 4.0, 'recommended_gb': 2.0, 'rationale': 'RAM heavily underutilised - halve allocation'}]},
-    ]}
-INSIGHTS_TOP = {'metric': 'cpu', 'unit': '%', 'limit': 10, 'only_running': True, 'total_vms': 2, 'top': [
-    {'vmid': 100, 'name': 'web01', 'type': 'qemu', 'node': 'pve1', 'status': 'running', 'cpu_percent': 5.0,
-     'mem_percent': 25.0, 'disk_percent': 0.0, 'disk_io': 7340032000, 'net_io': 1288490188, 'uptime': 3600, 'value': 5.0},
-    {'vmid': 101, 'name': 'ct01', 'type': 'lxc', 'node': 'pve1', 'status': 'running', 'cpu_percent': 2.0,
-     'mem_percent': 25.0, 'disk_percent': 12.5, 'disk_io': 52428800, 'net_io': 10485760, 'uptime': 7200, 'value': 2.0}]}
-INSIGHTS_ROLLUPS = {'group_by': 'tag', 'only_running': False, 'total_vms': 3, 'group_count': 2, 'truncated': False,
-                    'limit': 100, 'groups': [
-    {'key': '(untagged)', 'vm_count': 2, 'running_count': 1, 'cpu_sum_pct': 2.0, 'mem_used_bytes': 268435456,
-     'mem_max_bytes': 5368709120, 'disk_used_bytes': 0, 'disk_max_bytes': 42949672960, 'diskread_bytes': 0,
-     'diskwrite_bytes': 0, 'netin_bytes': 0, 'netout_bytes': 0, 'mem_pct': 5.0, 'disk_pct': 0.0},
-    {'key': 'web', 'vm_count': 1, 'running_count': 1, 'cpu_sum_pct': 5.0, 'mem_used_bytes': 1073741824,
-     'mem_max_bytes': 4294967296, 'disk_used_bytes': 0, 'disk_max_bytes': 34359738368, 'diskread_bytes': 5242880,
-     'diskwrite_bytes': 2097152, 'netin_bytes': 1048576, 'netout_bytes': 524288, 'mem_pct': 25.0, 'disk_pct': 0.0}]}
-REPORT_READS = {
-    ('GET', '/api/clusters/c1/reports/summary'): (200, REPORT_DAY),
-    ('GET', '/api/clusters/c1/reports/top-vms'): (200, TOP_VMS),
-}
-INSIGHTS_READS = {
-    ('GET', '/api/clusters/c1/insights/forecast'): (200, INSIGHTS_FORECAST),
-    ('GET', '/api/clusters/c1/insights/right-sizing'): (200, INSIGHTS_RIGHTSIZING),
-    ('GET', '/api/clusters/c1/insights/top-talkers'): (200, INSIGHTS_TOP),
-    ('GET', '/api/clusters/c1/insights/rollups'): (200, INSIGHTS_ROLLUPS),
-}
-# Reports > What-if: the picker's options and the report of pve1 failing, as pegaprox/core/whatif.py
-# answers them for the two nodes and the guests above (generated by the engine, the clock fixed).
-# Round 3 builds the preview's what-if page on this sub tab, so the classic one is guarded with a
-# report drawn
-_WI_GUEST = {'type': 'qemu', 'node': 'pve1', 'outcome': 'down', 'target': None, 'target_basis': None,
-             'reason': {'code': 'quorum_lost', 'args': {}}, 'text': 'the cluster loses quorum, HA restarts nothing',
-             'basis': 'calculated', 'tenants': [],
-             'restore': {'state': 'not_proven', 'detail': 'never', 'last_success_at': None, 'basis': 'known'}}
-_WI_NODE = {'cores': 16, 'mem_total': 64 * _GIB, 'cpu_before': 10.0, 'mem_before': 18.8, 'mem_used_before': 12 * _GIB,
-            'cpu_threshold': 80.0, 'mem_threshold': 90.0, 'over_cpu': False, 'over_mem': False, 'overcommitted': False,
-            'basis': {'before': 'known', 'after': 'calculated'}}
-WHATIF_OPTIONS = {
-    'supported': True,
-    'nodes': [{'name': 'pve1', 'status': 'online', 'maintenance': False}, {'name': 'pve2', 'status': 'online', 'maintenance': False}],
-    'storages': [{'storage': 'ceph', 'type': 'rbd', 'nodes': ['pve1', 'pve2'], 'shared': True},
-                 {'storage': 'local-lvm', 'type': 'lvmthin', 'nodes': ['pve1', 'pve2'], 'shared': False}],
-    'pbs': [{'storage': 'backups', 'nodes': []}], 'critical_tags': {'tags': ['critical'], 'source': 'default'},
-    'bridges': [{'name': 'vmbr0', 'nodes': ['pve1', 'pve2'], 'vlan_aware': False}], 'vnets': [],
-    'ha': {'readable': True, 'resources': 1, 'pegaprox_ha': False},
-    'thresholds': {'cpu': 80.0, 'memory': 90.0, 'cpu_source': 'default', 'memory_source': 'default'}}
-WHATIF_REPORT = {
-    'supported': True, 'scenario': {'type': 'node_failure', 'memory': 'configured', 'nodes': ['pve1']},
-    'generated_at': '2026-10-30T09:00:00Z',
-    'summary': {'down': 2, 'degraded': 0, 'restarted': 0, 'moved': 0, 'unknown': 0, 'unaffected': 0, 'running': 2,
-                'stopped': 1, 'guests': 3},
-    'guests': [dict(_WI_GUEST, vmid=100, name='web01', tags=['critical', 'web'], critical=True),
-               dict(_WI_GUEST, vmid=101, name='ct01', type='lxc', tags=[], critical=False)],
-    'nodes': [dict(_WI_NODE, node='pve1', state='failed', cpu_after=None, mem_after=None, mem_used_after=None,
-                   guests_in=0, guests_out=2),
-              dict(_WI_NODE, node='pve2', state='up', cpu_after=10.0, mem_after=18.8, mem_used_after=12 * _GIB,
-                   guests_in=0, guests_out=0)],
-    'limits': [{'code': 'quorum_lost', 'basis': 'calculated', 'args': {'left': 1, 'need': 2}, 'guests': [],
-                'text': 'No quorum: 1 votes are left and 2 are needed, HA restarts nothing'}],
-    'reserve': {'mem_to_threshold': 48962627174, 'mem_to_full': 55834574848, 'cpu_to_threshold': 11.2, 'cpu_to_full': 14.4,
-                'basis': 'calculated'},
-    'thresholds': {'cpu': 80.0, 'memory': 90.0},
-    'assumptions': [
-        {'code': 'no_service_model', 'args': {}, 'text': 'Services that depend on other guests are not modeled'},
-        {'code': 'votes', 'args': {'votes': 2}, 'text': 'Each node has one vote; 2 votes in all'},
-        {'code': 'fence_delay', 'args': {}, 'text': 'Restarts begin once the failed node is fenced, about two minutes after it fails'},
-        {'code': 'stopped_guests', 'args': {'count': 1},
-         'text': 'Stopped guests (1) are not counted as affected or unaffected, they are not running'},
-        {'code': 'critical_tags', 'args': {'tags': ['critical']}, 'text': 'Guests tagged critical count as critical'},
-        {'code': 'tenant_by_cluster', 'args': {},
-         'text': 'A guest has no tenant of its own: it counts for every tenant whose clusters include this one'},
-        {'code': 'restore_marks', 'args': {},
-         'text': 'A restore is proven by the last restore test of the guest; a guest never tested is not proven'}],
-    'reads': {'configs_read': 0, 'configs_cached': 0, 'configs_unread': 0},
-    'risk': {'critical': {'tags': ['critical'], 'source': 'default', 'tags_basis': 'known', 'in_cluster': 1, 'affected': 1,
-                          'down': 1, 'basis': 'calculated'},
-             'tenants': {'items': [], 'readable': True, 'basis': 'assumed'},
-             'restore': {'proven': 0, 'not_proven': 2, 'failing': 0, 'unknown': 0, 'basis': 'known'},
-             'weight': {'value': 4.0, 'outcomes': {'down': 1.0, 'degraded': 0.5, 'unknown': 0.5, 'restarted': 0.25, 'moved': 0.0},
-                        'critical_factor': 3, 'basis': 'calculated'}},
-    'verdict': {'level': 'blocked', 'reasons': [
-        {'level': 'blocked', 'code': 'guests_down', 'args': {'count': 2}, 'text': '2 guests cannot be placed anywhere and stay down'},
-        {'level': 'warning', 'code': 'critical_affected', 'args': {'count': 1, 'names': 'web01'},
-         'text': '1 critical guest is affected: web01'},
-        {'level': 'warning', 'code': 'restore_unproven', 'args': {'count': 1}, 'text': '1 affected guest has no proven restore'}]},
-    'guests_hidden': 0, 'guests_truncated': 0}
-WHATIF_READS = {
-    ('GET', '/api/clusters/c1/whatif/options'): (200, WHATIF_OPTIONS),
-    ('POST', '/api/clusters/c1/whatif'): (200, WHATIF_REPORT),
-}
 ALERT_STATUS = {'cluster': {'name': 'testi', 'quorate': True, 'standalone': False, 'version': 4},
                 'nodes': {'online': 1, 'offline': 1, 'total': 2},
                 'guests': {'vms': {'running': 1, 'stopped': 1, 'total': 2}, 'containers': {'running': 1, 'stopped': 0, 'total': 1}},
@@ -460,147 +328,6 @@ PERF_READS.update({('GET', f'/api/clusters/c1/vms/pve1/qemu/100/rrd/{tf}'): (200
 NODE_IP = {'ip': '10.0.0.11', 'node': 'pve1', 'source': 'corosync'}
 
 
-# round 9, B3: the five classic Reports modules Corporate Redesigned draws anew (CVE Scanner, Cost Dashboard,
-# Power & Carbon, Network Topology, API Health), in the shapes pegaprox/api/reports.py, costs.py,
-# power.py, topology.py and clusters.py answer. The CVE scan is the POST the button sends
-REP_CVE = {
-    'cluster_id': 'c1', 'cluster_name': 'Testi', 'scanned_at': '2026-10-30T09:00:00+00:00',
-    'nodes': [
-        {'node': 'pve1', 'timestamp': '2026-10-30T08:59:40+00:00', 'os': 'Debian GNU/Linux 13 (trixie)',
-         'kernel': '6.14.8-2-pve', 'pve_version': 'pve-manager/9.0.10/0123456789abcdef (running kernel: 6.14.8-2-pve)',
-         'reboot_required': True, 'debsecan_available': True, 'suite': 'trixie', 'cve_mode': 'fixed', 'cve_total': 3,
-         'cve_truncated': False,
-         'cves': [
-             {'cve': 'CVE-2026-1001', 'package': 'openssl', 'urgency': 'high', 'status': 'fixed, remotely exploitable',
-              'fixed': True, 'remote': True, 'obsolete': False, 'first_seen': '2026-10-20T08:00:00', 'fix_type': 'apt'},
-             {'cve': 'CVE-2026-1002', 'package': 'pve-qemu-kvm', 'urgency': 'medium', 'status': 'fixed', 'fixed': True,
-              'remote': False, 'obsolete': False, 'first_seen': '2026-10-25T08:00:00', 'fix_type': 'pve_upgrade'},
-             {'cve': 'CVE-2025-0999', 'package': 'libxml2', 'urgency': 'low', 'status': '', 'fixed': False,
-              'remote': False, 'obsolete': False, 'first_seen': '2026-09-01T08:00:00', 'fix_type': 'none'}],
-         'packages': [
-             {'name': 'openssl', 'current': '3.5.1-1', 'available': '3.5.1-1+deb13u1',
-              'source': 'Debian-Security:13/stable-security [amd64]', 'security': True, 'severity': 'critical'},
-             {'name': 'curl', 'current': '8.14.1-2', 'available': '8.14.1-2+deb13u1',
-              'source': 'Debian-Security:13/stable-security [amd64]', 'security': True, 'severity': 'security'},
-             {'name': 'proxmox-widget-toolkit', 'current': '5.0.5', 'available': '5.0.6',
-              'source': 'Proxmox:bookworm/pve-no-subscription [all]', 'security': False, 'severity': 'normal'}],
-         'cve_count': 3, 'security_count': 2, 'total_count': 3},
-        {'node': 'pve2', 'error': 'Node offline'}],
-    'summary': {'nodes_scanned': 2, 'nodes_ok': 0, 'total_cves': 3, 'total_security': 2, 'total_updates': 3,
-                'debsecan_available': True}}
-REP_COST_RATES = {'cluster_id': 'c1', 'cpu_per_core_h': 0.012, 'mem_per_gb_h': 0.0035, 'storage_per_gb_month': 0.1,
-                  'currency': 'EUR', 'notes': '', 'updated_at': '2026-10-01 10:00:00', 'updated_by': 'admin'}
-REP_COST_ROWS = [
-    {'vmid': 100, 'name': 'web01', 'node': 'pve1', 'type': 'qemu', 'avg_cpu_pct': 12.4, 'avg_mem_pct': 48.0,
-     'running_ratio': 1.0, 'cores': 4, 'memory_gb': 8.0, 'disk_gb': 32.0, 'cost_cpu': 4.29, 'cost_memory': 9.68,
-     'cost_storage': 3.2, 'cost_total': 17.17, 'low_data': False, 'monthly_total': 17.17},
-    {'vmid': 101, 'name': 'ct01', 'node': 'pve1', 'type': 'lxc', 'avg_cpu_pct': 2.0, 'avg_mem_pct': 25.0,
-     'running_ratio': 1.0, 'cores': 1, 'memory_gb': 1.0, 'disk_gb': 8.0, 'cost_cpu': 0.17, 'cost_memory': 0.63,
-     'cost_storage': 0.8, 'cost_total': 1.6, 'low_data': False, 'monthly_total': 1.6},
-    {'vmid': 102, 'name': 'db01', 'node': 'pve2', 'type': 'qemu', 'avg_cpu_pct': 0.0, 'avg_mem_pct': 0.0,
-     'running_ratio': 0.0, 'cores': 2, 'memory_gb': 4.0, 'disk_gb': 64.0, 'cost_cpu': 0.0, 'cost_memory': 0.0,
-     'cost_storage': 6.4, 'cost_total': 6.4, 'low_data': True, 'monthly_total': 6.4}]
-REP_COST_SUMMARY = {'enough_data': True, 'cluster_id': 'c1', 'days': 30, 'snapshots_count': 720, 'rates': REP_COST_RATES,
-                    'total_window': 25.17, 'monthly_total': 25.17,
-                    'monthly_breakdown': {'cpu': 4.46, 'memory': 10.31, 'storage': 10.4},
-                    'by_node': {'pve1': 18.77, 'pve2': 6.4}, 'top_spenders': REP_COST_ROWS, 'vm_count': 3,
-                    'computed_at': '2026-10-30T08:58:00+00:00', 'refreshing': False}
-REP_POWER_RATES = {'cluster_id': 'c1', 'node_idle_w': 80.0, 'node_max_w': 300.0, 'mem_w_per_gb': 0.3, 'pue': 1.5,
-                   'kwh_price': 0.3, 'kg_co2_per_kwh': 0.4, 'currency': 'EUR', 'notes': ''}
-
-
-def _rep_money(kwh):
-    return {'kwh': kwh, 'cost': round(kwh * 0.3, 2), 'kg_co2': round(kwh * 0.4, 2)}
-
-
-def _rep_host(node, profile, idle, mx, kwh, unallocated, status='online'):
-    return {'node': node, 'status': status, 'profile': profile, 'idle_w': idle, 'max_w': mx, 'online_h': 720.0,
-            'avg_w': round(kwh * 1000 / 1.5 / 720, 1), 'monthly': _rep_money(kwh), 'monthly_unallocated': _rep_money(unallocated)}
-
-
-REP_POWER_SUMMARY = {
-    'enough_data': True, 'cluster_id': 'c1', 'days': 30, 'snapshots_count': 720, 'rates': REP_POWER_RATES,
-    'scoped': False, 'vm_count': 2,
-    'coverage': {'window_h': 720, 'covered_h': 600.0, 'missing_h': 120.0, 'node_estimated_vms': 1},
-    'window': _rep_money(150.0), 'monthly': _rep_money(150.0),
-    'by_node': {'pve1': _rep_money(40.0), 'pve2': _rep_money(110.0)}, 'top_consumers': [],
-    'hosts': [_rep_host('pve1', 'host', 9.0, 65.0, 40.0, 5.5), _rep_host('pve2', 'cluster', 80.0, 300.0, 110.0, 110.0, 'offline')],
-    'allocated': {'window': _rep_money(34.5), 'monthly': _rep_money(34.5)},
-    'unallocated': {'window': _rep_money(115.5), 'monthly': _rep_money(115.5)},
-    'computed_at': '2026-10-30T08:58:00+00:00', 'refreshing': False}
-REP_POWER_ROWS = [
-    {'vmid': '100', 'name': 'web01', 'node': 'pve1', 'type': 'qemu', 'avg_cpu_pct': 5.0, 'avg_mem_pct': 25.0,
-     'cores': 2, 'memory_gb': 4.0, 'running_h': 720.0, 'kwh': 30.0, 'cost': 9.0, 'kg_co2': 12.0, 'low_data': False,
-     'by_node': {'pve1': 20.0, 'pve2': 10.0}, 'node_estimated': True,
-     'monthly_kwh': 30.0, 'monthly_cost': 9.0, 'monthly_co2': 12.0},
-    {'vmid': '101', 'name': 'ct01', 'node': '', 'type': 'lxc', 'avg_cpu_pct': 1.0, 'avg_mem_pct': 104.0,
-     'cores': 1, 'memory_gb': 1.0, 'running_h': 300.0, 'kwh': 4.5, 'cost': 1.35, 'kg_co2': 1.8, 'low_data': True,
-     'by_node': {}, 'node_estimated': False, 'monthly_kwh': 4.5, 'monthly_cost': 1.35, 'monthly_co2': 1.8}]
-REP_POWER_HOSTS = {'cluster_id': 'c1', 'cluster_profile': {'idle_w': 80.0, 'max_w': 300.0}, 'hosts': [
-    {'node': 'pve1', 'in_cluster': True, 'status': 'online', 'cores': 8, 'memory_gb': 32.0, 'profile': 'host',
-     'idle_w': 9.0, 'max_w': 65.0, 'notes': 'Small box', 'updated_at': None, 'updated_by': 'root'},
-    {'node': 'pve2', 'in_cluster': True, 'status': 'offline', 'cores': 20, 'memory_gb': 64.0, 'profile': 'cluster',
-     'idle_w': 80.0, 'max_w': 300.0, 'notes': '', 'updated_at': None, 'updated_by': ''}]}
-REP_TOPOLOGY = {
-    'cluster': {'id': 'c1', 'name': 'Testi'},
-    'nodes': [
-        {'id': 'cluster:c1', 'kind': 'cluster', 'label': 'Testi'},
-        {'id': 'node:pve1', 'kind': 'node', 'label': 'pve1', 'parent_id': 'cluster:c1',
-         'meta': {'cpu_pct': 8.5, 'maxcpu': 16, 'mem_pct': 27.5, 'status': 'online'}},
-        {'id': 'node:pve2', 'kind': 'node', 'label': 'pve2', 'parent_id': 'cluster:c1',
-         'meta': {'cpu_pct': 0.0, 'maxcpu': 8, 'mem_pct': 0.0, 'status': 'offline'}},
-        {'id': 'br:pve1:vmbr0', 'kind': 'bridge', 'label': 'vmbr0', 'parent_id': 'node:pve1',
-         'meta': {'address': '10.0.0.11', 'type': 'bridge', 'vlan_aware': True, 'ports': 'bond0'}},
-        {'id': 'br:pve1:bond0', 'kind': 'bond', 'label': 'bond0', 'parent_id': 'node:pve1',
-         'meta': {'address': '', 'type': 'bond', 'vlan_aware': False, 'ports': 'eno1 eno2'}},
-        {'id': 'br:pve2:vmbr0', 'kind': 'bridge', 'label': 'vmbr0', 'parent_id': 'node:pve2',
-         'meta': {'address': '10.0.0.12', 'type': 'bridge', 'vlan_aware': False, 'ports': 'eno1'}},
-        {'id': 'sdn:vnet1', 'kind': 'sdn_vnet', 'label': 'vnet1', 'parent_id': 'cluster:c1',
-         'meta': {'zone': 'zone1', 'tag': 100, 'alias': 'tenant net'}},
-        {'id': 'vm:100', 'kind': 'vm', 'label': 'web01', 'parent_id': 'node:pve1', 'meta': {'vmid': 100, 'status': 'running', 'tags': 'web'}},
-        {'id': 'ct:101', 'kind': 'ct', 'label': 'ct01', 'parent_id': 'node:pve1', 'meta': {'vmid': 101, 'status': 'running', 'tags': ''}},
-        {'id': 'vm:102', 'kind': 'vm', 'label': 'db01', 'parent_id': 'node:pve2', 'meta': {'vmid': 102, 'status': 'stopped', 'tags': ''}}],
-    'links': [
-        {'source': 'cluster:c1', 'target': 'node:pve1', 'kind': 'tree'},
-        {'source': 'cluster:c1', 'target': 'node:pve2', 'kind': 'tree'},
-        {'source': 'node:pve1', 'target': 'br:pve1:vmbr0', 'kind': 'has-iface'},
-        {'source': 'node:pve1', 'target': 'br:pve1:bond0', 'kind': 'has-iface'},
-        {'source': 'node:pve2', 'target': 'br:pve2:vmbr0', 'kind': 'has-iface'},
-        {'source': 'cluster:c1', 'target': 'sdn:vnet1', 'kind': 'sdn'},
-        {'source': 'vm:100', 'target': 'br:pve1:vmbr0', 'kind': 'attached'},
-        {'source': 'ct:101', 'target': 'sdn:vnet1', 'kind': 'attached'}],
-    'counts': {'nodes': 2, 'bridges': 3, 'vms': 2, 'cts': 1}}
-_REP_MS = [22.0, 31.5, 18.2, 40.0, 1180.0, 25.1, 36.0, 210.4, 19.9, 44.2] * 3
-REP_API = {
-    'samples': 42, 'window_seconds': 300, 'p50': 38.2, 'p95': 210.4, 'p99': 640.1, 'avg': 61.7, 'max': 1180.0,
-    'error_rate': 4.8,
-    'recent': [{'ts': FIXED - (29 - i) * 10, 'duration_ms': ms, 'status': 500 if i in (4, 17) else 200, 'method': 'GET'}
-               for i, ms in enumerate(_REP_MS)],
-    'by_endpoint': [
-        {'endpoint': 'GET /nodes/{node}/qemu/{vmid}/status/current', 'count': 18, 'total_ms': 1450.2, 'max_ms': 1180.0,
-         'errors': 2, 'avg_ms': 80.6},
-        {'endpoint': 'GET /cluster/resources', 'count': 12, 'total_ms': 520.0, 'max_ms': 64.0, 'errors': 0, 'avg_ms': 43.3},
-        {'endpoint': 'GET /nodes/{node}/status', 'count': 12, 'total_ms': 380.4, 'max_ms': 40.0, 'errors': 0, 'avg_ms': 31.7}]}
-REP_READS = {
-    'rep_cve': {('POST', '/api/clusters/c1/reports/cve-scan'): (200, REP_CVE)},
-    'rep_costs': {('GET', '/api/clusters/c1/costs/summary'): (200, REP_COST_SUMMARY),
-                  ('GET', '/api/clusters/c1/costs/per-vm'): (200, {'enough_data': True, 'cluster_id': 'c1', 'days': 30,
-                                                                    'rates': REP_COST_RATES, 'rows': REP_COST_ROWS,
-                                                                    'computed_at': '2026-10-30T08:58:00+00:00', 'refreshing': False}),
-                  ('GET', '/api/cost/rates/c1'): (200, REP_COST_RATES)},
-    'rep_power': {('GET', '/api/clusters/c1/power/summary'): (200, REP_POWER_SUMMARY),
-                  ('GET', '/api/clusters/c1/power/per-vm'): (200, {'enough_data': True, 'cluster_id': 'c1', 'days': 30,
-                                                                    'rates': REP_POWER_RATES, 'rows': REP_POWER_ROWS}),
-                  ('GET', '/api/clusters/c1/power/hosts'): (200, REP_POWER_HOSTS),
-                  ('GET', '/api/power/rates/c1'): (200, REP_POWER_RATES)},
-    'rep_topology': {('GET', '/api/clusters/c1/topology'): (200, REP_TOPOLOGY)},
-    'rep_api': {('GET', '/api/clusters/c1/api-latency'): (200, REP_API)},
-}
-# the Reports sub tab of each (classic label) and the Cloud nav entry that mounts the same component
-REP_TABS = {'rep_cve': ('CVE Scanner', None), 'rep_costs': ('Cost Dashboard', 'Costs'),
-            'rep_power': ('Power & Carbon', 'Power & Carbon'), 'rep_topology': ('Network Topology', 'Topology'),
-            'rep_api': ('API Health', None)}
-
 CFG_RAW = {'name': 'web01', 'tags': 'prod;web', 'description': 'Web front end\n\n**behind** the proxy',
            'cores': 2, 'sockets': 2, 'cpu': 'x86-64-v2-AES,flags=+aes;-pcid', 'memory': '8192', 'balloon': '2048',
            'numa': 1, 'bios': 'ovmf', 'machine': 'pc-q35-8.1', 'scsihw': 'virtio-scsi-single', 'vga': 'std',
@@ -633,13 +360,11 @@ CFG_TABS = {'config': ('Hardware', 'Sockets'), 'config_general': (None, 'behind'
             'config_disks': ('Disks', 'vm-100-disk-0'), 'config_network': ('Network', 'BC:24:11:AA:BB:CC')}
 
 # the pages go() opens, and the reads each of them needs on top of GUARD_READS
-VIEWS = ['dashboard', 'settings', 'node', 'vm', 'compliance', 'balancing', 'recovery', 'sla', 'sync', 'insights', 'whatif',
-         *CFG_TABS, 'topology', 'tasks', 'timeline', 'updates', 'rep_costs', 'rep_power', 'rep_topology', 'vmperf']
+VIEWS = ['dashboard', 'settings', 'node', 'vm', 'compliance', 'balancing', 'recovery', 'sla', 'sync',
+         *CFG_TABS, 'topology', 'tasks', 'timeline', 'updates', 'vmperf']
 VIEW_READS = {**{v: CFG_READS for v in CFG_TABS},
               'balancing': BALANCE_READS, 'recovery': RT_READS, 'sla': SLA_READS, 'sync': SYNC_READS,
-              'insights': {**REPORT_READS, **INSIGHTS_READS}, 'whatif': {**REPORT_READS, **WHATIF_READS},
-              'timeline': TIMELINE_READS, 'updates': UPD_READS, 'vmperf': PERF_READS,
-              **{v: r for v, r in REP_READS.items() if v in ('rep_costs', 'rep_power', 'rep_topology')}}
+              'timeline': TIMELINE_READS, 'updates': UPD_READS, 'vmperf': PERF_READS}
 VIEW_RESOURCES = {}
 VIEW_STORAGE = {'updates': UPD_STORAGE}
 
@@ -841,42 +566,6 @@ def _config_drawn(page, view='config'):
     page.get_by_text(mark).first.wait_for(timeout=8000)
 
 
-def _rep_drawn(page, view):
-    # round 9, B3: each classic module with its reads answered (the CVE scan started and pve1 opened)
-    if view == 'rep_cve':
-        page.locator('button', has_text=_exact('Scan All Nodes')).first.click()
-        page.locator('#cve-report-content button', has_text='pve1').first.click()
-        page.get_by_text('CVE-2026-1001').first.wait_for(timeout=8000)
-    elif view == 'rep_costs':
-        page.get_by_text('Cost by Node').first.wait_for(timeout=8000)
-        page.get_by_text('db01').first.wait_for(timeout=8000)
-    elif view == 'rep_power':
-        page.get_by_text('Per host').first.wait_for(timeout=8000)
-        page.get_by_text('ct01').first.wait_for(timeout=8000)
-    elif view == 'rep_topology':
-        page.locator('svg text', has_text='vnet1').first.wait_for(timeout=8000)
-    elif view == 'rep_api':
-        page.get_by_text('Top endpoints by total time').first.wait_for(timeout=8000)
-        page.get_by_text('/cluster/resources').first.wait_for(timeout=8000)
-
-
-def _insights_drawn(page):
-    # every card of the sub tab answered: forecast, top talkers, rollups, right-sizing
-    page.get_by_text('local-lvm').first.wait_for(timeout=8000)
-    page.get_by_text('#101').first.wait_for(timeout=8000)
-    page.get_by_text('(untagged)').first.wait_for(timeout=8000)
-    page.get_by_text('vmid 100', exact=False).first.wait_for(timeout=8000)
-
-
-def _whatif_drawn(page):
-    # the picker read its options; pve1 picked and run: the verdict, limits, nodes and guests drawn
-    page.locator('[data-whatif-node="pve1"]').first.wait_for(timeout=8000)
-    page.locator('[data-whatif-node="pve1"]').first.check()
-    page.locator('[data-whatif="run"]').first.click()
-    page.locator('[data-whatif="report"] [data-whatif-guest="101"]').first.wait_for(timeout=8000)
-    page.locator('[data-whatif-assumption="restore_marks"]').first.wait_for(timeout=8000)
-
-
 def _timeline_drawn(page):
     # round 4: the cluster's Timeline tab with its three rows
     page.locator('[data-tl-row="node:3"]').first.wait_for(timeout=8000)
@@ -930,12 +619,6 @@ def go(app, view):
     elif view == 'sync':
         _cloud_nav(page, 'Storage Config')
         _sync_drawn(page)
-    elif view == 'insights':
-        _cloud_nav(page, 'Insights')
-        _insights_drawn(page)
-    elif view == 'whatif':
-        _cloud_nav(page, 'What-if')
-        _whatif_drawn(page)
     elif view in CFG_TABS:
         _cloud_nav(page, 'Virtual Machines')
         page.locator('.cloud-table-row', has_text='web01').first.locator('button').last.click()
@@ -951,9 +634,6 @@ def go(app, view):
     elif view == 'updates':
         _cloud_nav(page, 'Update Manager')
         _updates_drawn(page)
-    elif view in REP_TABS:
-        _cloud_nav(page, REP_TABS[view][1])
-        _rep_drawn(page, view)
     elif view == 'vmperf':
         _cloud_nav(page, 'Virtual Machines')
         page.locator('.cloud-table-row', has_text='web01').first.locator('button').last.click()
