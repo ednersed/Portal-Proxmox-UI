@@ -360,12 +360,14 @@ CFG_TABS = {'config': ('Hardware', 'Sockets'), 'config_general': (None, 'behind'
             'config_disks': ('Disks', 'vm-100-disk-0'), 'config_network': ('Network', 'BC:24:11:AA:BB:CC')}
 
 # the pages go() opens, and the reads each of them needs on top of GUARD_READS
-VIEWS = ['dashboard', 'settings', 'node', 'vm', 'compliance', 'balancing', 'recovery', 'sla', 'sync',
+VIEWS = ['dashboard', 'settings', 'node', 'vms', 'vm', 'compliance', 'balancing', 'recovery', 'sla', 'sync',
          *CFG_TABS, 'topology', 'tasks', 'timeline', 'updates', 'vmperf']
 VIEW_READS = {**{v: CFG_READS for v in CFG_TABS},
               'balancing': BALANCE_READS, 'recovery': RT_READS, 'sla': SLA_READS, 'sync': SYNC_READS,
               'timeline': TIMELINE_READS, 'updates': UPD_READS, 'vmperf': PERF_READS}
-VIEW_RESOURCES = {}
+# the guest list with names long enough to make the table wider than the page at 1280 px (#1225)
+VIEW_RESOURCES = {'vms': [dict(VM, vmid=200 + i, name=f'web-server-with-a-longer-name-{i:02d}', id=f'qemu/{200 + i}')
+                          for i in range(4)] + [VM_OFF]}
 VIEW_STORAGE = {'updates': UPD_STORAGE}
 
 
@@ -601,6 +603,9 @@ def go(app, view):
         return
     if view == 'node':
         _cloud_nav(page, 'Hosts')
+    elif view == 'vms':
+        _cloud_nav(page, 'Virtual Machines')
+        page.locator('.cloud-table-row').first.wait_for(timeout=8000)
     elif view == 'vm':
         _cloud_nav(page, 'Virtual Machines')
         page.locator('.cloud-table-row', has_text='web01').first.click()
