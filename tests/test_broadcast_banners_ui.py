@@ -348,7 +348,8 @@ def test_runtime_an_admin_writes_edits_and_deletes_one(open_app):
     app = open_app(layout='cloud')
     page = app.page
     panel = _open_banners(app)
-    assert 'No banners' in panel.inner_text()
+    # the list is read as the tab opens
+    panel.get_by_text('No banners').first.wait_for(timeout=5000)
     panel.get_by_role('button', name='New banner').click()
     form = panel.locator('[data-banner-form="new"]')
     save = form.get_by_role('button', name='Save')

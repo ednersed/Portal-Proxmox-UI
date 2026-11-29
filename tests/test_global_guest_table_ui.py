@@ -390,6 +390,11 @@ def test_runtime_pages_of_a_large_list(real_app):
     assert page.locator('[data-all-guests-prev]').is_disabled()
     page.locator('[data-all-guests-next]').click()
     page.wait_for_function('() => document.querySelector("[data-all-guests-range]").innerText === "51-100 of 124"', timeout=5000)
+    # the range moves with the click, the read of the page follows
+    for _ in range(50):
+        if _pages(app)[-1] == '?limit=50&offset=50&sort=name&dir=asc':
+            break
+        page.wait_for_timeout(100)
     assert _pages(app)[-1] == '?limit=50&offset=50&sort=name&dir=asc'
     page.locator('[data-all-guests-next]').click()
     page.wait_for_function('() => document.querySelector("[data-all-guests-range]").innerText === "101-124 of 124"', timeout=5000)

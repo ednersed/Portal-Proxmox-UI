@@ -108,6 +108,12 @@ def test_the_verify_dialog_stays_above_the_table_headers(browser):
         page.get_by_role('button', name=re.compile('Auto Verify')).first.click()
         page.get_by_text('Auto Backup Verification').first.wait_for(timeout=5000)
 
+        # the dialog grows into place (its schedule is read as it opens): wait until a header
+        # sits under it
+        try:
+            page.wait_for_function(f'() => {{ const c = ({COVERED_JS})(); return c && c.length > 0; }}', timeout=5000)
+        except Exception:
+            pass
         covered = page.evaluate(COVERED_JS)
         assert covered, 'no data-grid header under the dialog to check'
         assert all(covered), covered

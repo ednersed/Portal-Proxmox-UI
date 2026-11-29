@@ -350,9 +350,10 @@ def test_runtime_escape_closes_only_the_dialog_on_top(open_app):
     page.keyboard.press('?')
     shortcuts = page.locator('h3', has_text=re.compile(r'^\s*Keyboard shortcuts\s*$'))
     shortcuts.first.wait_for(timeout=3000)
-    page.keyboard.press('Escape')
+    # the dialog listens for Escape once it has drawn
     page.wait_for_timeout(300)
-    assert shortcuts.count() == 0
+    page.keyboard.press('Escape')
+    shortcuts.first.wait_for(state='detached', timeout=3000)
     assert _settings_open(page), 'the settings under the shortcuts went with them'
     page.keyboard.press('Escape')
     page.wait_for_timeout(300)
