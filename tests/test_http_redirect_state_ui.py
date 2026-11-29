@@ -115,7 +115,7 @@ def test_the_field_shows_the_state_and_the_save_leaves_it_out():
 BUNDLE = ROOT / 'web' / 'index.html'
 NONE = {'same_port': None, 'extra_port': None, 'extra_error': ''}
 SAME_EN = ('text-green-400', 'Running: plain HTTP on port 5000 is redirected to HTTPS')
-SAME_DE = ('text-green-400', 'Aktiv: HTTP auf Port 5000 wird auf HTTPS umgeleitet')
+SAME_RU = ('text-green-400', 'Работает: HTTP на порту 5000 перенаправляется на HTTPS')
 # name: (language, http_redirect_state, reverse_proxy_enabled, the lines under the hint)
 CASES = {
     'both': ('en', {'same_port': 5000, 'extra_port': 80, 'extra_error': ''}, False,
@@ -128,14 +128,15 @@ CASES = {
     # PEGAPROX_SERVER=flask, or no gevent: no redirect, and no reverse proxy either
     'flask fallback': ('en', NONE, False,
                        [('text-gray-500', 'No redirect here: the running server does not redirect plain HTTP')]),
-    'refused de': ('de', {'same_port': 5000, 'extra_port': 80, 'extra_error': 'needs root or CAP_NET_BIND_SERVICE'},
-                   False, [SAME_DE, ('text-yellow-400', 'Zusatzport 80 nicht verfügbar: braucht root oder CAP_NET_BIND_SERVICE')]),
-    'in use de': ('de', {'same_port': 5000, 'extra_port': 8080, 'extra_error': 'already in use'}, False,
-                  [SAME_DE, ('text-yellow-400', 'Zusatzport 8080 nicht verfügbar: bereits belegt')]),
-    'os error de': ('de', {'same_port': 5000, 'extra_port': 8080, 'extra_error': 'Cannot assign requested address'},
-                    False, [SAME_DE, ('text-yellow-400', 'Zusatzport 8080 nicht verfügbar: Cannot assign requested address')]),
+    'refused ru': ('ru', {'same_port': 5000, 'extra_port': 80, 'extra_error': 'needs root or CAP_NET_BIND_SERVICE'},
+                   False, [SAME_RU, ('text-yellow-400', 'Дополнительный порт 80 недоступен: нужен root или CAP_NET_BIND_SERVICE')]),
+    'in use ru': ('ru', {'same_port': 5000, 'extra_port': 8080, 'extra_error': 'already in use'}, False,
+                  [SAME_RU, ('text-yellow-400', 'Дополнительный порт 8080 недоступен: уже занят')]),
+    'os error ru': ('ru', {'same_port': 5000, 'extra_port': 8080, 'extra_error': 'Cannot assign requested address'},
+                    False, [SAME_RU, ('text-yellow-400', 'Дополнительный порт 8080 недоступен: Cannot assign requested address')]),
 }
-TITLE = {'en': 'PegaProx Settings', 'de': 'PegaProx Einstellungen'}
+# the Settings button of the Cloud top bar, the title of the dialog it opens, its Server tab
+SETTINGS = {'en': ('Settings', 'Portal Proxmox UI Settings', 'Server'), 'ru': ('Настройки', 'Настройки Portal Proxmox UI', 'Сервер')}
 # the lines in the cell of the field, after its hint
 LINES = '''() => {
   const input = document.querySelector('input[type="number"][min="-1"]');
@@ -171,16 +172,14 @@ def test_runtime_the_line_under_the_field_shows_the_state(chromium, name):
     lang, state, behind_proxy, wanted = CASES[name]
     settings = {'domain': '', 'port': 5000, 'http_redirect_port': -1, 'http_redirect_state': state,
                 'reverse_proxy_enabled': behind_proxy}
-    server = _GuardServer(bundle=BUNDLE.read_bytes(), layout='modern', language=lang,
+    server = _GuardServer(bundle=BUNDLE.read_bytes(), layout='cloud', language=lang,
                           extra={('GET', '/api/settings/server'): (200, settings)})
     app = _GuardApp(chromium, server, storage={'pegaprox-language': lang})
     try:
-        # _GuardApp.open_settings, with the title in this language
-        app.page.locator('body').click(position={'x': 5, 'y': 400})
-        app.page.keyboard.press('g')
-        app.page.keyboard.press(',')
-        app.page.get_by_text(TITLE[lang]).first.wait_for(timeout=5000)
-        app.page.get_by_role('button', name='Server', exact=True).first.click()
+        button, title, tab = SETTINGS[lang]
+        app.page.locator(f'button[title="{button}"]').first.click()
+        app.page.get_by_text(title).first.wait_for(timeout=5000)
+        app.page.get_by_role('button', name=tab, exact=True).first.click()
         app.page.locator('input[type="number"][min="-1"]').first.wait_for(timeout=10000)
         lines = None
         for _ in range(20):
