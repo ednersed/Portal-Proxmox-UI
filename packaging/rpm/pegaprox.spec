@@ -37,12 +37,10 @@ Requires:       python3-pillow
 Requires:       python3-ldap3
 Requires:       python3-websocket-client
 Requires:       python3-greenlet
-Requires:       python3-defusedxml
-Requires:       python3-pyvmomi
 
 #Custom Build Python Package
-# gevent-websocket, XenAPI and sqlcipher3 are in neither Fedora nor EPEL; the apt repo builds
-# the last two (and flask-sock) from PyPI the same way (packaging/apt/build-python-debs.py).
+# gevent-websocket and sqlcipher3 are in neither Fedora nor EPEL; the apt repo builds
+# sqlcipher3 (and flask-sock) from PyPI the same way (packaging/apt/build-python-debs.py).
 # No sqlcipher here: nothing runs that CLI, and python3-sqlcipher3 brings its own SQLCipher
 # (the wheel has it built in; a build from source links the system library, and rpmbuild
 # adds that Requires by itself)
@@ -55,7 +53,6 @@ Requires:       python3-simple-websocket
 Requires:       python3-wsproto
 Requires:       python3-pypng
 Requires:       python3-gevent-websocket
-Requires:       python3-xenapi
 Requires:       python3-sqlcipher3
 
 # Optional (if available in EPEL)

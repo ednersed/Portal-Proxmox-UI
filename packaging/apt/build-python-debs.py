@@ -3,13 +3,13 @@
 
     python3 -I packaging/apt/build-python-debs.py [--arch amd64|arm64] <wheel-dir> <out-dir>
 
-Three of the libraries pegaprox depends on are not in trixie (flask-sock, XenAPI,
+Two of the libraries pegaprox depends on are not in trixie (flask-sock,
 sqlcipher3). The package is the wheel's files under /usr/lib/python3/dist-packages, a
 control file naming the Debian packages of the wheel's own requirements, copyright and
 changelog under /usr/share/doc, and the py3compile/py3clean calls dh_python3 would have
 written. No .pyc ships; py3compile writes them on the target and py3clean takes them away.
 
-flask-sock and XenAPI are pure Python and go in as Architecture: all. sqlcipher3 is a C
+flask-sock is pure Python and goes in as Architecture: all. sqlcipher3 is a C
 extension with SQLCipher built in; upstream's manylinux wheel for trixie's Python becomes
 one package per architecture, tied to that Python and to the glibc the wheel names. NS
 Nov 2026 (#1226)
@@ -55,11 +55,6 @@ PACKAGES = {
         'deb': 'python3-flask-sock',
         'requires': {'flask': 'python3-flask', 'simple-websocket': 'python3-simple-websocket'},
         'description': 'WebSocket support for Flask (Python 3)',
-    },
-    'xenapi': {
-        'deb': 'python3-xenapi',
-        'requires': {},
-        'description': 'XenAPI SDK for XenServer and XCP-ng (Python 3)',
     },
     # one wheel per entry of ARCHES, e.g. cp313-cp313-manylinux_2_28_x86_64
     'sqlcipher3': {

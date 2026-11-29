@@ -31,7 +31,7 @@ SPEC = os.path.join(ROOT, 'packaging', 'rpm', 'pegaprox.spec')
 CONTROL = os.path.join(ROOT, 'debian', 'control')
 
 # Debian package -> the package of the same files in Fedora (checked against Fedora 43 and
-# rawhide). flask-sock, gevent-websocket, XenAPI and sqlcipher3 are in neither Fedora nor
+# rawhide). flask-sock, gevent-websocket and sqlcipher3 are in neither Fedora nor
 # EPEL; the spec names them the way Fedora would and they are built locally.
 DEB_TO_RPM = {
     'python3': 'python3',
@@ -60,9 +60,6 @@ DEB_TO_RPM = {
     'python3-qrcode': 'python3-qrcode',
     'python3-pil': 'python3-pillow',
     'python3-ldap3': 'python3-ldap3',
-    'python3-pyvmomi': 'python3-pyvmomi',
-    'python3-xenapi': 'python3-xenapi',
-    'python3-defusedxml': 'python3-defusedxml',
     'python3-sqlcipher3': 'python3-sqlcipher3',
 }
 

@@ -29,7 +29,6 @@ comes from trixie itself. The repo carries:
 |---|---|
 | `pegaprox` | built from `debian/` of the released tag, every release since the repo went live stays in the pool |
 | `python3-flask-sock` | the flask-sock wheel from PyPI, pinned in [`python-debs/requirements.txt`](python-debs/requirements.txt) |
-| `python3-xenapi` | the XenAPI wheel from PyPI, pinned there as well |
 | `python3-sqlcipher3` | the sqlcipher3 wheels from PyPI for trixie's Python 3.13 (manylinux, x86_64 and aarch64), pinned there as well. SQLCipher and OpenSSL are built into its module, so their security updates come with a new sqlcipher3, not from Debian |
 
 **Full database encryption.** With `python3-sqlcipher3` the first start encrypts the
@@ -128,8 +127,7 @@ pre-release that is later marked as a full release joins with the next publish.
 ## Dependencies
 
 `debian/control` has to name every library PegaProx imports, including the ones imported
-inside a function: `python3-defusedxml` (XCP-ng) and `python3-requests-toolbelt` (ISO upload)
-were missing and only failed when that code ran.
+inside a function: `python3-requests-toolbelt` (ISO upload) was missing and only failed when that code ran.
 `tests/test_debian_depends_cover_imports.py` reads every import of `pegaprox/`,
 `pegaprox_multi_cluster.py`, the bundled plugins and the scripts PegaProx writes out at
 runtime, maps it through `DEPENDS` in [`deb_imports.py`](deb_imports.py) and checks Depends.

@@ -41,10 +41,6 @@ DEPENDS = {
     'ldap3': 'python3-ldap3',
     'paramiko': 'python3-paramiko',
     'dns': 'python3-dnspython',
-    'defusedxml': 'python3-defusedxml',
-    'pyVmomi': 'python3-pyvmomi',
-    'pyVim': 'python3-pyvmomi',
-    'XenAPI': 'python3-xenapi',
     # NS Nov 2026 (#1226): built by the repo from the manylinux wheels, amd64 and arm64
     'sqlcipher3': 'python3-sqlcipher3',
 }
