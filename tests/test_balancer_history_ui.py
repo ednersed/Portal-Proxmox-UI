@@ -211,11 +211,11 @@ def _wait_for(page, fn, seconds=5):
     return fn()
 
 
-def _open_settings(app, tab='Settings'):
+def _open_settings(app, label='Cluster Settings'):
+    """The Cluster Settings page of Cloud, which has the balancer and its history."""
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.get_by_role('button', name=tab, exact=True).first.click()
-    page.get_by_text('Automatic Migration' if tab == 'Settings' else 'Testi').first.wait_for(timeout=5000)
+    page.locator('.cloud-nav-item', has_text=label).first.click()
+    page.locator('[data-cloud-cluster-settings]').wait_for(timeout=5000)
     page.wait_for_timeout(300)
     return page
 
@@ -228,9 +228,8 @@ def _row_text(page, rid):
     return page.locator(f'[data-bal-row="{rid}"]').inner_text()
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_moves_show_with_why(open_app, layout):
-    app = open_app(layout=layout)
+def test_runtime_the_moves_show_with_why(open_app):
+    app = open_app()
     page = _open_settings(app)
     page.locator('[data-bal-row="6"]').wait_for(timeout=5000)
     assert page.locator('[data-balancer-history] h3').inner_text().strip() == 'Balancer History'
@@ -256,7 +255,7 @@ def test_runtime_the_moves_show_with_why(open_app, layout):
 
 
 def test_runtime_older_moves_come_a_page_at_a_time(open_app):
-    app = open_app(layout='modern')
+    app = open_app()
     page = _open_settings(app)
     page.locator('[data-bal-row="6"]').wait_for(timeout=5000)
     page.locator('[data-bal-more]').click()
@@ -273,7 +272,7 @@ def test_runtime_older_moves_come_a_page_at_a_time(open_app):
 
 
 def test_runtime_the_filters_ask_the_server(open_app):
-    app = open_app(layout='modern')
+    app = open_app()
     page = _open_settings(app)
     page.locator('[data-bal-row="6"]').wait_for(timeout=5000)
     page.locator('[data-bal-filter-trigger]').select_option('affinity')
@@ -291,7 +290,7 @@ def test_runtime_the_filters_ask_the_server(open_app):
 
 
 def test_runtime_nothing_moved_yet(open_app):
-    app = open_app(layout='modern', rows=[])
+    app = open_app(rows=[])
     page = _open_settings(app)
     page.locator('[data-bal-empty]').wait_for(timeout=5000)
     assert page.locator('[data-bal-empty]').inner_text().strip() == \
@@ -301,7 +300,7 @@ def test_runtime_nothing_moved_yet(open_app):
 
 def test_runtime_a_leader_that_does_not_answer_is_named(open_app):
     away = {'error': 'The active instance does not answer', 'code': 'HA_ACTIVE_UNREACHABLE'}
-    app = open_app(layout='modern', extra={('GET', HIST): (503, away)})
+    app = open_app(extra={('GET', HIST): (503, away)})
     page = _open_settings(app)
     page.locator('[data-bal-leader-away]').wait_for(timeout=5000)
     assert 'Only the leader' in page.locator('[data-bal-leader-away]').inner_text()
@@ -313,9 +312,8 @@ def _choices(page):
     return [o.strip() for o in page.locator('#bal-cooldown option').all_inner_texts()]
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_cooldown_is_set_in_minutes_and_saved_in_seconds(open_app, layout):
-    app = open_app(layout=layout)
+def test_runtime_the_cooldown_is_set_in_minutes_and_saved_in_seconds(open_app):
+    app = open_app()
     page = _open_settings(app)
     box = page.locator('[data-bal-cooldown]')
     box.wait_for(timeout=5000)
@@ -333,7 +331,7 @@ def test_runtime_the_cooldown_is_set_in_minutes_and_saved_in_seconds(open_app, l
 
 
 def test_runtime_a_cooldown_set_over_the_api_is_shown_as_it_is(open_app):
-    app = open_app(layout='modern', cluster=dict(BAL_CLUSTER, migration_cooldown=2700))
+    app = open_app(cluster=dict(BAL_CLUSTER, migration_cooldown=2700))
     page = _open_settings(app)
     select = page.locator('#bal-cooldown')
     select.wait_for(timeout=5000)
@@ -342,9 +340,8 @@ def test_runtime_a_cooldown_set_over_the_api_is_shown_as_it_is(open_app):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_standby_shows_the_cooldown_locked_and_still_reads_the_history(open_app, layout):
-    app = open_app(layout=layout, role='standby')
+def test_runtime_a_standby_shows_the_cooldown_locked_and_still_reads_the_history(open_app):
+    app = open_app(role='standby')
     page = _open_settings(app)
     page.locator('[data-bal-cooldown]').wait_for(timeout=5000)
     assert page.locator('fieldset[data-ha-locked][data-bal-cooldown]').count() == 1
@@ -362,7 +359,7 @@ def test_runtime_a_standby_shows_the_cooldown_locked_and_still_reads_the_history
 
 
 def test_runtime_without_cluster_config_the_cooldown_only_shows(open_app):
-    app = open_app(layout='modern', admin=False, permissions=['cluster.view'])
+    app = open_app(admin=False, permissions=['cluster.view'])
     page = _open_settings(app)
     page.locator('[data-bal-cooldown]').wait_for(timeout=5000)
     assert not page.locator('#bal-cooldown').is_enabled()
@@ -371,31 +368,28 @@ def test_runtime_without_cluster_config_the_cooldown_only_shows(open_app):
     assert not app.errors, app.errors
 
 
-def test_runtime_german(open_app):
-    app = open_app(layout='modern', language='de')
-    page = app.page
-    page.get_by_text('Testi').first.click()
-    page.get_by_role('button', name='Einstellungen', exact=True).first.click()
+def test_runtime_russian(open_app):
+    app = open_app(language='ru')
+    page = _open_settings(app, 'Настройки кластера')
     page.locator('[data-bal-row="6"]').wait_for(timeout=5000)
-    assert page.locator('[data-balancer-history] h3').inner_text().strip() == 'Balancer-Verlauf'
+    assert page.locator('[data-balancer-history] h3').inner_text().strip() == 'История балансировщика'
     six = _row_text(page, 6)
-    assert 'Ungleiche Last' in six and 'Verschoben' in six and 'Von Hand gestartet.' in six
-    assert 'pve1 mit Score 80 (CPU 70%, RAM 90%)' in six
-    assert 'Pause zwischen Verschiebungen' in page.locator('[data-bal-cooldown]').inner_text()
-    assert _choices(page)[-1] == '24\u00a0Std.'
+    assert 'Дисбаланс нагрузки' in six and 'Перенесён' in six and 'Запущено вручную.' in six
+    assert 'pve1 с оценкой 80 (CPU 70%, RAM 90%)' in six
+    assert 'Пауза между переносами' in page.locator('[data-bal-cooldown]').inner_text()
+    assert _choices(page)[-1] == '24 ч'
     assert 'balHist' not in page.locator('[data-balancer-history]').inner_text()
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_last_migrations_name_the_balancer_rule(open_app, layout):
+def test_runtime_the_last_migrations_name_the_balancer_rule(open_app):
     log = [{'timestamp': '2026-10-07T10:00:00', 'vm': 'web01', 'vmid': 100, 'from_node': 'pve1',
             'to_node': 'pve2', 'dry_run': False, 'success': True, 'trigger': 'affinity'},
            {'timestamp': '2026-10-07T11:00:00', 'vm': 'db01', 'vmid': 101, 'from_node': 'pve2',
             'to_node': 'pve1', 'dry_run': False, 'success': True}]
-    app = open_app(layout=layout, extra={('GET', '/api/clusters/c1/migrations'): (200, log)})
+    app = open_app(extra={('GET', '/api/clusters/c1/migrations'): (200, log)})
     page = app.page
-    page.get_by_text('Testi').first.click()
+    # the last migrations are on the overview of the cluster, the first page of Cloud
     page.locator('[data-mig-trigger="affinity"]').wait_for(timeout=8000)
     assert page.locator('[data-mig-trigger]').count() == 1
     assert page.locator('[data-mig-trigger="affinity"]').inner_text().strip() == 'Anti-affinity rule'
