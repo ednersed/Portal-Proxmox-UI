@@ -60,7 +60,7 @@ jobs:
 
       - name: Build
         # into the runner's Docker first, so the scan below sees the image before anything is pushed
-        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5.4.0
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64
@@ -110,7 +110,7 @@ jobs:
         if: github.event_name != 'pull_request'
         id: build
         # the same build again: every layer comes from the cache of the step above
-        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5.4.0
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64
