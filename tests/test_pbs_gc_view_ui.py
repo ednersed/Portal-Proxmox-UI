@@ -29,9 +29,9 @@ READS = {
 }
 
 
-def _open_server(page):
-    """backup01 on the Backup Servers page of Cloud."""
-    page.locator('.cloud-nav-item', has_text='Backup Servers').first.click()
+def _open_server(page, nav='Backup Servers'):
+    """backup01 on the Backup Servers page of Cloud (nav: the name of that page in the language shown)."""
+    page.locator('.cloud-nav-item', has_text=nav).first.click()
     page.get_by_text('backup01').first.wait_for(timeout=8000)
     page.get_by_text('backup01').first.click()
 
