@@ -1,5 +1,5 @@
 """Recovery assurance in the browser: coverage tiles, gap list, evidence export, manual
-confirmation dialog, in Modern and Corporate, and the Cloud card. Source checks read web/src;
+confirmation dialog on the Storage Config page of Cloud, and the Cloud card. Source checks read web/src;
 the runtime tests drive the built bundle in headless Chromium against the fake server of
 tests/test_ha_ui.py (skipped where Playwright is missing). The routes are tested in
 tests/test_recovery_assurance.py.
@@ -104,10 +104,9 @@ def test_the_bundle_has_the_panel_and_the_cloud_tiles():
 
 # --- runtime -------------------------------------------------------------------------------
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_coverage_gaps_export_and_confirmation(open_app, layout):
-    app = open_app(extra=_assurance_reads(), layout=layout)
-    page = _open_tab(app, layout)
+def test_runtime_coverage_gaps_export_and_confirmation(open_app):
+    app = open_app(extra=_assurance_reads(), layout='cloud')
+    page = _open_tab(app)
     panel = page.locator('[data-rasr-panel="c1"]')
     panel.wait_for(timeout=8000)
     crit = panel.locator('[data-rasr-tile="critical"]')
@@ -154,8 +153,8 @@ def test_runtime_coverage_gaps_export_and_confirmation(open_app, layout):
 
 
 def test_runtime_verify_a_document(open_app, tmp_path):
-    app = open_app(extra=_assurance_reads(), layout='modern')
-    page = _open_tab(app, 'modern')
+    app = open_app(extra=_assurance_reads(), layout='cloud')
+    page = _open_tab(app)
     doc = tmp_path / 'evidence.json'
     doc.write_text(json.dumps({'format': 'pegaprox-recovery-evidence/1'}))
     page.locator('[data-rasr-verify]').set_input_files(str(doc))
@@ -167,8 +166,8 @@ def test_runtime_verify_a_document(open_app, tmp_path):
 def test_runtime_a_failing_read_shows_no_tiles(open_app):
     extra = _assurance_reads()
     extra[('GET', '/api/clusters/c1/recovery-assurance')] = (500, {'error': 'boom'})
-    app = open_app(extra=extra, layout='modern')
-    page = _open_tab(app, 'modern')
+    app = open_app(extra=extra, layout='cloud')
+    page = _open_tab(app)
     page.locator('[data-rasr-error]').wait_for(timeout=5000)
     assert page.locator('[data-rasr-tile]').count() == 0
     # the report below it still works
