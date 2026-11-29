@@ -190,8 +190,8 @@ class _Server(_FakeServer):
 def ui(browser):  # noqa: F811
     apps = []
 
-    def _open(layout='cloud', **kw):
-        app = _App(browser, _Server(layout=layout, **kw))
+    def _open(**kw):
+        app = _App(browser, _Server(layout='cloud', **kw))
         apps.append(app)
         return app
     yield _open
@@ -205,9 +205,9 @@ def _shot(app, name):
         app.page.screenshot(path=os.path.join(SHOTS, f'{name}.png'))
 
 
-def _copy_button(app, layout='cloud', cluster_name='Testi'):
+def _copy_button(app, cluster_name='Testi'):
     page = app.page
-    head = _to_updates(app, layout, cluster_name)
+    head = _to_updates(app, cluster_name)
     button = page.locator('[data-testid="updates-copy-text"]')
     if not button.count():
         head.click()
@@ -250,10 +250,9 @@ def _rows(section):
     return [re.split(r'\s{2,}', line.strip()) for line in section[1:]]
 
 
-@pytest.mark.parametrize('layout', ['cloud'])
-def test_runtime_the_list_goes_out_as_text_over_plain_http(ui, layout):
-    app = ui(layout=layout)
-    button = _copy_button(app, layout)
+def test_runtime_the_list_goes_out_as_text_over_plain_http(ui):
+    app = ui()
+    button = _copy_button(app)
     _wait_listed(app)
     assert button.inner_text().strip() == 'Copy as text'
     assert button.is_enabled()
@@ -289,7 +288,7 @@ def test_runtime_the_list_goes_out_as_text_over_plain_http(ui, layout):
     # the page polls on (the rolling status, the version check), the click asks for nothing
     after = [c for c in app.server.calls[calls:] if c[0] != 'GET' or ('/updates' in c[1] and c[1] != STATUS_URL)]
     assert after == [], after
-    _shot(app, f'update-copy-{layout}')
+    _shot(app, 'update-copy')
     assert not app.errors, app.errors
 
 

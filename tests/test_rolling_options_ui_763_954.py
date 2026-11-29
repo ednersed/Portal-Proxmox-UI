@@ -5,7 +5,7 @@ update", both off as before. When the dialog opens it reads the plan route once,
 under each box says what ticking it changes: which template moves where and which stays
 and why; which Proxmox HA rules stay on or are switched off for the run, which of them
 block an evacuation, and what happens to PegaProx's own anti-affinity rules. The dialog
-is the same in Modern, Corporate and Cloud. On a standby there is no button to open it.
+opens from the Update Manager page of Cloud. On a standby there is no button to open it.
 
 The source checks read web/src and the bundle. The runtime tests drive the built bundle
 in headless Chromium: the page comes from the fake server of tests/test_ha_ui.py, the plan
@@ -15,7 +15,6 @@ installed.
 
 LW Oct 2026
 """
-import json
 import os
 import re
 
@@ -207,8 +206,8 @@ def real_app(browser, api, seed):  # noqa: F811
     api.set_manager('cluster_1', mgr)
     admin = seed.user('admin', role='admin')
 
-    def _open(layout='modern', **kw):
-        app = _App(browser, _Server(api.as_user(admin), layout=layout, **kw))
+    def _open(**kw):
+        app = _App(browser, _Server(api.as_user(admin), layout='cloud', **kw))
         app.pve = pve
         apps.append(app)
         return app
@@ -223,27 +222,20 @@ def _shot(app, name):
         app.page.screenshot(path=os.path.join(SHOTS, f'{name}.png'))
 
 
-def _to_updates(app, layout, cluster_name='Testi'):
+def _to_updates(app, cluster_name='Testi', nav='Update Manager'):
+    """The Update Manager page of Cloud for a cluster: its heading."""
     page = app.page
-    if layout == 'cloud':
-        page.locator('.cloud-cluster-select').select_option(label=cluster_name)
-        page.locator('.cloud-nav-item', has_text='Update Manager').first.click()
-    else:
-        if layout == 'corporate':
-            page.locator('.corp-tree-item', has_text=cluster_name).first.click()
-        else:
-            page.get_by_text(cluster_name).first.click()
-        page.wait_for_timeout(500)
-        page.locator('button', has_text=re.compile(r'^\s*Settings\s*$')).last.click()
-    head = page.get_by_text('Update Manager').last
+    page.locator('.cloud-cluster-select').select_option(label=cluster_name)
+    page.locator('.cloud-nav-item', has_text=nav).first.click()
+    head = page.get_by_text(nav).last
     head.wait_for(timeout=8000)
     return head
 
 
-def _open_dialog(app, layout):
+def _open_dialog(app, nav='Update Manager', start_label='Start Rolling Update'):
     page = app.page
-    head = _to_updates(app, layout)
-    start = page.locator('button', has_text='Start Rolling Update')
+    head = _to_updates(app, nav=nav)
+    start = page.locator('button', has_text=start_label)
     if not start.count():
         head.click()
     start.first.wait_for(timeout=8000)
@@ -259,10 +251,9 @@ def _start_body(app):
     return app.server.bodies['/api/clusters/cluster_1/updates/rolling'][-1]
 
 
-@pytest.mark.parametrize('layout', ['cloud'])
-def test_runtime_the_dialog_says_what_each_option_changes(real_app, layout):
-    app = real_app(layout=layout)
-    dialog = _open_dialog(app, layout)
+def test_runtime_the_dialog_says_what_each_option_changes(real_app):
+    app = real_app()
+    dialog = _open_dialog(app)
     templates = dialog.locator('[data-testid="rolling-plan-templates"]')
     rules = dialog.locator('[data-testid="rolling-plan-rules"]')
     # both off: the templates stay, the rules stay on, and the dialog says so
@@ -274,7 +265,7 @@ def test_runtime_the_dialog_says_what_each_option_changes(real_app, layout):
     assert 'keep-apart: vm:100, vm:101, vm:102 - as many guests as nodes, blocks the evacuation' in text
     assert 'db-apart: vm:200, ct:201' in text and 'already-off' not in text and 'together' not in text
     assert '1 Portal Proxmox UI anti-affinity rule(s): they never block an evacuation.' in text
-    _shot(app, f'rolling-options-off-{layout}')
+    _shot(app, 'rolling-options-off')
 
     dialog.locator('[data-testid="rolling-move-templates"]').check()
     moves = templates.locator('[data-template="9000"]')
@@ -289,7 +280,7 @@ def test_runtime_the_dialog_says_what_each_option_changes(real_app, layout):
     assert 'Switched off before the first evacuation and on again at the end' in text
     assert ('1 Portal Proxmox UI anti-affinity rule(s): their guests may share a node until the update has ended, '
             'then the balancer moves them apart.') in text
-    _shot(app, f'rolling-options-on-{layout}')
+    _shot(app, 'rolling-options-on')
 
     dialog.locator('button', has_text='Start Rolling Update').click()
     app.page.wait_for_timeout(500)
@@ -301,8 +292,8 @@ def test_runtime_the_dialog_says_what_each_option_changes(real_app, layout):
 
 
 def test_runtime_skipping_the_evacuation_takes_both_options_with_it(real_app):
-    app = real_app(layout='modern')
-    dialog = _open_dialog(app, 'modern')
+    app = real_app()
+    dialog = _open_dialog(app)
     dialog.locator('[data-testid="rolling-move-templates"]').check()
     dialog.locator('[data-testid="rolling-relax-affinity"]').check()
     dialog.locator('input[type="checkbox"]').nth(2).wait_for()
@@ -318,54 +309,24 @@ def test_runtime_skipping_the_evacuation_takes_both_options_with_it(real_app):
     assert not app.errors, app.errors
 
 
-def test_runtime_the_dialog_speaks_german(real_app):
-    app = real_app(layout='modern', language='de')
-    page = app.page
-    page.get_by_text('Testi').first.click()
-    page.wait_for_timeout(500)
-    page.locator('button', has_text=re.compile(r'^\s*Einstellungen\s*$')).last.click()
-    start = page.locator('button', has_text='Rolling Update starten')
-    if not start.count():
-        page.get_by_text('Update Manager').last.click()
-    start.first.wait_for(timeout=8000)
-    start.first.click()
-    dialog = page.locator('[data-testid="rolling-confirm"]')
+def test_runtime_the_dialog_speaks_russian(real_app):
+    app = real_app(language='ru')
+    dialog = _open_dialog(app, nav='Менеджер обновлений', start_label='Начать поэтапное обновление')
     dialog.locator('[data-testid="rolling-plan-rules"] [data-rule="keep-apart"]').wait_for(timeout=8000)
-    assert 'Vorlagen bei der Evakuierung mitnehmen' in dialog.inner_text()
-    assert 'Negative Affinitätsregeln während des Updates nachgeben lassen' in dialog.inner_text()
+    assert 'Переносить шаблоны при эвакуации' in dialog.inner_text()
+    assert 'Ослабить негативные правила affinity на время обновления' in dialog.inner_text()
     dialog.locator('[data-testid="rolling-move-templates"]').check()
-    assert 'bleibt: kein anderer Node hat den Speicher local-zfs' in dialog.inner_text()
+    assert 'остаётся: ни на одной другой ноде нет хранилища local-zfs' in dialog.inner_text()
     assert not app.errors, app.errors
 
 
-def test_runtime_an_xcpng_pool_shows_neither_option(real_app, api):
-    app = real_app(layout='modern')
-    api.set_manager('cluster_1', api.make_fake_manager('cluster_1', cluster_type='xcpng'))
-    page = app.page
-    _to_updates(app, 'modern')
-    start = page.locator('button', has_text='Start Rolling Update')
-    if not start.count():
-        page.get_by_text('Update Manager').last.click()
-    start.first.wait_for(timeout=8000)
-    start.first.click()
-    dialog = page.locator('[data-testid="rolling-confirm"]')
-    dialog.wait_for(timeout=5000)
-    deadline = 50
-    while deadline and ('GET', PLAN) not in app.server.calls:
-        page.wait_for_timeout(100)
-        deadline -= 1
-    page.wait_for_timeout(300)
-    assert dialog.locator('[data-testid="rolling-evac-options"]').count() == 0
-    dialog.locator('button', has_text='Start Rolling Update').click()
-    page.wait_for_timeout(500)
-    assert _start_body(app)['migrate_templates'] is False
-    assert not app.errors, app.errors
+# (an XCP-ng pool showed neither option; XCP-ng goes from Portal Proxmox UI, and its test with it)
 
 
 def test_runtime_a_standby_offers_no_rolling_update_and_reads_no_plan(real_app):
-    app = real_app(layout='modern', role='standby')
+    app = real_app(role='standby')
     page = app.page
-    head = _to_updates(app, 'modern')
+    head = _to_updates(app)
     head.click()
     page.wait_for_timeout(800)
     assert page.locator('button', has_text='Start Rolling Update').count() == 0
