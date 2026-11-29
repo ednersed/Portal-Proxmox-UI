@@ -54,7 +54,7 @@ def test_the_tab_and_the_editor_read_one_set_of_control_titles():
     assert 'const info = hardeningControlInfo(t);' in _function(dash, 'HardeningProfileEditor')
 
 
-def test_the_new_keys_are_in_english_and_german_once():
+def test_the_new_keys_are_in_english_and_russian_once():
     keys = _hp_keys()
     assert len(keys) > 30
     blocks = _lang_blocks()
@@ -303,7 +303,7 @@ class _ProfileServer(_FakeServer):
 def open_app(browser):
     apps = []
 
-    def _open(layout='modern', **kw):
+    def _open(layout='cloud', **kw):
         app = _App(browser, _ProfileServer(layout=layout, **kw))
         apps.append(app)
         return app
@@ -312,13 +312,8 @@ def open_app(browser):
         app.ctx.close()
 
 
-def _harden_tab(page, layout):
-    if layout == 'corporate':
-        page.locator('.corp-tree-item', has_text='Testi').first.click()
-    else:
-        page.get_by_text('Testi').first.click()
-    page.locator('button', has_text=re.compile(r'^\s*Automation\s*$')).first.click()
-    page.get_by_role('button', name=re.compile(r'^\s*Harden PVE Node\s*$')).first.click()
+def _harden_tab(page):
+    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Harden PVE Node\s*$')).first.click()
     page.locator('select', has=page.locator('option', has_text='pve1')).first.select_option('pve1')
 
 
@@ -352,11 +347,10 @@ def _no_errors(app):
 
 # --- runtime: the manage dialog ----------------------------------------------------------------
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_an_admin_creates_edits_duplicates_and_deletes_a_profile(open_app, layout):
-    app = open_app(layout)
+def test_runtime_an_admin_creates_edits_duplicates_and_deletes_a_profile(open_app):
+    app = open_app()
     page = app.page
-    _harden_tab(page, layout)
+    _harden_tab(page)
     dialog = _open_manage(page)
     assert dialog.locator('[data-hp-row]').count() == 2
     # sorted by name, the stored description keeps its line break, unknown controls are named
@@ -448,9 +442,9 @@ def test_runtime_an_admin_creates_edits_duplicates_and_deletes_a_profile(open_ap
 
 
 def test_runtime_export_and_import(open_app, tmp_path):
-    app = open_app('modern')
+    app = open_app()
     page = app.page
-    _harden_tab(page, 'modern')
+    _harden_tab(page)
     dialog = _open_manage(page)
     with page.expect_download() as dl:
         dialog.locator(f'[data-hp-row="{P1["id"]}"]').get_by_role('button', name='Export').click()
@@ -488,7 +482,7 @@ def test_runtime_export_and_import(open_app, tmp_path):
     # not JSON, and JSON of something else: said inline, the second by the server
     dialog.locator('[data-hp-import]').set_input_files(files=[{'name': 'x.json', 'mimeType': 'application/json',
                                                                'buffer': b'{nope'}])
-    dialog.locator('[data-hp-error]').get_by_text('This file is not a hardening profile exported by PegaProx.').wait_for(timeout=3000)
+    dialog.locator('[data-hp-error]').get_by_text('This file is not a hardening profile exported by Portal Proxmox UI.').wait_for(timeout=3000)
     posts = len(_bodies(app, 'POST', '/api/hardening/profiles'))
     wrong = dict(exported, format='something-else', name='Wrong')
     dialog.locator('[data-hp-import]').set_input_files(files=[{'name': 'w.json', 'mimeType': 'application/json',
@@ -501,11 +495,10 @@ def test_runtime_export_and_import(open_app, tmp_path):
 
 # --- runtime: the tab runs it ------------------------------------------------------------------
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_tab_runs_a_custom_profile_with_its_values(open_app, layout):
-    app = open_app(layout)
+def test_runtime_the_tab_runs_a_custom_profile_with_its_values(open_app):
+    app = open_app()
     page = app.page
-    _harden_tab(page, layout)
+    _harden_tab(page)
     select = _profile_select(page)
     select.locator(f'option[value="custom:{P1["id"]}"]').wait_for(state='attached', timeout=5000)
     select.select_option(f'custom:{P1["id"]}')
@@ -539,9 +532,9 @@ def test_runtime_the_tab_runs_a_custom_profile_with_its_values(open_app, layout)
 
 
 def test_runtime_save_selection_as_profile(open_app):
-    app = open_app('modern')
+    app = open_app()
     page = app.page
-    _harden_tab(page, 'modern')
+    _harden_tab(page)
     page.get_by_role('button', name=re.compile('Check Status')).first.click()
     page.get_by_text(f'1/{len(CIS)} controls active').first.wait_for(timeout=8000)
     ticked = page.locator('#harden-report-content input[type="checkbox"]:checked')
@@ -574,9 +567,9 @@ def test_runtime_a_deleted_selected_profile_falls_back_to_all_controls(open_app)
     """The select cannot tell on its own: once the selected option is gone the browser shows
     the first one, whatever the state still holds. The next check and the values in the
     inputs tell."""
-    app = open_app('modern')
+    app = open_app()
     page = app.page
-    _harden_tab(page, 'modern')
+    _harden_tab(page)
     select = _profile_select(page)
     select.locator(f'option[value="custom:{P1["id"]}"]').wait_for(state='attached', timeout=5000)
     select.select_option(f'custom:{P1["id"]}')
@@ -609,9 +602,9 @@ def test_runtime_a_copy_name_is_cut_between_characters(open_app):
     """The server counts a name in code points. Cutting the copy name in UTF-16 units split
     an emoji at the limit and left half of it, which the server cannot store."""
     long = dict(P2, id='00000000000000aa', name='a' * 63 + '\U0001f512')
-    app = open_app('modern', profiles=(P1, long))
+    app = open_app(profiles=(P1, long))
     page = app.page
-    _harden_tab(page, 'modern')
+    _harden_tab(page)
     dialog = _open_manage(page)
     dialog.locator(f'[data-hp-row="{long["id"]}"]').get_by_role('button', name='Duplicate').click()
     name = dialog.locator('[data-hp-editor] [data-hp-name]')
@@ -623,11 +616,10 @@ def test_runtime_a_copy_name_is_cut_between_characters(open_app):
     _no_errors(app)
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_maintenance_user_runs_profiles_but_manages_none(open_app, layout):
-    app = open_app(layout, admin=False, can_manage=False, permissions=['node.maintenance'])
+def test_runtime_a_maintenance_user_runs_profiles_but_manages_none(open_app):
+    app = open_app(admin=False, can_manage=False, permissions=['node.maintenance'])
     page = app.page
-    _harden_tab(page, layout)
+    _harden_tab(page)
     select = _profile_select(page)
     select.locator(f'option[value="custom:{P2["id"]}"]').wait_for(state='attached', timeout=5000)
     assert page.locator('[data-hp-manage]').count() == 0
@@ -640,13 +632,12 @@ def test_runtime_a_maintenance_user_runs_profiles_but_manages_none(open_app, lay
     _no_errors(app)
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_standby_runs_profiles_but_changes_none(open_app, layout):
+def test_runtime_a_standby_runs_profiles_but_changes_none(open_app):
     """A standby that does not forward refuses writes (#625): the profiles stay usable for a
     check, the buttons that would write them are not there."""
-    app = open_app(layout, role='standby')
+    app = open_app(role='standby')
     page = app.page
-    _harden_tab(page, layout)
+    _harden_tab(page)
     select = _profile_select(page)
     select.locator(f'option[value="custom:{P2["id"]}"]').wait_for(state='attached', timeout=5000)
     select.select_option(f'custom:{P2["id"]}')
@@ -658,43 +649,33 @@ def test_runtime_a_standby_runs_profiles_but_changes_none(open_app, layout):
     _no_errors(app)
 
 
-def test_runtime_the_dialog_speaks_german(open_app):
-    app = open_app('modern', language='de')
+def test_runtime_the_dialog_speaks_russian(open_app):
+    app = open_app(language='ru')
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text=re.compile(r'^\s*Automatisierung\s*$')).first.click()
-    page.get_by_role('button', name=re.compile(r'^\s*PVE Node härten\s*$')).first.click()
+    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Усиление ноды PVE\s*$')).first.click()
     dialog = _open_manage(page)
-    assert dialog.locator('[data-hp-total]').inner_text() == '2 von 100 Profilen'
-    assert dialog.get_by_text('Eigene Härtungsprofile').count() == 1
-    assert dialog.get_by_role('button', name='Duplizieren').count() == 2
+    assert dialog.locator('[data-hp-total]').inner_text() == 'Профилей: 2 из 100'
+    assert dialog.get_by_text('Свои профили усиления').count() == 1
+    assert dialog.get_by_role('button', name='Дублировать').count() == 2
     dialog.locator('[data-hp-new]').click()
-    assert dialog.locator('[data-hp-count]').inner_text() == f'0 von {len(IDS)} ausgewählt'
+    assert dialog.locator('[data-hp-count]').inner_text() == f'Выбрано 0 из {len(IDS)}'
     _no_errors(app)
 
 
 # --- runtime: the compliance dashboard -------------------------------------------------------
 
-def _cluster_compliance(page, layout):
-    if layout == 'cloud':
-        page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Compliance\s*$')).first.click()
-    else:
-        if layout == 'corporate':
-            page.locator('.corp-tree-item', has_text='Testi').first.click()
-        else:
-            page.get_by_text('Testi').first.click()
-        page.locator('button', has_text=re.compile(r'^\s*Compliance\s*$')).first.click()
+def _cluster_compliance(page):
+    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Compliance\s*$')).first.click()
     page.get_by_text('pve1', exact=True).first.wait_for(timeout=8000)
 
 
-@pytest.mark.parametrize('layout', ['cloud'])
-def test_runtime_the_compliance_dashboard_drops_a_deleted_custom_profile(open_app, layout):
+def test_runtime_the_compliance_dashboard_drops_a_deleted_custom_profile(open_app):
     """Deleted elsewhere while selected here: the next refresh goes back to CIS Level 1
     instead of asking every node for a profile that is gone. The select shows its first
     option either way, so the request and the label under the cards are what tell."""
-    app = open_app(layout)
+    app = open_app()
     page = app.page
-    _cluster_compliance(page, layout)
+    _cluster_compliance(page)
     select = page.locator('select', has=page.locator('option[value="rgs"]')).first
     select.locator(f'option[value="custom:{P1["id"]}"]').wait_for(state='attached', timeout=5000)
     select.select_option(f'custom:{P1["id"]}')
@@ -702,7 +683,7 @@ def test_runtime_the_compliance_dashboard_drops_a_deleted_custom_profile(open_ap
     assert _poll(app, lambda: app.server.checks[-1:] == [f'custom:{P1["id"]}'])
 
     app.server.profiles = [p for p in app.server.profiles if p['id'] != P1['id']]
-    # the Refresh beside the select; the cloud layout has one of its own in the header
+    # the Refresh beside the select; the Cloud shell has one of its own in the header
     select.locator('xpath=..').get_by_role('button', name=re.compile(r'^\s*Refresh\s*$')).click()
     page.locator('[data-hp-score]').wait_for(state='detached', timeout=5000)
     assert _poll(app, lambda: app.server.checks[-1:] == ['cis-l1']), app.server.checks
@@ -711,11 +692,10 @@ def test_runtime_the_compliance_dashboard_drops_a_deleted_custom_profile(open_ap
     assert select.locator(f'option[value="custom:{P1["id"]}"]').count() == 0
 
 
-@pytest.mark.parametrize('layout', ['cloud'])
-def test_runtime_the_compliance_dashboard_scores_a_custom_profile(open_app, layout):
-    app = open_app(layout)
+def test_runtime_the_compliance_dashboard_scores_a_custom_profile(open_app):
+    app = open_app()
     page = app.page
-    _cluster_compliance(page, layout)
+    _cluster_compliance(page)
     select = page.locator('select', has=page.locator('option[value="rgs"]')).first
     select.locator(f'option[value="custom:{P1["id"]}"]').wait_for(state='attached', timeout=5000)
     assert page.locator('[data-hp-score]').count() == 0
@@ -726,7 +706,7 @@ def test_runtime_the_compliance_dashboard_scores_a_custom_profile(open_app, layo
     page.wait_for_function(f'() => document.querySelector("[data-hp-score]").innerText.includes("1/3")', timeout=8000)
     text = card.inner_text()
     assert 'Custom profile: Web tier' in text and '33%' in text, text
-    # the cloud layout's t() answers nothing for a key whose English value is the key itself
+    # Cloud's t() answers nothing for a key whose English value is the key itself
     assert '1/3 controls' in text, text
     assert app.server.checks[-1] == f'custom:{P1["id"]}'
     # the framework cards stay

@@ -1,4 +1,4 @@
-"""The classic Harden PVE Node tab and what an apply answers now.
+"""The Harden PVE Node page and what an apply answers now.
 
 The server reports success only for a control that ran to its end and passes its check
 afterwards, answers the controls that change nothing (net_protocols, the VS-NfD group)
@@ -10,7 +10,7 @@ list only for a server without that field), a Failed badge carries the server's 
 its tooltip, and the rollback toast names the controls that came back only in part.
 
 Runtime tests drive the built bundle in headless Chromium against the fake server of
-tests/test_hardening_custom_profiles_ui.py, for the modern and the corporate layout. NS Nov 2026
+tests/test_hardening_custom_profiles_ui.py, in Cloud. NS Nov 2026
 """
 import json
 import re
@@ -106,7 +106,7 @@ class _ApplyServer(_ProfileServer):
 def open_app(browser):
     apps = []
 
-    def _open(layout='modern', **kw):
+    def _open(layout='cloud', **kw):
         app = _App(browser, _ApplyServer(layout=layout, **kw))
         apps.append(app)
         return app
@@ -197,11 +197,10 @@ def test_the_partial_rollback_key_is_in_every_language_next_to_its_neighbour():
 
 # --- runtime -----------------------------------------------------------------------------------
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_check_ticks_no_control_that_changes_nothing(open_app, layout):
-    app = open_app(layout)
+def test_runtime_a_check_ticks_no_control_that_changes_nothing(open_app):
+    app = open_app()
     page = app.page
-    _harden_tab(page, layout)
+    _harden_tab(page)
     _check(page)
     page.get_by_text('controls active').first.wait_for(timeout=8000)
     # net_protocols fails its check like the others and stays unticked, its neighbours are ticked
@@ -225,11 +224,10 @@ def test_runtime_a_check_ticks_no_control_that_changes_nothing(open_app, layout)
     _no_errors(app)
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_toast_counts_only_real_successes(open_app, layout):
-    app = open_app(layout)
+def test_runtime_the_toast_counts_only_real_successes(open_app):
+    app = open_app()
     page = app.page
-    _harden_tab(page, layout)
+    _harden_tab(page)
     _check(page, 'vs-nfd')
     page.get_by_text('1/5 controls active').first.wait_for(timeout=8000)
     # one audit-only control ticked by hand next to two that run
@@ -244,11 +242,10 @@ def test_runtime_the_toast_counts_only_real_successes(open_app, layout):
     _no_errors(app)
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_cluster_that_is_not_pve_says_why_once(open_app, layout):
-    app = open_app(layout, refuse=True)
+def test_runtime_a_cluster_that_is_not_pve_says_why_once(open_app):
+    app = open_app(refuse=True)
     page = app.page
-    _harden_tab(page, layout)
+    _harden_tab(page)
     _check(page, 'vs-nfd')
     page.get_by_text('1/5 controls active').first.wait_for(timeout=8000)
     _select_only(page, 'Journald Hardening', 'Package Verification (debsums)')
@@ -261,13 +258,12 @@ def test_runtime_a_cluster_that_is_not_pve_says_why_once(open_app, layout):
     _no_errors(app)
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_tab_takes_the_noop_controls_from_the_server(open_app, layout):
+def test_runtime_the_tab_takes_the_noop_controls_from_the_server(open_app):
     # a server that marks core_dumps noop and net_protocols not: the tab follows the server
     swapped = [dict(c, noop=c['id'] == 'core_dumps') for c in CATALOG]
-    app = open_app(layout, catalog=swapped)
+    app = open_app(catalog=swapped)
     page = app.page
-    _harden_tab(page, layout)
+    _harden_tab(page)
     _profiles_loaded(page)
     _check(page)
     page.get_by_text('controls active').first.wait_for(timeout=8000)
@@ -280,11 +276,10 @@ def test_runtime_the_tab_takes_the_noop_controls_from_the_server(open_app, layou
     _no_errors(app)
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_server_without_the_noop_field_gets_the_old_list(open_app, layout):
-    app = open_app(layout, catalog=CATALOG)
+def test_runtime_a_server_without_the_noop_field_gets_the_old_list(open_app):
+    app = open_app(catalog=CATALOG)
     page = app.page
-    _harden_tab(page, layout)
+    _harden_tab(page)
     _profiles_loaded(page)
     _check(page)
     page.get_by_text('controls active').first.wait_for(timeout=8000)
@@ -296,11 +291,10 @@ def test_runtime_a_server_without_the_noop_field_gets_the_old_list(open_app, lay
     _no_errors(app)
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_failed_badge_carries_the_reason(open_app, layout):
-    app = open_app(layout, hold='journald')
+def test_runtime_the_failed_badge_carries_the_reason(open_app):
+    app = open_app(hold='journald')
     page = app.page
-    _harden_tab(page, layout)
+    _harden_tab(page)
     _check(page, 'vs-nfd')
     page.get_by_text('1/5 controls active').first.wait_for(timeout=8000)
     _select_only(page, 'Package Verification (debsums)', 'Journald Hardening')
@@ -327,11 +321,10 @@ def test_runtime_the_failed_badge_carries_the_reason(open_app, layout):
     _no_errors(app)
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_partial_rollback_is_named_in_the_toast(open_app, layout):
-    app = open_app(layout)
+def test_runtime_a_partial_rollback_is_named_in_the_toast(open_app):
+    app = open_app()
     page = app.page
-    _harden_tab(page, layout)
+    _harden_tab(page)
     _check(page, 'vs-nfd')
     page.get_by_text('1/5 controls active').first.wait_for(timeout=8000)
     _select_only(page, 'Disable Unused Filesystem Modules', 'Journald Hardening', 'Package Verification (debsums)')

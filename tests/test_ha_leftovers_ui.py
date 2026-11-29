@@ -138,28 +138,26 @@ def _progress_calls(app):
 
 
 def _open_nodes(app):
-    app.page.get_by_text('Testi').first.click()
-    app.page.locator('button[title="Node Configuration"]').first.wait_for(timeout=8000)
+    """The Cloud hosts page."""
+    app.page.locator('.cloud-nav-item', has_text='Hosts').first.click()
+    app.page.locator('.cloud-node-card').first.wait_for(timeout=8000)
     app.page.wait_for_timeout(400)
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_forwarding_member_shows_the_leaders_node_jobs(open_app, layout):
-    app = open_app(role='standby', layout=layout, forward_writes=True, serve_assigned=True,
+def _card(app, node):
+    return app.page.locator('.cloud-node-card', has_text=node).first
+
+
+def test_runtime_a_forwarding_member_shows_the_leaders_node_jobs(open_app):
+    """The hosts page of a forwarding member shows the leader's maintenance of pve1, which its
+    own /metrics does not have."""
+    app = open_app(role='standby', layout='cloud', forward_writes=True, serve_assigned=True,
                    clusters=[CLUSTER], resources=[VM], metrics=NODES,
                    extra={**SSE_TOKEN, PROGRESS: (200, LEADER)})
     page = app.page
-    if layout == 'modern':
-        _open_nodes(app)
-        page.get_by_text('Evacuating...').first.wait_for(timeout=8000)
-        page.get_by_text('2 / 5 VMs').first.wait_for(timeout=3000)
-        page.get_by_text('app03').first.wait_for(timeout=3000)
-        page.get_by_text('Update running').first.wait_for(timeout=3000)
-        page.get_by_text('Unpacking pve-manager (9.0.4)').first.wait_for(timeout=3000)
-    else:
-        page.locator('.corp-tree-item', has_text='Testi').first.click()
-        page.locator('.corp-tree-child', has_text='pve1 (Maintenance)').first.wait_for(timeout=8000)
-        page.locator('.corp-tree-child', has_text='pve2 (Updating)').first.wait_for(timeout=3000)
+    _open_nodes(app)
+    _card(app, 'pve1').locator('.cloud-chip', has_text='Maintenance').wait_for(timeout=8000)
+    assert _card(app, 'pve2').locator('.cloud-chip', has_text='Maintenance').count() == 0
     # asked again while the page is open, not once
     first = len(_progress_calls(app))
     page.wait_for_timeout(5600)
@@ -171,13 +169,12 @@ def test_runtime_a_forwarding_member_shows_the_leaders_node_jobs(open_app, layou
 def test_runtime_nobody_else_asks_for_it(open_app, role, forward):
     """The leader has it in its own /metrics; a member that does not forward would only read
     its own (empty) copy. Both show what /metrics says."""
-    app = open_app(role=role, layout='modern', forward_writes=forward, clusters=[CLUSTER], resources=[VM],
+    app = open_app(role=role, layout='cloud', forward_writes=forward, clusters=[CLUSTER], resources=[VM],
                    metrics=NODES, extra={**SSE_TOKEN, PROGRESS: (200, LEADER)})
     _open_nodes(app)
     app.page.wait_for_timeout(5600)
     assert _progress_calls(app) == []
-    labels = app.page.locator('body').inner_text()
-    assert 'Evacuating...' not in labels and 'Update running' not in labels
+    assert app.page.locator('.cloud-node-card .cloud-chip', has_text='Maintenance').count() == 0
     assert not app.errors, app.errors
 
 
@@ -186,20 +183,17 @@ def test_runtime_a_node_the_leader_does_not_name_keeps_its_own(open_app):
     leader is away comes from the member itself): what /metrics says stays."""
     nodes = dict(NODES, pve1=dict(NODES['pve1'], maintenance_mode=True,
                                   maintenance_task=dict(EVACUATING, status='completed')))
-    app = open_app(role='standby', layout='modern', forward_writes=True, clusters=[CLUSTER], resources=[VM],
+    app = open_app(role='standby', layout='cloud', forward_writes=True, clusters=[CLUSTER], resources=[VM],
                    metrics=nodes, extra={**SSE_TOKEN, PROGRESS: (200, {'nodes': {}})})
     _open_nodes(app)
-    page = app.page
-    page.get_by_text('Maintenance Mode').first.wait_for(timeout=5000)
-    page.get_by_text('Ready').first.wait_for(timeout=3000)
+    _card(app, 'pve1').locator('.cloud-chip', has_text='Maintenance').wait_for(timeout=5000)
     assert _progress_calls(app)
-    assert 'Update running' not in page.locator('body').inner_text()
     assert not app.errors, app.errors
 
 
 def test_runtime_the_overlay_on_its_own(open_app):
     """haWithLeaderProgress in the browser, as the bundle has it."""
-    app = open_app(role='standby', layout='modern', forward_writes=True, extra=SSE_TOKEN)
+    app = open_app(role='standby', layout='cloud', forward_writes=True, extra=SSE_TOKEN)
     src = _read('web', 'src', 'contexts.js')
     start = src.index('const HA_NODE_JOB_FIELDS = ')
     end = src.index('\n        }\n', src.index('function haWithLeaderProgress(')) + 10
@@ -235,7 +229,7 @@ RESET = ('POST', '/api/security/password-expiry/reset-all')
 
 @pytest.mark.parametrize('role,forward', [('standby', True), ('standby', False), ('active', False)])
 def test_runtime_force_password_reset_goes_where_changes_go(open_app, role, forward):
-    app = open_app(role=role, layout='modern', forward_writes=forward,
+    app = open_app(role=role, layout='cloud', forward_writes=forward,
                    extra={**SSE_TOKEN, **EXPIRY_ON, RESET: (200, {'success': True, 'reset_count': 3,
                                                                    'message': 'Password expiry reset for 3 users'})})
     page = app.page

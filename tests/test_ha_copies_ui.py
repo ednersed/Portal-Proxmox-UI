@@ -465,7 +465,7 @@ def test_runtime_the_list_renders_from_the_status(open_app, role):
     """Two copies, in every role: when, why, what, how often, the size, and whether it opens."""
     members = [_member('b', role='active', source=True)] if role == 'standby' else (
         [_member('b')] if role == 'active' else [])
-    app = open_app(role=role, layout='modern', copies=_two(), members=members)
+    app = open_app(role=role, layout='cloud', copies=_two(), members=members)
     card = _open_copies(app)
     assert app.page.locator(f'[data-ha-role="{role}"]').count() == 1
     assert card.get_attribute('data-ha-copies') == '2'
@@ -526,7 +526,7 @@ def test_runtime_the_list_renders_from_the_status(open_app, role):
 def test_runtime_without_copies_nothing_shows(open_app, kind):
     """No copy (count 0), or a server from before stage 2 (no orphans at all): no section, no
     banner line, and the tab is as it was."""
-    app = open_app(role='active', layout='modern', members=[_member('b')])
+    app = open_app(role='active', layout='cloud', members=[_member('b')])
     if kind == 'missing':
         app.server.status = lambda: _FakeServer.status(app.server)
     panel = _open_ha(app, 'active')
@@ -539,7 +539,7 @@ def test_runtime_without_copies_nothing_shows(open_app, kind):
 
 def test_runtime_copies_that_take_much_space_say_so_and_only_the_newest_are_listed(open_app):
     many = [_copy(f'3-{i}-20261002T1015{i:02d}Z-{i:012x}', REASON_A, captured=60 + i) for i in range(3)]
-    app = open_app(role='standby', layout='modern', copies=many, over_limit=True, listed=2,
+    app = open_app(role='standby', layout='cloud', copies=many, over_limit=True, listed=2,
                    members=[_member('b', role='active', source=True)])
     card = _open_copies(app)
     assert card.locator('[data-ha-copies-over]').inner_text().strip() == (
@@ -551,7 +551,7 @@ def test_runtime_copies_that_take_much_space_say_so_and_only_the_newest_are_list
 
 
 def test_runtime_download_sends_the_password_and_saves_the_file(open_app, tmp_path):
-    app = open_app(role='standby', layout='modern', copies=_two(), members=[_member('b', role='active', source=True)])
+    app = open_app(role='standby', layout='cloud', copies=_two(), members=[_member('b', role='active', source=True)])
     page = app.page
     card = _open_copies(app)
     _row_button(card, NAME_A, 'Download').click()
@@ -597,7 +597,7 @@ def test_runtime_download_sends_the_password_and_saves_the_file(open_app, tmp_pa
 def test_runtime_a_copy_that_does_not_open_says_why_in_the_servers_words(open_app):
     """The list said it opens; the server finds otherwise (the key store changed since): 409
     with the reason, at the box, and no file."""
-    app = open_app(role='standby', layout='modern', copies=_two(), unopenable={NAME_A},
+    app = open_app(role='standby', layout='cloud', copies=_two(), unopenable={NAME_A},
                    members=[_member('b', role='active', source=True)])
     page = app.page
     card = _open_copies(app)
@@ -621,7 +621,7 @@ def test_runtime_a_copy_that_does_not_open_says_why_in_the_servers_words(open_ap
 
 
 def test_runtime_a_copy_dismissed_elsewhere_leaves_the_list(open_app):
-    app = open_app(role='standby', layout='modern', copies=_two(), members=[_member('b', role='active', source=True)])
+    app = open_app(role='standby', layout='cloud', copies=_two(), members=[_member('b', role='active', source=True)])
     page = app.page
     card = _open_copies(app)
     _row_button(card, NAME_A, 'Download').click()
@@ -639,7 +639,7 @@ def test_runtime_a_copy_dismissed_elsewhere_leaves_the_list(open_app):
 def test_runtime_an_sso_account_downloads_without_a_password(open_app, stale):
     """No password to type: the click sends nothing but the request. A sign-in older than ten
     minutes is refused, and only then the box shows, with the way to sign in again."""
-    app = open_app(role='standby', layout='modern', copies=_two(), auth_source='oidc', sso_stale=stale,
+    app = open_app(role='standby', layout='cloud', copies=_two(), auth_source='oidc', sso_stale=stale,
                    members=[_member('b', role='active', source=True)])
     page = app.page
     card = _open_copies(app)
@@ -665,7 +665,7 @@ def test_runtime_an_sso_account_downloads_without_a_password(open_app, stale):
 def test_runtime_dismiss_confirms_and_removes_the_row(open_app):
     """The box says it is for good; Cancel sends nothing. Each dismiss sends confirm, the row goes,
     the count and the banner line follow, and with the last copy the section goes too."""
-    app = open_app(role='active', layout='modern', copies=_two(), members=[_member('b')])
+    app = open_app(role='active', layout='cloud', copies=_two(), members=[_member('b')])
     page = app.page
     assert _copies_banner(app).get_attribute('data-ha-copies-count') == '2'
     card = _open_copies(app)
@@ -702,7 +702,7 @@ def test_runtime_a_banner_count_from_before_is_read_again_with_the_list(open_app
     """On a leader nothing polls the banner. Another admin dismissed a copy since this page
     loaded: opening the list reads the banner again, and it says one. The same count asks
     nothing (the counterproof)."""
-    app = open_app(role='active', layout='modern', copies=_two(), members=[_member('b')])
+    app = open_app(role='active', layout='cloud', copies=_two(), members=[_member('b')])
     page = app.page
     if change == 'gone':
         app.server.copies = app.server.copies[:1]
@@ -721,7 +721,7 @@ def test_runtime_a_banner_count_from_before_is_read_again_with_the_list(open_app
 
 
 def test_runtime_dismiss_during_a_sync_says_so_and_works_the_next_time(open_app):
-    app = open_app(role='standby', layout='modern', copies=_two(), busy=1,
+    app = open_app(role='standby', layout='cloud', copies=_two(), busy=1,
                    members=[_member('b', role='active', source=True)])
     page = app.page
     card = _open_copies(app)
@@ -741,7 +741,7 @@ def test_runtime_dismiss_during_a_sync_says_so_and_works_the_next_time(open_app)
 
 
 def test_runtime_a_poll_already_on_its_way_does_not_bring_a_dismissed_copy_back(open_app):
-    app = open_app(role='active', layout='modern', copies=_two(), members=[_member('b')])
+    app = open_app(role='active', layout='cloud', copies=_two(), members=[_member('b')])
     page = app.page
     card = _open_copies(app)
     # a status request that leaves now, while both copies are there, and is answered late
@@ -766,36 +766,31 @@ def test_runtime_a_poll_already_on_its_way_does_not_bring_a_dismissed_copy_back(
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout,kind', [('modern', 'classic'), ('corporate', 'classic'), ('cloud', 'cloud')])
 @pytest.mark.parametrize('admin', [True, False])
-def test_runtime_the_banner_line_shows_for_an_admin_only(open_app, layout, kind, admin):
+def test_runtime_the_banner_line_shows_for_an_admin_only(open_app, admin):
     """On a leader, so the standby banner is not there to lead the way: the line alone opens the tab."""
-    app = open_app(role='active', layout=layout, admin=admin, copies=_two(), members=[_member('b')])
+    app = open_app(role='active', layout='cloud', admin=admin, copies=_two(), members=[_member('b')])
     line = _copies_banner(app)
     if not admin:
         assert line.count() == 0
         assert 'not carried over' not in app.page.locator('body').inner_text()
         assert not app.errors, app.errors
         return
-    assert line.get_attribute('data-ha-copies-banner') == kind
+    assert line.get_attribute('data-ha-copies-banner') == 'cloud'
     assert line.inner_text().strip().startswith(
         '2 copies of changes that were not carried over - review them in Settings > High Availability')
     assert app.page.locator('[data-ha-banner]').count() == 0
-    if layout == 'modern':
-        # above the header, where the other banners sit
-        assert app.page.evaluate('() => !!(document.querySelector("[data-ha-copies-banner]").compareDocumentPosition('
-                                 'document.querySelector("header")) & Node.DOCUMENT_POSITION_FOLLOWING)')
-    elif layout == 'cloud':
-        assert app.page.locator('.cloud-content [data-ha-copies-banner="cloud"]').count() == 1
+    # at the top of the Cloud content, where the other banners sit
+    assert app.page.locator('.cloud-content [data-ha-copies-banner="cloud"]').count() == 1
     card = _open_copies(app)
     assert card.locator('[data-ha-copy]').count() == 2
     assert not app.errors, app.errors
 
 
 def test_runtime_the_line_follows_the_standby_banner(open_app):
-    app = open_app(role='standby', layout='modern', copies=_two()[:1], members=[_member('b', role='active', source=True)])
+    app = open_app(role='standby', layout='cloud', copies=_two()[:1], members=[_member('b', role='active', source=True)])
     page = app.page
-    assert page.locator('[data-ha-banner="classic"]').is_visible()
+    assert page.locator('[data-ha-banner="cloud"]').is_visible()
     assert _copies_banner(app).inner_text().strip().startswith('1 copy of changes that were not carried over')
     assert page.evaluate('() => !!(document.querySelector("[data-ha-banner]").compareDocumentPosition('
                          'document.querySelector("[data-ha-copies-banner]")) & Node.DOCUMENT_POSITION_FOLLOWING)')
@@ -813,10 +808,10 @@ def test_runtime_the_config_version_on_the_leader_and_a_member(open_app, role):
     """The same version on both, so an admin can compare: who stepped it (this instance on the
     leader, the leader's address on a member) and when."""
     if role == 'active':
-        app = open_app(role='active', layout='modern', members=[_member('b')], cv=_cv(3, 14, OWN, at=600))
+        app = open_app(role='active', layout='cloud', members=[_member('b')], cv=_cv(3, 14, OWN, at=600))
         who = 'this instance'
     else:
-        app = open_app(role='standby', layout='modern', cv=_cv(3, 14, 'b' * 32, at=600),
+        app = open_app(role='standby', layout='cloud', cv=_cv(3, 14, 'b' * 32, at=600),
                        members=[_member('b', role='active', source=True)])
         who = 'https://pegaprox-b.example:5000'
     panel = _open_ha(app, role)
@@ -836,7 +831,7 @@ def test_runtime_the_config_version_on_the_leader_and_a_member(open_app, role):
 def test_runtime_a_version_not_counted_yet_or_from_elsewhere(open_app, case, want):
     cv = {'joined': _cv(0, 0, None, at=None, joined=True), 'none': _cv(0, 0, None, at=None),
           'stranger': _cv(5, 2, 'd' * 32, at=None)}[case]
-    app = open_app(role='standby', layout='modern', cv=cv, members=[_member('b', role='active', source=True)])
+    app = open_app(role='standby', layout='cloud', cv=cv, members=[_member('b', role='active', source=True)])
     panel = _open_ha(app, 'standby')
     node = panel.locator('[data-ha-cv]')
     assert node.get_attribute('data-ha-cv') == {'joined': 'joined', 'none': 'none', 'stranger': '5.2'}[case]
@@ -847,7 +842,7 @@ def test_runtime_a_version_not_counted_yet_or_from_elsewhere(open_app, case, wan
 
 
 def test_runtime_a_standalone_shows_no_version(open_app):
-    app = open_app(role='standalone', layout='modern', cv=_cv(3, 14, OWN))
+    app = open_app(role='standalone', layout='cloud', cv=_cv(3, 14, OWN))
     panel = _open_ha(app, 'standalone')
     assert panel.locator('[data-ha-cv]').count() == 0
     assert 'Configuration version' not in panel.inner_text()
@@ -865,7 +860,7 @@ def test_runtime_server_words_with_dollar_signs_show_as_sent(open_app):
     sealed['seal']['fp'] = 'fp' + DOLLARS
     backup = '.pegaprox_aes256.key.' + DOLLARS
     full = _copy(NAME_A, REASON_A, key={'fp': OLD_FP, 'current': False, 'backup': backup})
-    app = open_app(role='standby', layout='modern', copies=[full, sealed], cv=_cv(3, 14, 'b' * 32, at=600),
+    app = open_app(role='standby', layout='cloud', copies=[full, sealed], cv=_cv(3, 14, 'b' * 32, at=600),
                    members=[dict(_member('b', role='active', source=True), url=url)])
     orphans = app.server.orphans
     app.server.orphans = lambda: dict(orphans(), seal={'under': 'field', 'fp': 'own' + DOLLARS})
@@ -883,22 +878,6 @@ def test_runtime_server_words_with_dollar_signs_show_as_sent(open_app):
 
 # -- runtime: in a second language ---------------------------------------------------------------------
 
-GERMAN = {
-    'banner': '2 Kopien von Änderungen, die nicht übernommen wurden - prüfen Sie sie unter Einstellungen > '
-              'Hochverfügbarkeit',
-    'title': 'Änderungen, die nicht übernommen wurden',
-    'total': 'Kopien: 2, insgesamt 14.0 KB',
-    'kept': 'Aufbewahrt vor 3 Minuten',
-    'users': 'users: 2 Zeilen nur hier, 1 Zeilen nur in der synchronisierten Konfiguration',
-    'files': 'Ersetzte Dateien: ssh_known_hosts, branding/logo.png',
-    'journal': '4 Journaleinträge dazu, wer diese Änderungen gemacht hat',
-    'repeats': '3×, zuletzt vor 5 Minuten',
-    'sealed': f'Diese Kopie ist mit einem anderen Schlüssel versiegelt (Fingerabdruck {OTHER_FP})',
-    'cv': 'Konfigurationsversion: 3.14 · zuletzt geändert von https://pegaprox-b.example:5000 · vor 10 Minuten',
-    'download': 'Die Kopie enthält Zeilen dieser Instanz, auch Konten.',
-    'dismiss': 'Verwerfen löscht diese Kopie endgültig, sie lässt sich nicht wiederherstellen.',
-    'busy': 'Gerade läuft eine Synchronisierung. Die Kopie ist noch da, versuchen Sie es gleich noch einmal.',
-}
 
 
 def _visible_texts(page, within='body'):
@@ -921,55 +900,11 @@ def _text(block, key):
     return m.group(1).replace("\\'", "'") if m else None
 
 
-def test_runtime_everything_speaks_german(open_app):
-    app = open_app(role='standby', layout='modern', language='de', copies=_two(), busy=1,
-                   cv=_cv(3, 14, 'b' * 32, at=600), members=[_member('b', role='active', source=True)])
-    page = app.page
-    assert _copies_banner(app).inner_text().strip().startswith(GERMAN['banner'])
-    assert _copies_banner(app).get_by_role('button', name='Hochverfügbarkeit').count() == 1
-    card = _open_copies(app)
-    text = card.inner_text()
-    for key in ('title', 'total'):
-        assert GERMAN[key] in text, (key, text)
-    a = _row(card, NAME_A)
-    assert a.locator('[data-ha-copy-kept]').inner_text().strip() == GERMAN['kept']
-    assert a.locator('[data-ha-copy-table="users"]').inner_text().strip() == GERMAN['users']
-    assert a.locator('[data-ha-copy-files]').inner_text().strip() == GERMAN['files']
-    assert a.locator('[data-ha-copy-journal]').inner_text().strip() == GERMAN['journal']
-    assert a.locator('[data-ha-copy-repeats]').inner_text().strip() == GERMAN['repeats']
-    for label in ('Grund', 'Inhalt', 'Erneut ersetzt'):
-        assert label in a.inner_text(), label
-    assert GERMAN['sealed'] in _row(card, NAME_B).locator('[data-ha-copy-sealed]').inner_text()
-    assert page.locator('[data-ha-cv]').inner_text().strip() == GERMAN['cv']
-
-    _row_button(card, NAME_A, 'Herunterladen').click()
-    box = _row(card, NAME_A).locator('[data-ha-copy-box="download"]')
-    assert box.inner_text().startswith(GERMAN['download'])
-    assert 'Ihr Passwort zur Bestätigung' in box.inner_text()
-    box.locator('button', has_text='Abbrechen').click()
-    _row_button(card, NAME_A, 'Verwerfen').click()
-    box = _row(card, NAME_A).locator('[data-ha-copy-box="dismiss"]')
-    assert box.inner_text().startswith(GERMAN['dismiss'])
-    box.locator('button', has_text='Endgültig löschen').click()
-    note = box.locator('[data-ha-copy-error="HA_SYNC_RUNNING"]')
-    note.wait_for(timeout=3000)
-    assert note.inner_text().strip() == GERMAN['busy']
-    # no key and no English left over, titles included
-    shown = _visible_texts(page)
-    assert not re.search(r'\b(haCopies|haCv)\w*', shown), re.findall(r'\b(?:haCopies|haCv)\w*', shown)
-    ours = _visible_texts(page, OURS)
-    assert GERMAN['title'] in ours
-    for english in ('Changes that were not carried over', 'Configuration version', 'Dismiss', 'Kept ',
-                    'rows only here', 'Files replaced', 'Counts the changes'):
-        assert english not in ours, english
-    assert not app.errors, app.errors
-
-
 @pytest.mark.parametrize('lang', [lang for lang in LANGS if lang not in ('en', 'de')])
 def test_runtime_no_key_shows_raw_in_any_language(open_app, lang):
     """Every text of the section, both boxes, the version and the banner line, read in the
     browser: t() hands back the key itself on a miss, so a gap would show as haCopies..."""
-    app = open_app(role='standby', layout='modern', language=lang, copies=_two(), busy=1,
+    app = open_app(role='standby', layout='cloud', language=lang, copies=_two(), busy=1,
                    cv=_cv(3, 14, 'b' * 32, at=600), members=[_member('b', role='active', source=True)])
     page = app.page
     card = _open_copies(app)

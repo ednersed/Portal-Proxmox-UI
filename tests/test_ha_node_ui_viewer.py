@@ -1,5 +1,5 @@
 """an account with ha.view alone - every live control in the HA settings, the HA
-section of the cluster Settings tab and the HA page of the cloud layout.
+section of the Cluster Settings page and the HA page of Cloud.
 
 LW Oct 2026 (#625)
 """
@@ -75,25 +75,25 @@ def test_live_controls_in_the_ha_settings_for_ha_view(browser, apps, installed):
 
 
 def test_live_controls_in_the_cluster_settings_ha_section_for_ha_view(browser, apps):
+    """The HA section of the Cluster Settings page. Proxmox native HA is on the Cloud HA page
+    (the next test): the Settings tab of Modern that had it went with Modern."""
     app = _App(browser, _NodeHaServer(admin=False, permissions=VIEW, versions={'pve1': 2, 'pve2': 2}, extra=RES))
     apps.append(app)
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.get_by_role('button', name='Settings', exact=True).first.click()
-    page.get_by_text('High Availability (HA)').first.wait_for(timeout=5000)
-    page.get_by_text('VM 100').first.wait_for(timeout=5000)
-    sect = page.locator('div.pt-4', has=page.locator('h4', has_text='High Availability (HA)')).first
-    native = page.locator('div.pt-4', has=page.locator('h4', has_text='Proxmox Native HA')).first
-    live = {'ha section': sect.evaluate(LIVE_JS), 'native': native.evaluate(LIVE_JS)}
+    page.locator('.cloud-nav-item', has_text='Cluster Settings').first.click()
+    root = page.locator('[data-cloud-cluster-settings]')
+    root.wait_for(timeout=5000)
+    sect = root.locator('div.pt-4', has=page.locator('h4', has_text='High Availability (HA)')).first
+    sect.wait_for(timeout=5000)
+    live = sect.evaluate(LIVE_JS)
     print('live for ha.view:', live)
     # shown, but not live: the toggle takes no pointer, and a click sent to it anyway
-    # changes nothing; there is no remove button at all
+    # changes nothing
     assert sect.locator('[aria-disabled="true"]').count() >= 1
     sect.locator('.toggle-switch').first.dispatch_event('click')
-    assert native.get_by_title('Remove from HA').count() == 0
     page.wait_for_timeout(800)
     print('writes:', _writes(app))
-    assert not _writes(app), f'ha.view account sends HA writes from the Settings tab: {_writes(app)}'
+    assert not _writes(app), f'ha.view account sends HA writes from Cluster Settings: {_writes(app)}'
 
 
 def test_live_controls_on_the_cloud_ha_page_for_ha_view(browser, apps):

@@ -65,20 +65,14 @@ def _shot(app, name):
         app.page.screenshot(path=os.path.join(SHOTS, f'{name}.png'))
 
 
-def _open_config(app, name, layout='modern'):
+def _open_config(app, name):
+    """The guest page of <name> in Cloud, then Actions → Edit: the VM configuration dialog."""
     page = app.page
-    if layout == 'cloud':
-        page.get_by_text('Containers' if name == 'ct101' else 'Virtual Machines').first.click()
-        page.get_by_text(name).first.wait_for(timeout=5000)
-        page.get_by_text(name).first.click()
-        page.locator('.cloud-detail-actions button', has_text='Actions').click()
-        page.get_by_text('Edit', exact=True).first.click()
-    else:
-        page.get_by_text('Testi').first.click()
-        page.locator('button', has_text='Resources').first.click()
-        page.get_by_text(name).first.wait_for(timeout=5000)
-        page.wait_for_timeout(300)
-        page.locator('button[title="Configuration"]').first.click()
+    page.get_by_text('Virtual Machines').first.click()
+    page.get_by_text(name).first.wait_for(timeout=5000)
+    page.get_by_text(name).first.click()
+    page.locator('.cloud-detail-actions button', has_text='Actions').click()
+    page.get_by_text('Edit', exact=True).first.click()
     _tab(app, 'Options').wait_for(timeout=8000)
 
 
@@ -94,16 +88,16 @@ def _tab(app, label):
 
 # --- passthrough ------------------------------------------------------------------------------
 
-def _open_add_pci(app, layout='modern'):
+def _open_add_pci(app):
     page = app.page
-    _open_config(app, 'web01', layout=layout)
+    _open_config(app, 'web01')
     _tab(app, 'Hardware').click()
     page.locator('button', has_text='Add PCI').last.click()
     page.locator('[data-pt-mode="mapping"]').wait_for(timeout=5000)
 
 
 def test_runtime_the_pci_dialog_offers_mappings_first(open_app):
-    app = open_app(role='standalone', layout='modern', clusters=[CLUSTER], resources=[VM], extra=_vm_extra(TOKEN))
+    app = open_app(role='standalone', layout='cloud', clusters=[CLUSTER], resources=[VM], extra=_vm_extra(TOKEN))
     page = app.page
     _open_add_pci(app)
     page.locator('[data-pt-mapping-select="pci"]').wait_for(timeout=5000)
@@ -120,7 +114,7 @@ def test_runtime_the_pci_dialog_offers_mappings_first(open_app):
     detail = page.locator('[data-pt-mapping-detail="gpu0"]').inner_text()
     assert 'Available on: pve1, pve2' in detail and '0000:01:00.0' in detail
     assert 'starts and migrates only on the nodes the mapping covers' in page.locator('body').inner_text()
-    _shot(app, 'pt_mapping_modern')
+    _shot(app, 'pt_mapping_cloud')
     add.click()
     page.get_by_text('Device added').first.wait_for(timeout=3000)
     assert app.server.bodies[f'{VM_URL}/passthrough/pci'][-1] == {'mapping': 'gpu0', 'pcie': True, 'rombar': True}
@@ -132,12 +126,12 @@ def test_runtime_the_pci_dialog_offers_mappings_first(open_app):
     refused.wait_for(timeout=3000)
     assert 'only root@pam attach or remove a raw device' in refused.inner_text()
     assert page.locator('[data-pt-add="pci"]').is_disabled()
-    _shot(app, 'pt_raw_refused_modern')
+    _shot(app, 'pt_raw_refused_cloud')
     assert not app.errors, app.errors
 
 
 def test_runtime_no_mapping_and_root_opens_on_the_raw_device(open_app):
-    app = open_app(role='standalone', layout='modern', clusters=[CLUSTER], resources=[VM],
+    app = open_app(role='standalone', layout='cloud', clusters=[CLUSTER], resources=[VM],
                    extra=_vm_extra(MINTED, mappings=[]))
     page = app.page
     _open_add_pci(app)
@@ -153,7 +147,7 @@ def test_runtime_an_attached_mapping_names_its_nodes(open_app):
     devices = {'pci': [{'slot': '0', 'key': 'hostpci0', 'value': 'mapping=gpu0,pcie=1',
                         'parsed': {'device': None, 'mapping': 'gpu0', 'options': {'pcie': '1'}}}],
                'usb': [], 'serial': []}
-    app = open_app(role='standalone', layout='modern', clusters=[CLUSTER], resources=[VM],
+    app = open_app(role='standalone', layout='cloud', clusters=[CLUSTER], resources=[VM],
                    extra=_vm_extra(TOKEN, devices=devices))
     page = app.page
     _open_config(app, 'web01')
@@ -165,23 +159,8 @@ def test_runtime_an_attached_mapping_names_its_nodes(open_app):
     assert not app.errors, app.errors
 
 
-def test_runtime_the_pci_dialog_in_corporate(open_app):
-    app = open_app(role='standalone', layout='corporate', clusters=[CLUSTER], resources=[VM], extra=_vm_extra(TOKEN))
-    page = app.page
-    _open_add_pci(app, layout='corporate')
-    page.select_option('[data-pt-mapping-select="pci"]', 'gpu0')
-    page.locator('[data-pt-mapping-detail="gpu0"]').wait_for(timeout=3000)
-    # the corporate modal fades in; a shot taken at once caught an empty frame
-    page.wait_for_timeout(400)
-    _shot(app, 'pt_mapping_corporate')
-    page.locator('[data-pt-add="pci"]').click()
-    page.wait_for_timeout(600)
-    assert app.server.bodies[f'{VM_URL}/passthrough/pci'][-1]['mapping'] == 'gpu0'
-    assert not app.errors, app.errors
-
-
 def test_runtime_a_standby_adds_no_device(open_app):
-    app = open_app(role='standby', layout='modern', clusters=[CLUSTER], resources=[VM], extra=_vm_extra(MINTED))
+    app = open_app(role='standby', layout='cloud', clusters=[CLUSTER], resources=[VM], extra=_vm_extra(MINTED))
     page = app.page
     _open_config(app, 'web01')
     _tab(app, 'Hardware').click()
@@ -194,7 +173,7 @@ def test_runtime_a_standby_adds_no_device(open_app):
 
 # --- the source --------------------------------------------------------------------------------
 
-def test_every_new_string_is_in_all_nine_languages():
+def test_every_new_string_is_in_every_language():
     import re
     tr = _read('web', 'src', 'translations.js')
     src = _read('web', 'src', 'vm_config.js')

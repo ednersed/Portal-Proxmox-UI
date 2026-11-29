@@ -417,14 +417,15 @@ def test_runtime_a_late_answer_fills_only_its_own_cluster(open_app):
     assert not app.errors, app.errors
 
 
-def test_runtime_in_german(open_app):
-    app = open_app(language='de', runs=[_run(RUN_A, moved=[101], held=[103], guests_open=[104])])
-    modal = _open_ha_settings(app, settings='Einstellungen', button='Split-Brain Prävention', wait='[data-ha-node-interrupted]')
+def test_runtime_in_russian(open_app):
+    app = open_app(language='ru', runs=[_run(RUN_A, moved=[101], held=[103], guests_open=[104])])
+    modal = _open_ha_settings(app, settings='Настройки кластера', button='Защита от split-brain',
+                              wait='[data-ha-node-interrupted]')
     card = modal.locator('[data-ha-node-interrupted]')
     text = card.inner_text()
-    for needle in ('Unterbrochene Node-Wiederherstellungen', 'Wiederherstellung von pve2 durch dddddddd (Epoche 7)',
-                   'Verschoben und nicht gestartet: 101 (web01)', 'Absichtlich zurückgehalten: 103 (mail01)',
-                   'pve2 war online, als diese Gäste verschoben wurden', 'Verschobene Gäste starten', 'Verwerfen'):
+    for needle in ('Прерванные восстановления нод', 'Восстановление pve2 экземпляром dddddddd (эпоха 7)',
+                   'Перенесены и не запущены:', '101 (web01)', 'Удержаны намеренно:', '103 (mail01)',
+                   'pve2 была в сети, когда этих гостей переносили', 'Запустить перенесённых гостей', 'Отклонить'):
         assert needle in text, needle
     assert 'haNode' not in text
     for english in ('Interrupted', 'Moved and not started', 'Held on purpose', 'Dismiss'):
@@ -433,14 +434,14 @@ def test_runtime_in_german(open_app):
 
 
 def test_runtime_the_cloud_ha_page_names_the_guests_left(open_app):
-    """The Cloud layout has no HA settings dialog: it names the guests an interrupted recovery
-    left and says where to start or dismiss them."""
+    """The Cloud HA page names the guests an interrupted recovery left and says where to start
+    or dismiss them: the HA settings of Cluster Settings."""
     app = open_app(layout='cloud', runs=[_run(RUN_A, moved=[101], held=[103], guests_open=[104])])
     page = app.page
     page.get_by_text('High Availability', exact=True).first.click()
     line = page.locator('[data-ha-node-cloud-line="interrupted"]')
     line.wait_for(timeout=5000)
-    hint = 'Start or dismiss them in the HA settings of the cluster (Modern or Corporate layout)'
+    hint = 'Start or dismiss them in the HA settings of the cluster (Cluster settings)'
     assert line.inner_text().strip() == f'Interrupted node recoveries: 101, 103, 104 - {hint}'
     assert line.get_attribute('title') == hint
     assert not app.errors, app.errors

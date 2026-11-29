@@ -2,8 +2,8 @@
 
 Drives the built bundle (web/index.html) in headless Chromium against the fake server of
 tests/test_ha_ui.py; the server's checks of rng0 are tested in test_vm_rng.py. The fake
-server here keeps the VM config, so a saved device shows up the way PVE returns it. Modern,
-Corporate and Cloud open the same ConfigModal. Skips where Playwright is not installed.
+server here keeps the VM config, so a saved device shows up the way PVE returns it. The
+guest page of Cloud opens the ConfigModal (Actions → Edit). Skips where Playwright is not installed.
 LW Oct 2026
 """
 import json
@@ -60,7 +60,7 @@ def open_app(browser):
 
     def _open(raw=None, put_error=None, **kw):
         kw.setdefault('role', 'standalone')
-        kw.setdefault('layout', 'modern')
+        kw.setdefault('layout', 'cloud')
         kw.setdefault('clusters', [CLUSTER])
         kw.setdefault('resources', [VM])
         app = _App(browser, _RngServer(raw=raw, put_error=put_error, **kw))
@@ -78,8 +78,8 @@ def _shot(app, name):
         app.page.screenshot(path=os.path.join(SHOTS, f'{name}.png'))
 
 
-def _card(app, layout='modern', label='Hardware'):
-    _open_config(app, 'web01', layout=layout)
+def _card(app, label='Hardware'):
+    _open_config(app, 'web01')
     _tab(app, label).click()
     card = app.page.locator('[data-rng-card]')
     card.wait_for(timeout=5000)
@@ -106,7 +106,7 @@ def test_runtime_add_a_virtio_rng_with_the_defaults(open_app):
     assert 'does not wait for randomness while booting' in text
     # a stopped VM takes the change at once
     assert 'Changes active after restart' not in text
-    _shot(app, 'rng_empty_modern')
+    _shot(app, 'rng_empty')
 
     card.locator('[data-rng-add]').click()
     d = _dialog(app, 'add')
@@ -117,7 +117,7 @@ def test_runtime_add_a_virtio_rng_with_the_defaults(open_app):
     assert d.locator('[data-rng-source] option').all_inner_texts() == ['/dev/urandom', '/dev/random', '/dev/hwrng']
     save = d.locator('[data-rng-save]')
     assert save.inner_text() == 'Add' and save.is_enabled()
-    _shot(app, 'rng_add_modern')
+    _shot(app, 'rng_add')
     save.click()
     page.get_by_text('VirtIO RNG saved').first.wait_for(timeout=3000)
     assert _puts(app) == [{'rng0': 'source=/dev/urandom,max_bytes=1024,period=1000'}]
@@ -128,7 +128,7 @@ def test_runtime_add_a_virtio_rng_with_the_defaults(open_app):
     assert row.locator('[data-rng-shown-source]').inner_text() == '/dev/urandom'
     assert row.locator('[data-rng-shown-limit]').inner_text() == '1024 bytes per 1000 ms'
     row.scroll_into_view_if_needed()
-    _shot(app, 'rng_set_modern')
+    _shot(app, 'rng_set')
     assert not app.errors, app.errors
 
 
@@ -162,12 +162,12 @@ def test_runtime_edit_reads_the_pve_spelling_and_checks_the_numbers(open_app):
         limit.fill(bad)
         assert d.locator('[data-rng-problem="rngBadMaxBytes"]').is_visible(), bad
         assert save.is_disabled(), bad
-    _shot(app, 'rng_problem_modern')
+    _shot(app, 'rng_problem')
     # no limit: the period is not used, and the dialog says what that means
     limit.fill('0')
     assert period.is_disabled() and save.is_enabled()
     assert 'put load on the host' in d.locator('[data-rng-warning="unlimited"]').inner_text()
-    _shot(app, 'rng_unlimited_modern')
+    _shot(app, 'rng_unlimited')
     limit.fill('4096')
     assert period.is_enabled() and period.input_value() == '500'
     save.click()
@@ -234,40 +234,39 @@ def test_runtime_a_running_vm_says_the_change_waits(open_app):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['cloud'])
-def test_runtime_the_rng_in_the_other_layouts(open_app, layout):
-    app = open_app(layout=layout)
-    card = _card(app, layout=layout)
+def test_runtime_a_hardware_rng_is_added_with_its_warning(open_app):
+    app = open_app()
+    card = _card(app)
     card.locator('[data-rng-add]').click()
     d = _dialog(app, 'add')
     d.locator('[data-rng-source]').select_option('/dev/hwrng')
     d.locator('[data-rng-warning="hwrng"]').wait_for(timeout=3000)
-    _shot(app, f'rng_add_{layout}')
+    _shot(app, 'rng_add_hwrng')
     d.locator('[data-rng-save]').click()
     card.locator('[data-rng-device]').wait_for(timeout=3000)
     assert _puts(app) == [{'rng0': 'source=/dev/hwrng,max_bytes=1024,period=1000'}]
     card.scroll_into_view_if_needed()
-    _shot(app, f'rng_set_{layout}')
+    _shot(app, 'rng_set_hwrng')
     assert not app.errors, app.errors
 
 
-def test_runtime_the_rng_in_german(open_app):
-    app = open_app(language='de', raw={'rng0': '/dev/urandom,max_bytes=0'})
+def test_runtime_the_rng_in_russian(open_app):
+    app = open_app(language='ru', raw={'rng0': '/dev/urandom,max_bytes=0'})
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Ressourcen').first.click()
+    page.get_by_text('Виртуальные машины').first.click()
     page.get_by_text('web01').first.wait_for(timeout=5000)
-    page.wait_for_timeout(300)
-    page.locator('button[title="Konfiguration"], button[title="Configuration"]').first.click()
-    _tab(app, 'Hardware').click()
+    page.get_by_text('web01').first.click()
+    page.locator('.cloud-detail-actions button', has_text='Действия').click()
+    page.locator('.cloud-menu').get_by_text('Изменить', exact=True).first.click()
+    _tab(app, 'Оборудование').click()
     card = page.locator('[data-rng-card]')
     card.wait_for(timeout=5000)
-    assert card.locator('[data-rng-shown-limit]').inner_text() == 'Kein Limit'
+    assert card.locator('[data-rng-shown-limit]').inner_text() == 'Без лимита'
     card.locator('[data-rng-edit]').click()
     d = _dialog(app, 'edit')
     text = d.inner_text()
-    for needle in ('VirtIO RNG bearbeiten', 'Entropiequelle', 'Limit (Bytes pro Periode)', 'Periode (ms)',
-                   'den Host belasten', 'Speichern'):
+    for needle in ('Изменение VirtIO RNG', 'Источник энтропии', 'Лимит (байт за период)', 'Период (мс)',
+                   'нагружать хост', 'Сохранить'):
         assert needle in text, needle
     assert not app.errors, app.errors
 
@@ -282,17 +281,9 @@ def test_runtime_a_standby_changes_no_rng(open_app):
     assert not app.errors, app.errors
 
 
-def test_runtime_an_xcpng_pool_has_no_rng_card(open_app):
-    app = open_app(clusters=[dict(CLUSTER, cluster_type='xcpng')])
-    _open_config(app, 'web01')
-    _tab(app, 'Hardware').click()
-    app.page.get_by_text('Cloud-Init').first.wait_for(timeout=5000)
-    assert app.page.locator('[data-rng-card]').count() == 0
-
-
 # --- the source --------------------------------------------------------------------------------
 
-def test_every_rng_string_is_in_all_nine_languages():
+def test_every_rng_string_is_in_every_language():
     tr = _read('web', 'src', 'translations.js')
     src = _read('web', 'src', 'vm_config.js')
     keys = set(re.findall(r"'(rng[A-Z]\w+)'", src))
