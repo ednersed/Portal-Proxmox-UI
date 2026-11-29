@@ -211,7 +211,8 @@ def _feed_stdin(stdin, data):
 def _ssh_exec(host, user, password, cmd, timeout=30, use_controlmaster=False,
               connect_timeout=8, stdin_data=None, port=22):
     """Execute command on remote host via SSH.
-    Handles ESXi which only allows 'keyboard-interactive' and 'publickey'.
+    Tries keyboard-interactive first, then password: a node whose PAM asks through
+    keyboard-interactive only gets through as well.
 
     stdin_data: text for the command's stdin, for a secret that must not be part of
     `cmd` (a command line is readable by every local account while it runs).
@@ -221,10 +222,9 @@ def _ssh_exec(host, user, password, cmd, timeout=30, use_controlmaster=False,
     other port the pin is looked up and stored as [host]:port, the name paramiko and
     OpenSSH give it.
 
-    ESXi SSH quirks:
-    - Only allows keyboard-interactive and publickey auth (NOT password)
-    - Older ESXi (6.x/7.x) uses legacy kex/key algorithms that modern
-      paramiko disables by default (diffie-hellman-group14-sha1, ssh-rsa)
+    Only the algorithms paramiko and OpenSSH offer by default: Portal Proxmox UI talks to
+    Proxmox VE nodes alone, and every supported release speaks them. The SHA-1 key
+    exchanges and ssh-rsa signatures that ESXi needed are no longer added.
 
     NS Apr 2026 (Phase 2):
     - use_controlmaster=True enables OpenSSH ControlMaster sharing on the
@@ -271,47 +271,6 @@ def _ssh_exec(host, user, password, cmd, timeout=30, use_controlmaster=False,
         except Exception:
             return None
     
-    def _configure_transport_algorithms(t):
-        """Add ESXi-compatible legacy algorithms to paramiko Transport."""
-        try:
-            sec = t.get_security_options()
-            
-            esxi_kex = (
-                'diffie-hellman-group14-sha256',
-                'diffie-hellman-group14-sha1',
-                'diffie-hellman-group1-sha1',
-                'ecdh-sha2-nistp256',
-                'ecdh-sha2-nistp384',
-                'ecdh-sha2-nistp521',
-            )
-            existing_kex = tuple(sec.kex)
-            merged_kex = existing_kex + tuple(k for k in esxi_kex if k not in existing_kex)
-            try:
-                sec.kex = merged_kex
-            except ValueError:
-                for kex in esxi_kex:
-                    try:
-                        sec.kex = existing_kex + (kex,)
-                        existing_kex = tuple(sec.kex)
-                    except ValueError:
-                        pass
-            
-            esxi_keys = ('ssh-rsa', 'ecdsa-sha2-nistp256', 'ssh-ed25519',
-                         'rsa-sha2-256', 'rsa-sha2-512')
-            existing_keys = tuple(sec.key_types)
-            merged_keys = existing_keys + tuple(k for k in esxi_keys if k not in existing_keys)
-            try:
-                sec.key_types = merged_keys
-            except ValueError:
-                for kt in esxi_keys:
-                    try:
-                        sec.key_types = existing_keys + (kt,)
-                        existing_keys = tuple(sec.key_types)
-                    except ValueError:
-                        pass
-        except Exception:
-            pass  # If security options API changed, try with defaults
-    
     # Try paramiko first
     try:
         import paramiko
@@ -327,13 +286,12 @@ def _ssh_exec(host, user, password, cmd, timeout=30, use_controlmaster=False,
         connected = False
         transport = None
         
-        # Method 1: keyboard-interactive via Transport (what ESXi wants)
+        # Method 1: keyboard-interactive via Transport
         try:
             _sock = _make_sock()
             if _sock is None:
                 raise Exception(f'TCP connect to {host}:{port} timed out after {connect_timeout}s')
             transport = paramiko.Transport(_sock)
-            _configure_transport_algorithms(transport)
             transport.connect()
             # verify the server key BEFORE sending credentials (a manual Transport
             # bypasses the SSHClient host-key policy). Raises on changed/unknown key.
@@ -365,7 +323,6 @@ def _ssh_exec(host, user, password, cmd, timeout=30, use_controlmaster=False,
                 if _sock2 is None:
                     raise Exception(f'TCP connect to {host}:{port} timed out after {connect_timeout}s')
                 transport2 = paramiko.Transport(_sock2)
-                _configure_transport_algorithms(transport2)
                 transport2.connect()
                 verify_transport_host_key(transport2, host, paramiko, port=port)
 
@@ -390,7 +347,7 @@ def _ssh_exec(host, user, password, cmd, timeout=30, use_controlmaster=False,
                 try: transport2.close()
                 except: pass
         
-        # Method 3: Standard password auth (for non-ESXi hosts)
+        # Method 3: Standard password auth
         if not connected:
             try:
                 client3 = paramiko.SSHClient()
@@ -452,10 +409,7 @@ def _ssh_exec(host, user, password, cmd, timeout=30, use_controlmaster=False,
              '-o', f'StrictHostKeyChecking={_hkc}',
              '-o', f'UserKnownHostsFile={_known_hosts}',
              '-o', 'LogLevel=ERROR',
-             '-o', 'PreferredAuthentications=keyboard-interactive,password',
-             '-o', 'HostKeyAlgorithms=+ssh-rsa,ssh-ed25519,ecdsa-sha2-nistp256',
-             '-o', 'PubkeyAcceptedAlgorithms=+ssh-rsa,ssh-ed25519',
-             '-o', 'KexAlgorithms=+diffie-hellman-group14-sha1,diffie-hellman-group14-sha256']
+             '-o', 'PreferredAuthentications=keyboard-interactive,password']
         if port != 22:
             ssh_args.extend(['-p', str(port)])
         # NS Apr 2026 — ControlMaster opt-in. Adds connection-sharing args.
@@ -574,8 +528,7 @@ _node_ip_cache = {}  # (cluster_id, node) -> (ip, timestamp)
 # node commands on every poll, and a key offered each time to a node that never takes
 # it is a failed login per tile (OpenSSH's PerSourcePenalties then shuts PegaProx out).
 # Only the server's own no counts. Offered again once this runs out, at once for another
-# key or login name, after a login with the key went through there, and when an ESXi
-# import starts.
+# key or login name, and after a login with the key went through there.
 _KEY_REFUSED_TTL = 300
 _node_key_refused = {}  # (cluster_id, node) -> (monotonic, digest of login + key, why, host)
 
@@ -593,12 +546,6 @@ def key_accepted(cluster_id, host, login, key):
     for slot, seen in list(_node_key_refused.items()):
         if slot[0] == cluster_id and seen[1] == digest and seen[3] == addr:
             _node_key_refused.pop(slot, None)
-
-
-def forget_key_refusal(pve_mgr, node):
-    """The next command on `node` offers the stored key again: for a run an operator just
-    started, after fixing what refused it perhaps."""
-    _node_key_refused.pop((getattr(pve_mgr, 'id', None), node), None)
 
 
 def _is_cluster_member(pve_mgr, node):
@@ -718,7 +665,7 @@ def _stored_key_exec(pve_mgr, node, host, user, cmd, timeout, fallback, stdin_da
 
 
 def _pve_node_exec(pve_mgr, node, cmd, timeout=600, use_controlmaster=True,
-                   ignore_node_backoff=False, stdin_data=None):
+                   stdin_data=None):
     """Execute a command on a Proxmox node via the Proxmox API.
     Uses POST /nodes/{node}/execute or falls back to SSH.
 
@@ -744,18 +691,14 @@ def _pve_node_exec(pve_mgr, node, cmd, timeout=600, use_controlmaster=True,
     # that gave. A name the cluster does not list gets nothing, an unknown list neither.
     if not _is_cluster_member(pve_mgr, node):
         return 1, '', f"cannot run node commands on '{str(node)[:64]}': not a node of this cluster"
-    # MK — fail-fast if the breaker is open, unless the caller is already in a
-    # controlled workflow that needs to probe the node to recover from a stale
-    # breaker. V2P migration uses this for short local checks on the target node:
-    # a failed remote ESXi backend probe must not block SSHFS/NBD fallbacks.
-    if not ignore_node_backoff:
-        try:
-            blocked, remaining = pve_mgr._is_node_blocked(node)
-            if blocked:
-                return 1, '', f"node '{node}' in circuit-breaker backoff ({remaining}s remaining)"
-        except Exception:
-            # Older managers without the breaker — proceed as before
-            pass
+    # MK — fail-fast if the breaker is open
+    try:
+        blocked, remaining = pve_mgr._is_node_blocked(node)
+        if blocked:
+            return 1, '', f"node '{node}' in circuit-breaker backoff ({remaining}s remaining)"
+    except Exception:
+        # Older managers without the breaker — proceed as before
+        pass
 
     # Method 1: Try Proxmox API exec (PVE 7.4+). It has no stdin to hand on.
     if stdin_data is None:
