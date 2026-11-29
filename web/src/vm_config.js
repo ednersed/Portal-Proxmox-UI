@@ -3612,29 +3612,25 @@
                                                         })()}
                                                     </div>
                                                     
-                                                    {allClusters.find(c => c.id === clusterId)?.cluster_type !== 'xcpng' && (
-                                                        <VirtioRngCard
-                                                            value={config?.raw?.rng0}
-                                                            running={vm.status === 'running'}
-                                                            onAdd={() => setShowRngDialog(true)}
-                                                            onEdit={() => setShowRngDialog(true)}
-                                                            onRemove={removeRng}
-                                                            t={t}
-                                                        />
-                                                    )}
+                                                    <VirtioRngCard
+                                                        value={config?.raw?.rng0}
+                                                        running={vm.status === 'running'}
+                                                        onAdd={() => setShowRngDialog(true)}
+                                                        onEdit={() => setShowRngDialog(true)}
+                                                        onRemove={removeRng}
+                                                        t={t}
+                                                    />
 
-                                                    {!['xcpng', 'esxi'].includes(allClusters.find(c => c.id === clusterId)?.cluster_type) && (
-                                                        <VirtiofsCard
-                                                            raw={config?.raw}
-                                                            running={vm.status === 'running'}
-                                                            info={ptMappings.dir}
-                                                            node={vm.node}
-                                                            onAdd={() => openVirtiofs(null)}
-                                                            onEdit={openVirtiofs}
-                                                            onRemove={removeVirtiofs}
-                                                            t={t}
-                                                        />
-                                                    )}
+                                                    <VirtiofsCard
+                                                        raw={config?.raw}
+                                                        running={vm.status === 'running'}
+                                                        info={ptMappings.dir}
+                                                        node={vm.node}
+                                                        onAdd={() => openVirtiofs(null)}
+                                                        onEdit={openVirtiofs}
+                                                        onRemove={removeVirtiofs}
+                                                        t={t}
+                                                    />
 
                                                     {/* PCI/USB/Serial Passthrough Section */}
                                                     <div className="mt-6 pt-6 border-t border-proxmox-border">

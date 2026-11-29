@@ -89,7 +89,7 @@ def test_everything_the_server_sends_has_words():
     for need, _feats in pve_access.NOT_BY_ROLE:
         assert f'{need}: ' in recipe, need
     codes = {'not_checked', 'not_connected', 'priv_unread', 'ssh_disabled', 'ssh_no_credentials', 'ssh_some_nodes',
-             'ssh_password', 'token_login', 'no_password', 'root_token', 'root_only', 'root_password', 'root_unknown'}
+             'token_login', 'no_password', 'root_token', 'root_only', 'root_password', 'root_unknown'}
     src = open(pve_access.__file__, encoding='utf-8').read()
     sent = set(re.findall(r"'code': '([a-z_]+)'", src)) | {'not_checked', 'not_connected', 'priv_unread'}
     assert sent - {'priv'} <= codes, sent - codes

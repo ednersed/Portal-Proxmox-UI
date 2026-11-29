@@ -128,7 +128,7 @@ def test_the_role_of_a_feature_holds_what_pve_asks_for_the_writes_pegaprox_makes
         f"'{feature}' is {recipe['privileges']}")
 
 
-@pytest.mark.parametrize('feature', ['crossCluster', 'siteRecovery'])
+@pytest.mark.parametrize('feature', ['crossCluster'])
 def test_a_remote_migration_is_called_available_only_where_the_role_lets_the_target_take_it_in(db, feature):
     """Cross-cluster migration and replication both end in PVE's remote_migrate
     (manager.remote_migrate_vm), with a token PegaProx creates

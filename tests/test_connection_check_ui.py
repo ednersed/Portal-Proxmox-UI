@@ -192,7 +192,7 @@ def test_runtime_the_card_menu_runs_the_check_and_shows_the_fixes(open_app):
     page = app.page
     _open_check(app)
     dialog = page.locator('[data-conn-check="c1"]')
-    assert 'XCP-ng pools and Proxmox Backup Server' in dialog.inner_text()
+    assert 'Covers Proxmox VE clusters. Proxmox Backup Server connections' in dialog.inner_text()
     # nothing is sent until the admin asks
     assert ('POST', PATH) not in app.server.calls
     _run(app)

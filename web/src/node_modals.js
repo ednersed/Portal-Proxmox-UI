@@ -1299,13 +1299,12 @@
         // NS: Full node management - shell, network, disks, etc.
         // Shell tab uses xterm.js (web terminal), pretty cool
         // LW: I did the UI, Marcus handled the backend websocket stuff
-        function NodeModal({ node, clusterId, clusterType, onClose, addToast }) {
+        function NodeModal({ node, clusterId, onClose, addToast }) {
             const { t } = useTranslation();
             const { getAuthHeaders, haReadOnly, haConsolesElsewhere } = useAuth();  // NS: Fix - need auth!
             const [activeTab, setActiveTab] = useState('summary');
             const [loading, setLoading] = useState(true);
             const [data, setData] = useState({});
-            const isXcpng = clusterType === 'xcpng';
 
             // NS: Disk creation modal state - Dec 2025
             const [diskModal, setDiskModal] = useState({ open: false, type: null });
@@ -1313,10 +1312,6 @@
                 device: '', name: '', vgname: '', thinpool: '',
                 devices: [], raidlevel: 'single', compression: 'on', ashift: 12,
                 filesystem: 'ext4', add_storage: true,
-                // XCP-ng SR fields
-                sr_type: 'nfs', server: '', path: '', nfsversion: '3',
-                target: '', iqn: '', scsi_id: '', port: '3260',
-                chap_user: '', chap_pass: '',
             });
             const [diskCreating, setDiskCreating] = useState(false);
             const [perfTimeframe, setPerfTimeframe] = useState('hour'); // NS: For performance metrics
@@ -1340,17 +1335,7 @@
                 io: perfZoom.source('pressureiosome', 'pressureiofull'),
             };
 
-            // LW: XCP-ng doesn't have Ceph, repos differ, subscription not applicable
-            const allTabs = isXcpng ? [
-                { id: 'summary', label: t('summary'), icon: Icons.Activity },
-                { id: 'performance', label: t('performance'), icon: Icons.BarChart },
-                { id: 'shell', label: t('shell'), icon: Icons.Terminal },
-                { id: 'network', label: t('network'), icon: Icons.Network },
-                { id: 'system', label: t('nodeTabSystem'), icon: Icons.Cog },
-                { id: 'disks', label: t('storageRepos') || 'Storage', icon: Icons.HardDrive },
-                { id: 'tasks', label: t('tasks'), icon: Icons.Play },
-                { id: 'timeline', label: t('tlTab'), icon: Icons.Clock },
-            ] : [
+            const allTabs = [
                 { id: 'summary', label: t('summary'), icon: Icons.Activity },
                 { id: 'performance', label: t('performance'), icon: Icons.BarChart },
                 { id: 'shell', label: t('shell'), icon: Icons.Terminal },
@@ -1546,30 +1531,6 @@
                     }
                     endpoint = 'disks/directory';
                     body = { device: diskForm.device, name: diskForm.name, filesystem: diskForm.filesystem, add_storage: diskForm.add_storage };
-                } else if (type === 'sr') {
-                    // XCP-ng SR creation
-                    if (!diskForm.name) {
-                        addToast('Name required', 'error');
-                        return;
-                    }
-                    endpoint = 'sr/create';
-                    body = { type: diskForm.sr_type, name: diskForm.name };
-                    if (diskForm.sr_type === 'nfs') {
-                        if (!diskForm.server || !diskForm.path) { addToast('NFS server and path required', 'error'); return; }
-                        body.server = diskForm.server;
-                        body.path = diskForm.path;
-                        body.nfsversion = diskForm.nfsversion;
-                    } else if (diskForm.sr_type === 'iscsi') {
-                        if (!diskForm.target || !diskForm.iqn || !diskForm.scsi_id) { addToast('Target, IQN and SCSI ID required', 'error'); return; }
-                        body.target = diskForm.target;
-                        body.iqn = diskForm.iqn;
-                        body.scsi_id = diskForm.scsi_id;
-                        body.port = diskForm.port || 3260;
-                        if (diskForm.chap_user) { body.chap_user = diskForm.chap_user; body.chap_pass = diskForm.chap_pass; }
-                    } else if (diskForm.sr_type === 'lvm' || diskForm.sr_type === 'ext') {
-                        if (!diskForm.device) { addToast('Device required', 'error'); return; }
-                        body.device = diskForm.device;
-                    }
                 }
 
                 if (!endpoint) {
@@ -1619,7 +1580,6 @@
                         <div className="bg-proxmox-card border border-proxmox-border rounded-xl w-full max-w-lg" onMouseDown={e => e.stopPropagation()}>
                             <div className="p-4 border-b border-proxmox-border flex items-center justify-between">
                                 <h3 className="font-semibold text-white">
-                                    {type === 'sr' && (t('createSr') || 'Create Storage Repository')}
                                     {type === 'lvm' && 'Create LVM Volume Group'}
                                     {type === 'lvmthin' && 'Create LVM-Thin Pool'}
                                     {type === 'zfs' && 'Create ZFS Pool'}
@@ -1629,104 +1589,6 @@
                             </div>
                             
                             <div className="p-4 space-y-4">
-                                {/* XCP-ng SR Creation Form */}
-                                {type === 'sr' && (
-                                    <>
-                                        <div>
-                                            <label className="block text-sm text-gray-400 mb-1">{t('srType') || 'SR Type'} *</label>
-                                            <select value={diskForm.sr_type} onChange={e => setDiskForm({...diskForm, sr_type: e.target.value})}
-                                                className="w-full bg-proxmox-dark border border-proxmox-border rounded p-2 text-sm">
-                                                <option value="nfs">NFS</option>
-                                                <option value="iscsi">iSCSI (LVM over iSCSI)</option>
-                                                <option value="lvm">Local LVM</option>
-                                                <option value="ext">Local EXT</option>
-                                            </select>
-                                        </div>
-                                        <div>
-                                            <label className="block text-sm text-gray-400 mb-1">{t('name')} *</label>
-                                            <input type="text" value={diskForm.name} onChange={e => setDiskForm({...diskForm, name: e.target.value})}
-                                                placeholder="my-storage" className="w-full bg-proxmox-dark border border-proxmox-border rounded p-2 text-sm" />
-                                        </div>
-                                        {diskForm.sr_type === 'nfs' && (
-                                            <>
-                                                <div className="grid grid-cols-2 gap-3">
-                                                    <div>
-                                                        <label className="block text-sm text-gray-400 mb-1">NFS Server *</label>
-                                                        <input type="text" value={diskForm.server} onChange={e => setDiskForm({...diskForm, server: e.target.value})}
-                                                            placeholder="192.168.1.100" className="w-full bg-proxmox-dark border border-proxmox-border rounded p-2 text-sm" />
-                                                    </div>
-                                                    <div>
-                                                        <label className="block text-sm text-gray-400 mb-1">{t('nfsVersion') || 'NFS Version'}</label>
-                                                        <select value={diskForm.nfsversion} onChange={e => setDiskForm({...diskForm, nfsversion: e.target.value})}
-                                                            className="w-full bg-proxmox-dark border border-proxmox-border rounded p-2 text-sm">
-                                                            <option value="3">NFSv3</option>
-                                                            <option value="4">NFSv4</option>
-                                                            <option value="4.1">NFSv4.1</option>
-                                                        </select>
-                                                    </div>
-                                                </div>
-                                                <div>
-                                                    <label className="block text-sm text-gray-400 mb-1">{t('exportPath') || 'Export Path'} *</label>
-                                                    <input type="text" value={diskForm.path} onChange={e => setDiskForm({...diskForm, path: e.target.value})}
-                                                        placeholder="/mnt/nfs/share" className="w-full bg-proxmox-dark border border-proxmox-border rounded p-2 text-sm" />
-                                                </div>
-                                            </>
-                                        )}
-                                        {diskForm.sr_type === 'iscsi' && (
-                                            <>
-                                                <div className="grid grid-cols-2 gap-3">
-                                                    <div>
-                                                        <label className="block text-sm text-gray-400 mb-1">Target *</label>
-                                                        <input type="text" value={diskForm.target} onChange={e => setDiskForm({...diskForm, target: e.target.value})}
-                                                            placeholder="192.168.1.200" className="w-full bg-proxmox-dark border border-proxmox-border rounded p-2 text-sm" />
-                                                    </div>
-                                                    <div>
-                                                        <label className="block text-sm text-gray-400 mb-1">Port</label>
-                                                        <input type="number" value={diskForm.port} onChange={e => setDiskForm({...diskForm, port: e.target.value})}
-                                                            className="w-full bg-proxmox-dark border border-proxmox-border rounded p-2 text-sm" />
-                                                    </div>
-                                                </div>
-                                                <div>
-                                                    <label className="block text-sm text-gray-400 mb-1">IQN *</label>
-                                                    <input type="text" value={diskForm.iqn} onChange={e => setDiskForm({...diskForm, iqn: e.target.value})}
-                                                        placeholder="iqn.2024-01.com.example:target" className="w-full bg-proxmox-dark border border-proxmox-border rounded p-2 text-sm" />
-                                                </div>
-                                                <div>
-                                                    <label className="block text-sm text-gray-400 mb-1">SCSI ID *</label>
-                                                    <input type="text" value={diskForm.scsi_id} onChange={e => setDiskForm({...diskForm, scsi_id: e.target.value})}
-                                                        className="w-full bg-proxmox-dark border border-proxmox-border rounded p-2 text-sm" />
-                                                </div>
-                                                <details className="group">
-                                                    <summary className="text-sm text-gray-400 cursor-pointer">CHAP Authentication</summary>
-                                                    <div className="mt-2 grid grid-cols-2 gap-3">
-                                                        <div>
-                                                            <label className="block text-xs text-gray-400 mb-1">CHAP User</label>
-                                                            <input type="text" value={diskForm.chap_user} onChange={e => setDiskForm({...diskForm, chap_user: e.target.value})}
-                                                                className="w-full bg-proxmox-dark border border-proxmox-border rounded p-2 text-sm" />
-                                                        </div>
-                                                        <div>
-                                                            <label className="block text-xs text-gray-400 mb-1">CHAP Password</label>
-                                                            <input type="password" value={diskForm.chap_pass} onChange={e => setDiskForm({...diskForm, chap_pass: e.target.value})}
-                                                                className="w-full bg-proxmox-dark border border-proxmox-border rounded p-2 text-sm" />
-                                                        </div>
-                                                    </div>
-                                                </details>
-                                            </>
-                                        )}
-                                        {(diskForm.sr_type === 'lvm' || diskForm.sr_type === 'ext') && (
-                                            <div>
-                                                <label className="block text-sm text-gray-400 mb-1">Device *</label>
-                                                <select value={diskForm.device} onChange={e => setDiskForm({...diskForm, device: e.target.value})}
-                                                    className="w-full bg-proxmox-dark border border-proxmox-border rounded p-2 text-sm">
-                                                    <option value="">Select disk...</option>
-                                                    {(data.disks||[]).filter(d => !d.used).map(d => (
-                                                        <option key={d.devpath} value={d.devpath}>{d.devpath} - {formatBytes(d.size)} ({d.type})</option>
-                                                    ))}
-                                                </select>
-                                            </div>
-                                        )}
-                                    </>
-                                )}
 
                                 {/* Device Selection - for LVM, LVM-Thin (vg), Directory */}
                                 {(type === 'lvm' || type === 'directory') && (
@@ -3057,27 +2919,7 @@
                                             </div>
 
                                             <fieldset {...haLock} className="space-y-6 min-w-0">
-                                            {isXcpng ? (
-                                                /* XCP-ng: Storage Repositories - NS Mar 2026 */
-                                                <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
-                                                    <div className="p-4 border-b border-proxmox-border flex items-center justify-between">
-                                                        <h3 className="font-medium text-white flex items-center gap-2">
-                                                            <Icons.Database />
-                                                            {t('storageRepos') || 'Storage Repositories'}
-                                                        </h3>
-                                                        <button
-                                                            onClick={() => openDiskModal('sr')}
-                                                            className="px-3 py-1.5 bg-proxmox-orange hover:bg-orange-600 rounded-lg text-sm"
-                                                        >
-                                                            <Icons.Plus className="inline mr-1" /> {t('createSr') || 'Create SR'}
-                                                        </button>
-                                                    </div>
-                                                    <div className="p-4">
-                                                        <p className="text-xs text-gray-500 mb-3">{t('srHint') || 'Storage Repositories are managed via XAPI. Use the button above to create NFS, iSCSI, or local storage.'}</p>
-                                                    </div>
-                                                </div>
-                                            ) : (
-                                                <>
+                                            <>
                                             {/* LVM Volume Groups */}
                                             <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
                                                 <div className="p-4 border-b border-proxmox-border flex items-center justify-between">
@@ -3159,11 +3001,9 @@
                                                 </div>
                                             </div>
                                                 </>
-                                            )}
                                             </fieldset>
 
                                             {/* ZFS Pools - LW Oct 2026: outside the lock, the pool view only reads */}
-                                            {!isXcpng && (
                                             <div className="bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden">
                                                 <div className="p-4 border-b border-proxmox-border flex items-center justify-between">
                                                     <h3 className="font-medium text-white flex items-center gap-2">
@@ -3232,7 +3072,6 @@
                                                     ) : <div className="text-gray-500 text-sm text-center py-4">No ZFS Pools</div>}
                                                 </div>
                                             </div>
-                                            )}
                                         </div>
                                     )}
 

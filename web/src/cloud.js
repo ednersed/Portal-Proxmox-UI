@@ -65,13 +65,6 @@
             return Math.floor(d / 86400) + 'd ago';
         }
 
-        function cloudClusterTypeLabel(ct) {
-            switch (ct) {
-                case 'esxi': return 'ESXi';
-                case 'xcpng': return 'XCP-ng';
-                default: return 'Proxmox';
-            }
-        }
         function cloudTagList(tags) {
             if (Array.isArray(tags)) return tags.filter(Boolean);
             if (typeof tags === 'string' && tags) return tags.split(/[;,\s]+/).filter(Boolean);
@@ -1401,7 +1394,7 @@
                                         </div>
                                         <div className="cloud-cluster-host">{(c && c.host) || '—'}</div>
                                         <div className="cloud-cluster-badges">
-                                            <span className="cloud-chip cloud-chip-soft">{cloudClusterTypeLabel(c && c.cluster_type)}</span>
+                                            <span className="cloud-chip cloud-chip-soft">Proxmox</span>
                                             {dc?.cluster?.quorate === true && <span className="cloud-chip cloud-chip-soft">Quorate</span>}
                                             {dc?.cluster?.quorate === false && <span className="cloud-chip cloud-chip-warn">No quorum</span>}
                                             {dc?.cluster?.standalone && <span className="cloud-chip cloud-chip-soft">Standalone</span>}
