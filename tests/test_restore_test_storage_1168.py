@@ -122,7 +122,7 @@ def test_a_vm_still_keeps_the_storages_of_its_backup(clock, db):
 
 from test_ha_ui import browser  # noqa: E402,F401
 from test_backup_file_restore_ui import open_app, BACKUP  # noqa: E402,F401
-from test_lxc_features_passthrough_ui import _open_config, _tab, CT  # noqa: E402
+from test_lxc_features_passthrough_ui import _open_config, _tab  # noqa: E402
 
 VERIFY = '/api/clusters/c1/backup-verify'
 
@@ -148,12 +148,13 @@ def _verify_body(app):
 
 
 def test_runtime_the_verify_button_names_no_storage(open_app):
-    backup = dict(BACKUP, volid='pbs1:backup/ct/101/2026-10-01T02:00:00Z', filename='ct/101/2026-10-01T02:00:00Z')
-    app = open_app(guest=CT, backup=backup)
-    _open_config(app, 'ct101')
+    """Portal Proxmox UI manages VMs only: the button of a VM's backup sends no storage either,
+    the server picks it the way the module says."""
+    app = open_app()
+    _open_config(app, 'web01')
     bodies = _verify_body(app)
     assert len(bodies) == 1, bodies
     body = bodies[0]
-    assert body['vmid'] == 101 and body['node'] == 'pve1' and body['backup_volid'] == backup['volid']
+    assert body['vmid'] == 100 and body['node'] == 'pve1' and body['backup_volid'] == BACKUP['volid']
     assert 'storage' not in body, json.dumps(body)
     assert not app.errors, app.errors

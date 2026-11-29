@@ -326,7 +326,7 @@ def ui(browser):  # noqa: F811
         app.ctx.close()
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_a_run_held_for_its_quorum_says_why_and_continues(ui, layout):
     app = ui(layout=layout)
     banner = _paused_banner(app, layout)

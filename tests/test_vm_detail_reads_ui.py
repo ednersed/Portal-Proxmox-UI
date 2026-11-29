@@ -288,7 +288,7 @@ def open_ha_list(engines):
         app.ctx.close()
 
 
-@pytest.mark.parametrize('layout', ['modern', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_the_cluster_list_shows_a_restart_limit_of_zero(open_ha_list, layout):
     app, box = open_ha_list(layout, (200, [{'sid': 'vm:100', 'max_restart': 0}, {'sid': 'ct:101'}]))
     box.get_by_text('VM 100').first.wait_for(timeout=5000)
@@ -298,7 +298,7 @@ def test_runtime_the_cluster_list_shows_a_restart_limit_of_zero(open_ha_list, la
     assert not _crashes(app), app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 @pytest.mark.parametrize('status', [502, 500])
 def test_runtime_an_unread_cluster_list_does_not_say_no_guests(open_ha_list, layout, status):
     app, box = open_ha_list(layout, (status, {'error': 'nope'}))

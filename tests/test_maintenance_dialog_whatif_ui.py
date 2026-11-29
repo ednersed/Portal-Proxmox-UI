@@ -89,7 +89,7 @@ def opened(browser):
         app.ctx.close()
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_the_dialog_shows_the_verdict_and_the_critical_guest(opened, layout):
     app = opened(layout)
     dialog = _open_dialog(app, layout)
@@ -116,7 +116,7 @@ def test_runtime_the_dialog_shows_the_verdict_and_the_critical_guest(opened, lay
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_a_blocked_verdict_needs_the_tick_before_enable_works(opened, layout):
     app = opened(layout, extra={WHATIF: (200, BLOCKED)})
     dialog = _open_dialog(app, layout)
@@ -138,7 +138,7 @@ def test_runtime_a_blocked_verdict_needs_the_tick_before_enable_works(opened, la
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_a_refused_check_falls_back_to_the_old_text_and_never_blocks(opened, layout):
     preview = {'headroom_sufficient': False, 'over_threshold': [], 'guest_count': 3}
     app = opened(layout, extra={WHATIF: (403, {'error': 'forbidden'}), PREVIEW: (200, preview)})

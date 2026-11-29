@@ -68,7 +68,7 @@ def _toast(page, text, timeout=4):
     raise AssertionError(f'no toast saying {text!r}: {page.evaluate(TOASTS_JS)}')
 
 
-def _app(browser, layout='modern', extra=None):  # noqa: F811
+def _app(browser, layout='cloud', extra=None):  # noqa: F811
     return _App(browser, _FakeServer(role='standalone', layout=layout, clusters=[CLUSTER], resources=[VM],
                                      metrics=NODE_METRICS, extra={**SSE_TOKEN, **(extra or {})}))
 
@@ -99,14 +99,13 @@ def _deleted(app, path):
     assert ('DELETE', path) in app.server.calls
 
 
-# -- Modern: the datacenter firewall -------------------------------------------------------------
+# -- the Firewall tab of the Datacenter page -------------------------------------------------------------
 
 def _dc(browser, extra=None):  # noqa: F811
     app = _app(browser, extra={('GET', DC): (200, RULES), **(extra or {})})
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Datacenter').first.click()
-    page.locator('button', has_text='Firewall').first.click()
+    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Datacenter\s*$')).first.click()
+    page.locator('.cloud-content button', has_text='Firewall').first.click()
     page.get_by_text('old ping').first.wait_for(timeout=6000)
     return app, page
 
@@ -200,7 +199,7 @@ def test_runtime_the_datacenter_dialog_takes_one_icmp_type(browser):  # noqa: F8
         app.ctx.close()
 
 
-# -- Modern: the firewall tab of a guest ---------------------------------------------------------
+# -- the firewall tab of a guest ---------------------------------------------------------------
 
 def _guest_extra(extra=None):
     return {('GET', f'{Q100}/config'): (200, dict(VM_CONFIG, status={'status': 'running'})),
@@ -252,7 +251,7 @@ def test_runtime_the_guest_table_marks_the_rule_and_says_why_a_switch_failed(bro
         app.ctx.close()
 
 
-# -- Cloud -------------------------------------------------------------------------------------
+# -- the Cloud Firewall page ---------------------------------------------------------------------------------
 
 def test_runtime_cloud_marks_the_rule_and_says_why_a_switch_failed(browser):  # noqa: F811
     app = _app(browser, layout='cloud', extra={('GET', DC): (200, RULES), ('PUT', DC + '/1'): (400, {'error': REFUSED}),

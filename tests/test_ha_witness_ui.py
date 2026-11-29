@@ -181,7 +181,7 @@ def test_runtime_a_witness_behind_shows_its_update_and_the_command(open_app, cas
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('lang', ['en', 'de'])
+@pytest.mark.parametrize('lang', ['en', 'ru'])
 def test_runtime_a_witness_ahead_names_the_way_down(open_app, lang):
     command = 'sudo pegaprox-witness update --to-leader'
     view = _witness(release='9.0.0', wire=2, auto_update=True, install='systemd', outdated=False, ahead=True,
@@ -198,7 +198,7 @@ def test_runtime_a_witness_ahead_names_the_way_down(open_app, lang):
         page.locator('body').click(position={'x': 5, 'y': 400})
         page.keyboard.press('g')
         page.keyboard.press(',')
-        page.locator('button', has_text=_value(blocks[lang], 'pgHaTab')).first.click()
+        page.locator('div.fixed.inset-0 button', has_text=_value(blocks[lang], 'pgHaTab')).first.click()
         card = page.locator('[data-ha-role="active"] [data-ha-witness="paired"]')
         card.wait_for(timeout=5000)
     box = card.locator('[data-ha-witness-ahead]')
@@ -241,7 +241,7 @@ def test_runtime_the_note_without_a_docker_image_speaks_every_language(open_app,
     page.locator('body').click(position={'x': 5, 'y': 400})
     page.keyboard.press('g')
     page.keyboard.press(',')
-    page.locator('button', has_text=_value(blocks[lang], 'pgHaTab')).first.click()
+    page.locator('div.fixed.inset-0 button', has_text=_value(blocks[lang], 'pgHaTab')).first.click()
     panel = page.locator('[data-ha-role="active"]')
     panel.wait_for(timeout=5000)
     card = panel.locator('[data-ha-witness]')
@@ -289,7 +289,7 @@ def test_runtime_the_ways_speak_every_language(open_app, lang):
     page.locator('body').click(position={'x': 5, 'y': 400})
     page.keyboard.press('g')
     page.keyboard.press(',')
-    page.locator('button', has_text=_value(blocks[lang], 'pgHaTab')).first.click()
+    page.locator('div.fixed.inset-0 button', has_text=_value(blocks[lang], 'pgHaTab')).first.click()
     panel = page.locator('[data-ha-role="active"]')
     panel.wait_for(timeout=5000)
     card = panel.locator('[data-ha-witness]')

@@ -27,8 +27,8 @@ from test_ha_auto_ui import (  # noqa: F401  (browser is a fixture)
     B, B_URL, C, C_URL, EM_DASH, NOT_SHIPPED, OWN, W, W_URL, _GroupServer, _auto, _finding, _row, _running,
     _witness, browser)
 from test_ha_ui import (
-    BASE, CLUSTER, LANGS, PASSWORD, SRC, VM, _App, _block, _blocks, _classes, _member, _open_ha, _read, _toasts,
-    _until, _wait_for_toast)
+    BASE, CLUSTER, LANGS, PASSWORD, SRC, VM, _App, _block, _blocks, _classes, _member, _open_guest, _open_ha, _read,
+    _toasts, _until, _wait_for_toast)
 
 A_URL = 'https://pegaprox-a.example:5000'
 NO_LEASE = ('No leader at the moment - changes and automation are paused until the group has one again')
@@ -40,7 +40,7 @@ FORCE_WARNING = ('If any of these members still runs somewhere, two instances ma
                  'reach each other again. Tick a member only when it is powered off or destroyed.')
 RESIDUAL = ('The cluster claim is off: an SSH step that a former leader had already sent when it froze is not '
             'refused at the node.')
-RESTARTING = 'Restarting PegaProx...'
+RESTARTING = 'Restarting Portal Proxmox UI...'
 # a time of day as fmtTime gives it, in 24 or 12 hours
 TIME = r'[\d:.]+(\s*[APap]\.?\s?[Mm]\.?)?'
 # the parts of these slices in settings_modal.js
@@ -1007,7 +1007,7 @@ def test_runtime_make_leader_on_the_leader(open_app):
     app.see(RESTARTING, timeout=3000)
     assert _sent(app, '/api/ha/make-leader') == [{'target': B, 'confirm': 'LEADER', 'user_password': PASSWORD}]
     app.wait_for_reload(before)
-    assert app.page.locator('[data-ha-banner="classic"]').is_visible()
+    assert app.page.locator('[data-ha-banner="cloud"]').is_visible()
     assert not app.errors, app.errors
 
 
@@ -1373,7 +1373,7 @@ VIEWER_PERMS = ['cluster.view', 'node.view', 'vm.view', 'ha.view']
 
 
 @pytest.mark.parametrize('who', ['admin', 'viewer', 'ha.view'])
-@pytest.mark.parametrize('layout', ['modern', 'corporate', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_no_leader_reaches_every_user_in_every_layout(open_app, who, layout):
     kw = {'admin': who == 'admin', 'permissions': VIEWER_PERMS if who == 'ha.view' else []}
     app = open_app(layout=layout, lease_banner={'automatic': True, 'no_leader': True}, **kw)
@@ -1389,7 +1389,7 @@ def test_runtime_no_leader_reaches_every_user_in_every_layout(open_app, who, lay
         assert line.locator('button').count() == 0
     if who != 'admin' and layout != 'cloud':
         app.open_settings()
-        assert app.page.locator('button', has_text='High Availability').count() == 0
+        assert app.page.locator('div.fixed.inset-0 button', has_text='High Availability').count() == 0
     assert not _writes(app)
     assert not app.errors, app.errors
 
@@ -1427,7 +1427,7 @@ def test_runtime_the_change_of_the_leader_can_be_closed_and_a_later_one_shows(op
     assert app.server.calls.count(('GET', '/api/auth/check')) > reads
     assert C_URL in _banner(app, 'leader-changed').inner_text()
     # the standby banner of the member is there as before
-    assert app.page.locator('[data-ha-banner="classic"]').count() == 1
+    assert app.page.locator('[data-ha-banner="cloud"]').count() == 1
     assert not app.errors, app.errors
 
 
@@ -1518,12 +1518,10 @@ def test_runtime_a_change_the_leader_refuses_for_want_of_its_lease_reads_the_ban
                      extra={('POST', shutdown): (503, {'code': 'HA_TRANSFER', 'error': 'The lead is being handed on'})})
     page = other.page
     page.on('dialog', lambda d: d.accept())
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Resources').first.click()
-    page.get_by_text('web01').first.wait_for(timeout=5000)
+    bar = _open_guest(other)
     reads = other.server.calls.count(('GET', '/api/auth/check'))
     other.server.lease_banner = {'automatic': True, 'takeover': {'leader': B_URL, 'resume_in': 9}}
-    page.locator('button[title="Shutdown"]').first.click()
+    bar.locator('button', has_text='Shutdown').first.click()
     _banner(other, 'takeover').wait_for(timeout=3000)
     assert ('POST', shutdown) in other.server.calls and other.server.calls.count(('GET', '/api/auth/check')) > reads
     assert not app.errors, app.errors
@@ -1680,7 +1678,7 @@ def test_runtime_no_key_shows_raw_in_any_language(open_app, lang):
     app.server.lease_banner = {'automatic': True, 'no_leader': True}
     page.reload()
     app.wait_for_app()
-    page.locator('[data-ha-banner="classic"] button').first.click()
+    page.locator('[data-ha-banner="cloud"] button').first.click()
     zone = page.locator('[data-ha-force]')
     zone.wait_for(timeout=5000)
     zone.locator('button').first.click()

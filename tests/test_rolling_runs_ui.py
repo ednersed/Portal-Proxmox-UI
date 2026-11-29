@@ -230,13 +230,13 @@ def _paused_banner(app, layout):
     return banner
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_an_interrupted_run_says_where_and_continues(ui, layout):
     app = ui(layout=layout)
     banner = _paused_banner(app, layout)
     assert banner.get_attribute('data-reason') == 'interrupted'
     text = banner.locator('[data-testid="rolling-interrupted"]').inner_text()
-    assert ('PegaProx stopped while pve1 was in the phase updating (a restart, or another instance took over).'
+    assert ('Portal Proxmox UI stopped while pve1 was in the phase updating (a restart, or another instance took over).'
             in text), text
     assert 'Nothing goes on by itself. Continue looks at pve1 again' in text
     assert app.page.locator('[data-testid="rolling-paused-pill"]').inner_text().strip() == 'Paused'
@@ -262,7 +262,7 @@ def test_runtime_a_cancel_lists_what_it_could_not_undo(ui, layout):
     text = report.inner_text()
     assert 'Not undone' in text
     assert 'pve1 is still in maintenance - take it out on its node page' in text
-    assert 'Negative affinity rules still off: keep-apart - PegaProx keeps switching them back on' in text
+    assert 'Negative affinity rules still off: keep-apart - Portal Proxmox UI keeps switching them back on' in text
     assert '2 guest(s) moved off pve1 stay on the nodes they were moved to' in text
     assert [k for k in report.locator('[data-kind]').evaluate_all('els => els.map(e => e.dataset.kind)')] == [
         'maintenance', 'ha_rules', 'guests_stay']

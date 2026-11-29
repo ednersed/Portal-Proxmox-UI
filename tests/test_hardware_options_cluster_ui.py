@@ -1,7 +1,7 @@
 """The VM config dialog and the Create VM dialog ask for the CPU models of their own cluster.
 
 Both read /api/clusters/<cluster>/hardware-options and offer that list: the cluster's PVE
-version and its custom models, not those of the first cluster PegaProx has. The Create VM
+version and its custom models, not those of the first cluster Portal Proxmox UI has. The Create VM
 dialog keeps its built-in list (qemu-server's own) when the read fails. Runs the built bundle
 in headless Chromium against the fake server of tests/test_ha_ui.py; the route is tested in
 test_hardware_options_cluster.py. Skips where Playwright is not installed.
@@ -41,11 +41,11 @@ def test_runtime_the_config_dialog_offers_its_clusters_models(open_app):
 
 
 def _create_cpu_list(app, name):
-    """Open Create VM on Testi and go to the Advanced step, where the CPU type is chosen."""
+    """Open New VM on the Virtual Machines page and go to the Advanced step, where the CPU
+    type is chosen."""
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Resources').first.click()
-    page.locator('button', has_text='Create new VM').first.click()
+    page.locator('.cloud-nav-item', has_text='Virtual Machines').first.click()
+    page.locator('button.cloud-btn-primary', has_text='New VM').first.click()
     page.get_by_role('button', name='Advanced', exact=True).last.click()
     page.wait_for_function('''(name) => Array.from(document.querySelectorAll('select option'))
         .some(o => o.value === name)''', arg=name, timeout=8000)

@@ -145,7 +145,7 @@ def _settings_compliance(app, layout):
         # the cloud nav has a Compliance item of its own: the modal's tab comes after it
         before = tabs.count()
         page.locator('button[title="Settings"]').first.click()
-        page.get_by_text('PegaProx Settings').first.wait_for(timeout=5000)
+        page.get_by_text('Portal Proxmox UI Settings').first.wait_for(timeout=5000)
         assert tabs.count() == before + 1
         tabs.last.click()
     else:
@@ -158,7 +158,7 @@ def _settings_compliance(app, layout):
     return page
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_self_check_says_what_it_checked(open_app, layout):
     app = open_app(layout)
     page = _settings_compliance(app, layout)
@@ -260,7 +260,7 @@ def _cluster_compliance(app, layout):
     return page
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_dashboard_keeps_unread_controls_out_of_the_score(open_app, layout):
     app = open_app(layout)
     page = _cluster_compliance(app, layout)

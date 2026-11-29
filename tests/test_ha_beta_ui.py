@@ -239,7 +239,7 @@ def test_runtime_the_badge_and_the_line_in_every_language(open_app, lang):
     page.locator('body').click(position={'x': 5, 'y': 400})
     page.keyboard.press('g')
     page.keyboard.press(',')
-    page.locator('button', has_text=_value(block, 'pgHaTab')).first.click()
+    page.locator('div.fixed.inset-0 button', has_text=_value(block, 'pgHaTab')).first.click()
     panel = page.locator('[data-ha-role="active"]')
     panel.wait_for(timeout=5000)
     note = panel.locator('[data-ha-auto-beta-note]').inner_text().strip()

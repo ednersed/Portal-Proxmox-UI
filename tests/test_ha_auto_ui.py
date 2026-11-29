@@ -1176,21 +1176,21 @@ def test_runtime_who_is_no_admin_gets_no_tab(open_app, perms):
     """The HA tab and its routes are for admins: ha.view alone reaches none of the controls."""
     app = open_app(admin=False, permissions=perms, auto=_running(), shipped=True)
     app.open_settings()
-    assert app.page.locator('button', has_text='High Availability').count() == 0
+    assert app.page.locator('div.fixed.inset-0 button', has_text='High Availability').count() == 0
     assert app.page.locator('[data-ha-auto], [data-ha-witness], [data-ha-zone]').count() == 0
     assert not [c for c in app.server.calls if c[1].startswith('/api/ha/') and c[1] != '/api/ha/status']
     assert not app.errors, app.errors
 
 
-GERMAN = {
-    'title': 'Automatisches Failover',
-    'leader': 'Leader: diese Instanz (Epoche 7) · Lease noch 15 s gültig',
-    'majority': 'Mehrheit: 2 von 3 Stimmen',
-    'look': 'Was zu prüfen ist',
-    'quarantined': 'In Quarantäne - aus einem alten Stand wiederhergestellt',
-    'witness': 'Zeuge',
-    'zone': 'Zeitzone der Zeitpläne',
-    'differs': 'Diese Instanz läuft in America/New_York.',
+RUSSIAN = {
+    'title': 'Автоматическое переключение',
+    'leader': 'Лидер: этот экземпляр (эпоха 7) · аренда действует ещё 15 с',
+    'majority': 'Большинство: 2 из 3 голосов',
+    'look': 'На что обратить внимание',
+    'quarantined': 'На карантине: восстановлен из старого состояния',
+    'witness': 'Свидетель',
+    'zone': 'Часовой пояс расписаний',
+    'differs': 'Этот экземпляр работает в America/New_York.',
 }
 
 
@@ -1199,27 +1199,26 @@ def _shown(page, within):
         ...Array.from(root.querySelectorAll('[title]')).map(e => e.getAttribute('title'))]).join('\\n')''', within)
 
 
-def test_runtime_everything_speaks_german(open_app):
-    app = open_app(language='de', auto=_running(), shipped=True, zone_local='America/New_York')
+def test_runtime_everything_speaks_russian(open_app):
+    app = open_app(language='ru', auto=_running(), shipped=True, zone_local='America/New_York')
     page = app.page
     page.locator('body').click(position={'x': 5, 'y': 400})
     page.keyboard.press('g')
     page.keyboard.press(',')
-    page.locator('button', has_text='Hochverfügbarkeit').first.click()
+    page.locator('div.fixed.inset-0 button', has_text='Высокая доступность').first.click()
     panel = page.locator('[data-ha-role="active"]')
     panel.wait_for(timeout=5000)
     card = panel.locator('[data-ha-auto]')
-    assert card.inner_text().startswith(GERMAN['title'])
-    assert card.locator('[data-ha-auto-leader]').inner_text().strip() == GERMAN['leader']
-    assert card.locator('[data-ha-auto-majority]').inner_text().strip() == GERMAN['majority']
-    assert GERMAN['look'] in card.inner_text()
-    assert GERMAN['quarantined'] in panel.locator(f'[data-ha-member="{C}"]').inner_text()
-    assert panel.locator('[data-ha-witness] h4').inner_text().strip() == GERMAN['witness']
-    assert panel.locator('[data-ha-zone] h4').inner_text().strip() == GERMAN['zone']
-    assert panel.locator('[data-ha-zone-differs]').inner_text().startswith(GERMAN['differs'])
-    _switch_de = page.get_by_role('switch', name='Automatisches Failover')
-    _switch_de.click()
-    assert panel.locator('[data-ha-auto-form="off"]').inner_text().startswith('Die Gruppe kehrt in den manuellen Modus')
+    assert card.inner_text().startswith(RUSSIAN['title'])
+    assert card.locator('[data-ha-auto-leader]').inner_text().strip() == RUSSIAN['leader']
+    assert card.locator('[data-ha-auto-majority]').inner_text().strip() == RUSSIAN['majority']
+    assert RUSSIAN['look'] in card.inner_text()
+    assert RUSSIAN['quarantined'] in panel.locator(f'[data-ha-member="{C}"]').inner_text()
+    assert panel.locator('[data-ha-witness] h4').inner_text().strip() == RUSSIAN['witness']
+    assert panel.locator('[data-ha-zone] h4').inner_text().strip() == RUSSIAN['zone']
+    assert panel.locator('[data-ha-zone-differs]').inner_text().startswith(RUSSIAN['differs'])
+    page.get_by_role('switch', name='Автоматическое переключение').click()
+    assert panel.locator('[data-ha-auto-form="off"]').inner_text().startswith('Группа вернётся в ручной режим')
     shown = _shown(page, '[data-ha-auto], [data-ha-witness], [data-ha-zone], [data-ha-members]')
     assert not re.search(r'\b(haAuto|haWitness|haZone)\w*', shown), shown
     for english in ('Automatic failover', 'What to look at', 'Majority', 'Time zone of the schedules', 'Quarantined',
@@ -1236,7 +1235,7 @@ def test_runtime_no_key_shows_raw_in_any_language(open_app, lang):
     page.keyboard.press('g')
     page.keyboard.press(',')
     tab = _value(_blocks()[lang], 'pgHaTab')
-    page.locator('button', has_text=tab).first.click()
+    page.locator('div.fixed.inset-0 button', has_text=tab).first.click()
     panel = page.locator('[data-ha-role="active"]')
     panel.wait_for(timeout=5000)
     page.locator('#pgha-auto').click()

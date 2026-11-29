@@ -16,7 +16,7 @@ import pytest
 from test_corp_redesigned_guard_ui import _GuardApp, _GuardServer
 
 ENGINES = ['chromium', 'firefox']
-LAYOUTS = ['modern', 'corporate', 'corporate-redesigned', 'cloud']
+LAYOUTS = ['cloud']
 # 820 and below is the phone layout of (#189), which has its own tests. 1920 is the one line header the
 # others are counted against, 1600 to 1880 is where the box of the header is narrower than its row in
 # one language or another
@@ -148,7 +148,7 @@ def test_runtime_the_logout_can_be_reached_with_the_mouse_in_modern(open_at, eng
 
 
 @pytest.mark.parametrize('engine', ENGINES)
-@pytest.mark.parametrize('layout', ['modern', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_the_page_starts_below_a_header_of_two_lines(open_at, engine, layout):
     app = open_at(engine, layout, width=1024)
     page = app.page

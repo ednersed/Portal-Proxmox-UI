@@ -415,7 +415,7 @@ class _FakeServer:
     sends nothing and is refused when its sign-in is too old (sso_stale).
     """
 
-    def __init__(self, role='standby', layout='modern', language='en', admin=True,
+    def __init__(self, role='standby', layout='cloud', language='en', admin=True,
                  auth_source='local', broken='', sso_stale=False, live_view=True,
                  restart_pending=None, clusters=None, resources=None, refuse_as_standby=False,
                  autoinstall=None, metrics=None, extra=None, permissions=None, members=None,
@@ -821,7 +821,7 @@ class _App:
         self.page.locator('body').click(position={'x': 5, 'y': 400})
         self.page.keyboard.press('g')
         self.page.keyboard.press(',')
-        self.page.get_by_text('PegaProx Settings').first.wait_for(timeout=5000)
+        self.page.get_by_text('Portal Proxmox UI Settings').first.wait_for(timeout=5000)
 
     def see(self, text, timeout=5000):
         self.page.get_by_text(text).first.wait_for(timeout=timeout)
@@ -840,17 +840,16 @@ def open_app(browser):
         app.ctx.close()
 
 
-def test_runtime_standby_in_modern_banner_panel_sync_and_promote(open_app):
-    app = open_app(role='standby', layout='modern')
+def test_runtime_standby_banner_panel_sync_and_promote(open_app):
+    app = open_app(role='standby', layout='cloud')
     page = app.page
-    banner = page.locator('[data-ha-banner="classic"]')
+    banner = page.locator('[data-ha-banner="cloud"]')
     assert banner.is_visible()
     text = banner.inner_text()
     assert f'Standby instance, synced from {PEER}, last sync' in text
     assert 'minute' in text, text
-    # above the header, where the password expiry banner sits
-    assert page.evaluate('() => !!(document.querySelector("[data-ha-banner]").compareDocumentPosition('
-                         'document.querySelector("header")) & Node.DOCUMENT_POSITION_FOLLOWING)')
+    # at the top of the Cloud content, where the password expiry banner sits
+    assert page.locator('.cloud-content [data-ha-banner="cloud"]').count() == 1
 
     banner.get_by_role('button', name='High Availability').click()
     panel = page.locator('[data-ha-role="standby"]')
@@ -876,7 +875,7 @@ def test_runtime_standby_in_modern_banner_panel_sync_and_promote(open_app):
     assert confirm.is_enabled()
     before = len(app.loads)
     confirm.click()
-    app.see('Restarting PegaProx...', timeout=3000)
+    app.see('Restarting Portal Proxmox UI...', timeout=3000)
     assert app.server.bodies['/api/ha/promote'] == [{'confirm': 'PROMOTE', 'user_password': PASSWORD}]
     # the fake instance is gone for 4 s and comes back active
     app.wait_for_reload(before)
@@ -884,44 +883,41 @@ def test_runtime_standby_in_modern_banner_panel_sync_and_promote(open_app):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout,kind', [('corporate', 'classic'), ('cloud', 'cloud')])
-def test_runtime_standby_banner_in_the_other_layouts(open_app, layout, kind):
-    app = open_app(role='standby', layout=layout)
-    banner = app.page.locator(f'[data-ha-banner="{kind}"]')
+def test_runtime_the_standby_banner_opens_the_ha_tab(open_app):
+    app = open_app(role='standby', layout='cloud')
+    banner = app.page.locator('[data-ha-banner="cloud"]')
     assert banner.is_visible()
     assert PEER in banner.inner_text()
-    if layout == 'cloud':
-        assert app.page.locator('.cloud-content [data-ha-banner="cloud"]').count() == 1
     banner.get_by_role('button', name='High Availability').click()
     app.page.locator('[data-ha-role="standby"]').wait_for(timeout=5000)
     assert not app.errors, app.errors
 
 
 def test_runtime_a_viewer_gets_the_banner_but_no_button_and_no_tab(open_app):
-    app = open_app(role='standby', layout='modern', admin=False)
-    banner = app.page.locator('[data-ha-banner="classic"]')
+    app = open_app(role='standby', layout='cloud', admin=False)
+    banner = app.page.locator('[data-ha-banner="cloud"]')
     assert banner.is_visible()
     assert banner.locator('button').count() == 0
     app.open_settings()
-    assert app.page.locator('button', has_text='High Availability').count() == 0
+    assert app.page.locator('div.fixed.inset-0 button', has_text='High Availability').count() == 0
     assert not app.errors, app.errors
 
 
-def test_runtime_the_banner_speaks_german(open_app):
-    app = open_app(role='standby', layout='modern', language='de')
-    text = app.page.locator('[data-ha-banner="classic"]').inner_text()
-    assert f'Standby-Instanz, synchronisiert von {PEER}, letzte Synchronisierung vor' in text, text
-    assert app.page.locator('[data-ha-banner] button', has_text='Hochverfügbarkeit').count() == 1
+def test_runtime_the_banner_speaks_russian(open_app):
+    app = open_app(role='standby', layout='cloud', language='ru')
+    text = app.page.locator('[data-ha-banner="cloud"]').inner_text()
+    assert f'Резервный экземпляр, синхронизируется с {PEER}, последняя синхронизация' in text, text
+    assert app.page.locator('[data-ha-banner] button', has_text='Высокая доступность').count() == 1
     assert not app.errors, app.errors
 
 
 def test_runtime_standalone_pairing_code_and_join(open_app):
-    app = open_app(role='standalone', layout='modern')
+    app = open_app(role='standalone', layout='cloud')
     app.server.fail_pairing_once = True
     page = app.page
     assert page.locator('[data-ha-banner]').count() == 0
     app.open_settings()
-    page.locator('button', has_text='High Availability').first.click()
+    page.locator('div.fixed.inset-0 button', has_text='High Availability').first.click()
     panel = page.locator('[data-ha-role="standalone"]')
     panel.wait_for(timeout=5000)
     assert 'Make this the active instance' in panel.inner_text()
@@ -960,20 +956,20 @@ def test_runtime_standalone_pairing_code_and_join(open_app):
     assert join.is_enabled()
     before = len(app.loads)
     join.click()
-    app.see('Restarting PegaProx...', timeout=3000)
+    app.see('Restarting Portal Proxmox UI...', timeout=3000)
     assert app.server.calls.count(('POST', '/api/ha/join')) == 1
     assert app.server.bodies['/api/ha/join'] == [{'code': 'pgxha1_' + 'Z' * 40, 'own_url': SELF,
                                                   'confirm': True, 'user_password': PASSWORD}]
     app.wait_for_reload(before)
-    assert page.locator('[data-ha-banner="classic"]').is_visible()
+    assert page.locator('[data-ha-banner="cloud"]').is_visible()
     assert not app.errors, app.errors
 
 
 def test_runtime_active_interval_and_unpair(open_app):
-    app = open_app(role='active', layout='modern')
+    app = open_app(role='active', layout='cloud')
     page = app.page
     app.open_settings()
-    page.locator('button', has_text='High Availability').first.click()
+    page.locator('div.fixed.inset-0 button', has_text='High Availability').first.click()
     panel = page.locator('[data-ha-role="active"]')
     panel.wait_for(timeout=5000)
     body = panel.inner_text()
@@ -999,7 +995,7 @@ def test_runtime_active_interval_and_unpair(open_app):
     panel.locator('button', has_text='Unpair').last.click()
     # an active that unpairs does not restart: the panel just turns standalone
     page.locator('[data-ha-role="standalone"]').wait_for(timeout=5000)
-    assert page.get_by_text('Restarting PegaProx...').count() == 0
+    assert page.get_by_text('Restarting Portal Proxmox UI...').count() == 0
     assert not app.errors, app.errors
 
 
@@ -1007,10 +1003,10 @@ def test_runtime_active_interval_and_unpair(open_app):
 
 def _open_ha(app, role):
     if role == 'standby':
-        app.page.locator('[data-ha-banner="classic"]').get_by_role('button', name='High Availability').click()
+        app.page.locator('[data-ha-banner="cloud"]').get_by_role('button', name='High Availability').click()
     else:
         app.open_settings()
-        app.page.locator('button', has_text='High Availability').first.click()
+        app.page.locator('div.fixed.inset-0 button', has_text='High Availability').first.click()
     panel = app.page.locator(f'[data-ha-role="{role}"]')
     panel.wait_for(timeout=5000)
     return panel
@@ -1022,7 +1018,7 @@ def _follows(page, first, second):
 
 
 def test_runtime_a_wrong_password_keeps_the_promote_box_open(open_app):
-    app = open_app(role='standby', layout='modern')
+    app = open_app(role='standby', layout='cloud')
     page = app.page
     panel = _open_ha(app, 'standby')
     page.get_by_role('button', name='Promote to active').click()
@@ -1042,18 +1038,18 @@ def test_runtime_a_wrong_password_keeps_the_promote_box_open(open_app):
     assert page.input_value('#pgha-confirm-password') == ''
     assert page.get_attribute('#pgha-confirm-password', 'aria-invalid') == 'true'
     assert confirm.is_disabled()
-    assert page.get_by_text('Restarting PegaProx...').count() == 0
+    assert page.get_by_text('Restarting Portal Proxmox UI...').count() == 0
     assert app.server.bodies['/api/ha/promote'] == [{'confirm': 'PROMOTE', 'user_password': 'wrong'}]
 
     page.fill('#pgha-confirm-password', PASSWORD)
     confirm.click()
-    app.see('Restarting PegaProx...', timeout=3000)
+    app.see('Restarting Portal Proxmox UI...', timeout=3000)
     assert app.server.bodies['/api/ha/promote'][-1] == {'confirm': 'PROMOTE', 'user_password': PASSWORD}
     assert not app.errors, app.errors
 
 
 def test_runtime_a_wrong_password_shows_at_the_card_that_sent_it(open_app):
-    app = open_app(role='standalone', layout='modern')
+    app = open_app(role='standalone', layout='cloud')
     page = app.page
     panel = _open_ha(app, 'standalone')
 
@@ -1078,14 +1074,14 @@ def test_runtime_a_wrong_password_shows_at_the_card_that_sent_it(open_app):
     assert page.get_attribute('#pgha-code-password', 'aria-invalid') is None
     assert page.input_value('#pgha-join-code') == 'pgxha1_' + 'Z' * 40
     assert join.is_disabled()
-    assert page.get_by_text('Restarting PegaProx...').count() == 0
+    assert page.get_by_text('Restarting Portal Proxmox UI...').count() == 0
     assert [b.get('user_password') for b in app.server.bodies['/api/ha/join']] == ['wrong too']
     assert not app.errors, app.errors
 
 
 @pytest.mark.parametrize('auth_source', ['oidc', 'entra'])
 def test_runtime_an_sso_account_types_no_password(open_app, auth_source):
-    app = open_app(role='standalone', layout='modern', auth_source=auth_source)
+    app = open_app(role='standalone', layout='cloud', auth_source=auth_source)
     page = app.page
     panel = _open_ha(app, 'standalone')
     assert panel.locator('input[type="password"]').count() == 0
@@ -1104,7 +1100,7 @@ def test_runtime_an_sso_account_types_no_password(open_app, auth_source):
 
 
 def test_runtime_a_stale_sso_sign_in_offers_to_sign_in_again(open_app):
-    app = open_app(role='active', layout='modern', auth_source='oidc', sso_stale=True)
+    app = open_app(role='active', layout='cloud', auth_source='oidc', sso_stale=True)
     page = app.page
     panel = _open_ha(app, 'active')
     panel.get_by_role('button', name='Unpair').first.click()
@@ -1129,7 +1125,7 @@ def test_runtime_a_stale_sso_sign_in_offers_to_sign_in_again(open_app):
 
 def test_runtime_an_unreadable_state_file_offers_no_promote(open_app):
     reason = "Expecting ',' delimiter: line 1 column 244 (char 243)"
-    app = open_app(role='standby', layout='modern', broken=reason)
+    app = open_app(role='standby', layout='cloud', broken=reason)
     page = app.page
     panel = _open_ha(app, 'standby')
     note = panel.locator('[data-ha-broken]')
@@ -1415,7 +1411,10 @@ VM = {'vmid': 100, 'name': 'web01', 'type': 'qemu', 'status': 'running', 'node':
       'cpu': 0.05, 'cpu_percent': 5, 'maxcpu': 2, 'mem': 1073741824, 'maxmem': 4294967296,
       'mem_percent': 25, 'disk': 0, 'maxdisk': 34359738368, 'uptime': 3600}
 REFUSED = {'en': 'This is a standby instance. Actions and consoles are only available on the active instance.',
-           'de': 'Das ist eine Standby-Instanz. Aktionen und Konsolen gibt es nur auf der aktiven Instanz.'}
+           'ru': 'Это резервный экземпляр. Действия и консоли доступны только на активном экземпляре.'}
+# the words the Cloud guest page uses for its way in and its shutdown button
+GUESTS = {'en': 'Virtual Machines', 'ru': 'Виртуальные машины'}
+SHUTDOWN = {'en': 'Shutdown', 'ru': 'Выключить'}
 # what a guest's buttons say, by title or text, in the three views and both layouts
 ACTING = {'Start', 'Shutdown', 'Reboot', 'Console', 'Open Console', 'SPICE Console', 'Migrate',
           'Clone', 'Delete', 'Tags', 'Force Stop', 'Force Reset', 'Launch Web Console',
@@ -1429,79 +1428,29 @@ def _labels(page):
         '.map(b => (b.getAttribute("title") || b.innerText || "").trim())'))
 
 
-def _open_resources(app):
+def _guest_menu(app):
+    """The Actions menu of the open Cloud guest page: the menu, its entries."""
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Resources').first.click()
-    page.get_by_text('web01').first.wait_for(timeout=5000)
-    page.wait_for_timeout(300)
-
-
-@pytest.mark.parametrize('role', ['standby', 'active'])
-def test_runtime_modern_shows_the_guests_but_no_action_on_a_standby(open_app, role):
-    app = open_app(role=role, layout='modern', clusters=[CLUSTER], resources=[VM], autoinstall='manage')
-    page = app.page
-    standby = role == 'standby'
-    # the sidebar: groups, auto-install and the per-cluster buttons belong to the active
-    assert (page.locator('button[title="Manage Groups"]').count() == 0) == standby
-    assert (page.get_by_text('Automated Installations').count() == 0) == standby
-    assert (page.locator('button[title="Rename Cluster"]').count() == 0) == standby
-    _open_resources(app)
-    for view in ('Grid View', 'List View', 'Compact View'):
-        page.locator(f'button[title="{view}"]').first.click()
-        if view == 'Compact View':
-            page.get_by_text('Select a VM from the list').wait_for(timeout=3000)
-            page.locator('div.cursor-pointer', has_text='web01').first.click()
-            page.get_by_text('Quick Actions').wait_for(timeout=3000)
-        page.wait_for_timeout(200)
-        labels = _labels(page)
-        # reading stays in every view, in both roles
-        assert 'Configuration' in labels, (view, sorted(labels))
-        if standby:
-            assert not labels & ACTING, (view, sorted(labels & ACTING))
-        else:
-            assert {'Shutdown', 'Migrate', 'Delete'} <= labels, (view, sorted(labels & ACTING))
-    assert not app.errors, app.errors
-
-
-@pytest.mark.parametrize('role', ['standby', 'active'])
-def test_runtime_corporate_menu_table_and_detail_on_a_standby(open_app, role):
-    app = open_app(role=role, layout='corporate', clusters=[CLUSTER], resources=[VM])
-    page = app.page
-    standby = role == 'standby'
-
-    # the cluster's context menu keeps what reads, for an admin too
-    page.locator('.corp-tree-item', has_text='Testi').first.click(button='right')
-    menu = page.locator('.corp-context-menu').first
+    page.locator('.cloud-detail-actions button', has_text='Actions').click()
+    menu = page.locator('.cloud-menu').first
     menu.wait_for(timeout=3000)
-    text = menu.inner_text()
-    assert 'Refresh' in text
-    for entry in ('New VM', 'Rename Cluster', 'Delete Cluster'):
-        assert (entry not in text) == standby, (entry, text)
-    page.keyboard.press('Escape')
-    page.mouse.click(5, 900)
-
-    _open_resources(app)
-    labels = _labels(page)
-    assert 'Configuration' in labels
-    assert bool(labels & ACTING) != standby, sorted(labels & ACTING)
-
-    # the name opens the corporate detail view: no power, console or snapshot changes
-    page.locator('span', has_text='web01').first.click()
-    page.get_by_text('Snapshots').first.wait_for(timeout=3000)
-    labels = _labels(page)
-    assert bool(labels & ACTING) != standby, sorted(labels & ACTING)
-    # a standby never asks the node for a console frame
-    shots = [c for c in app.server.calls if c[1].endswith('/screenshot')]
-    assert (not shots) == standby, shots
-    page.get_by_text('Snapshots').first.click()
-    page.wait_for_timeout(500)
-    eff = [u for u in app.server.urls if '/efficient-snapshots' in u]
-    assert eff, app.server.calls[-10:]
-    assert all(('refresh=true' in u) != standby for u in eff), eff
-    assert not app.errors, app.errors
+    return menu, [x.strip() for x in menu.inner_text().split('\n') if x.strip()]
 
 
+def _open_guest(app, language='en'):
+    """The Cloud page of web01, by way of the guest list; its action bar."""
+    page = app.page
+    page.get_by_text(GUESTS[language]).first.click()
+    page.get_by_text('web01').first.wait_for(timeout=5000)
+    page.get_by_text('web01').first.click()
+    bar = page.locator('.cloud-detail-actions')
+    bar.wait_for(timeout=3000)
+    page.wait_for_timeout(300)
+    return bar
+
+
+# the Modern guest views (grid, list, compact) are gone: the Cloud guest page is tested here and in
+# test_runtime_cloud_forwarding_standby_acts_but_opens_consoles_there
 def test_runtime_cloud_offers_no_action_on_a_standby(open_app):
     app = open_app(role='standby', layout='cloud', clusters=[CLUSTER], resources=[VM], autoinstall='manage')
     page = app.page
@@ -1525,20 +1474,17 @@ def test_runtime_cloud_offers_no_action_on_a_standby(open_app):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('language', ['en', 'de'])
+@pytest.mark.parametrize('language', ['en', 'ru'])
 def test_runtime_a_standby_refusal_is_one_translated_toast(open_app, language):
     """The page was loaded on an active that has since stepped down: it still offers the
     buttons, the instance refuses. One toast in the user's language, not the English
     server text next to it."""
-    app = open_app(role='active', layout='modern', language=language, clusters=[CLUSTER],
+    app = open_app(role='active', layout='cloud', language=language, clusters=[CLUSTER],
                    resources=[VM], refuse_as_standby=True)
     page = app.page
     page.on('dialog', lambda d: d.accept())
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Ressourcen' if language == 'de' else 'Resources').first.click()
-    page.get_by_text('web01').first.wait_for(timeout=5000)
-    shutdown = 'Herunterfahren' if language == 'de' else 'Shutdown'
-    page.locator(f'button[title="{shutdown}"]').first.click()
+    bar = _open_guest(app, language)
+    bar.locator('button', has_text=SHUTDOWN[language]).first.click()
     app.see(REFUSED[language], timeout=5000)
     page.wait_for_timeout(600)
     assert page.get_by_text(REFUSED[language]).count() == 1
@@ -1548,11 +1494,12 @@ def test_runtime_a_standby_refusal_is_one_translated_toast(open_app, language):
 
 
 def test_runtime_the_live_view_switch_restarts_a_standby(open_app):
-    app = open_app(role='standby', layout='modern')
+    app = open_app(role='standby', layout='cloud')
     page = app.page
-    # the sidebar card and the overview both say why the list is empty
+    # the clusters page says why the list is empty
+    _clusters_page(app)
     app.see('This is a standby instance. Its clusters appear here after the next sync.')
-    assert page.get_by_text('This is a standby instance. Its clusters appear here after the next sync.').count() == 2
+    assert page.get_by_text('This is a standby instance. Its clusters appear here after the next sync.').count() == 1
     panel = _open_ha(app, 'standby')
     switch = page.get_by_role('switch', name='Connect to the clusters while following the leader')
     assert switch.get_attribute('aria-checked') == 'true'
@@ -1562,12 +1509,13 @@ def test_runtime_the_live_view_switch_restarts_a_standby(open_app):
 
     before = len(app.loads)
     switch.click()
-    app.see('Restarting PegaProx...', timeout=3000)
+    app.see('Restarting Portal Proxmox UI...', timeout=3000)
     assert app.server.bodies['/api/ha/settings'] == [{'live_view': False}]
     app.wait_for_reload(before)
     # back as a standby that does not connect, and the empty list says so
+    _clusters_page(app)
     app.see('It does not connect to the clusters while its live view is off.')
-    assert page.get_by_text('It does not connect to the clusters while its live view is off.').count() == 2
+    assert page.get_by_text('It does not connect to the clusters while its live view is off.').count() == 1
     panel = _open_ha(app, 'standby')
     switch = page.get_by_role('switch', name='Connect to the clusters while following the leader')
     assert switch.get_attribute('aria-checked') == 'false'
@@ -1576,7 +1524,7 @@ def test_runtime_the_live_view_switch_restarts_a_standby(open_app):
 
 
 def test_runtime_the_live_view_switch_only_saves_elsewhere(open_app):
-    app = open_app(role='standalone', layout='modern')
+    app = open_app(role='standalone', layout='cloud')
     page = app.page
     panel = _open_ha(app, 'standalone')
     text = panel.inner_text()
@@ -1588,12 +1536,12 @@ def test_runtime_the_live_view_switch_only_saves_elsewhere(open_app):
     page.wait_for_function('() => document.querySelector("#pgha-live-view").getAttribute("aria-checked") === "false"',
                            timeout=3000)
     assert app.server.bodies['/api/ha/settings'] == [{'live_view': False}]
-    assert page.get_by_text('Restarting PegaProx...').count() == 0
+    assert page.get_by_text('Restarting Portal Proxmox UI...').count() == 0
     assert not app.errors, app.errors
 
 
 def test_runtime_a_pending_restart_applies_now(open_app):
-    app = open_app(role='standby', layout='modern',
+    app = open_app(role='standby', layout='cloud',
                    restart_pending={'since': _iso_ago(180), 'reason': 'the live view was switched on'})
     page = app.page
     panel = _open_ha(app, 'standby')
@@ -1608,7 +1556,7 @@ def test_runtime_a_pending_restart_applies_now(open_app):
 
     before = len(app.loads)
     note.get_by_role('button', name='Apply now').click()
-    app.see('Restarting PegaProx...', timeout=3000)
+    app.see('Restarting Portal Proxmox UI...', timeout=3000)
     assert app.server.calls.count(('POST', '/api/ha/apply-config')) == 1
     app.wait_for_reload(before)
     panel = _open_ha(app, 'standby')
@@ -1617,7 +1565,7 @@ def test_runtime_a_pending_restart_applies_now(open_app):
 
 
 def test_runtime_an_unreadable_state_file_locks_the_live_view_too(open_app):
-    app = open_app(role='standby', layout='modern', broken='bad json')
+    app = open_app(role='standby', layout='cloud', broken='bad json')
     _open_ha(app, 'standby')
     assert app.page.locator('#pgha-live-view').is_disabled()
     assert not app.errors, app.errors
@@ -1631,17 +1579,42 @@ NODE_METRICS = {'pve1': {'status': 'online', 'cpu_percent': 5.0, 'mem_percent': 
                          'maintenance_mode': False, 'is_updating': False}}
 
 
+def _open_node_config(app, name='pve1'):
+    """The node dialog, by way of Manage host on the Cloud hosts page."""
+    menu, _ = _host_menu(app, name)
+    menu.get_by_text('Manage host').first.click()
+    app.page.get_by_text('Proxmox Node').first.wait_for(timeout=5000)
+
+
+def _clusters_page(app):
+    """The Cloud page that lists the clusters, and says why it is empty."""
+    app.page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*Clusters\s*$')).first.click()
+    app.page.wait_for_timeout(300)
+
+
+def _host_menu(app, name='pve1'):
+    """The menu of a host card on the Cloud hosts page, open; its entries."""
+    page = app.page
+    page.locator('.cloud-nav-item', has_text='Hosts').first.click()
+    card = page.locator('.cloud-node-card', has_text=name).first
+    card.wait_for(timeout=5000)
+    card.locator('button[title="Actions"]').first.click()
+    menu = page.locator('.cloud-menu').first
+    menu.wait_for(timeout=3000)
+    return menu, [x.strip() for x in menu.inner_text().split('\n') if x.strip()]
+
+
 @pytest.mark.parametrize('role', ['standby', 'active'])
 def test_runtime_the_node_shows_but_does_not_change_on_a_standby(open_app, role):
-    app = open_app(role=role, layout='modern', clusters=[CLUSTER], resources=[VM], metrics=NODE_METRICS)
+    app = open_app(role=role, layout='cloud', clusters=[CLUSTER], resources=[VM], metrics=NODE_METRICS)
     page = app.page
     standby = role == 'standby'
-    page.get_by_text('Testi').first.click()
-    page.locator('button[title="Node Configuration"]').first.wait_for(timeout=5000)
-    # the card: maintenance is the active's
-    assert (page.locator('button[title="Enter Maintenance Mode"]').count() == 0) == standby
+    menu, items = _host_menu(app)
+    # the card: maintenance, updates, reboot and shutdown are the active's
+    assert 'Manage host' in items, items
+    assert (not {'Maintenance mode', 'Update (apt)', 'Reboot Node', 'Shutdown Node'} & set(items)) == standby, items
 
-    page.locator('button[title="Node Configuration"]').first.click()
+    menu.get_by_text('Manage host').first.click()
     page.get_by_text('Proxmox Node').first.wait_for(timeout=5000)
     tabs = page.evaluate('() => Array.from(document.querySelectorAll("button")).map(b => b.innerText.trim())')
     # the shell tab stays on a standby, and opens the shell on the active instead
@@ -1662,47 +1635,6 @@ def test_runtime_the_node_shows_but_does_not_change_on_a_standby(open_app, role)
     page.locator('button', has_text='Summary').last.click()
     page.wait_for_timeout(200)
     assert page.locator('fieldset[data-ha-locked]').count() == 0
-    assert not app.errors, app.errors
-
-
-@pytest.mark.parametrize('role', ['standby', 'active'])
-def test_runtime_the_corporate_node_row_offers_no_action_on_a_standby(open_app, role):
-    app = open_app(role=role, layout='corporate', clusters=[CLUSTER], resources=[VM], metrics=NODE_METRICS)
-    page = app.page
-    standby = role == 'standby'
-    page.locator('.corp-tree-item', has_text='Testi').first.click()
-    row = page.locator('.corp-node-row', has_text='pve1').first
-    row.wait_for(timeout=5000)
-    row.get_by_text('pve1').first.click()     # expands the row
-    row.locator('.corp-toolbar').wait_for(timeout=3000)
-    bar = row.locator('.corp-toolbar').inner_text()
-    for word in ('Reboot', 'Shutdown', 'Maintenance'):
-        assert (word not in bar) == standby, (word, bar)
-
-    # the node in the tree (selecting the cluster opened it): its menu keeps what reads,
-    # the detail view has no shell
-    child = page.locator('.corp-tree-child', has_text='pve1').first
-    child.wait_for(timeout=5000)
-    child.click(button='right')
-    menu = page.locator('.corp-context-menu').first
-    menu.wait_for(timeout=3000)
-    assert ('SSH Console' not in menu.inner_text()) == standby, menu.inner_text()
-    # in its place, the way to the active
-    assert ('Open on the active instance' in menu.inner_text()) == standby, menu.inner_text()
-    page.keyboard.press('Escape')
-    page.mouse.click(5, 900)
-    child.click()
-    strip = page.locator('.corp-tab-strip').last
-    strip.get_by_text('Configure').wait_for(timeout=5000)
-    assert 'Shell' in strip.inner_text(), strip.inner_text()
-    page.locator('.corp-toolbar button', has_text='Actions').last.click()
-    dropdown = page.locator('.corp-dropdown').last.inner_text()
-    assert 'Node Settings' in dropdown
-    assert ('Reboot Node' not in dropdown) == standby, dropdown
-    page.mouse.click(5, 900)
-    strip.get_by_text('Configure').click()
-    page.wait_for_timeout(300)
-    assert page.evaluate('() => Array.from(document.querySelectorAll("fieldset")).some(f => f.disabled)') == standby
     assert not app.errors, app.errors
 
 
@@ -2032,17 +1964,8 @@ def test_the_cloud_pages_change_nothing_from_a_standby(cloud):
 
 # -- runtime -----------------------------------------------------------------------------------
 
-ESXI = {'id': 'v1', 'name': 'esx01', 'host': '10.0.0.9', 'port': 443, 'server_type': 'esxi',
-        'connected': True, 'status': 'connected', 'enabled': True}
-EVM = {'vm': 'vm-1', 'name': 'legacy01', 'power_state': 'POWERED_ON', 'cpu_count': 2,
-       'memory_size_MiB': 4096, 'guest_OS': 'UBUNTU_64', 'host': 'esx01.lab'}
 PBS = {'id': 'p1', 'name': 'backup01', 'host': '10.0.0.20', 'port': 8007, 'user': 'root@pam',
        'connected': True, 'status': 'connected', 'linked_clusters': []}
-ESXI_READS = {('GET', '/api/vmware'): (200, [ESXI]), ('GET', '/api/vmware/v1/vms'): (200, [EVM]),
-              ('GET', '/api/vmware/v1/vms/vm-1'): (200, dict(EVM)), ('GET', '/api/pbs'): (200, []),
-              # the watch is a read the backend lets a standby register (#625)
-              ('POST', '/api/vmware/v1/vms/vm-1/watch'): (200, {'success': True})}
-ESXI_POWER = {'Start', 'Stop', 'Shutdown', 'Reset', 'Suspend', 'Console (VMRC)'}
 # the real app hands a standby its SSE token (a local write); the fake's refusal would put
 # a toast on the screen that has nothing to do with what a test looks at. No token in the
 # answer, so the page polls instead of opening a stream.
@@ -2064,63 +1987,15 @@ def _wait_for_call(app, call, seconds=3):
 
 
 @pytest.mark.parametrize('role', ['standby', 'active'])
-def test_runtime_the_corporate_header_leaves_cluster_changes_to_the_active(open_app, role):
-    app = open_app(role=role, layout='corporate', clusters=[CLUSTER], resources=[VM])
-    page = app.page
-    page.locator('.corp-tree-item', has_text='Testi').first.click()
-    page.locator('.corp-content-header').first.wait_for(timeout=5000)
-    page.wait_for_timeout(300)
-    titles = set(page.evaluate('() => Array.from(document.querySelectorAll(".corp-content-header button"))'
-                               '.filter(b => b.offsetParent !== null)'
-                               '.map(b => (b.getAttribute("title") || b.innerText || "").trim())'))
-    changes = {'Rename Cluster', 'Re-configure Cluster', 'Delete Cluster'}
-    if role == 'standby':
-        assert not changes & titles, titles
-    else:
-        assert changes <= titles, titles
-    assert 'Refresh' in ' '.join(titles)
-    assert not app.errors, app.errors
-
-
-@pytest.mark.parametrize('role', ['standby', 'active'])
-def test_runtime_esxi_and_the_add_buttons_on_a_standby(open_app, role):
-    """verify:frontend:4"""
-    app = open_app(role=role, layout='modern', clusters=[CLUSTER], resources=[VM], extra=ESXI_READS)
-    page = app.page
-    standby = role == 'standby'
-    page.get_by_text('esx01').first.wait_for(timeout=8000)
-    assert (page.locator('header button', has_text='Add Cluster').count() == 0) == standby
-    assert (page.locator('button[title="Add ESXi Server"]').count() == 0) == standby
-    assert (page.locator('button', has_text='Add Backup Server').count() == 0) == standby
-
-    page.get_by_text('esx01').first.click()
-    page.get_by_text('legacy01').first.wait_for(timeout=8000)
-    page.wait_for_timeout(300)
-    listed = _labels(page)
-    assert bool(listed & ESXI_POWER) != standby, sorted(listed & ESXI_POWER)
-    page.get_by_text('legacy01').first.click()
-    page.locator('button', has_text='Snapshots').first.wait_for(timeout=5000)
-    page.wait_for_timeout(300)
-    detail = _labels(page)
-    assert bool(detail & ESXI_POWER) != standby, sorted(detail & ESXI_POWER)
-    # the more-actions menu (rename, clone, migrate, delete) is in the page, shown on hover
-    assert (page.get_by_text('Migrate to Proxmox').count() == 0) == standby
-    page.locator('button', has_text='Snapshots').first.click()
-    page.wait_for_timeout(200)
-    assert (page.get_by_text('Create Snapshot').count() == 0) == standby
-    assert not [c for c in app.server.calls if '/power/' in c[1]]
-    assert not app.errors, app.errors
-
-
-@pytest.mark.parametrize('role', ['standby', 'active'])
 def test_runtime_the_pbs_toolbar_edits_only_on_the_active(open_app, role):
     """verify:frontend:4"""
-    app = open_app(role=role, layout='modern', clusters=[CLUSTER], resources=[VM],
+    app = open_app(role=role, layout='cloud', clusters=[CLUSTER], resources=[VM],
                    extra={('GET', '/api/pbs'): (200, [PBS])})
     page = app.page
     standby = role == 'standby'
+    page.locator('.cloud-nav-item', has_text='Backup Servers').first.click()
     page.get_by_text('backup01').first.wait_for(timeout=8000)
-    assert (page.locator('button[title="Add PBS"]').count() == 0) == standby
+    assert (page.locator('[data-cloud-add-pbs]').count() == 0) == standby
     page.get_by_text('backup01').first.click()
     page.locator('button', has_text='Encryption Key' if not standby else 'Refresh').first.wait_for(timeout=5000)
     page.wait_for_timeout(300)
@@ -2151,14 +2026,11 @@ NODE_READS = {('GET', NODE_PATH + sub): (200, data) for sub, data in {
 @pytest.mark.parametrize('role', ['standby', 'active'])
 def test_runtime_the_node_modal_reads_but_changes_nothing_on_a_standby(open_app, role):
     """verify:frontend:8 - Refresh and SMART keep working, the changing parts stay locked."""
-    app = open_app(role=role, layout='modern', clusters=[CLUSTER], resources=[VM], metrics=NODE_METRICS,
+    app = open_app(role=role, layout='cloud', clusters=[CLUSTER], resources=[VM], metrics=NODE_METRICS,
                    extra=NODE_READS)
     page = app.page
     standby = role == 'standby'
-    page.get_by_text('Testi').first.click()
-    page.locator('button[title="Node Configuration"]').first.wait_for(timeout=5000)
-    page.locator('button[title="Node Configuration"]').first.click()
-    page.get_by_text('Proxmox Node').first.wait_for(timeout=5000)
+    _open_node_config(app)
 
     page.locator('button', has_text='Disks').last.click()
     smart = page.locator('button[title="SMART Data"]').first
@@ -2177,7 +2049,7 @@ def test_runtime_the_node_modal_reads_but_changes_nothing_on_a_standby(open_app,
     page.get_by_text('Reallocated_Sector_Ct').first.wait_for(state='hidden', timeout=3000)
     page.locator('button', has_text='System').last.click()
     page.get_by_text('hello syslog').first.wait_for(timeout=5000)
-    refresh = page.locator('button[title="Refresh"]').first
+    refresh = page.locator('div.fixed.inset-0 button[title="Refresh"]').first
     assert refresh.is_enabled()
     before = app.server.calls.count(('GET', NODE_PATH + '/syslog'))
     refresh.click()
@@ -2196,17 +2068,17 @@ def test_runtime_a_retry_that_fails_the_same_way_still_shows(open_app):
     and outlives the first one's timer."""
     err = {'error': 'VM 100 is locked (backup)'}
     reboot = ('POST', '/api/clusters/c1/vms/pve1/qemu/100/reboot')
-    app = open_app(role='active', layout='modern', clusters=[CLUSTER], resources=[VM], extra={reboot: (500, err)})
+    app = open_app(role='active', layout='cloud', clusters=[CLUSTER], resources=[VM], extra={reboot: (500, err)})
     page = app.page
     page.on('dialog', lambda d: d.accept())
-    _open_resources(app)
-    page.locator('button[title="Reboot"]').first.click()
+    bar = _open_guest(app)
+    bar.locator('button', has_text='Reboot').first.click()
     deadline = time.time() + 5
     while time.time() < deadline and not any(err['error'] in x for x in _toasts(page)):
         page.wait_for_timeout(10)
     t0 = time.time()
     page.wait_for_timeout(2800)
-    page.locator('button[title="Reboot"]').first.click()
+    bar.locator('button', has_text='Reboot').first.click()
     page.wait_for_timeout(max(0, int((t0 + 5.4 - time.time()) * 1000)))
     assert app.server.calls.count(reboot) == 2
     assert [x for x in _toasts(page) if err['error'] in x], 'the retry lost its error'
@@ -2220,15 +2092,14 @@ SNAP = {'cluster_id': 'c1', 'node': 'pve1', 'vm_type': 'qemu', 'vmid': 100, 'vm_
 def _open_snapshot_overview(app):
     page = app.page
     page.on('dialog', lambda d: d.accept())
-    _open_resources(app)
-    page.locator('button', has_text='Snapshot Overview').first.click()
+    page.locator('.cloud-nav-item', has_text='Snapshot overview').first.click()
     page.get_by_text('before-upgrade').first.wait_for(timeout=5000)
     page.wait_for_timeout(300)
 
 
 def test_runtime_the_snapshot_overview_lists_but_deletes_nothing_on_a_standby(open_app):
     """verify:frontend:1"""
-    app = open_app(role='standby', layout='modern', clusters=[CLUSTER], resources=[VM],
+    app = open_app(role='standby', layout='cloud', clusters=[CLUSTER], resources=[VM],
                    extra={('POST', '/api/snapshots/overview'): (200, {'snapshots': [SNAP]})})
     _open_snapshot_overview(app)
     page = app.page
@@ -2243,7 +2114,7 @@ def test_runtime_a_refused_snapshot_delete_says_so(open_app, bulk):
     """verify:frontend:1 - on an active the handlers read the answer: no 'deleted' after a
     failure, the server's reason instead."""
     reason = 'Failed to delete before-upgrade: snapshot is locked'
-    app = open_app(role='active', layout='modern', clusters=[CLUSTER], resources=[VM],
+    app = open_app(role='active', layout='cloud', clusters=[CLUSTER], resources=[VM],
                    extra={('POST', '/api/snapshots/overview'): (200, {'snapshots': [SNAP]}),
                           ('POST', '/api/snapshots/delete'): (500, {'success': False, 'error': 'No snapshots deleted',
                                                                     'errors': [reason]})})
@@ -2266,16 +2137,16 @@ def test_runtime_a_refused_snapshot_delete_says_so(open_app, bulk):
 def test_runtime_a_failed_shutdown_shows_the_guest_running_again(open_app):
     """verify:frontend:9 - the refetch finds nothing changed and skips the repaint; the
     handler puts the status back itself."""
-    app = open_app(role='active', layout='modern', clusters=[CLUSTER], resources=[VM],
+    app = open_app(role='active', layout='cloud', clusters=[CLUSTER], resources=[VM],
                    extra={('POST', '/api/clusters/c1/vms/pve1/qemu/100/shutdown'):
                           (500, {'error': 'VM 100 is locked (backup)'})})
     page = app.page
     page.on('dialog', lambda d: d.accept())
-    _open_resources(app)
-    page.locator('button[title="Shutdown"]').first.click()
+    bar = _open_guest(app)
+    bar.locator('button', has_text='Shutdown').first.click()
     page.get_by_text('VM 100 is locked (backup)').first.wait_for(timeout=5000)
-    page.locator('button[title="Shutdown"]').first.wait_for(timeout=2500)
-    assert page.locator('button[title="Start"]').count() == 0
+    bar.locator('button', has_text='Shutdown').first.wait_for(timeout=2500)
+    assert bar.locator('button', has_text='Start').count() == 0
     assert not app.errors, app.errors
 
 
@@ -2291,7 +2162,7 @@ def test_runtime_site_recovery_and_evpn_follow_the_flag(open_app, role):
     vnet = {'id': 'n1', 'name': 'evpn10', 'alias': '', 'zone': 'z1', 'vni': 10010, 'asn': 65000,
             'controller': 'ctl', 'status': 'applied', 'member_clusters': ['c1', 'c2'],
             'per_cluster_status': {'c1': {'status': 'applied'}, 'c2': {'status': 'applied'}}}
-    app = open_app(role=role, layout='modern', clusters=[CLUSTER, remote], resources=[VM], permissions=perms,
+    app = open_app(role=role, layout='cloud', clusters=[CLUSTER, remote], resources=[VM], permissions=perms,
                    extra={('GET', '/api/site-recovery/plans'): (200, [plan]),
                           ('GET', '/api/site-recovery/plans/p1'): (200, plan),
                           ('GET', '/api/site-recovery/plans/p1/events'): (200, []),
@@ -2300,19 +2171,8 @@ def test_runtime_site_recovery_and_evpn_follow_the_flag(open_app, role):
                           ('GET', '/api/settings/server'): (200, {'multi_sdn_drift_reconcile': False})})
     page = app.page
     standby = role == 'standby'
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Site Recovery').first.click()
-    page.get_by_text('DR-Plan-One').first.wait_for(timeout=5000)
-    page.wait_for_timeout(300)
-    assert ('Create Plan' not in _labels(page)) == standby
-    page.get_by_text('DR-Plan-One').first.click()
-    page.wait_for_timeout(800)
-    acting = {'Readiness Check', 'DR Drill', 'Test Failover', 'Planned Failover', 'Emergency Failover'}
-    if not standby:
-        page.get_by_text('Planned Failover').first.wait_for(timeout=5000)
-    assert (not acting & _labels(page)) == standby, sorted(acting & _labels(page))
-
-    page.locator('button', has_text='Multi-Cluster EVPN').first.click()
+    # Cloud has no Site Recovery page; the EVPN page of two clusters reads on every instance
+    page.locator('.cloud-nav-item', has_text='Multi-Cluster EVPN').first.click()
     page.get_by_text('evpn10').first.wait_for(timeout=5000)
     page.get_by_text('evpn10').first.click()
     page.wait_for_timeout(400)
@@ -2338,12 +2198,13 @@ VM_CONFIG = {'general': {'name': 'web01', 'description': '', 'tags': ''},
 @pytest.mark.parametrize('role', ['standby', 'active'])
 def test_runtime_the_vm_configuration_changes_nothing_on_a_standby(open_app, role):
     """verify:frontend:6"""
-    app = open_app(role=role, layout='modern', clusters=[CLUSTER], resources=[VM],
+    app = open_app(role=role, layout='cloud', clusters=[CLUSTER], resources=[VM],
                    extra={('GET', '/api/clusters/c1/vms/pve1/qemu/100/config'): (200, VM_CONFIG)})
     page = app.page
     standby = role == 'standby'
-    _open_resources(app)
-    page.locator('button[title="Configuration"]').first.click()
+    _open_guest(app)
+    menu, _ = _guest_menu(app)
+    menu.get_by_text('Edit', exact=True).click()
     name = page.locator('input[value="web01"]').first
     name.wait_for(timeout=8000)
     assert name.is_disabled() == standby
@@ -2360,11 +2221,9 @@ def test_runtime_the_vm_configuration_changes_nothing_on_a_standby(open_app, rol
 @pytest.mark.parametrize('role', ['standby', 'active'])
 def test_runtime_the_settings_tab_checks_for_updates_only_on_the_active(open_app, role):
     """verify:frontend:2"""
-    app = open_app(role=role, layout='modern', clusters=[CLUSTER], resources=[VM], extra=SSE_TOKEN)
+    app = open_app(role=role, layout='cloud', clusters=[CLUSTER], resources=[VM], extra=SSE_TOKEN)
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.wait_for_timeout(800)
-    page.locator('button', has_text='Settings').last.click()
+    page.locator('.cloud-nav-item', has_text='Update Manager').first.click()
     check = ('POST', '/api/clusters/c1/updates/check')
     posted = _wait_for_call(app, check, 3)
     assert posted != (role == 'standby')
@@ -2372,31 +2231,13 @@ def test_runtime_the_settings_tab_checks_for_updates_only_on_the_active(open_app
     assert not app.errors, app.errors
 
 
-def test_runtime_closing_an_esxi_vm_on_a_standby_says_nothing(open_app):
-    """verify:frontend:0 - the unwatch a standby refuses stays quiet."""
-    app = open_app(role='standby', layout='modern', clusters=[CLUSTER], resources=[VM],
-                   extra={**ESXI_READS, **SSE_TOKEN})
-    page = app.page
-    page.get_by_text('esx01').first.wait_for(timeout=8000)
-    page.get_by_text('esx01').first.click()
-    page.get_by_text('legacy01').first.wait_for(timeout=8000)
-    page.get_by_text('legacy01').first.click()
-    page.locator('button', has_text='Snapshots').first.wait_for(timeout=5000)
-    assert ('POST', '/api/vmware/v1/vms/vm-1/watch') in app.server.calls
-    page.get_by_text('esx01').first.click()      # back to the list: the view closes
-    assert _wait_for_call(app, ('DELETE', '/api/vmware/v1/vms/vm-1/watch'))
-    page.wait_for_timeout(500)
-    assert not _toasts(page), _toasts(page)
-    assert not app.errors, app.errors
-
-
 @pytest.mark.parametrize('role', ['standby', 'active'])
 def test_runtime_compliance_stays_on_a_standby(open_app, role):
-    app = open_app(role=role, layout='modern', clusters=[CLUSTER], resources=[VM])
+    app = open_app(role=role, layout='cloud', clusters=[CLUSTER], resources=[VM])
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Resources').first.wait_for(timeout=5000)
-    assert page.locator('button', has_text='Compliance').count() >= 1
+    # reading the findings stays on every instance
+    page.locator('.cloud-nav-item', has_text='Compliance').first.click()
+    page.locator('[data-cloud-section="compliance"], .cloud-mounted').first.wait_for(timeout=5000)
     assert not app.errors, app.errors
 
 
@@ -2404,19 +2245,18 @@ def test_runtime_compliance_stays_on_a_standby(open_app, role):
 def test_runtime_automation_changes_nothing_on_a_standby(open_app, role):
     schedule = {'id': 's1', 'cluster_id': 'c1', 'name': 'nightly', 'vmid': 100, 'vm_type': 'qemu',
                 'action': 'snapshot', 'schedule_type': 'daily', 'time': '02:00', 'enabled': True}
-    app = open_app(role=role, layout='modern', clusters=[CLUSTER], resources=[VM],
+    app = open_app(role=role, layout='cloud', clusters=[CLUSTER], resources=[VM],
                    extra={('GET', '/api/schedules'): (200, [schedule]),
                           ('GET', '/api/clusters/c1/scripts'): (200, [])})
     page = app.page
     standby = role == 'standby'
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Automation').first.click()
-    page.get_by_text('nightly').first.wait_for(timeout=5000)
+    page.locator('.cloud-nav-item', has_text='Schedules').first.click()
+    row = page.locator('tr', has_text='#100').first
+    row.wait_for(timeout=5000)
     page.wait_for_timeout(200)
-    assert (page.locator('button', has_text='New Schedule').count() == 0) == standby
-    assert (page.locator('button[title="Edit"]').count() == 0) == standby
-    row = page.locator('tr', has_text='nightly').first
-    assert row.locator('button').first.is_disabled() == standby      # the switch still shows the state
+    assert (page.locator('button', has_text='New schedule').count() == 0) == standby
+    # the switch and the delete of a row belong to the active
+    assert (row.locator('button').count() == 0) == standby
     assert not app.errors, app.errors
 
 
@@ -2529,7 +2369,7 @@ def _reload_status(app):
 
 
 def test_runtime_an_active_without_standbys_pairs_the_first(open_app):
-    app = open_app(role='active', layout='modern', members=[])
+    app = open_app(role='active', layout='cloud', members=[])
     page = app.page
     panel = _open_ha(app, 'active')
     card = panel.locator('[data-ha-members]')
@@ -2564,7 +2404,7 @@ def test_runtime_an_active_without_standbys_pairs_the_first(open_app):
 
 def test_runtime_an_active_with_two_standbys_lists_them_and_pairs_a_third(open_app):
     members = [_member('b', error='Cannot reach the peer: ConnectTimeout'), _member('c', contact=40)]
-    app = open_app(role='active', layout='modern', members=members)
+    app = open_app(role='active', layout='cloud', members=members)
     page = app.page
     panel = _open_ha(app, 'active')
     card = panel.locator('[data-ha-members]')
@@ -2600,7 +2440,7 @@ def test_runtime_an_active_with_two_standbys_lists_them_and_pairs_a_third(open_a
 
 
 def test_runtime_a_full_group_takes_a_standby_again_once_one_is_removed(open_app):
-    app = open_app(role='active', layout='modern', members=[_member('b'), _member('c'), _member('d')])
+    app = open_app(role='active', layout='cloud', members=[_member('b'), _member('c'), _member('d')])
     page = app.page
     panel = _open_ha(app, 'active')
     card = panel.locator('[data-ha-members]')
@@ -2649,12 +2489,12 @@ def test_runtime_a_full_group_takes_a_standby_again_once_one_is_removed(open_app
     # room again for one more
     page.locator('[data-ha-pairing="open"]').wait_for(timeout=3000)
     assert '3 of 4 instances' in card.inner_text()
-    assert page.get_by_text('Restarting PegaProx...').count() == 0
+    assert page.get_by_text('Restarting Portal Proxmox UI...').count() == 0
     assert not app.errors, app.errors
 
 
 def test_runtime_an_sso_account_removes_without_a_password(open_app):
-    app = open_app(role='active', layout='modern', auth_source='oidc', members=[_member('b'), _member('c')])
+    app = open_app(role='active', layout='cloud', auth_source='oidc', members=[_member('b'), _member('c')])
     page = app.page
     panel = _open_ha(app, 'active')
     panel.locator(f'[data-ha-member="{"b" * 32}"]').get_by_role('button', name='Remove').click()
@@ -2669,7 +2509,7 @@ def test_runtime_an_sso_account_removes_without_a_password(open_app):
 
 
 def test_runtime_the_remove_box_closes_when_the_member_is_gone(open_app):
-    app = open_app(role='active', layout='modern', members=[_member('b'), _member('c')])
+    app = open_app(role='active', layout='cloud', members=[_member('b'), _member('c')])
     page = app.page
     panel = _open_ha(app, 'active')
     panel.locator(f'[data-ha-member="{"c" * 32}"]').get_by_role('button', name='Remove').click()
@@ -2685,10 +2525,10 @@ def test_runtime_the_remove_box_closes_when_the_member_is_gone(open_app):
 def test_runtime_a_standby_marks_its_source_and_removes_nobody(open_app):
     members = [_member('b', role='active', source=True), _member('c'),
                _member('d', error='Cannot reach the peer: ConnectTimeout')]
-    app = open_app(role='standby', layout='modern', members=members)
+    app = open_app(role='standby', layout='cloud', members=members)
     page = app.page
     # the banner names the member it pulls from
-    assert 'https://pegaprox-b.example:5000' in page.locator('[data-ha-banner="classic"]').inner_text()
+    assert 'https://pegaprox-b.example:5000' in page.locator('[data-ha-banner="cloud"]').inner_text()
     panel = _open_ha(app, 'standby')
     card = panel.locator('[data-ha-members]')
     assert '4 of 4 instances' in card.inner_text()
@@ -2710,7 +2550,7 @@ def test_runtime_a_standby_marks_its_source_and_removes_nobody(open_app):
 def test_runtime_the_members_table_scrolls_inside_its_card_on_a_phone(open_app):
     members = [_member('b', role='active', source=True), _member('c'),
                _member('d', error='Cannot reach the peer: ConnectTimeout')]
-    app = open_app(role='standby', layout='modern', members=members)
+    app = open_app(role='standby', layout='cloud', members=members)
     page = app.page
     page.set_viewport_size({'width': 390, 'height': 900})
     panel = _open_ha(app, 'standby')
@@ -2843,7 +2683,7 @@ def _keyed_members():
 
 
 def test_runtime_the_members_table_shows_confirmation_and_key(open_app):
-    app = open_app(role='active', layout='modern', members=_keyed_members())
+    app = open_app(role='active', layout='cloud', members=_keyed_members())
     card = _open_ha(app, 'active').locator('[data-ha-members]')
     b = card.locator(f'[data-ha-member="{"b" * 32}"]')
     c = card.locator(f'[data-ha-member="{"c" * 32}"]')
@@ -2861,7 +2701,7 @@ def test_runtime_the_members_table_shows_confirmation_and_key(open_app):
 def test_runtime_a_standby_does_not_call_the_active_unconfirmed(open_app):
     members = [_member('b', role='active', source=True, confirmed_standby=False, key_fingerprint='77aa01cd'),
                _member('c', confirmed_standby=True, key_fingerprint='')]
-    app = open_app(role='standby', layout='modern', members=members)
+    app = open_app(role='standby', layout='cloud', members=members)
     card = _open_ha(app, 'standby').locator('[data-ha-members]')
     active = card.locator(f'[data-ha-member="{"b" * 32}"]').locator('td').nth(2).inner_text()
     assert 'Active' in active and 'confirmed' not in active, active
@@ -2870,7 +2710,7 @@ def test_runtime_a_standby_does_not_call_the_active_unconfirmed(open_app):
 
 
 def test_runtime_an_unconfirmed_member_goes_only_with_the_second_confirmation(open_app):
-    app = open_app(role='active', layout='modern', members=_keyed_members())
+    app = open_app(role='active', layout='cloud', members=_keyed_members())
     app.server.unreachable.add('c' * 32)
     page = app.page
     panel = _open_ha(app, 'active')
@@ -2912,7 +2752,7 @@ def test_runtime_an_unconfirmed_member_goes_only_with_the_second_confirmation(op
 
 
 def test_runtime_a_confirmed_member_goes_in_one_step_and_was_told(open_app):
-    app = open_app(role='active', layout='modern', members=_keyed_members())
+    app = open_app(role='active', layout='cloud', members=_keyed_members())
     panel = _open_ha(app, 'active')
     box = _remove_member(app, panel, 'b')
     panel.locator(f'[data-ha-member="{"b" * 32}"]').wait_for(state='detached', timeout=3000)
@@ -2930,7 +2770,7 @@ def test_runtime_a_confirmed_member_goes_in_one_step_and_was_told(open_app):
 
 
 def test_runtime_removing_the_last_standby_still_says_whether_it_was_told(open_app):
-    app = open_app(role='active', layout='modern', members=[_member('b', confirmed_standby=True)])
+    app = open_app(role='active', layout='cloud', members=[_member('b', confirmed_standby=True)])
     app.server.unreachable.add('b' * 32)
     panel = _open_ha(app, 'active')
     # the server turns standalone once its last member is gone, and the members card goes
@@ -2943,7 +2783,7 @@ def test_runtime_removing_the_last_standby_still_says_whether_it_was_told(open_a
 
 @pytest.mark.parametrize('removed', [True, False])
 def test_runtime_a_removed_instance_says_so_and_what_to_do(open_app, removed):
-    app = open_app(role='standby', layout='modern',
+    app = open_app(role='standby', layout='cloud',
                    members=[] if removed else [_member('b', role='active', source=True)])
     if removed:
         app.server.removed = {'epoch': 3, 'at': _iso_ago(300), 'by': 'd' * 32}
@@ -2968,7 +2808,7 @@ def test_runtime_a_removed_instance_says_so_and_what_to_do(open_app, removed):
 
 
 def test_runtime_a_standalone_shows_no_removed_note(open_app):
-    app = open_app(role='standalone', layout='modern')
+    app = open_app(role='standalone', layout='cloud')
     app.server.removed = {'epoch': 3, 'at': _iso_ago(300), 'by': 'd' * 32}
     panel = _open_ha(app, 'standalone')
     assert panel.locator('[data-ha-removed]').count() == 0
@@ -2979,7 +2819,7 @@ def test_runtime_a_standalone_shows_no_removed_note(open_app):
 def test_runtime_a_code_the_server_no_longer_has_open_leaves_the_screen(open_app, change):
     """verify:robust:2 - a member that was listed already re-pairs with the code, so the count
     stays; or another tab makes a new one. Either way the code on screen is of no use."""
-    app = open_app(role='active', layout='modern', members=[_member('b'), _member('c')])
+    app = open_app(role='active', layout='cloud', members=[_member('b'), _member('c')])
     page = app.page
     panel = _open_ha(app, 'active')
     page.fill('#pgha-code-password', PASSWORD)
@@ -3007,7 +2847,7 @@ def test_runtime_a_code_the_server_no_longer_has_open_leaves_the_screen(open_app
 def test_runtime_a_poll_already_on_its_way_keeps_a_fresh_code(open_app):
     """A poll sent before the code existed and answered after it knows nothing of the code:
     it must not take the shown-once code off the screen."""
-    app = open_app(role='active', layout='modern', members=[_member('b')])
+    app = open_app(role='active', layout='cloud', members=[_member('b')])
     page = app.page
     panel = _open_ha(app, 'active')
     app.server.hold_status = True
@@ -3040,14 +2880,14 @@ def _open_ha_in(app, layout):
         return _open_ha(app, 'active')
     page = app.page
     page.locator('button[title="Settings"]').first.click()
-    page.get_by_text('PegaProx Settings').first.wait_for(timeout=5000)
+    page.get_by_text('Portal Proxmox UI Settings').first.wait_for(timeout=5000)
     page.locator('div.fixed.inset-0 button', has_text='High Availability').first.click()
     panel = page.locator('[data-ha-role="active"]')
     panel.wait_for(timeout=5000)
     return panel
 
 
-@pytest.mark.parametrize('layout', ['cloud', 'modern', 'corporate'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_every_layout_shows_the_toasts(open_app, layout):
     """verify:robust:3 - Cloud returned before the toast portal, so a refused removal left the
     box open without a word and a successful one said nothing either."""
@@ -3093,8 +2933,7 @@ CONSOLE_URL = PEER + '/?console=c1%3Aqemu%3A100%3Apve1'
 ON_ACTIVE = 'Open on the active instance'
 CONSOLE_LABELS = {'Console', 'Open Console', 'SPICE Console', 'SPICE', 'Launch Web Console', 'Console (VMRC)'}
 UNREACHABLE = {'en': 'The active instance cannot be reached. Try again once it is back, or promote this standby.',
-               'de': 'Die aktive Instanz ist nicht erreichbar. Versuchen Sie es erneut, sobald sie wieder da ist, '
-                     'oder stufen Sie diesen Standby hoch.'}
+               'ru': 'Активный экземпляр недоступен. Повторите, когда он вернётся, или повысьте этот резервный.'}
 
 
 def test_the_active_address_and_the_console_key(ctx):
@@ -3234,13 +3073,13 @@ def _serve_the_active(app):
 
 @pytest.mark.parametrize('role,forward', [('standby', True), ('standby', False), ('active', False)])
 def test_runtime_a_forwarding_standby_acts_and_opens_consoles_on_the_active(open_app, role, forward):
-    app = open_app(role=role, layout='modern', clusters=[CLUSTER], resources=[VM], forward_writes=forward,
+    app = open_app(role=role, layout='cloud', clusters=[CLUSTER], resources=[VM], forward_writes=forward,
                    autoinstall='manage', extra=SSE_TOKEN)
     page = app.page
     page.on('dialog', lambda d: d.accept())
     standby = role == 'standby'
     acting = not standby or forward
-    banner = page.locator('[data-ha-banner="classic"]')
+    banner = page.locator('[data-ha-banner="cloud"]')
     if standby:
         assert banner.get_attribute('data-ha-forwarding') == ('on' if forward else 'off')
         text = banner.inner_text()
@@ -3248,28 +3087,22 @@ def test_runtime_a_forwarding_standby_acts_and_opens_consoles_on_the_active(open
         assert ('Read-only view' in text) != forward, text
     else:
         assert banner.count() == 0
-    # adding clusters goes through the active; automated installs stay off every standby,
-    # the answer URL they show would be this instance
-    assert (page.locator('button[title="Manage Groups"]').count() > 0) == acting
-    assert (page.get_by_text('Automated Installations').count() > 0) == (not standby)
+    # adding clusters goes through the active (automated installs are not in Portal Proxmox UI)
+    _clusters_page(app)
+    assert (page.locator('[data-cloud-add-cluster]').count() > 0) == acting
 
-    _open_resources(app)
-    for view in ('Grid View', 'List View', 'Compact View'):
-        page.locator(f'button[title="{view}"]').first.click()
-        if view == 'Compact View':
-            page.get_by_text('Select a VM from the list').wait_for(timeout=3000)
-            page.locator('div.cursor-pointer', has_text='web01').first.click()
-            page.get_by_text('Quick Actions').wait_for(timeout=3000)
-        page.wait_for_timeout(200)
-        labels = _labels(page)
-        assert ({'Shutdown', 'Migrate'} <= labels) == acting, (view, sorted(labels))
-        links = _on_active_links(page)
-        if standby:
-            assert not labels & CONSOLE_LABELS, (view, sorted(labels & CONSOLE_LABELS))
-            assert links == [CONSOLE_URL], (view, links)
-        else:
-            assert labels & CONSOLE_LABELS, (view, sorted(labels))
-            assert not links, (view, links)
+    bar = _open_guest(app)
+    text = bar.inner_text()
+    _, items = _guest_menu(app)
+    page.keyboard.press('Escape')
+    assert ('Shutdown' in text and 'Migrate' in items) == acting, (text, items)
+    links = _on_active_links(page)
+    if standby:
+        assert 'SPICE' not in text and 'Console' not in items, (text, items)
+        assert links == [CONSOLE_URL], links
+    else:
+        assert 'SPICE' in text and 'Console' in items, (text, items)
+        assert not links, links
     if standby:
         # a real link into a new tab, not a button that runs anything here
         link = page.locator('a[data-ha-on-active]').first
@@ -3278,8 +3111,7 @@ def test_runtime_a_forwarding_standby_acts_and_opens_consoles_on_the_active(open
         assert 'noopener' in link.get_attribute('rel')
     if forward:
         # the action goes out and nothing refuses it
-        page.locator('button[title="Grid View"]').first.click()
-        page.locator('button[title="Shutdown"]').first.click()
+        bar.locator('button', has_text='Shutdown').first.click()
         assert _wait_for_call(app, ('POST', '/api/clusters/c1/vms/pve1/qemu/100/shutdown'))
         page.wait_for_timeout(400)
         assert app.server.forwarded == [('POST', '/api/clusters/c1/vms/pve1/qemu/100/shutdown')]
@@ -3292,53 +3124,6 @@ def test_runtime_a_forwarding_standby_acts_and_opens_consoles_on_the_active(open
 
 
 @pytest.mark.parametrize('role', ['standby', 'active'])
-def test_runtime_corporate_menus_and_detail_send_consoles_to_the_active(open_app, role):
-    app = open_app(role=role, layout='corporate', clusters=[CLUSTER], resources=[VM], forward_writes=True)
-    page = app.page
-    standby = role == 'standby'
-    _serve_the_active(app)
-    page.locator('.corp-tree-item', has_text='Testi').first.click()
-    vm = page.locator('.corp-tree-child', has_text='web01').first
-    vm.wait_for(timeout=5000)
-    vm.click(button='right')
-    menu = page.locator('.corp-context-menu').first
-    menu.wait_for(timeout=3000)
-    lines = [x.strip() for x in menu.inner_text().split('\n') if x.strip()]
-    # the power menu is there on a forwarding standby too, the consoles are not
-    assert 'Power' in lines, lines
-    assert ('Console' not in lines and 'SPICE' not in lines) == standby, lines
-    assert (ON_ACTIVE in lines) == standby, lines
-    if standby:
-        with app.ctx.expect_page() as opened:
-            menu.get_by_text(ON_ACTIVE).click()
-        tab = opened.value
-        tab.wait_for_load_state()
-        assert tab.url == CONSOLE_URL
-        tab.close()
-    else:
-        page.keyboard.press('Escape')
-    page.mouse.click(5, 900)
-
-    _open_resources(app)
-    page.locator('span', has_text='web01').first.click()
-    page.get_by_text('Snapshots').first.wait_for(timeout=3000)
-    page.wait_for_timeout(300)
-    labels = _labels(page)
-    assert {'Shutdown', 'Reboot'} <= labels, sorted(labels)
-    assert bool(labels & CONSOLE_LABELS) != standby, sorted(labels & CONSOLE_LABELS)
-    links = _on_active_links(page)
-    # the toolbar and the preview tile each carry the link
-    assert links == ([CONSOLE_URL, CONSOLE_URL] if standby else []), links
-    shots = [c for c in app.server.calls if c[1].endswith('/screenshot')]
-    assert (not shots) == standby, shots
-    page.get_by_text('Snapshots').first.click()
-    page.wait_for_timeout(500)
-    eff = [u for u in app.server.urls if '/efficient-snapshots' in u]
-    assert eff and all(('refresh=true' in u) != standby for u in eff), eff
-    assert not app.errors, app.errors
-
-
-@pytest.mark.parametrize('role', ['standby', 'active'])
 def test_runtime_cloud_forwarding_standby_acts_but_opens_consoles_there(open_app, role):
     app = open_app(role=role, layout='cloud', clusters=[CLUSTER], resources=[VM], forward_writes=True,
                    autoinstall='manage')
@@ -3346,8 +3131,8 @@ def test_runtime_cloud_forwarding_standby_acts_but_opens_consoles_there(open_app
     standby = role == 'standby'
     if standby:
         assert page.locator('[data-ha-banner="cloud"]').get_attribute('data-ha-forwarding') == 'on'
-    # automated installs stay off every standby, forwarding or not
-    assert (page.get_by_text('Automated Installs').count() == 0) == standby
+    # automated installs are not in Portal Proxmox UI: on no instance
+    assert page.get_by_text('Automated Installs').count() == 0
     page.get_by_text('Virtual Machines').first.click()
     page.get_by_text('web01').first.wait_for(timeout=5000)
     assert 'New VM' in _labels(page)
@@ -3373,23 +3158,20 @@ def test_runtime_cloud_forwarding_standby_acts_but_opens_consoles_there(open_app
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('language', ['en', 'de'])
+@pytest.mark.parametrize('language', ['en', 'ru'])
 def test_runtime_the_active_out_of_reach_is_one_translated_toast(open_app, language):
     """The page reads the banner while the active answers; by the click it no longer does.
     One toast in the user's language, and the banner is read again, so the page turns
     read-only without waiting for the next poll."""
-    app = open_app(role='standby', layout='modern', language=language, clusters=[CLUSTER], resources=[VM],
+    app = open_app(role='standby', layout='cloud', language=language, clusters=[CLUSTER], resources=[VM],
                    forward_writes=True, active_down=True)
     page = app.page
     page.on('dialog', lambda d: d.accept())
-    banner = page.locator('[data-ha-banner="classic"]')
+    banner = page.locator('[data-ha-banner="cloud"]')
     assert banner.get_attribute('data-ha-forwarding') == 'on'
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Ressourcen' if language == 'de' else 'Resources').first.click()
-    page.get_by_text('web01').first.wait_for(timeout=5000)
+    bar = _open_guest(app, language)
     checks = app.server.calls.count(('GET', '/api/auth/check'))
-    shutdown = 'Herunterfahren' if language == 'de' else 'Shutdown'
-    page.locator(f'button[title="{shutdown}"]').first.click()
+    bar.locator('button', has_text=SHUTDOWN[language]).first.click()
     app.see(UNREACHABLE[language], timeout=5000)
     page.wait_for_timeout(600)
     assert page.get_by_text(UNREACHABLE[language]).count() == 1
@@ -3400,7 +3182,7 @@ def test_runtime_the_active_out_of_reach_is_one_translated_toast(open_app, langu
     page.wait_for_function('() => document.querySelector("[data-ha-banner]")'
                            '.getAttribute("data-ha-forwarding") === "off"', timeout=5000)
     page.wait_for_timeout(300)
-    assert page.locator(f'button[title="{shutdown}"]').count() == 0
+    assert bar.locator('button', has_text=SHUTDOWN[language]).count() == 0
     assert not app.errors, app.errors
 
 
@@ -3428,9 +3210,9 @@ def test_runtime_the_cloud_helper_names_the_active_out_of_reach(open_app):
 
 
 def test_runtime_the_forward_switch_turns_a_standby_read_only(open_app):
-    app = open_app(role='standby', layout='modern', clusters=[CLUSTER], resources=[VM], forward_writes=True)
+    app = open_app(role='standby', layout='cloud', clusters=[CLUSTER], resources=[VM], forward_writes=True)
     page = app.page
-    banner = page.locator('[data-ha-banner="classic"]')
+    banner = page.locator('[data-ha-banner="cloud"]')
     assert banner.get_attribute('data-ha-forwarding') == 'on'
     panel = _open_ha(app, 'standby')
     switch = page.get_by_role('switch', name='Carry out changes through the leader')
@@ -3455,7 +3237,7 @@ def test_runtime_the_forward_switch_turns_a_standby_read_only(open_app):
 
 
 def test_runtime_the_forward_switch_only_saves_on_an_active(open_app):
-    app = open_app(role='active', layout='modern', forward_writes=False)
+    app = open_app(role='active', layout='cloud', forward_writes=False)
     page = app.page
     _open_ha(app, 'active')
     switch = page.get_by_role('switch', name='Carry out changes through the leader')
@@ -3473,12 +3255,13 @@ def test_runtime_the_forward_switch_only_saves_on_an_active(open_app):
 def test_runtime_forwarding_on_without_an_active_says_it_is_paused(open_app, source_active):
     """The switch is on, but the instance the standby follows does not answer as active: the
     server does not forward then, the page stays read-only and the panel says why."""
-    app = open_app(role='standby', layout='modern', clusters=[CLUSTER], resources=[VM], forward_writes=True,
+    app = open_app(role='standby', layout='cloud', clusters=[CLUSTER], resources=[VM], forward_writes=True,
                    source_active=source_active)
     page = app.page
-    assert page.locator('[data-ha-banner="classic"]').get_attribute('data-ha-forwarding') == \
+    assert page.locator('[data-ha-banner="cloud"]').get_attribute('data-ha-forwarding') == \
         ('on' if source_active else 'off')
-    assert (page.locator('button[title="Manage Groups"]').count() > 0) == source_active
+    _clusters_page(app)
+    assert (page.locator('[data-cloud-add-cluster]').count() > 0) == source_active
     panel = _open_ha(app, 'standby')
     assert page.get_by_role('switch', name='Carry out changes through the leader').get_attribute('aria-checked') == 'true'
     paused = panel.locator('[data-ha-forward-paused]')
@@ -3492,7 +3275,7 @@ def test_runtime_forwarding_on_without_an_active_says_it_is_paused(open_app, sou
 def test_runtime_a_console_window_on_a_standby_offers_the_active(open_app, role):
     """A console link (#767) opened on a standby, forwarding or not: nothing is asked for
     here, the window offers the same console on the active."""
-    app = open_app(role=role, layout='modern', clusters=[CLUSTER], resources=[VM], forward_writes=True)
+    app = open_app(role=role, layout='cloud', clusters=[CLUSTER], resources=[VM], forward_writes=True)
     page = app.page
     # the dashboard asks for an update two seconds after it opened; with a bundle that takes longer
     # to load than that, the old page asked while the window loaded. Count only the window's calls
@@ -3512,29 +3295,6 @@ def test_runtime_a_console_window_on_a_standby_offers_the_active(open_app, role)
         assert _wait_for_call(app, ('GET', '/api/clusters'), 10)
         assert page.locator('[data-ha-console-elsewhere]').count() == 0
         assert page.locator('[data-ha-on-active]').count() == 0
-
-
-@pytest.mark.parametrize('role', ['standby', 'active'])
-def test_runtime_esxi_on_a_forwarding_standby(open_app, role):
-    app = open_app(role=role, layout='modern', clusters=[CLUSTER], resources=[VM], extra=ESXI_READS,
-                   forward_writes=True)
-    page = app.page
-    standby = role == 'standby'
-    page.get_by_text('esx01').first.wait_for(timeout=8000)
-    # adding goes through the active again
-    assert page.locator('button[title="Add ESXi Server"]').count() == 1
-    page.get_by_text('esx01').first.click()
-    page.get_by_text('legacy01').first.wait_for(timeout=8000)
-    page.get_by_text('legacy01').first.click()
-    page.locator('button', has_text='Snapshots').first.wait_for(timeout=5000)
-    page.wait_for_timeout(300)
-    detail = _labels(page)
-    assert {'Stop', 'Suspend'} & detail, sorted(detail & ESXI_POWER)
-    assert ('Console (VMRC)' not in detail) == standby, sorted(detail & ESXI_POWER)
-    # no deep link into an ESXi console: the active's start page
-    assert _on_active_links(page) == ([PEER + '/'] if standby else [])
-    assert not [c for c in app.server.calls if c[1].endswith('/console')]
-    assert not app.errors, app.errors
 
 
 # -- v3: what no standby carries out, forwarding or not ------------------------------------------
@@ -3626,21 +3386,21 @@ def _notes(page, kind):
 
 
 def _settings_tab(app, name):
-    app.page.get_by_role('button', name=name, exact=True).first.click()
+    # in the settings dialog: the Cloud navigation has buttons of the same names
+    app.page.locator('div.fixed.inset-0').get_by_role('button', name=name, exact=True).first.click()
     app.page.wait_for_timeout(300)
 
 
 @pytest.mark.parametrize('role,forward', [('standby', True), ('standby', False), ('active', False)])
 def test_runtime_the_settings_a_standby_never_saves_point_to_the_active(open_app, role, forward):
-    app = open_app(role=role, layout='modern', forward_writes=forward, extra={**SETTINGS_READS, **SSE_TOKEN})
+    app = open_app(role=role, layout='cloud', forward_writes=forward, extra={**SETTINGS_READS, **SSE_TOKEN})
     page = app.page
     page.on('dialog', lambda d: d.accept())
     standby = role == 'standby'
     app.open_settings()
 
     _settings_tab(app, 'Server')
-    page.get_by_text('Plugins', exact=True).first.wait_for(timeout=5000)
-    page.get_by_text('Hello', exact=True).first.wait_for(timeout=5000)
+    (_notes(page, 'own') if standby else page.get_by_text('Request Certificate')).first.wait_for(timeout=5000)
     labels = _labels(page)
     # the save at the bottom and the certificate request: this instance's own
     assert ('Save Settings' in labels) != standby, sorted(labels)
@@ -3648,7 +3408,6 @@ def test_runtime_the_settings_a_standby_never_saves_point_to_the_active(open_app
     assert _notes(page, 'own').count() == (2 if standby else 0)
     # SMTP is shared: saved on the active, it arrives with the sync
     assert _notes(page, 'shared').count() == (1 if standby else 0)
-    assert ('Rescan' in labels) != standby and ('Delete plugin' in labels) != standby, sorted(labels)
     if standby:
         # the way to the active, in a new tab
         link = _notes(page, 'own').first.locator('a[data-ha-on-active]')
@@ -3656,11 +3415,6 @@ def test_runtime_the_settings_a_standby_never_saves_point_to_the_active(open_app
         assert link.get_attribute('target') == '_blank'
         assert 'Change them on the active instance' in _notes(page, 'shared').first.inner_text()
         assert 'set before pairing or after a promotion' in _notes(page, 'own').first.inner_text()
-    # the plugin switch shows its state, and switches only where the route runs
-    row = page.get_by_text('Hello', exact=True).first.locator('xpath=ancestor::div[contains(@class, "justify-between")][1]')
-    row.locator('.toggle-switch.active').click()
-    page.wait_for_timeout(400)
-    assert (('POST', '/api/plugins/hello/disable') in app.server.calls) != standby
 
     _settings_tab(app, 'LDAP / AD')
     assert ('Save LDAP Settings' in _labels(page)) != standby
@@ -3668,21 +3422,17 @@ def test_runtime_the_settings_a_standby_never_saves_point_to_the_active(open_app
     _settings_tab(app, 'OIDC / Entra ID')
     assert ('Save OIDC Settings' in _labels(page)) != standby
     assert _notes(page, 'shared').count() == (1 if standby else 0)
-    _settings_tab(app, 'Syslog Server')
-    assert _notes(page, 'own').count() == (1 if standby else 0)
     _settings_tab(app, 'Security Settings')
     page.get_by_text('Login Protection').first.wait_for(timeout=5000)
     assert _notes(page, 'shared').count() == (2 if standby else 0)     # the settings and the restore
     assert ('Restore Backup' in _labels(page)) != standby
     assert page.evaluate('() => Array.from(document.querySelectorAll("fieldset")).some(f => f.disabled)') == standby
     # the lockouts are this instance's own: still there
-    assert page.locator('button[title="Refresh"]').first.is_enabled()
+    assert page.locator('div.fixed.inset-0 button[title="Refresh"]').first.is_enabled()
     _settings_tab(app, 'Compliance')
     page.get_by_text('Compliance & Hardening').first.wait_for(timeout=5000)
     assert _notes(page, 'shared').count() == (1 if standby else 0)
-    _settings_tab(app, 'Updates')
-    page.get_by_text('Current Version').first.wait_for(timeout=5000)
-    assert ('View Backups' in _labels(page)) != standby
+    # the Updates tab (self-update) is not in Portal Proxmox UI
 
     if standby:
         assert not [c for c in app.server.calls if c[0] != 'GET' and c[1] in REFUSED_WRITES], app.server.calls
@@ -3700,14 +3450,11 @@ HW_READS = {('GET', '/api/hardware-monitoring/consent'): (200, {
 
 @pytest.mark.parametrize('role,forward', [('standby', True), ('standby', False), ('active', False)])
 def test_runtime_the_hardware_consent_stays_with_each_instance(open_app, role, forward):
-    app = open_app(role=role, layout='modern', clusters=[CLUSTER], resources=[VM], metrics=NODE_METRICS,
+    app = open_app(role=role, layout='cloud', clusters=[CLUSTER], resources=[VM], metrics=NODE_METRICS,
                    forward_writes=forward, extra=HW_READS)
     page = app.page
     standby = role == 'standby'
-    page.get_by_text('Testi').first.click()
-    page.locator('button[title="Node Configuration"]').first.wait_for(timeout=5000)
-    page.locator('button[title="Node Configuration"]').first.click()
-    page.get_by_text('Proxmox Node').first.wait_for(timeout=5000)
+    _open_node_config(app)
     page.locator('button', has_text='Hardware').last.click()
     page.get_by_text('Out-of-band (Redfish)').first.wait_for(timeout=5000)
     labels = _labels(page)
@@ -3731,11 +3478,11 @@ KEY_READS = {('GET', '/api/webauthn/available'): (200, {'available': True, 'host
 
 @pytest.mark.parametrize('role,forward', [('standby', True), ('standby', False), ('active', False)])
 def test_runtime_a_security_key_is_enrolled_on_the_active(open_app, role, forward):
-    app = open_app(role=role, layout='modern', forward_writes=forward, extra=KEY_READS)
+    app = open_app(role=role, layout='cloud', forward_writes=forward, extra=KEY_READS)
     page = app.page
     standby = role == 'standby'
-    page.locator('header button', has_text='Admin').first.click()
-    page.get_by_text('My Profile').first.click()
+    page.locator('button[title="admin"]').first.click()
+    page.get_by_text('Profile & preferences').first.click()
     page.get_by_role('button', name=re.compile(r'^security$', re.I)).first.click()
     page.get_by_text('Hardware Keys').first.wait_for(timeout=5000)
     page.wait_for_timeout(300)
@@ -3926,10 +3673,10 @@ def _console_calls(app, since=0):
 def test_runtime_a_serving_member_opens_consoles_itself(open_app, serve):
     """Serving: the banner calls it an active instance, the consoles are there and nothing
     links to the leader. Not serving (the counterproof): today's forwarding standby."""
-    app = open_app(role='standby', layout='modern', clusters=[CLUSTER], resources=[VM], forward_writes=True,
+    app = open_app(role='standby', layout='cloud', clusters=[CLUSTER], resources=[VM], forward_writes=True,
                    serve_assigned=serve, autoinstall='manage', extra=SSE_TOKEN)
     page = app.page
-    banner = page.locator('[data-ha-banner="classic"]')
+    banner = page.locator('[data-ha-banner="cloud"]')
     assert banner.get_attribute('data-ha-serving') == ('on' if serve else 'off')
     assert banner.get_attribute('data-ha-leader') is None
     text = banner.inner_text()
@@ -3939,63 +3686,22 @@ def test_runtime_a_serving_member_opens_consoles_itself(open_app, serve):
     # the automated installs stay with the instance that answers the installer: never a standby
     assert page.get_by_text('Automated Installations').count() == 0
 
-    _open_resources(app)
-    for view in ('Grid View', 'List View', 'Compact View'):
-        page.locator(f'button[title="{view}"]').first.click()
-        if view == 'Compact View':
-            page.get_by_text('Select a VM from the list').wait_for(timeout=3000)
-            page.locator('div.cursor-pointer', has_text='web01').first.click()
-            page.get_by_text('Quick Actions').wait_for(timeout=3000)
-        page.wait_for_timeout(200)
-        labels = _labels(page)
-        assert {'Shutdown', 'Migrate'} <= labels, (view, sorted(labels))
-        assert bool(labels & CONSOLE_LABELS) == serve, (view, sorted(labels & CONSOLE_LABELS))
-        assert _on_active_links(page) == ([] if serve else [CONSOLE_URL]), view
+    bar = _open_guest(app)
+    text = bar.inner_text()
+    assert 'Shutdown' in text, text
+    assert ('SPICE' in text) == serve, text
+    _, items = _guest_menu(app)
+    page.keyboard.press('Escape')
+    assert 'Migrate' in items, items
+    assert ('Console' in items) == serve, items
+    assert _on_active_links(page) == ([] if serve else [CONSOLE_URL])
     assert not _console_calls(app)
     assert not app.errors, app.errors
     if serve:
         # the console opens here: the ticket is asked of this instance
-        page.locator('button[title="Grid View"]').first.click()
-        page.locator('button[title="Console"], button[title="Open Console"]').first.click()
+        bar.locator('button', has_text='Console').first.click()
         assert _wait_for_call(app, ('GET', '/api/clusters/c1/vms/pve1/qemu/100/console'), 5), app.server.calls[-8:]
         assert not [t for t in _toasts(page) if 'active instance' in t], _toasts(page)
-
-
-@pytest.mark.parametrize('serve', [True, False])
-def test_runtime_a_serving_member_in_corporate_menus_and_detail(open_app, serve):
-    app = open_app(role='standby', layout='corporate', clusters=[CLUSTER], resources=[VM], forward_writes=True,
-                   serve_assigned=serve)
-    page = app.page
-    page.locator('.corp-tree-item', has_text='Testi').first.click()
-    vm = page.locator('.corp-tree-child', has_text='web01').first
-    vm.wait_for(timeout=5000)
-    vm.click(button='right')
-    menu = page.locator('.corp-context-menu').first
-    menu.wait_for(timeout=3000)
-    lines = [x.strip() for x in menu.inner_text().split('\n') if x.strip()]
-    assert 'Power' in lines, lines
-    assert ({'Console', 'SPICE Console'} <= set(lines)) == serve, lines
-    assert not ({'Console', 'SPICE Console'} & set(lines)) == serve, lines
-    assert (ON_ACTIVE in lines) != serve, lines
-    page.keyboard.press('Escape')
-    page.mouse.click(5, 900)
-
-    _open_resources(app)
-    page.locator('span', has_text='web01').first.click()
-    page.get_by_text('Snapshots').first.wait_for(timeout=3000)
-    page.wait_for_timeout(300)
-    labels = _labels(page)
-    assert bool(labels & CONSOLE_LABELS) == serve, sorted(labels & CONSOLE_LABELS)
-    assert _on_active_links(page) == ([] if serve else [CONSOLE_URL, CONSOLE_URL])
-    # the preview is a console: a serving member grabs it itself
-    shots = [c for c in app.server.calls if c[1].endswith('/screenshot')]
-    assert bool(shots) == serve, shots
-    # the snapshot refresh is no console: lvs on the node stays with the leader either way
-    page.get_by_text('Snapshots').first.click()
-    page.wait_for_timeout(500)
-    eff = [u for u in app.server.urls if '/efficient-snapshots' in u]
-    assert eff and not [u for u in eff if 'refresh=true' in u], eff
-    assert not app.errors, app.errors
 
 
 @pytest.mark.parametrize('serve', [True, False])
@@ -4027,13 +3733,10 @@ def test_runtime_a_serving_member_in_cloud(open_app, serve):
 
 @pytest.mark.parametrize('serve', [True, False])
 def test_runtime_a_serving_member_opens_the_node_shell_itself(open_app, serve):
-    app = open_app(role='standby', layout='modern', clusters=[CLUSTER], resources=[VM], metrics=NODE_METRICS,
+    app = open_app(role='standby', layout='cloud', clusters=[CLUSTER], resources=[VM], metrics=NODE_METRICS,
                    forward_writes=True, serve_assigned=serve)
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button[title="Node Configuration"]').first.wait_for(timeout=5000)
-    page.locator('button[title="Node Configuration"]').first.click()
-    page.get_by_text('Proxmox Node').first.wait_for(timeout=5000)
+    _open_node_config(app)
     assert not _console_calls(app)
     before = len(app.server.calls)
     page.locator('button', has_text='Shell').last.click()
@@ -4053,7 +3756,7 @@ def test_runtime_a_serving_member_opens_the_node_shell_itself(open_app, serve):
 
 @pytest.mark.parametrize('serve', [True, False])
 def test_runtime_a_console_window_on_a_serving_member(open_app, serve):
-    app = open_app(role='standby', layout='modern', clusters=[CLUSTER], resources=[VM], forward_writes=True,
+    app = open_app(role='standby', layout='cloud', clusters=[CLUSTER], resources=[VM], forward_writes=True,
                    serve_assigned=serve)
     page = app.page
     # the dashboard asks for an update two seconds after it opened; with a bundle that takes longer
@@ -4079,34 +3782,28 @@ def test_runtime_a_console_window_on_a_serving_member(open_app, serve):
         assert [c for c in app.server.calls[before:] if c[1] != '/api/auth/check'] == []
 
 
-@pytest.mark.parametrize('layout,kind', [('modern', 'classic'), ('cloud', 'cloud')])
 @pytest.mark.parametrize('serve', [True, False])
-def test_runtime_the_leader_out_of_reach(open_app, layout, kind, serve):
+def test_runtime_the_leader_out_of_reach(open_app, serve):
     """The leader does not answer. A serving member says so: changes paused, consoles and live
     data go on. A plain standby (the counterproof) keeps today's read-only banner."""
-    app = open_app(role='standby', layout=layout, clusters=[CLUSTER], resources=[VM], forward_writes=True,
+    app = open_app(role='standby', layout='cloud', clusters=[CLUSTER], resources=[VM], forward_writes=True,
                    serve_assigned=serve, source_active=False)
     page = app.page
-    banner = page.locator(f'[data-ha-banner="{kind}"]')
+    banner = page.locator('[data-ha-banner="cloud"]')
     assert banner.get_attribute('data-ha-forwarding') == 'off'
     assert banner.get_attribute('data-ha-leader') == ('down' if serve else None)
     text = banner.inner_text()
     assert (LEADER_DOWN in text) == serve, text
     assert ('If it stays down, promote a member under High Availability.' in text) == serve, text
     assert ('Read-only view' in text) != serve, text
-    if layout == 'modern':
-        _open_resources(app)
-        labels = _labels(page)
-        # nothing is forwarded while the leader is away, the consoles stay
-        assert 'Shutdown' not in labels, sorted(labels)
-        assert bool(labels & CONSOLE_LABELS) == serve, sorted(labels & CONSOLE_LABELS)
+    # the consoles of the Cloud detail: test_runtime_cloud_keeps_the_consoles_of_a_serving_member_with_the_leader_away
     assert not app.errors, app.errors
 
 
-def test_runtime_the_serving_banner_speaks_german(open_app):
-    app = open_app(role='standby', layout='modern', language='de', forward_writes=True, serve_assigned=True)
-    text = app.page.locator('[data-ha-banner="classic"]').inner_text()
-    assert f'Aktive Instanz. Automatisierung (HA, Lastverteilung, Zeitpläne) läuft auf dem Leader {PEER}' in text, text
+def test_runtime_the_serving_banner_speaks_russian(open_app):
+    app = open_app(role='standby', layout='cloud', language='ru', forward_writes=True, serve_assigned=True)
+    text = app.page.locator('[data-ha-banner="cloud"]').inner_text()
+    assert f'Активный экземпляр. Автоматизация (HA, балансировка, расписания) работает на лидере {PEER}' in text, text
     assert not app.errors, app.errors
 
 
@@ -4120,7 +3817,7 @@ def test_runtime_the_leader_names_its_members(open_app):
     even while the member still serves until its next sync."""
     members = [_member('b', serve=True, serving_seen=True), _member('c', serving_seen=True),
                _member('d', serve=True, serving_seen=False)]
-    app = open_app(role='active', layout='modern', members=members)
+    app = open_app(role='active', layout='cloud', members=members)
     panel = _open_ha(app, 'active')
     assert panel.locator('[data-ha-badge]').first.inner_text().strip() == LEADER
     card = panel.locator('[data-ha-members]')
@@ -4141,7 +3838,7 @@ def test_runtime_a_member_names_itself_and_the_leader(open_app, serve):
     set them, and nothing in the table switches anything."""
     members = [_member('b', role='active', source=True), _member('c', serve=True, serving_seen=True),
                _member('d', serve=True)]
-    app = open_app(role='standby', layout='modern', members=members, forward_writes=True, serve_assigned=serve)
+    app = open_app(role='standby', layout='cloud', members=members, forward_writes=True, serve_assigned=serve)
     panel = _open_ha(app, 'standby')
     assert panel.locator('[data-ha-badge]').first.inner_text().strip() == ('Active' if serve else 'Standby')
     card = panel.locator('[data-ha-members]')
@@ -4157,7 +3854,7 @@ def test_runtime_a_member_names_itself_and_the_leader(open_app, serve):
 
 
 def test_runtime_a_standalone_has_no_leader(open_app):
-    app = open_app(role='standalone', layout='modern')
+    app = open_app(role='standalone', layout='cloud')
     panel = _open_ha(app, 'standalone')
     assert panel.locator('[data-ha-badge]').first.inner_text().strip() == 'Standalone'
     assert panel.locator('[data-ha-automation]').count() == 0
@@ -4173,12 +3870,12 @@ def test_runtime_a_serving_member_still_saves_its_settings_on_the_leader(open_ap
     """Serving changes the consoles, not the settings: the notes and their links stay. Their
     words follow the banner: a serving member is the active instance to its users, so the
     notes and the link name the leader; a plain standby keeps its own words."""
-    app = open_app(role='standby', layout='modern', forward_writes=True, serve_assigned=serve,
+    app = open_app(role='standby', layout='cloud', forward_writes=True, serve_assigned=serve,
                    extra={**SETTINGS_READS, **SSE_TOKEN})
     page = app.page
     app.open_settings()
     _settings_tab(app, 'Server')
-    page.get_by_text('Plugins', exact=True).first.wait_for(timeout=5000)
+    _notes(page, 'own').first.wait_for(timeout=5000)
     assert _notes(page, 'own').count() == 2
     link = _notes(page, 'own').first.locator('a[data-ha-on-active]')
     assert link.get_attribute('href') == PEER + '/'
@@ -4305,77 +4002,7 @@ def test_the_reworded_and_new_strings():
 
 # -- runtime ------------------------------------------------------------------------------------
 
-def _corp_menu(page, item):
-    item.wait_for(timeout=5000)
-    item.click(button='right')
-    menu = page.locator('.corp-context-menu').first
-    menu.wait_for(timeout=3000)
-    return menu, [x.strip() for x in menu.inner_text().split('\n') if x.strip()]
-
-
-def _close_menu(page):
-    page.keyboard.press('Escape')
-    page.mouse.click(5, 900)
-    page.wait_for_function('() => !document.querySelector(".corp-context-menu")', timeout=3000)
-
-
-@pytest.mark.parametrize('serve', [True, False])
-def test_runtime_a_serving_member_keeps_its_console_entries_with_the_leader_away(open_app, serve):
-    """(review) The leader stops answering: nothing is forwarded and can() keeps only the
-    reading permissions. A serving member still opens its consoles, as its banner says, so the
-    tree menus keep Console, SPICE Console and SSH Console, and Console asks this instance. A
-    plain standby (the counterproof) offers the way to the active instead."""
-    app = open_app(role='standby', layout='corporate', clusters=[CLUSTER], resources=[VM], metrics=NODE_METRICS,
-                   forward_writes=True, serve_assigned=serve, source_active=False)
-    page = app.page
-    banner = page.locator('[data-ha-banner="classic"]')
-    assert banner.get_attribute('data-ha-forwarding') == 'off'
-    assert banner.get_attribute('data-ha-leader') == ('down' if serve else None)
-    page.locator('.corp-tree-item', has_text='Testi').first.click()
-
-    _, vm = _corp_menu(page, page.locator('.corp-tree-child', has_text='web01').first)
-    assert ({'Console', 'SPICE Console'} <= set(vm)) == serve, vm
-    assert not ({'Console', 'SPICE Console'} & set(vm)) == serve, vm
-    assert (ON_ACTIVE in vm) != serve, vm
-    # nothing that acts comes back with them: the leader is away
-    assert not {'Start', 'Shutdown', 'Settings', 'Delete'} & set(vm), vm
-    _close_menu(page)
-
-    _, node = _corp_menu(page, page.locator('.corp-tree-child', has_text='pve1').first)
-    assert ('SSH Console' in node) == serve, node
-    assert (ON_ACTIVE in node) != serve, node
-    assert 'Enter Maintenance' not in node, node
-    _close_menu(page)
-
-    assert not app.errors, app.errors
-    if serve:
-        # it opens here: the ticket is asked of this instance (the fake has none to give)
-        menu, _ = _corp_menu(page, page.locator('.corp-tree-child', has_text='web01').first)
-        menu.get_by_text('Console', exact=True).click()
-        assert _wait_for_call(app, ('GET', '/api/clusters/c1/vms/pve1/qemu/100/console'), 5), app.server.calls[-8:]
-        assert not [t for t in _toasts(page) if 'active instance' in t], _toasts(page)
-
-
 VIEWER = ['cluster.view', 'node.view', 'vm.view']
-
-
-@pytest.mark.parametrize('extra_perms,shown', [(['vm.console', 'node.shell'], True), ([], False)])
-def test_runtime_with_the_leader_away_a_console_entry_still_needs_its_permission(open_app, extra_perms, shown):
-    """The entries stay for who holds vm.console and node.shell, and only for them: a viewer
-    without them (the counterproof) gets none, leader away or not."""
-    app = open_app(role='standby', layout='corporate', admin=False, permissions=VIEWER + extra_perms,
-                   clusters=[CLUSTER], resources=[VM], metrics=NODE_METRICS, forward_writes=True,
-                   serve_assigned=True, source_active=False)
-    page = app.page
-    page.locator('.corp-tree-item', has_text='Testi').first.click()
-    _, vm = _corp_menu(page, page.locator('.corp-tree-child', has_text='web01').first)
-    assert ({'Console', 'SPICE Console'} <= set(vm)) == shown, vm
-    assert not ({'Console', 'SPICE Console'} & set(vm)) == shown, vm
-    assert ON_ACTIVE not in vm, vm
-    _close_menu(page)
-    _, node = _corp_menu(page, page.locator('.corp-tree-child', has_text='pve1').first)
-    assert ('SSH Console' in node) == shown, node
-    assert not app.errors, app.errors
 
 
 AWAY_READ = (503, {'code': 'HA_ACTIVE_UNREACHABLE',
@@ -4388,7 +4015,6 @@ FIRING = {'id': 'f1', 'severity': 'critical', 'message': 'CPU above 90 percent',
           'escalation_step': 0, 'acked_at': None}
 LEADER_LISTS = ('/api/push/inbox', '/api/clusters/c1/drift/status', '/api/clusters/c1/drift/events',
                 '/api/clusters/c1/active-alerts')
-AWAY_VIEW = 'Only the leader (the active instance) keeps this list, and it does not answer right now.'
 
 
 def _leader_lists(away):
@@ -4405,81 +4031,25 @@ def _leader_lists(away):
 
 @pytest.mark.parametrize('away', [True, False])
 def test_runtime_the_lists_only_the_leader_keeps_say_when_it_is_away(open_app, away):
-    """(review) Drift, firing alerts and the push inbox are the leader's rows. While a member
-    cannot reach it they answer 503, not its own copy: each view says so in place of the list,
-    offers no Ack on a row from elsewhere, and no read puts a toast up, however often the bell
-    asks. Counterproof: the leader answers, and the rows show with their buttons."""
-    app = open_app(role='standby', layout='modern', clusters=[CLUSTER], resources=[VM], forward_writes=True,
+    """(review) The firing alerts are the leader's rows. While a member cannot reach it they
+    answer 503, not its own copy: the view says so in place of the list, and no read puts a
+    toast up. Counterproof: the leader answers, and the rows show. Cloud has no bell for the
+    push inbox and no drift page, the other two lists of the leader."""
+    app = open_app(role='standby', layout='cloud', clusters=[CLUSTER], resources=[VM], forward_writes=True,
                    serve_assigned=True, extra={**_leader_lists(away), **SSE_TOKEN})
     page = app.page
     checks = app.server.calls.count(('GET', '/api/auth/check'))
 
-    # the bell asked on load; opening it asks again
-    page.locator('button[title="Notifications"]').first.click()
-    page.wait_for_timeout(500)
-    assert app.server.calls.count(('GET', '/api/push/inbox')) >= 2
-    assert (page.locator('[data-ha-leader-away="inbox"]').count() == 1) == away
-    assert (page.get_by_text('Disk almost full').count() > 0) != away
-    assert page.get_by_text('No notifications yet').count() == 0
-    if away:
-        assert AWAY_VIEW in page.locator('[data-ha-leader-away="inbox"]').inner_text()
-    # the popover's backdrop takes the click and closes it
-    page.locator('button[title="Notifications"]').first.click(force=True)
-    page.wait_for_timeout(200)
-
-    # drift, under Compliance
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Compliance').first.click()
-    page.locator('button', has_text='Drift Detection').first.click()
-    page.wait_for_timeout(600)
-    assert (page.locator('[data-ha-leader-away="drift"]').count() == 1) == away
-    # an empty list would say the cluster matches its baseline: not while nobody knows
-    assert page.get_by_text('No open drift events').count() == 0
-    assert (page.get_by_text('qemu/100').count() > 0) != away
-    assert (page.get_by_role('button', name='Ack', exact=True).count() == 1) != away
-
-    # the firing alerts, under Automation > Alerts
-    page.locator('button', has_text='Automation').first.click()
-    page.get_by_role('button', name='Alerts', exact=True).first.click()
+    # the firing alerts, on the alert rules page
+    page.locator('.cloud-nav-item', has_text='Alert rules').first.click()
     page.wait_for_timeout(600)
     assert (page.locator('[data-ha-leader-away="alerts"]').count() == 1) == away
     assert (page.get_by_text('CPU above 90 percent').count() > 0) != away
-    for path in LEADER_LISTS:
-        assert ('GET', path) in app.server.calls, path
+    assert ('GET', '/api/clusters/c1/active-alerts') in app.server.calls
 
     # no toast for a read, and no burst of banner reads either
     assert not [t for t in _toasts(page) if 'cannot be reached' in t or 'does not answer' in t], _toasts(page)
     assert app.server.calls.count(('GET', '/api/auth/check')) - checks <= 1
-    assert not app.errors, app.errors
-
-
-def test_runtime_drift_reads_again_when_forwarding_comes_back(open_app):
-    """The drift list loaded while the leader was away is not kept once it is back: the tab
-    reads again when forwarding changes, so an Ack only ever names one of the leader's rows."""
-    app = open_app(role='standby', layout='modern', clusters=[CLUSTER], resources=[VM], forward_writes=True,
-                   serve_assigned=True, source_active=False, extra={**_leader_lists(True), **SSE_TOKEN})
-    page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Compliance').first.click()
-    page.locator('button', has_text='Drift Detection').first.click()
-    page.locator('[data-ha-leader-away="drift"]').wait_for(timeout=5000)
-    assert page.locator('[data-ha-banner="classic"]').get_attribute('data-ha-forwarding') == 'off'
-    reads = app.server.calls.count(('GET', '/api/clusters/c1/drift/events'))
-    # the leader answers again; "Sync now" reads the banner again, which brings forwarding back
-    app.server.extra.update(_leader_lists(False))
-    app.server.source_active = True
-    _open_ha(app, 'standby')
-    page.get_by_role('button', name='Sync now').click()
-    page.wait_for_function('() => document.querySelector("[data-ha-banner]")'
-                           '.getAttribute("data-ha-forwarding") === "on"', timeout=5000)
-    page.keyboard.press('Escape')
-    deadline = time.time() + 5
-    while time.time() < deadline and page.get_by_text('qemu/100').count() == 0:
-        page.wait_for_timeout(100)
-    assert app.server.calls.count(('GET', '/api/clusters/c1/drift/events')) > reads
-    assert page.locator('[data-ha-leader-away="drift"]').count() == 0
-    assert page.get_by_text('qemu/100').count() > 0
-    assert page.get_by_role('button', name='Ack', exact=True).count() == 1
     assert not app.errors, app.errors
 
 
@@ -4488,7 +4058,7 @@ def test_runtime_the_panel_shows_a_waiting_and_a_failed_rebuild(open_app, failed
     """A changed cluster connection is rebuilt in place now: the HA tab says one is waiting,
     when the last ran and what it could not build. Apply now runs a waiting one at once and
     says so. Counterproof: a rebuild that built everything shows no red box."""
-    app = open_app(role='standby', layout='modern', forward_writes=True,
+    app = open_app(role='standby', layout='cloud', forward_writes=True,
                    reload_pending={'since': _iso_ago(4), 'reason': '1 cluster changed'},
                    last_reload={'at': _iso_ago(3600), 'reason': '2 clusters changed', 'failed': failed})
     page = app.page
@@ -4510,7 +4080,7 @@ def test_runtime_the_panel_shows_a_waiting_and_a_failed_rebuild(open_app, failed
     waiting.get_by_role('button', name='Apply now').click()
     assert _wait_for_toast(page, 'The cluster connections were rebuilt with the latest settings.'), _toasts(page)
     assert app.server.calls.count(('POST', '/api/ha/apply-config')) == 1
-    assert page.get_by_text('Restarting PegaProx...').count() == 0
+    assert page.get_by_text('Restarting Portal Proxmox UI...').count() == 0
     card.locator('[data-ha-reload-pending]').wait_for(state='detached', timeout=5000)
     assert card.locator('[data-ha-reload-failed]').count() == 0
     assert not app.errors, app.errors
@@ -4519,7 +4089,7 @@ def test_runtime_the_panel_shows_a_waiting_and_a_failed_rebuild(open_app, failed
 def test_runtime_a_rebuild_that_already_ran_says_so(open_app):
     """The rebuild ran on its own between the last poll and the click: Apply now says that
     nothing waits, instead of nothing at all."""
-    app = open_app(role='standby', layout='modern', reload_pending={'since': _iso_ago(9), 'reason': '1 cluster changed'})
+    app = open_app(role='standby', layout='cloud', reload_pending={'since': _iso_ago(9), 'reason': '1 cluster changed'})
     page = app.page
     panel = _open_ha(app, 'standby')
     waiting = panel.locator('[data-ha-reload-pending]')
@@ -4533,7 +4103,7 @@ def test_runtime_a_rebuild_that_already_ran_says_so(open_app):
 
 
 def test_runtime_a_standby_with_nothing_rebuilt_shows_no_rebuild(open_app):
-    app = open_app(role='standby', layout='modern')
+    app = open_app(role='standby', layout='cloud')
     panel = _open_ha(app, 'standby')
     for what in ('[data-ha-last-reload]', '[data-ha-reload-pending]', '[data-ha-reload-failed]'):
         assert panel.locator(what).count() == 0, what
@@ -4546,12 +4116,12 @@ def test_runtime_a_refusal_on_a_serving_member_names_the_leader(open_app, serve)
     and is made on the leader, a plain standby keeps its words (the counterproof)."""
     refused = {('POST', '/api/clusters/c1/vms/pve1/qemu/100/shutdown'):
                (409, {'code': 'HA_STANDBY', 'error': 'This is a standby instance.'})}
-    app = open_app(role='standby', layout='modern', clusters=[CLUSTER], resources=[VM], forward_writes=True,
+    app = open_app(role='standby', layout='cloud', clusters=[CLUSTER], resources=[VM], forward_writes=True,
                    serve_assigned=serve, extra={**refused, **SSE_TOKEN})
     page = app.page
     page.on('dialog', lambda d: d.accept())
-    _open_resources(app)
-    page.locator('button[title="Shutdown"]').first.click()
+    bar = _open_guest(app)
+    bar.locator('button', has_text='Shutdown').first.click()
     words = ('This change cannot be made on this instance. Make it on the leader; it arrives here with the next sync.'
              if serve else REFUSED['en'])
     assert _wait_for_toast(page, words), _toasts(page)
@@ -4566,12 +4136,12 @@ def test_runtime_a_refusal_on_a_serving_member_names_the_leader(open_app, serve)
 def test_runtime_the_leader_out_of_reach_on_a_serving_member(open_app, serve):
     """503 for a change: on a serving member the leader does not answer, changes are paused,
     promote a member; a plain forwarding standby keeps its own words (the counterproof)."""
-    app = open_app(role='standby', layout='modern', clusters=[CLUSTER], resources=[VM], forward_writes=True,
+    app = open_app(role='standby', layout='cloud', clusters=[CLUSTER], resources=[VM], forward_writes=True,
                    serve_assigned=serve, active_down=True, extra=SSE_TOKEN)
     page = app.page
     page.on('dialog', lambda d: d.accept())
-    _open_resources(app)
-    page.locator('button[title="Shutdown"]').first.click()
+    bar = _open_guest(app)
+    bar.locator('button', has_text='Shutdown').first.click()
     words = ('The leader does not answer, so changes are paused. Try again once it is back, or promote a member '
              'under High Availability.' if serve else UNREACHABLE['en'])
     assert _wait_for_toast(page, words), _toasts(page)
@@ -4582,12 +4152,13 @@ def test_runtime_the_leader_out_of_reach_on_a_serving_member(open_app, serve):
 
 @pytest.mark.parametrize('serve', [True, False])
 def test_runtime_an_empty_list_on_a_serving_member(open_app, serve):
-    app = open_app(role='standby', layout='modern', forward_writes=True, serve_assigned=serve)
+    app = open_app(role='standby', layout='cloud', forward_writes=True, serve_assigned=serve)
     page = app.page
     words = ('The clusters of the leader appear here after the next sync.' if serve
              else 'This is a standby instance. Its clusters appear here after the next sync.')
+    _clusters_page(app)
     app.see(words)
-    assert page.get_by_text(words).count() == 2
+    assert page.get_by_text(words).count() == 1
     assert page.get_by_text('read-only, after the next sync').count() == 0
     panel = _open_ha(app, 'standby')
     hint = panel.locator('[data-ha-live-view]').inner_text()
@@ -4641,7 +4212,7 @@ ROLE_DESC = {
     'standby': 'This instance is a plain standby: it copies the configuration of the leader and waits to take over.',
 }
 AUTOMATION = 'Automation such as HA, balancing, schedules and alerts runs only on the leader.'
-INTRO = ('Run up to four PegaProx instances as one group. One is the leader: it runs the automation and holds '
+INTRO = ('Run up to four Portal Proxmox UI instances as one group. One is the leader: it runs the automation and holds '
          'the configuration, which the others copy.')
 # what the old texts said about every standby, in each language
 READ_ONLY = {'de': ('schreibgeschützt', 'nur lesend'), 'en': ('read-only', 'read only'), 'zh': ('只读',),
@@ -4720,9 +4291,9 @@ def test_the_words_for_the_three_kinds():
 
 def _kind_app(open_app, kind, **kw):
     if kind == 'leader':
-        app = open_app(role='active', layout='modern', **kw)
+        app = open_app(role='active', layout='cloud', **kw)
         return app, _open_ha(app, 'active')
-    app = open_app(role='standby', layout='modern', forward_writes=True, serve_assigned=kind == 'serving', **kw)
+    app = open_app(role='standby', layout='cloud', forward_writes=True, serve_assigned=kind == 'serving', **kw)
     return app, _open_ha(app, 'standby')
 
 
@@ -4747,7 +4318,7 @@ def test_runtime_the_tab_says_what_each_kind_is(open_app, kind):
 
 
 def test_runtime_a_removed_member_is_not_said_to_wait(open_app):
-    app = open_app(role='standby', layout='modern', members=[])
+    app = open_app(role='standby', layout='cloud', members=[])
     app.server.removed = {'epoch': 3, 'at': _iso_ago(300), 'by': 'd' * 32}
     panel = _open_ha(app, 'standby')
     panel.locator('[data-ha-removed]').wait_for(timeout=5000)
@@ -4801,7 +4372,7 @@ def test_runtime_a_serving_member_promotes_to_leader(open_app, serve):
     page.fill('#pgha-typed', 'PROMOTE')
     page.fill('#pgha-confirm-password', PASSWORD)
     box.locator('button', has_text=label).click()
-    app.see('Restarting PegaProx...', timeout=3000)
+    app.see('Restarting Portal Proxmox UI...', timeout=3000)
     assert app.server.bodies['/api/ha/promote'] == [{'confirm': 'PROMOTE', 'user_password': PASSWORD}]
     assert not app.errors, app.errors
 
@@ -4826,15 +4397,15 @@ def test_runtime_a_failed_pull_before_promoting_names_the_leader(open_app, serve
     assert not app.errors, app.errors
 
 
-def test_runtime_a_serving_member_speaks_german(open_app):
-    app = open_app(role='standby', layout='modern', language='de', forward_writes=True, serve_assigned=True)
-    app.page.locator('[data-ha-banner="classic"]').get_by_role('button', name='Hochverfügbarkeit').click()
+def test_runtime_a_serving_member_speaks_russian(open_app):
+    app = open_app(role='standby', layout='cloud', language='ru', forward_writes=True, serve_assigned=True)
+    app.page.locator('[data-ha-banner="cloud"]').get_by_role('button', name='Высокая доступность').click()
     panel = app.page.locator('[data-ha-role="standby"]')
     panel.wait_for(timeout=5000)
     line = panel.locator('[data-ha-automation]').inner_text()
-    assert line.startswith('Diese Instanz bedient Benutzer als aktive Instanz: Konsolen öffnen sich hier'), line
-    assert panel.get_by_role('button', name='Zum Leader hochstufen').count() == 1
-    assert 'Verbunden, Konsolen öffnen sich hier' in panel.inner_text()
+    assert line.startswith('Этот экземпляр обслуживает пользователей как активный: консоли открываются здесь'), line
+    assert panel.get_by_role('button', name='Повысить до лидера').count() == 1
+    assert 'Подключён, консоли открываются здесь' in panel.inner_text()
     assert not app.errors, app.errors
 
 
@@ -4978,7 +4549,7 @@ def test_runtime_the_leader_sees_who_is_active(open_app, n):
     limit, the leader and two members, the 4th member's switch is off and locked with the hint;
     below it nothing is locked (each n the counterproof of the others)."""
     members = [_member(ch, serve=i < n, serving_seen=i < n) for i, ch in enumerate('bcd')]
-    app = open_app(role='active', layout='modern', members=members)
+    app = open_app(role='active', layout='cloud', members=members)
     panel = _open_ha(app, 'active')
     card = panel.locator('[data-ha-members]')
     assert card.locator('[data-ha-actives]').inner_text().strip() == f'{n + 1} of 3 active'
@@ -5003,7 +4574,7 @@ def test_runtime_the_leader_makes_members_active_up_to_the_limit(open_app):
     """Two members made active one after the other: pending until each says it serves, then the
     4th is locked and a click on it sends nothing. Switching one off always works and frees the
     place for the 4th."""
-    app = open_app(role='active', layout='modern', members=[_member(ch) for ch in 'bcd'])
+    app = open_app(role='active', layout='cloud', members=[_member(ch) for ch in 'bcd'])
     page = app.page
     panel = _open_ha(app, 'active')
     card = panel.locator('[data-ha-members]')
@@ -5055,7 +4626,7 @@ def test_runtime_the_leader_refusing_the_limit_shows_its_words(open_app):
     free, the server refuses with HA_ACTIVE_LIMIT. The toast carries the server's words, the
     switch stays off and the page reads the real count."""
     members = [_member('b', serve=True, serving_seen=True), _member('c'), _member('d')]
-    app = open_app(role='active', layout='modern', members=members)
+    app = open_app(role='active', layout='cloud', members=members)
     page = app.page
     panel = _open_ha(app, 'active')
     card = panel.locator('[data-ha-members]')
@@ -5074,22 +4645,22 @@ def test_runtime_the_leader_refusing_the_limit_shows_its_words(open_app):
     assert not app.errors, app.errors
 
 
-def test_runtime_the_leader_speaks_german_about_who_is_active(open_app):
-    app = open_app(role='active', layout='modern', language='de',
+def test_runtime_the_leader_speaks_russian_about_who_is_active(open_app):
+    app = open_app(role='active', layout='cloud', language='ru',
                    members=[_member('b', serve=True), _member('c', serve=True, serving_seen=True), _member('d')])
     # open_settings waits for the English title
     app.page.locator('body').click(position={'x': 5, 'y': 400})
     app.page.keyboard.press('g')
     app.page.keyboard.press(',')
-    app.page.get_by_text('PegaProx Einstellungen').first.wait_for(timeout=5000)
-    app.page.locator('button', has_text='Hochverfügbarkeit').first.click()
+    app.page.get_by_text('Настройки Portal Proxmox UI').first.wait_for(timeout=5000)
+    app.page.locator('div.fixed.inset-0 button', has_text='Высокая доступность').first.click()
     card = app.page.locator('[data-ha-role="active"] [data-ha-members]')
     card.wait_for(timeout=5000)
-    assert card.locator('[data-ha-actives]').inner_text().strip() == '3 von 3 aktiv'
-    assert _seen(card, 'b') == 'Aktiv (ausstehend)' and _seen(card, 'c') == 'Aktiv'
+    assert card.locator('[data-ha-actives]').inner_text().strip() == '3 из 3 активны'
+    assert _seen(card, 'b') == 'Активный (ожидает)' and _seen(card, 'c') == 'Активный'
     assert card.locator('[data-ha-active-limit]').inner_text().strip() == (
-        'Höchstens 3 aktive Instanzen, der Leader eingeschlossen. Jedes weitere Mitglied bleibt ein Standby.')
-    assert card.get_by_role('switch', name='Aktive Instanz: https://pegaprox-d.example:5000').is_disabled()
+        'Не больше 3 активных экземпляров, включая лидера. Остальные участники остаются резервными.')
+    assert card.get_by_role('switch', name='Активный экземпляр: https://pegaprox-d.example:5000').is_disabled()
     assert not app.errors, app.errors
 
 
@@ -5099,10 +4670,10 @@ def test_runtime_a_member_shows_what_the_leader_made_it(open_app, assigned, live
     """Read only on the member, with the hint where it is set. Made active, it serves only with
     the live view and forwarding on, and says so when one of them is off; not made active (the
     counterproof) it is a standby whatever the two say."""
-    app = open_app(role='standby', layout='modern', live_view=live, forward_writes=forward, serve_assigned=assigned,
+    app = open_app(role='standby', layout='cloud', live_view=live, forward_writes=forward, serve_assigned=assigned,
                    members=[_member('b', role='active', source=True)])
     page = app.page
-    banner = page.locator('[data-ha-banner="classic"]')
+    banner = page.locator('[data-ha-banner="cloud"]')
     panel = _open_ha(app, 'standby')
     serving = assigned and live and forward
     card = panel.locator('[data-ha-assigned]')
@@ -5133,10 +4704,10 @@ def test_runtime_a_member_shows_what_the_leader_made_it(open_app, assigned, live
 def test_runtime_a_member_follows_the_leader_at_its_next_sync(open_app):
     """The leader makes this member active, later a standby again: the next sync brings it, the
     card, the badge and the banner follow without a restart."""
-    app = open_app(role='standby', layout='modern', forward_writes=True,
+    app = open_app(role='standby', layout='cloud', forward_writes=True,
                    members=[_member('b', role='active', source=True)])
     page = app.page
-    banner = page.locator('[data-ha-banner="classic"]')
+    banner = page.locator('[data-ha-banner="cloud"]')
     panel = _open_ha(app, 'standby')
     card = panel.locator('[data-ha-assigned]')
     badge = panel.locator('[data-ha-badge]').first
@@ -5157,7 +4728,7 @@ def test_runtime_a_member_follows_the_leader_at_its_next_sync(open_app):
 
 def test_runtime_a_removed_member_shows_no_assignment(open_app):
     """Removed, a member serves nobody and waits for an unpair: no card about being active."""
-    app = open_app(role='standby', layout='modern', forward_writes=True, serve_assigned=True, members=[])
+    app = open_app(role='standby', layout='cloud', forward_writes=True, serve_assigned=True, members=[])
     app.server.removed = {'epoch': 3, 'at': _iso_ago(300), 'by': 'd' * 32}
     panel = _open_ha(app, 'standby')
     panel.locator('[data-ha-removed]').wait_for(timeout=5000)

@@ -271,7 +271,7 @@ def test_runtime_modern_lists_searches_and_explains_every_route(open_app):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['corporate', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_the_other_layouts_open_it_from_their_user_menu(open_app, layout):
     app = open_app(role='standalone', layout=layout, extra=READS)
     page = app.page

@@ -259,7 +259,7 @@ def _start_body(app):
     return app.server.bodies['/api/clusters/cluster_1/updates/rolling'][-1]
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_the_dialog_says_what_each_option_changes(real_app, layout):
     app = real_app(layout=layout)
     dialog = _open_dialog(app, layout)
@@ -273,7 +273,7 @@ def test_runtime_the_dialog_says_what_each_option_changes(real_app, layout):
     assert 'These Proxmox HA rules stay on.' in text
     assert 'keep-apart: vm:100, vm:101, vm:102 - as many guests as nodes, blocks the evacuation' in text
     assert 'db-apart: vm:200, ct:201' in text and 'already-off' not in text and 'together' not in text
-    assert '1 PegaProx anti-affinity rule(s): they never block an evacuation.' in text
+    assert '1 Portal Proxmox UI anti-affinity rule(s): they never block an evacuation.' in text
     _shot(app, f'rolling-options-off-{layout}')
 
     dialog.locator('[data-testid="rolling-move-templates"]').check()
@@ -287,7 +287,7 @@ def test_runtime_the_dialog_says_what_each_option_changes(real_app, layout):
     dialog.locator('[data-testid="rolling-relax-affinity"]').check()
     text = rules.inner_text()
     assert 'Switched off before the first evacuation and on again at the end' in text
-    assert ('1 PegaProx anti-affinity rule(s): their guests may share a node until the update has ended, '
+    assert ('1 Portal Proxmox UI anti-affinity rule(s): their guests may share a node until the update has ended, '
             'then the balancer moves them apart.') in text
     _shot(app, f'rolling-options-on-{layout}')
 

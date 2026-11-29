@@ -133,7 +133,7 @@ class _DiskServer(_FakeServer):
 def open_app(browser):
     apps = []
 
-    def _open(layout='modern', **kw):
+    def _open(layout='cloud', **kw):
         app = _App(browser, _DiskServer(role='standalone', layout=layout, clusters=[CLUSTER],
                                         resources=[VM], metrics={}, **kw))
         apps.append(app)
@@ -147,15 +147,10 @@ def _sent(app, path):
     return [b for b in app.server.bodies.get(path, []) if b]
 
 
-def _open_create(app, layout):
+def _open_create(app):
     page = app.page
-    if layout == 'modern':
-        page.get_by_text('Testi').first.click()
-    else:
-        page.locator('.corp-tree-item', has_text='Testi').first.click()
-    page.wait_for_timeout(500)
-    page.locator('button', has_text='Resources').first.click()
-    page.locator('button', has_text='Create new VM').first.click()
+    page.locator('.cloud-nav-item', has_text='Virtual Machines').first.click()
+    page.locator('button.cloud-btn-primary', has_text='New VM').first.click()
     page.locator('input[placeholder="my-virtual-machine"]').wait_for(timeout=8000)
     page.locator('input[placeholder="my-virtual-machine"]').fill('vm-new')
     _next(page, 3)
@@ -164,7 +159,7 @@ def _open_create(app, layout):
 
 
 def _next(page, times):
-    # the Corporate wizard opens a step only after the ones before it
+    # the wizard opens a step only after the ones before it
     for _ in range(times):
         page.locator('button', has_text=re.compile(r'^\s*Next\s*$')).last.click()
         page.wait_for_timeout(150)
@@ -174,10 +169,9 @@ def _bus_select(card):
     return card.locator('select').filter(has=card.page.locator('option[value="virtio"]')).first
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate', 'corporate-redesigned'])
-def test_runtime_the_create_wizard_offers_ssd_off_virtio_block_only(open_app, layout):
-    app = open_app(layout)
-    page = _open_create(app, layout)
+def test_runtime_the_create_wizard_offers_ssd_off_virtio_block_only(open_app):
+    app = open_app()
+    page = _open_create(app)
     main = page.locator('div.p-4', has=page.locator('h4', has_text=re.compile(r'Disk 0 \(\w+0\)'))).last
     ssd = main.get_by_text(SSD)
     assert ssd.count() == 1

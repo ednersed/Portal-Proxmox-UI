@@ -49,7 +49,7 @@ def users_tab(api, db, browser, request):  # noqa: F811
     page.locator('body').click(position={'x': 5, 'y': 400})
     page.keyboard.press('g')
     page.keyboard.press(',')
-    page.get_by_text('PegaProx Settings').first.wait_for(timeout=5000)
+    page.get_by_text('Portal Proxmox UI Settings').first.wait_for(timeout=5000)
     page.locator('tr', has_text=SLASHED).first.wait_for(timeout=5000)
     try:
         yield page, backend, errors
