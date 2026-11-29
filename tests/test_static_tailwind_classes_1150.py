@@ -13,6 +13,7 @@ import re
 import pytest
 
 from test_ha_ui import PBS, _App, _FakeServer, browser  # noqa: F401
+from test_pbs_gc_view_ui import _open_server
 
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -75,14 +76,14 @@ READS = {
                                                 'hour': 4, 'scope': 'latest_per_vm'}),
 }
 
-# every sticky data-grid header that sits under the open dialog: what is painted there?
+# every table header that sits under the open dialog: what is painted there?
 COVERED_JS = '''() => {
     const dialog = [...document.querySelectorAll('div.fixed.inset-0')]
         .map(o => o.firstElementChild).find(d => d && d.innerText.includes('Auto Backup Verification'));
     if (!dialog) return null;
     const box = dialog.getBoundingClientRect();
     const out = [];
-    for (const th of document.querySelectorAll('.corp-datagrid th')) {
+    for (const th of document.querySelectorAll('.cloud-content th')) {
         const r = th.getBoundingClientRect();
         const y = r.top + r.height / 2;
         if (r.height === 0 || y <= box.top + 2 || y >= box.bottom - 2) continue;
@@ -95,12 +96,12 @@ COVERED_JS = '''() => {
 }'''
 
 
-def test_the_verify_dialog_stays_above_the_corporate_table_headers(browser):
-    app = _App(browser, _FakeServer(role='standalone', layout='corporate', extra=READS))
+def test_the_verify_dialog_stays_above_the_table_headers(browser):
+    app = _App(browser, _FakeServer(role='standalone', layout='cloud', extra=READS))
     try:
         page = app.page
-        page.get_by_text('backup01').first.click()
-        header = page.locator('.corp-datagrid th').filter(has_text=re.compile('Type', re.I)).first
+        _open_server(page)
+        header = page.locator('.cloud-content th').filter(has_text=re.compile('Type', re.I)).first
         header.wait_for(timeout=5000)
         # the header row in the middle of the screen, where the dialog opens
         header.evaluate("th => th.scrollIntoView({block: 'center'})")
