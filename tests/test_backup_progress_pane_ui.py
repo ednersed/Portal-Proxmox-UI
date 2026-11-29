@@ -24,14 +24,13 @@ def app(browser):
     extra.update({('GET', TASK + '/log'): (200, {'log': '\n'.join(LINES), 'lines': LINES}),
                   ('GET', TASK + '/status'): (200, {'status': 'stopped', 'exitstatus': 'OK'})})
     a = _App(browser, _FakeServer(clusters=[CLUSTER], resources=[VM], extra=extra, role='standalone',
-                                  layout='modern'))
+                                  layout='cloud'))
     yield a
     a.ctx.close()
 
 
 def test_runtime_the_pane_shows_the_log_and_the_end(app):
     page = app.page
-    page.get_by_text('Testi').first.click()
     page.evaluate("""u => window.dispatchEvent(new CustomEvent('pegaprox-show-backup-progress',
                                                              {detail: {upid: u, node: 'pve1'}}))""", UPID)
     page.get_by_text('Backup completed').wait_for(timeout=8000)

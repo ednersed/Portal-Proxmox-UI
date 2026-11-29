@@ -1,7 +1,7 @@
 """The broadcast banners in the web UI.
 
 Two pieces: BroadcastBanners (dashboard.js) puts what /api/banners sends at the top of the
-page in Modern, Corporate and Cloud, closable per user until the text changes; and the
+page under the Cloud top bar, closable per user until the text changes; and the
 Banners tab of the settings modal (BroadcastBannerSettings in settings_modal.js) where an
 admin writes them. The routes are tested in test_broadcast_banners.py.
 
@@ -18,7 +18,7 @@ import time
 import pytest
 
 from test_ha_ui import (  # noqa: F401  (browser is a fixture)
-    LANGS, SRC, _App, _FakeServer, _block, _blocks, _classes, _follows, _function, _read, _toasts,
+    LANGS, SRC, _App, _FakeServer, _block, _blocks, _classes, _function, _read, _toasts,
     _wait_for_toast, browser)
 
 EM_DASH = chr(0x2014)
@@ -102,7 +102,7 @@ def test_placeholders_survive_and_no_em_dash():
             value = re.search(r'^ +%s: (.*),$' % key, block, re.M).group(1)
             assert sorted(re.findall(r'\{\w+\}', value)) == sorted(re.findall(r'\{\w+\}', en)), (lang, key)
             assert EM_DASH not in value, (lang, key)
-    # the Austrian flag stays on 'de'
+    # the Russian flag stays on 'ru'
     assert "{ code: 'ru', flag: '\U0001F1F7\U0001F1FA', label: 'RU'," in _read('web', 'src', 'contexts.js')
 
 
@@ -237,17 +237,17 @@ def _wait(page, cond, seconds=5):
     return cond()
 
 
-def test_runtime_modern_shows_it_as_text_above_the_header_and_close_holds_until_the_text_changes(open_app):
-    app = open_app(layout='modern', banners=[_banner(1, text=HOSTILE)])
+def test_runtime_cloud_shows_it_as_text_under_the_top_bar_and_close_holds_until_the_text_changes(open_app):
+    app = open_app(layout='cloud', banners=[_banner(1, text=HOSTILE)])
     page = app.page
     bar = page.locator('[data-broadcast-banner="%016x"]' % 1)
     assert bar.is_visible()
-    assert bar.get_attribute('data-broadcast-layout') == 'classic'
+    assert bar.get_attribute('data-broadcast-layout') == 'cloud'
     assert bar.get_attribute('data-broadcast-severity') == 'warning'
     assert bar.inner_text().strip() == HOSTILE
     assert bar.locator('img').count() == 0 and bar.locator('b').count() == 0
     assert page.evaluate('() => window.__pwned') is None
-    assert _follows(page, '[data-broadcast-banner]', 'header')
+    assert page.locator('.cloud-content [data-broadcast-banner]').count() == 1
 
     bar.get_by_role('button', name='Close').click()
     assert _bars(page).count() == 0
@@ -268,7 +268,7 @@ def test_runtime_modern_shows_it_as_text_above_the_header_and_close_holds_until_
 
 
 def test_runtime_closed_is_per_user(open_app):
-    app = open_app(layout='modern', admin=False, banners=[_banner(7)])
+    app = open_app(layout='cloud', admin=False, banners=[_banner(7)])
     page = app.page
     assert _bars(page).count() == 1
     # what the admin closed in this browser is theirs
@@ -284,7 +284,7 @@ def test_runtime_closed_is_per_user(open_app):
 
 
 def test_runtime_each_severity_has_its_tone_in_the_order_given(open_app):
-    app = open_app(layout='modern', banners=[_banner(1, 'Disk array degraded', 'critical'),
+    app = open_app(layout='cloud', banners=[_banner(1, 'Disk array degraded', 'critical'),
                                              _banner(2, 'Patch window tonight', 'warning'),
                                              _banner(3, 'New templates available', 'info')])
     page = app.page
@@ -292,32 +292,30 @@ def test_runtime_each_severity_has_its_tone_in_the_order_given(open_app):
     assert bars.count() == 3
     assert [bars.nth(i).get_attribute('data-broadcast-severity') for i in range(3)] == ['critical', 'warning', 'info']
     assert [bars.nth(i).get_attribute('role') for i in range(3)] == ['alert', 'status', 'status']
-    for i, colour in enumerate(('red', 'yellow', 'blue')):
-        assert f'bg-{colour}-500/10' in bars.nth(i).get_attribute('class'), i
+    # the Cloud tones: red, amber, sky
+    for i, rgb in enumerate(('rgba(248, 113, 113, 0.14)', 'rgba(245, 185, 69, 0.14)', 'rgba(56, 189, 248, 0.12)')):
+        assert bars.nth(i).evaluate('e => getComputedStyle(e).backgroundColor') == rgb, i
     # closing one leaves the others
     bars.nth(1).get_by_role('button', name='Close').click()
     assert [bars.nth(i).get_attribute('data-broadcast-severity') for i in range(bars.count())] == ['critical', 'info']
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout,kind', [('cloud', 'cloud')])
-def test_runtime_corporate_and_cloud_show_it(open_app, layout, kind):
-    app = open_app(layout=layout, banners=[_banner(1, 'Disk array degraded', 'critical')])
+def test_runtime_a_critical_one_is_an_alert_in_the_content(open_app):
+    app = open_app(layout='cloud', banners=[_banner(1, 'Disk array degraded', 'critical')])
     page = app.page
-    bar = page.locator(f'[data-broadcast-layout="{kind}"]')
+    bar = page.locator('[data-broadcast-layout="cloud"]')
     assert bar.is_visible()
     assert 'Disk array degraded' in bar.inner_text()
-    if layout == 'cloud':
-        assert page.locator('.cloud-content [data-broadcast-layout="cloud"]').count() == 1
-    else:
-        assert _follows(page, '[data-broadcast-banner]', 'header')
+    assert bar.get_attribute('role') == 'alert'
+    assert page.locator('.cloud-content [data-broadcast-layout="cloud"]').count() == 1
     bar.get_by_role('button', name='Close').click()
     assert _bars(page).count() == 0
     assert not app.errors, app.errors
 
 
 def test_runtime_it_goes_when_it_runs_out(open_app):
-    app = open_app(layout='modern', banners=[_banner(1)])
+    app = open_app(layout='cloud', banners=[_banner(1)])
     page = app.page
     assert _bars(page).count() == 1
     # the expiry is set once the page is up: a slow start would otherwise eat it
@@ -332,23 +330,24 @@ def test_runtime_it_goes_when_it_runs_out(open_app):
     assert not app.errors, app.errors
 
 
-def _open_banners(app, layout):
+def _open_settings(app, title='Settings', heading='Portal Proxmox UI Settings'):
     page = app.page
-    if layout == 'cloud':
-        page.locator('button[title="Settings"]').first.click()
-        page.get_by_text('Portal Proxmox UI Settings').first.wait_for(timeout=5000)
-    else:
-        app.open_settings()
+    page.locator(f'button[title="{title}"]').first.click()
+    page.get_by_text(heading).first.wait_for(timeout=5000)
+    return page
+
+
+def _open_banners(app):
+    page = _open_settings(app)
     page.get_by_role('button', name='Banners', exact=True).first.click()
     page.locator('[data-banner-settings]').wait_for(timeout=5000)
     return page.locator('[data-banner-settings]')
 
 
-@pytest.mark.parametrize('layout', ['cloud'])
-def test_runtime_an_admin_writes_edits_and_deletes_one(open_app, layout):
-    app = open_app(layout=layout)
+def test_runtime_an_admin_writes_edits_and_deletes_one(open_app):
+    app = open_app(layout='cloud')
     page = app.page
-    panel = _open_banners(app, layout)
+    panel = _open_banners(app)
     assert 'No banners' in panel.inner_text()
     panel.get_by_role('button', name='New banner').click()
     form = panel.locator('[data-banner-form="new"]')
@@ -396,18 +395,18 @@ def test_runtime_an_admin_writes_edits_and_deletes_one(open_app, layout):
 
 
 def test_runtime_a_refused_save_says_why(open_app):
-    app = open_app(layout='modern', banners=[_banner(n) for n in range(1, 21)])
-    panel = _open_banners(app, 'modern')
+    app = open_app(layout='cloud', banners=[_banner(n) for n in range(1, 21)])
+    panel = _open_banners(app)
     assert panel.get_by_role('button', name='New banner').is_disabled()
     assert 'At most 20 banners - delete one to add another' in panel.inner_text()
     assert not app.errors, app.errors
 
 
 def test_runtime_a_standby_lists_them_and_offers_no_change(open_app):
-    app = open_app(role='standby', layout='modern', banners=[_banner(1)])
+    app = open_app(role='standby', layout='cloud', banners=[_banner(1)])
     page = app.page
     assert _bars(page).count() == 1
-    panel = _open_banners(app, 'modern')
+    panel = _open_banners(app)
     panel.locator('[data-banner-row="%016x"]' % 1).wait_for(timeout=5000)
     assert panel.locator('[data-ha-settings-on-active="shared"]').count() == 1
     for name in ('New banner', 'Edit', 'Delete', 'Save'):
@@ -417,8 +416,8 @@ def test_runtime_a_standby_lists_them_and_offers_no_change(open_app):
 
 
 def test_runtime_a_confined_admin_reads_the_refusal(open_app):
-    app = open_app(layout='modern', refuse_list=REFUSED)
-    panel = _open_banners(app, 'modern')
+    app = open_app(layout='cloud', refuse_list=REFUSED)
+    panel = _open_banners(app)
     page = app.page
     panel.locator('[data-banner-refused]').wait_for(timeout=5000)
     assert panel.locator('[data-banner-refused]').inner_text() == REFUSED
@@ -428,24 +427,22 @@ def test_runtime_a_confined_admin_reads_the_refusal(open_app):
 
 
 def test_runtime_a_viewer_gets_the_bar_and_no_tab(open_app):
-    app = open_app(layout='modern', admin=False, banners=[_banner(1)])
+    app = open_app(layout='cloud', admin=False, banners=[_banner(1)])
     assert _bars(app.page).count() == 1
-    app.open_settings()
+    # the Cloud top bar offers the settings to admins only
+    assert app.page.locator('button[title="Settings"]').count() == 0
     assert app.page.get_by_role('button', name='Banners', exact=True).count() == 0
     assert ('GET', '/api/settings/banners') not in app.server.calls
     assert not app.errors, app.errors
 
 
-def test_runtime_the_tab_speaks_german(open_app):
-    app = open_app(layout='modern', language='de', banners=[_banner(1, severity='info')])
-    page = app.page
-    page.locator('body').click(position={'x': 5, 'y': 400})
-    page.keyboard.press('g')
-    page.keyboard.press(',')
-    page.get_by_role('button', name='Banner', exact=True).first.click()
+def test_runtime_the_tab_speaks_russian(open_app):
+    app = open_app(layout='cloud', language='ru', banners=[_banner(1, severity='info')])
+    page = _open_settings(app, 'Настройки', 'Настройки Portal Proxmox UI')
+    page.get_by_role('button', name='Баннеры', exact=True).first.click()
     panel = page.locator('[data-banner-settings]')
-    panel.wait_for(timeout=5000)
+    panel.locator('[data-banner-row="%016x"]' % 1).wait_for(timeout=5000)
     text = panel.inner_text()
-    assert 'Hinweisbanner' in text and 'Neues Banner' in text and 'Ohne Ablauf' in text and 'Alle' in text
-    assert _bars(page).first.get_by_role('button', name='Schließen').count() == 1
+    assert 'Баннеры-объявления' in text and 'Новый баннер' in text and 'Бессрочно' in text and 'Всем' in text
+    assert _bars(page).first.get_by_role('button', name='Закрыть').count() == 1
     assert not app.errors, app.errors

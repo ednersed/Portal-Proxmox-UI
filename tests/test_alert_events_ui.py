@@ -1,8 +1,8 @@
 """The event rules, the mutes and the resolved note in Automation > Alerts.
 
 The source checks read web/src and the bundle; the runtime tests drive the built bundle
-in headless Chromium against the fake server of tests/test_ha_ui.py, in Modern and
-Corporate, as an active instance and as a standby, in English and German. They skip
+in headless Chromium against the fake server of tests/test_ha_ui.py, in Cloud, as an
+active instance and as a standby, in English and Russian. They skip
 where Playwright is not installed. The routes behind the page are tested in
 tests/test_alert_events.py.
 LW Oct 2026
@@ -206,14 +206,9 @@ def _shot(page, name):
         page.screenshot(path=os.path.join(SHOTS, name), full_page=False)
 
 
-def _to_alerts(app, layout='modern'):
+def _to_alerts(app, label='Alert rules'):
     page = app.page
-    if layout == 'corporate':
-        page.locator('.corp-tree-item', has_text='Testi').first.click()
-    else:
-        page.get_by_text('Testi').first.click()
-    page.locator('button', has_text=re.compile(r'^\s*(Automation|Automatisierung)\s*$')).first.click()
-    page.get_by_role('button', name=re.compile(r'^\s*(Alerts|Alarme)\s*$')).first.click()
+    page.locator('.cloud-nav-item', has_text=re.compile(rf'^\s*{label}\s*$')).first.click()
     page.locator('[data-alert-rule="r1"]').wait_for(timeout=8000)
     page.wait_for_timeout(300)
     return page
@@ -232,10 +227,9 @@ def _sent(app, method, path):
     return out
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_rules_incidents_and_mutes_show_and_act(open_app, layout):
-    app = open_app(role='standalone', layout=layout, extra=WRITES)
-    page = _to_alerts(app, layout)
+def test_runtime_rules_incidents_and_mutes_show_and_act(open_app):
+    app = open_app(role='standalone', layout='cloud', extra=WRITES)
+    page = _to_alerts(app)
 
     # what each rule watches, in one line
     assert 'Failed tasks: vzdump' in page.locator('[data-alert-rule="r1"]').inner_text()
@@ -252,7 +246,7 @@ def test_runtime_rules_incidents_and_mutes_show_and_act(open_app, layout):
     # the list of mutes: the rule by its name, the guest under every rule
     mutes = page.locator('[data-alert-mutes]').inner_text()
     assert 'Ceph' in mutes and 'Every rule / web01 (100)' in mutes and 'admin' in mutes
-    _shot(page, f'{layout}_alerts_list.png')
+    _shot(page, 'alerts_list.png')
 
     # mute an incident: everything about its guest, for a day
     page.locator('[data-active-alert="i1"] button[title="Mute"]').click()
@@ -261,7 +255,7 @@ def test_runtime_rules_incidents_and_mutes_show_and_act(open_app, layout):
     for label in ('1 hour', '4 hours', '1 day', '7 days'):
         assert menu.get_by_role('button', name=label).count() == 1
     menu.get_by_text('every rule for web01 (100)').click()
-    _shot(page, f'{layout}_alerts_mute_menu.png')
+    _shot(page, 'alerts_mute_menu.png')
     menu.get_by_role('button', name='1 day').click()
     assert _wait_for_call(app, ('POST', '/api/clusters/c1/alert-mutes'))
     posted = _sent(app, 'POST', '/api/clusters/c1/alert-mutes')[-1]
@@ -285,7 +279,7 @@ def test_runtime_rules_incidents_and_mutes_show_and_act(open_app, layout):
 
 
 def test_runtime_the_dialog_asks_for_what_each_event_rule_needs(open_app):
-    app = open_app(role='standalone', layout='modern', extra=WRITES)
+    app = open_app(role='standalone', layout='cloud', extra=WRITES)
     page = _to_alerts(app)
     page.locator('button', has_text='New Alert').first.click()
     metric = page.locator('select[name="metric"]')
@@ -303,7 +297,7 @@ def test_runtime_the_dialog_asks_for_what_each_event_rule_needs(open_app):
     page.locator('input[name="name"]').fill('Backups')
     page.locator('input[name="task_status"]').fill('job errors')
     page.locator('input[name="task_warnings"]').check()
-    _shot(page, 'modern_alerts_dialog_task.png')
+    _shot(page, 'alerts_dialog_task.png')
     page.locator('form button[type="submit"]').click()
     assert _wait_for_call(app, ('POST', '/api/clusters/c1/alerts'))
     body = _sent(app, 'POST', '/api/clusters/c1/alerts')[-1]
@@ -319,7 +313,7 @@ def test_runtime_the_dialog_asks_for_what_each_event_rule_needs(open_app):
     assert page.locator('select[name="target_type"]').count() == 0
     assert page.locator('[data-event-fields="ceph_health"] select[name="threshold"] option').all_inner_texts() == [
         'HEALTH_WARN or worse', 'HEALTH_ERR only']
-    _shot(page, 'modern_alerts_dialog_ceph.png')
+    _shot(page, 'alerts_dialog_ceph.png')
     metric.select_option('replication')
     assert page.locator('[data-event-fields="replication"] input[name="threshold"]').input_value() == '60'
     assert page.locator('select[name="target_type"]').count() == 1
@@ -336,7 +330,7 @@ def test_runtime_the_dialog_asks_for_what_each_event_rule_needs(open_app):
 
 
 def test_runtime_editing_an_event_rule_keeps_its_fields(open_app):
-    app = open_app(role='standalone', layout='modern', extra=WRITES)
+    app = open_app(role='standalone', layout='cloud', extra=WRITES)
     page = _to_alerts(app)
     page.locator('[data-alert-rule="r4"] button[title="Edit Alert"]').click()
     page.locator('[data-event-fields="snapshot_age"]').wait_for(timeout=3000)
@@ -357,7 +351,7 @@ def test_runtime_editing_an_event_rule_keeps_its_fields(open_app):
 def test_runtime_a_refused_rule_says_why(open_app):
     refused = {('POST', '/api/clusters/c1/alerts'): (
         400, {'error': 'task type: a repeat inside a repeat can take very long to fail'})}
-    app = open_app(role='standalone', layout='modern', extra=refused)
+    app = open_app(role='standalone', layout='cloud', extra=refused)
     page = _to_alerts(app)
     page.locator('button', has_text='New Alert').first.click()
     page.locator('select[name="metric"]').select_option('task_failed')
@@ -371,10 +365,9 @@ def test_runtime_a_refused_rule_says_why(open_app):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_standby_shows_mutes_but_offers_nothing_that_acts(open_app, layout):
-    app = open_app(role='standby', layout=layout)
-    page = _to_alerts(app, layout)
+def test_runtime_a_standby_shows_mutes_but_offers_nothing_that_acts(open_app):
+    app = open_app(role='standby', layout='cloud')
+    page = _to_alerts(app)
     assert page.locator('[data-alert-rule="r2"] [data-rule-muted]').count() == 1
     assert page.locator('[data-active-alert="i2"] [data-alert-muted]').count() == 1
     assert page.locator('[data-alert-mutes]').count() == 1
@@ -382,20 +375,20 @@ def test_runtime_a_standby_shows_mutes_but_offers_nothing_that_acts(open_app, la
     assert page.locator('button[title="Unmute"]').count() == 0
     assert page.locator('[data-alert-mutes] button').count() == 0
     assert page.locator('button', has_text='New Alert').count() == 0
-    _shot(page, f'{layout}_alerts_standby.png')
+    _shot(page, 'alerts_standby.png')
     assert not [c for c in app.server.calls if c[0] != 'GET' and 'alert' in c[1]]
     assert not app.errors, app.errors
 
 
-def test_runtime_it_speaks_german(open_app):
-    app = open_app(role='standalone', layout='modern', language='de', extra=WRITES)
-    page = _to_alerts(app)
-    assert 'Fehlgeschlagene Aufgaben: vzdump' in page.locator('[data-alert-rule="r1"]').inner_text()
-    assert 'Nur HEALTH_ERR' in page.locator('[data-alert-rule="r2"]').inner_text()
-    assert 'Stumm bis' in page.locator('[data-active-alert="i2"]').inner_text()
-    assert page.locator('[data-active-alert="i1"] button[title="Stummschalten"]').count() == 1
-    assert 'Alle Regeln / web01 (100)' in page.locator('[data-alert-mutes]').inner_text()
-    page.locator('[data-active-alert="i1"] button[title="Stummschalten"]').click()
-    assert 'alle Regeln für web01 (100)' in page.locator('[data-mute-menu]').inner_text()
-    _shot(page, 'modern_alerts_de.png')
+def test_runtime_it_speaks_russian(open_app):
+    app = open_app(role='standalone', language='ru', extra=WRITES)
+    page = _to_alerts(app, 'Правила оповещений')
+    assert 'Задачи с ошибкой: vzdump' in page.locator('[data-alert-rule="r1"]').inner_text()
+    assert 'Только HEALTH_ERR' in page.locator('[data-alert-rule="r2"]').inner_text()
+    assert 'Заглушено до' in page.locator('[data-active-alert="i2"]').inner_text()
+    assert page.locator('[data-active-alert="i1"] button[title="Заглушить"]').count() == 1
+    assert 'Все правила / web01 (100)' in page.locator('[data-alert-mutes]').inner_text().replace('\n', ' / ')
+    page.locator('[data-active-alert="i1"] button[title="Заглушить"]').click()
+    assert 'все правила для web01 (100)' in page.locator('[data-mute-menu]').inner_text()
+    _shot(page, 'alerts_ru.png')
     assert not app.errors, app.errors

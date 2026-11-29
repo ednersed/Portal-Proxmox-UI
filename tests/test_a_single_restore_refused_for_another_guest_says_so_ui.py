@@ -81,11 +81,13 @@ METRICS = {'pve2': {'status': 'online'}, 'pve1': {'status': 'online'}}
 
 
 def _wizard(browser, metrics=METRICS):  # noqa: F811
-    app = _App(browser, _FakeServer(role='standalone', layout='modern', clusters=[CLUSTER], metrics=metrics,
+    app = _App(browser, _FakeServer(role='standalone', layout='cloud', clusters=[CLUSTER], metrics=metrics,
                                     extra=PBS_READS))
     page = app.page
+    page.locator('.cloud-nav-item', has_text='Backup Servers').first.click()
+    page.get_by_text('backup01').first.wait_for(timeout=8000)
     page.get_by_text('backup01').first.click()
-    page.get_by_role('button', name='Datastores').first.click()
+    page.locator('.cloud-content').get_by_role('button', name='Datastores').first.click()
     page.get_by_role('button', name=re.compile(r'^alpha\b')).click()
     page.locator('button[title="Restore Backup"]').first.click()
     wizard = page.locator('div.max-w-lg', has_text='Target node').last

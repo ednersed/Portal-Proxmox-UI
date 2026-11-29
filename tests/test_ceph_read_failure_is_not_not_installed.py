@@ -1,5 +1,6 @@
 """The Ceph page says "Not installed, install it" only when a node says so. A timeout or a
 500 about something else is a read that failed. The lists already tell the two apart."""
+import re
 from unittest.mock import MagicMock
 
 import pytest
@@ -71,14 +72,14 @@ def test_the_answer_tells_the_two_apart(api, seed, name, nodes, status, availabl
     assert got.get('read_failed', False) is failed, name
 
 
-def _page(browser, answer, layout='modern'):  # noqa: F811
+def _page(browser, answer, layout='cloud'):  # noqa: F811
     app = _App(browser, _FakeServer(role='standalone', layout=layout, clusters=[CLUSTER], resources=[VM],
                                     metrics=NODE_METRICS, extra={
         **SSE_TOKEN, ('GET', '/api/clusters/c1/datacenter/ceph'): answer}))
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Datacenter').first.click()
-    page.locator('button', has_text='Ceph').first.click()
+    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Datacenter\s*$')).first.click()
+    page.locator('.cloud-content button', has_text='Ceph').first.click()
+
     return app, page
 
 

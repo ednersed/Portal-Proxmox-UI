@@ -5,8 +5,8 @@ node, never a guest; a replication RPO rule takes minutes (0: twice each job's i
 the cluster or one guest, never a node. The list says what each rule watches. The rules
 themselves are tested in tests/test_alert_osd_rpo.py. Source checks read web/src and the
 bundle; the runtime tests drive the built bundle in headless Chromium against the fake server
-of tests/test_ha_ui.py, in both layouts, as an active instance and as a standby, in English
-and German. They skip where Playwright is not installed.
+of tests/test_ha_ui.py, in Cloud, as an active instance and as a standby, in English
+and Russian. They skip where Playwright is not installed.
 LW Oct 2026
 """
 import os
@@ -69,7 +69,7 @@ def test_placeholders_survive_translation():
     assert len(values) == 2 and not any('{' in v for v in values)
 
 
-def test_the_keys_sit_with_the_other_alert_rules_and_the_german_block_keeps_its_flag():
+def test_the_keys_sit_with_the_other_alert_rules_and_the_russian_block_keeps_its_flag():
     tr = _read('web', 'src', 'translations.js')
     blocks = re.split(r'^            [a-z]{2}: \{$', tr, flags=re.M)[1:]
     assert len(blocks) == 2
@@ -173,14 +173,9 @@ def _shot(page, name):
         page.screenshot(path=os.path.join(SHOTS, name), full_page=False)
 
 
-def _to_alerts(app, layout='modern'):
+def _to_alerts(app, label='Alert rules'):
     page = app.page
-    if layout == 'corporate':
-        page.locator('.corp-tree-item', has_text='Testi').first.click()
-    else:
-        page.get_by_text('Testi').first.click()
-    page.locator('button', has_text=re.compile(r'^\s*(Automation|Automatisierung)\s*$')).first.click()
-    page.get_by_role('button', name=re.compile(r'^\s*(Alerts|Alarme)\s*$')).first.click()
+    page.locator('.cloud-nav-item', has_text=re.compile(rf'^\s*{label}\s*$')).first.click()
     page.locator('[data-alert-rule="p1"]').wait_for(timeout=8000)
     page.wait_for_timeout(300)
     return page
@@ -199,10 +194,9 @@ def _targets(page):
     return page.locator('select[name="target_type"] option').evaluate_all('o => o.map(x => x.value)')
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_rules_and_their_incidents_in_the_list(open_app, layout):
-    app = open_app(layout=layout)
-    page = _to_alerts(app, layout)
+def test_runtime_the_rules_and_their_incidents_in_the_list(open_app):
+    app = open_app(layout='cloud')
+    page = _to_alerts(app)
     assert 'OSD latency above 100 ms' in page.locator('[data-alert-rule="o1"]').inner_text()
     assert 'Last successful run more than twice the interval ago' in page.locator('[data-alert-rule="p1"]').inner_text()
     assert 'Last successful run more than 240 min ago' in page.locator('[data-alert-rule="p2"]').inner_text()
@@ -213,12 +207,12 @@ def test_runtime_the_rules_and_their_incidents_in_the_list(open_app, layout):
     assert 'every rule for pve1' in page.locator('[data-mute-menu]').inner_text()
     page.locator('[data-active-alert="i6"] button[title="Mute"]').click()
     assert 'every rule for web01 (100)' in page.locator('[data-mute-menu]').inner_text()
-    _shot(page, f'{layout}_alerts_osd_rpo.png')
+    _shot(page, 'alerts_osd_rpo.png')
     assert not app.errors, app.errors
 
 
 def test_runtime_the_dialog_asks_for_what_an_osd_rule_needs(open_app):
-    app = open_app(layout='modern')
+    app = open_app(layout='cloud')
     page = _to_alerts(app)
     fields = _new_rule(page, 'ceph_osd_latency')
     assert fields.locator('input[name="threshold"]').input_value() == '100'
@@ -231,7 +225,7 @@ def test_runtime_the_dialog_asks_for_what_an_osd_rule_needs(open_app):
     page.locator('select[name="target_type"]').select_option('node')
     page.locator('input[name="target_id"]').fill('pve1')
     fields.locator('input[name="threshold"]').fill('40')
-    _shot(page, 'modern_alerts_dialog_osd.png')
+    _shot(page, 'alerts_dialog_osd.png')
     page.locator('form button[type="submit"]').click()
     assert _wait_for_call(app, ('POST', '/api/clusters/c1/alerts'))
     body = [b for b in app.server.bodies['/api/clusters/c1/alerts'] if b][-1]
@@ -242,8 +236,8 @@ def test_runtime_the_dialog_asks_for_what_an_osd_rule_needs(open_app):
 
 
 def test_runtime_the_dialog_asks_for_what_an_rpo_rule_needs(open_app):
-    app = open_app(layout='corporate')
-    page = _to_alerts(app, 'corporate')
+    app = open_app(layout='cloud')
+    page = _to_alerts(app)
     fields = _new_rule(page, 'replication_rpo')
     assert fields.locator('input[name="threshold"]').input_value() == '0'
     assert 'twice its interval' in fields.inner_text()
@@ -254,7 +248,7 @@ def test_runtime_the_dialog_asks_for_what_an_rpo_rule_needs(open_app):
     page.locator('select[name="target_type"]').select_option('vm')
     page.locator('input[name="target_id"]').fill('100')
     fields.locator('input[name="threshold"]').fill('240')
-    _shot(page, 'corporate_alerts_dialog_rpo.png')
+    _shot(page, 'alerts_dialog_rpo.png')
     page.locator('form button[type="submit"]').click()
     assert _wait_for_call(app, ('POST', '/api/clusters/c1/alerts'))
     body = [b for b in app.server.bodies['/api/clusters/c1/alerts'] if b][-1]
@@ -265,7 +259,7 @@ def test_runtime_the_dialog_asks_for_what_an_rpo_rule_needs(open_app):
 
 
 def test_runtime_an_automatic_rpo_is_sent_as_zero(open_app):
-    app = open_app(layout='modern')
+    app = open_app(layout='cloud')
     page = _to_alerts(app)
     _new_rule(page, 'replication_rpo')
     page.locator('input[name="name"]').fill('RPO')
@@ -277,7 +271,7 @@ def test_runtime_an_automatic_rpo_is_sent_as_zero(open_app):
 
 
 def test_runtime_editing_keeps_what_was_saved(open_app):
-    app = open_app(layout='modern')
+    app = open_app(layout='cloud')
     page = _to_alerts(app)
     page.locator('[data-alert-rule="p2"] button[title="Edit Alert"]').click()
     fields = page.locator('[data-event-fields="replication_rpo"]')
@@ -295,10 +289,9 @@ def test_runtime_editing_keeps_what_was_saved(open_app):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_standby_shows_them_and_offers_no_change(open_app, layout):
-    app = open_app(layout=layout, role='standby')
-    page = _to_alerts(app, layout)
+def test_runtime_a_standby_shows_them_and_offers_no_change(open_app):
+    app = open_app(layout='cloud', role='standby')
+    page = _to_alerts(app)
     assert 'OSD latency above 100 ms' in page.locator('[data-alert-rule="o1"]').inner_text()
     assert page.locator('[data-active-alert="i6"]').count() == 1
     assert page.locator('button', has_text='New Alert').count() == 0
@@ -308,18 +301,18 @@ def test_runtime_a_standby_shows_them_and_offers_no_change(open_app, layout):
     assert not app.errors, app.errors
 
 
-def test_runtime_it_speaks_german(open_app):
-    app = open_app(layout='modern', language='de')
-    page = _to_alerts(app)
-    assert 'OSD-Latenz über 100 ms' in page.locator('[data-alert-rule="o1"]').inner_text()
-    assert 'Letzter erfolgreicher Lauf vor mehr als 240 Min.' in page.locator('[data-alert-rule="p2"]').inner_text()
-    page.locator('button', has_text=re.compile(r'Neuer Alarm|New Alert')).first.click()
+def test_runtime_it_speaks_russian(open_app):
+    app = open_app(language='ru')
+    page = _to_alerts(app, 'Правила оповещений')
+    assert 'Задержка OSD выше 100 мс' in page.locator('[data-alert-rule="o1"]').inner_text()
+    assert 'Последний успешный запуск больше 240 мин назад' in page.locator('[data-alert-rule="p2"]').inner_text()
+    page.locator('button', has_text=re.compile(r'Новое оповещение|New Alert')).first.click()
     sel = page.locator('select[name="metric"]')
     sel.wait_for(timeout=3000)
     labels = sel.locator('option').all_inner_texts()
-    assert 'Ceph-OSD-Latenz' in labels and 'Replikation über ihrem RPO (PegaProx-Jobs)' in labels
+    assert 'Задержка OSD Ceph' in labels and 'Репликация вышла за RPO (задания Portal Proxmox UI)' in labels
     sel.select_option('replication_rpo')
     fields = page.locator('[data-event-fields="replication_rpo"]')
-    assert 'RPO (Minuten)' in fields.inner_text() and 'Doppelte seines Intervalls' in fields.inner_text()
-    _shot(page, 'modern_alerts_dialog_rpo_de.png')
+    assert 'RPO (минут)' in fields.inner_text() and 'двум его интервалам' in fields.inner_text()
+    _shot(page, 'alerts_dialog_rpo_ru.png')
     assert not app.errors, app.errors

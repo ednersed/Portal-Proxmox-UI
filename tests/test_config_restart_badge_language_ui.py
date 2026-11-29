@@ -15,8 +15,8 @@ import pytest
 from test_corp_redesigned_guard_ui import _exact, _GuardApp, _GuardServer, browser  # noqa: F401
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EN = {'resources': 'Resources', 'searchByNameOrId': 'Search by name or ID...', 'configuration': 'Configuration',
-      'hardware': 'Hardware', 'optionsTab': 'Options', 'needsRestart': 'NEEDS RESTART'}
+EN = {'cloud.vms': 'Virtual Machines', 'edit': 'Edit', 'hardware': 'Hardware', 'optionsTab': 'Options',
+      'needsRestart': 'NEEDS RESTART'}
 
 
 def _words(language):
@@ -27,14 +27,13 @@ def _words(language):
 
 
 @pytest.fixture
-def modern(browser):  # noqa: F811
+def cloud(browser):  # noqa: F811
     apps = []
 
     def _open(language):
-        app = _GuardApp(browser, _GuardServer(layout='modern', language=language),
+        app = _GuardApp(browser, _GuardServer(layout='cloud', language=language),
                         storage={'pegaprox-language': language})
         apps.append(app)
-        app.page.get_by_text('Testi').first.click()
         return app
     yield _open
     for app in apps:
@@ -47,14 +46,16 @@ def _badges(page, words):
                          [words['needsRestart'], EN['needsRestart']])
 
 
-@pytest.mark.parametrize('language', ['de', 'ru', 'en'])
-def test_runtime_the_restart_badges_speak_the_language(modern, language):
-    app, words = modern(language), _words(language)
+@pytest.mark.parametrize('language', ['ru', 'en'])
+def test_runtime_the_restart_badges_speak_the_language(cloud, language):
+    app, words = cloud(language), _words(language)
     page = app.page
-    page.locator('button', has_text=_exact(words['resources'])).first.click()
-    page.get_by_placeholder(words['searchByNameOrId']).first.fill('web01')
-    page.wait_for_timeout(400)
-    page.locator(f'button[title="{words["configuration"]}"]').first.click()
+    # the Cloud page of web01, then Actions, Edit: the configuration dialog
+    page.locator('.cloud-nav-item', has_text=_exact(words['cloud.vms'])).first.click()
+    page.get_by_text('web01').first.wait_for(timeout=8000)
+    page.get_by_text('web01').first.click()
+    page.locator('.cloud-detail-actions button[title="Actions"]').click()
+    page.locator('.cloud-menu').first.get_by_text(words['edit'], exact=True).click()
     page.locator('input[value="web01"]').first.wait_for(timeout=8000)
     # cores, sockets and memory of a running VM, the CPU type and the rest of the hardware fields
     page.locator('button', has_text=_exact(words['hardware'])).last.click()

@@ -10,9 +10,8 @@ server of tests/test_ha_ui.py.
 import os
 import re
 
-import pytest
-
 from test_ha_ui import LANGS, PBS, _App, _FakeServer, _blocks, _classes, browser  # noqa: F401
+from test_pbs_gc_view_ui import _open_server
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -70,13 +69,12 @@ def _states(locator):
     return [s.get_attribute('data-pbs-run-state') for s in locator.locator('[data-pbs-run-state]').all()]
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_beside_the_datastore_each_run_says_how_it_went_and_when_the_next_is(browser, layout):
-    app = _App(browser, _FakeServer(role='standalone', layout=layout, extra=READS))
+def test_beside_the_datastore_each_run_says_how_it_went_and_when_the_next_is(browser):
+    app = _App(browser, _FakeServer(role='standalone', extra=READS))
     try:
         page = app.page
-        page.get_by_text('backup01').first.click()
-        page.get_by_role('button', name='Datastores').first.click()
+        _open_server(page)
+        page.locator('.cloud-content').get_by_role('button', name='Datastores').first.click()
         page.get_by_role('button', name=re.compile(r'^alpha\b')).click()
         table = page.locator('[data-pbs-datastore-schedules="alpha"]')
         table.wait_for(timeout=5000)
@@ -95,11 +93,11 @@ def test_the_jobs_tab_shows_the_state_and_next_run_and_reads_the_jobs_again(brow
     app = _App(browser, _FakeServer(role='standalone', extra=READS))
     try:
         page = app.page
-        page.get_by_text('backup01').first.click()
+        _open_server(page)
         page.get_by_text('4.0').first.wait_for(timeout=5000)
         page.wait_for_timeout(500)
         before = app.server.calls.count(('GET', '/api/pbs/p1/jobs'))
-        page.get_by_role('button', name='Jobs').first.click()
+        page.locator('.cloud-content').get_by_role('button', name='Jobs').first.click()
         page.locator('tr').filter(has_text='sync-alpha').first.wait_for(timeout=5000)
         page.wait_for_timeout(300)
         assert app.server.calls.count(('GET', '/api/pbs/p1/jobs')) == before + 1

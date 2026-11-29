@@ -31,13 +31,12 @@ def open_app(browser):
         app.ctx.close()
 
 
-def _add_cluster(app, layout):
+def _add_cluster(app):
+    """Add cluster on the Clusters page of Cloud, Proxmox VE: the form of the dialog."""
     page = app.page
-    if layout.startswith('corporate'):
-        page.locator('button[title="Add Cluster"]').first.click()
-    else:
-        page.locator('button', has_text='Add Cluster').first.click()
-        page.get_by_role('button', name=re.compile(r'^Proxmox VE')).first.click()
+    page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*Clusters\s*$')).first.click()
+    # the dialog opens on Proxmox VE
+    page.locator('[data-cloud-add-cluster]').first.click()
     form = page.locator('form').filter(has=page.locator('[data-pve-role-toggle]')).first
     form.wait_for(timeout=5000)
     return form
@@ -56,11 +55,10 @@ def _drag(page, start, end):
     page.wait_for_timeout(300)
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate', 'corporate-redesigned'])
-def test_runtime_selecting_text_out_onto_the_backdrop_keeps_add_cluster_open(open_app, layout):
-    app = open_app(layout=layout)
+def test_runtime_selecting_text_out_onto_the_backdrop_keeps_add_cluster_open(open_app):
+    app = open_app(layout='cloud')
     page = app.page
-    form = _add_cluster(app, layout)
+    form = _add_cluster(app)
     field = form.locator('input[type="text"], input:not([type])').first
     field.fill('lab-cluster-with-a-long-name')
     box = field.bounding_box()

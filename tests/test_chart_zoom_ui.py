@@ -19,7 +19,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 from test_ha_ui import BASE, CLUSTER, LANGS, _App, _blocks, _classes, _read, browser  # noqa: F401
-from test_lists_ui import GUESTS, _ListServer, _resources, _row
+from test_lists_ui import GUESTS, _ListServer
 
 SHOTS = os.environ.get('PP_FEATURE_SHOTS', '')
 STEP = {'hour': 60, 'day': 1800, 'week': 10800}
@@ -28,9 +28,9 @@ BASE_CPU = {'hour': 50, 'day': 10, 'week': 20, 'history': 80}
 VM_KEYS = ('cpu', 'memory', 'disk_read', 'disk_write', 'net_in', 'net_out')
 NODE_KEYS = ('cpu', 'memory', 'swap', 'iowait', 'loadavg', 'net_in', 'net_out', 'rootfs')
 NODE = '/api/clusters/c1/nodes/pve1'
-ACCENT = {'modern': (0xE5, 0x70, 0x00), 'corporate': (0x49, 0xAF, 0xD9), 'corporate-light': (0x00, 0x72, 0xA3)}
 KEYS = ['chartDragToZoom', 'chartLoadingFiner', 'chartZoomFromHistory']
-# (the guest charts of vm_modals.js were in the Corporate guest view, removed with it)
+# (the guest charts of vm_modals.js were in the Corporate guest view, removed with it; the node
+# charts of the Corporate monitor tab went with Corporate too)
 VIEWS = ('ui.js', 'node_modals.js', 'dashboard.js')
 
 
@@ -226,7 +226,7 @@ def open_app(browser):
 
     def _open(touch=False, **kw):
         kw.setdefault('role', 'standalone')
-        kw.setdefault('layout', 'modern')
+        kw.setdefault('layout', 'cloud')
         kw.setdefault('clusters', [CLUSTER])
         kw.setdefault('resources', [dict(g) for g in GUESTS])
         server = _ZoomServer(**kw)
@@ -356,10 +356,33 @@ def _zoomed(app):
     return app.page.locator('[data-chart-zoom-range]').count() > 0
 
 
+def _nav(app, label):
+    app.page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*%s\s*$' % label)).first.click()
+
+
 def _open_vm_metrics(app):
-    _resources(app)
-    _row(app, 'web01').locator('button[title="Metrics"]').click()
+    """The metrics dialog of web01, from the Actions menu of its Cloud page."""
+    page = app.page
+    _nav(app, 'Virtual Machines')
+    page.get_by_text('web01').first.wait_for(timeout=8000)
+    page.get_by_text('web01').first.click()
+    page.locator('.cloud-detail-actions button', has_text='Actions').click()
+    page.locator('.cloud-menu').first.get_by_text('Metrics', exact=True).click()
     return _charts(app, 6)
+
+
+def _accent(app):
+    """The accent the band of a drag is drawn in on this page, as RGB."""
+    return tuple(app.page.evaluate("""() => {
+        const css = getComputedStyle(document.querySelector('canvas'));
+        const accent = (css.getPropertyValue('--corp-accent') || css.getPropertyValue('--color-primary')).trim() || '#E57000';
+        const probe = document.createElement('span');
+        probe.style.color = accent;
+        document.body.appendChild(probe);
+        const rgb = getComputedStyle(probe).color.match(/\\d+/g).slice(0, 3).map(Number);
+        probe.remove();
+        return rgb;
+    }"""))
 
 
 # --- the guest --------------------------------------------------------------------------
@@ -391,7 +414,7 @@ def test_runtime_a_drag_zooms_every_chart_of_the_guest_and_loads_the_hour(open_a
     assert [i for i, v in enumerate(cpu['data'][0]) if v is None] == holes
     tip = _hover(app, 'CPU', 5)
     assert tip['active'] == [5] and tip['title'] == tip['label'], tip
-    _shot(app, 'chart_zoom_guest_modern')
+    _shot(app, 'chart_zoom_guest')
 
     # Reset zoom: the day as it was loaded, nothing fetched for it
     before = len(_gets(app, CHART_READS))
@@ -420,7 +443,7 @@ def test_runtime_a_range_the_presets_cannot_resolve_takes_cpu_and_memory_from_th
     disk = _chart(app, 'Disk Read')
     assert 19 <= disk['points'] <= 22 and _vals(disk) <= {10000, 11000, 12000}
     assert app.page.locator('[data-chart-zoom-history]').count() == 1
-    _shot(app, 'chart_zoom_history_modern')
+    _shot(app, 'chart_zoom_history')
     assert g['x1'] > g['x0']
     assert not app.errors, app.errors
 
@@ -454,15 +477,16 @@ def test_runtime_escape_drops_a_drag_and_a_click_picks_nothing(open_app):
     # on the memory chart: its line runs in the middle, the top of the plot is empty
     g = page.evaluate(_GEOM, ['Memory', 20, 40])
     spot = {'x': (g['x0'] + g['x1']) / 2, 'y': g['top'] + 6}
-    assert not _band(app, 'Memory', ACCENT['modern'], spot)
+    accent = _accent(app)
+    assert not _band(app, 'Memory', accent, spot)
     page.mouse.move(g['x0'], g['y'])
     page.mouse.down()
     page.mouse.move(g['x1'], g['y'], steps=6)
-    assert _band(app, 'Memory', ACCENT['modern'], spot)
-    _shot(app, 'chart_zoom_band_modern')
+    assert _band(app, 'Memory', accent, spot)
+    _shot(app, 'chart_zoom_band')
     page.keyboard.press('Escape')
     page.wait_for_timeout(100)
-    assert not _band(app, 'Memory', ACCENT['modern'], spot)
+    assert not _band(app, 'Memory', accent, spot)
     page.mouse.up()
     page.wait_for_timeout(300)
     # nothing picked, and the dialog around stays open
@@ -498,63 +522,25 @@ def test_runtime_a_touch_drag_picks_a_range(open_app):
     assert not app.errors, app.errors
 
 
-def test_runtime_the_corporate_guest_view_zooms_its_six_charts(open_app):
-    app = open_app(layout='corporate')
-    page = app.page
-    page.locator('.corp-tree-item', has_text='Testi').first.click()
-    page.locator('.corp-tree-child', has_text='web01').first.click()
-    charts = _charts(app, 6)
-    assert charts['CPU']['points'] == 70 and _vals(charts['CPU']) <= {50, 51, 52}
-
-    # the band in Corporate's accent, dark and light
-    for theme in ('corporate', 'corporate-light'):
-        if theme == 'corporate-light':
-            page.evaluate("() => { document.body.dataset.corpTheme = 'light'; applyTheme('corporateLight'); }")
-            page.wait_for_timeout(200)
-        g = page.evaluate(_GEOM, ['Memory', 20, 40])
-        page.mouse.move(g['x0'], g['y'])
-        page.mouse.down()
-        page.mouse.move(g['x1'], g['y'], steps=6)
-        assert _band(app, 'Memory', ACCENT[theme], {'x': (g['x0'] + g['x1']) / 2, 'y': g['top'] + 6}), theme
-        _shot(app, f'chart_zoom_band_{theme}')
-        page.keyboard.press('Escape')
-        page.mouse.up()
-
-    # twenty minutes of the hour: nothing finer to have, the hour's own points spread out
-    _drag(app, 'CPU', 20, 40)
-    cpu = _wait_points(app, 'CPU', 'n >= 19 && n <= 21')
-    assert _vals(cpu) <= {50, 51, 52}
-    for label in ('Memory', 'Disk Read', 'Disk Write', 'Network In', 'Network Out'):
-        assert _chart(app, label)['points'] == cpu['points'], label
-    assert not _gets(app, 'metrics-history') and not _gets(app, r'/rrd/day$')
-    _shot(app, 'chart_zoom_guest_corporate_light')
-    page.locator('[data-chart-zoom-reset]').first.click()
-    _wait_points(app, 'Memory', 'n === 70')
-    assert page.get_by_text('Drag across a chart to zoom in').first.is_visible()
-    assert not app.errors, app.errors
-
-
 # --- the node ------------------------------------------------------------------------------
 
-def _open_node_performance(app, layout):
+def _open_node_performance(app):
+    """The Performance tab of the node dialog, by way of Manage host on the Cloud hosts page."""
     page = app.page
-    if layout == 'corporate':
-        page.locator('.corp-tree-item', has_text='Testi').first.click()
-        page.locator('.corp-tree-child', has_text='pve1').first.click()
-        page.locator('.corp-tab-strip').last.get_by_text('Monitor').click()
-    else:
-        page.get_by_text('Testi').first.click()
-        page.locator('button[title="Node Configuration"]').first.wait_for(timeout=5000)
-        page.locator('button[title="Node Configuration"]').first.click()
-        page.get_by_text('Proxmox Node').first.wait_for(timeout=5000)
-        page.locator('button', has_text='Performance').last.click()
+    _nav(app, 'Hosts')
+    card = page.locator('.cloud-node-card', has_text='pve1').first
+    card.wait_for(timeout=5000)
+    card.locator('button[title="Actions"]').first.click()
+    page.locator('.cloud-menu').first.get_by_text('Manage host').first.click()
+    page.get_by_text('Proxmox Node').first.wait_for(timeout=5000)
+    page.locator('button', has_text='Performance').last.click()
     return _charts(app, 7)
 
 
 def test_runtime_the_node_week_loads_the_day_and_the_history_for_a_range(open_app):
     app = open_app()
     page = app.page
-    _open_node_performance(app, 'modern')
+    _open_node_performance(app)
     page.locator('button', has_text=re.compile(r'^\s*Week\s*$')).first.click()
     cpu = _wait_values(app, 'CPU Usage', {20, 21, 22})
     assert cpu['points'] == 70
@@ -571,7 +557,7 @@ def test_runtime_the_node_week_loads_the_day_and_the_history_for_a_range(open_ap
     assert _vals(_chart(app, 'IO Wait')) <= {10000, 11000, 12000}
     # the two series of the network chart keep their legend
     assert app.page.evaluate(_GAPS, ['Net In'])['legend'] == ['Net In', 'Net Out']
-    _shot(app, 'chart_zoom_node_modern')
+    _shot(app, 'chart_zoom_node')
 
     # another preset starts from the whole of it
     page.locator('button', has_text=re.compile(r'^\s*Day\s*$')).first.click()
@@ -580,36 +566,16 @@ def test_runtime_the_node_week_loads_the_day_and_the_history_for_a_range(open_ap
     assert not app.errors, app.errors
 
 
-def test_runtime_the_corporate_node_view_zooms_its_charts_together(open_app):
-    app = open_app(layout='corporate')
-    page = app.page
-    charts = _open_node_performance(app, 'corporate')
-    assert charts['CPU']['points'] == 70
-    _drag(app, 'Memory', 10, 30)
-    cpu = _wait_points(app, 'CPU', 'n >= 19 && n <= 21')
-    for label in ('Memory', 'IO Wait', 'Load Average', 'Net In', 'Swap', 'Root FS'):
-        assert _chart(app, label)['points'] == cpu['points'], label
-    _shot(app, 'chart_zoom_node_corporate')
-    page.locator('[data-chart-zoom-reset]').first.click()
-    _wait_points(app, 'Net In', 'n === 70')
-    assert not app.errors, app.errors
-
-
 # --- the dashboard -------------------------------------------------------------------------
 
 def _open_reports(app):
-    page = app.page
-    page.get_by_text('Testi').first.click()
-    page.wait_for_timeout(500)
-    page.locator('body').click(position={'x': 5, 'y': 400})
-    page.keyboard.press('g')
-    page.keyboard.press('p')
+    """The Summary report of the cluster, under Reports in the Cloud navigation."""
+    _nav(app, 'Summary')
     return _charts(app, 2)
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_report_charts_read_a_week_range_again_at_full_resolution(open_app, layout):
-    app = open_app(layout=layout)
+def test_runtime_the_report_charts_read_a_week_range_again_at_full_resolution(open_app):
+    app = open_app(layout='cloud')
     page = app.page
     _open_reports(app)
     page.locator('button', has_text='Last Week').first.click()
@@ -626,7 +592,7 @@ def test_runtime_the_report_charts_read_a_week_range_again_at_full_resolution(op
     url, = _gets(app, r'/reports/summary\?from=')
     assert 'period' not in url
     assert _chart(app, 'Memory')['points'] == cpu['points']
-    _shot(app, f'chart_zoom_report_{layout}')
+    _shot(app, 'chart_zoom_report')
     page.locator('[data-chart-zoom-reset]').first.click()
     _wait_points(app, 'Memory', 'n > 150')
     assert not app.errors, app.errors

@@ -8,6 +8,7 @@ Drives the built bundle in headless Chromium with the fake server of tests/test_
 import re
 
 from test_ha_ui import CLUSTER, NODE_METRICS, PBS, VM, browser, _App, _FakeServer  # noqa: F401
+from test_pbs_gc_view_ui import _open_server
 
 NEXTID = '/api/clusters/c1/nextid'
 STORE = '/api/pbs/p1/datastores/alpha'
@@ -15,7 +16,7 @@ SNAP = {'backup-type': 'vm', 'backup-id': '100', 'backup-time': 1780000000, 'siz
 
 
 def _wizard(browser, nextid):  # noqa: F811
-    app = _App(browser, _FakeServer(role='standalone', layout='modern', clusters=[CLUSTER], resources=[VM], metrics=NODE_METRICS, extra={
+    app = _App(browser, _FakeServer(role='standalone', layout='cloud', clusters=[CLUSTER], resources=[VM], metrics=NODE_METRICS, extra={
         ('GET', '/api/pbs'): (200, [dict(PBS, linked_clusters=['c1'])]),
         ('GET', '/api/pbs/p1/status'): (200, {'version': {'version': '4.0'}}),
         ('GET', '/api/pbs/p1/datastores'): (200, [{'name': 'alpha', 'used': 1, 'avail': 9}]),
@@ -24,8 +25,8 @@ def _wizard(browser, nextid):  # noqa: F811
         ('GET', f'{STORE}/snapshots'): (200, [SNAP]),
         ('GET', NEXTID): nextid}))
     page = app.page
-    page.get_by_text('backup01').first.click()
-    page.get_by_role('button', name='Datastores').first.click()
+    _open_server(page)
+    page.locator('.cloud-content').get_by_role('button', name='Datastores').first.click()
     page.get_by_role('button', name=re.compile(r'^alpha\b')).click()
     page.locator('button[title="Restore Backup"]').first.click()
     wizard = page.locator('.fixed.inset-0', has_text='Target VMID').last

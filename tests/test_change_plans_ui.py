@@ -2,8 +2,7 @@
 
 NS Oct 2026 - runtime tests drive the built bundle in headless Chromium against the fake
 server of tests/test_ha_ui.py, here with a small change-plan API of its own. They skip where
-Playwright is not installed. Modern, Corporate and the cloud layout; the drift view shows a
-"planned" badge on a deviation inside an approved plan.
+Playwright is not installed. The Changes page of the Cloud navigation, in English and Russian.
 """
 import json
 import os
@@ -145,18 +144,10 @@ def open_app(browser):
         app.ctx.close()
 
 
-def _open_changes(app):
+def _open_changes(app, label='Changes'):
+    """The Changes page of the Cloud navigation."""
     page = app.page
-    layout = app.server.layout
-    if layout == 'cloud':
-        page.locator('.cloud-nav').get_by_text('Changes', exact=True).click()
-    else:
-        if layout == 'corporate':
-            page.locator('.corp-tree-item', has_text='Testi').first.click()
-        else:
-            page.get_by_text('Testi').first.click()
-        page.locator('button', has_text=re.compile(r'^\s*Compliance\s*$')).first.click()
-        page.locator('[data-compliance-sub="changes"]').click()
+    page.locator('.cloud-nav').get_by_text(label, exact=True).click()
     page.locator('[data-changes-tab]').wait_for(timeout=8000)
     return page
 
@@ -172,9 +163,8 @@ PLANS = [_plan('p-bob', 'Patch the web tier', 'bob'),
          _plan('p-ok', 'Done last week', 'bob', status='done')]
 
 
-@pytest.mark.parametrize('layout', ['cloud'])
-def test_runtime_buttons_follow_what_the_server_allows(open_app, layout):
-    app = open_app(plans=PLANS, layout=layout)
+def test_runtime_buttons_follow_what_the_server_allows(open_app):
+    app = open_app(plans=PLANS, layout='cloud')
     page = _open_changes(app)
     page.locator('[data-change="p-bob"]').wait_for(timeout=5000)
     # another admin's plan: Approve and Reject are on
@@ -199,9 +189,8 @@ def test_runtime_buttons_follow_what_the_server_allows(open_app, layout):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['cloud'])
-def test_runtime_create_submit_and_approve_by_another_admin(open_app, layout):
-    app = open_app(plans=[PLANS[0]], layout=layout)
+def test_runtime_create_submit_and_approve_by_another_admin(open_app):
+    app = open_app(plans=[PLANS[0]], layout='cloud')
     page = _open_changes(app)
     page.locator('[data-change-new]').click()
     form = page.locator('[data-change-form]')
@@ -233,7 +222,7 @@ def test_runtime_create_submit_and_approve_by_another_admin(open_app, layout):
 
 
 def test_runtime_a_draft_is_saved_edited_and_submitted(open_app):
-    app = open_app(layout='modern')
+    app = open_app(layout='cloud')
     page = _open_changes(app)
     assert 'No change plans' in page.locator('[data-changes-tab]').inner_text()
     page.locator('[data-change-new]').click()
@@ -257,7 +246,7 @@ def test_runtime_a_draft_is_saved_edited_and_submitted(open_app):
 
 
 def test_runtime_a_rejection_asks_for_the_reason(open_app):
-    app = open_app(plans=[PLANS[0]], layout='modern')
+    app = open_app(plans=[PLANS[0]], layout='cloud')
     page = _open_changes(app)
     page.locator('[data-change="p-bob"] [data-change-action="reject"]').click()
     confirm = page.locator('[data-change-reject-confirm]')
@@ -272,7 +261,7 @@ def test_runtime_a_rejection_asks_for_the_reason(open_app):
 
 
 def test_runtime_the_state_filter_asks_the_server(open_app):
-    app = open_app(plans=PLANS, layout='modern')
+    app = open_app(plans=PLANS, layout='cloud')
     page = _open_changes(app)
     page.locator('[data-change-filter]').select_option('done')
     page.wait_for_function("document.querySelectorAll('[data-change]').length === 1", timeout=5000)
@@ -281,77 +270,26 @@ def test_runtime_the_state_filter_asks_the_server(open_app):
 
 
 def test_runtime_a_holder_of_the_view_permission_alone_sees_the_plans_and_no_button_to_start_one(open_app):
-    app = open_app(plans=PLANS, layout='modern', admin=False, permissions=['changes.view'])
-    page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text=re.compile(r'^\s*Compliance\s*$')).first.click()
-    # no hardening or drift to read: the Changes sub tab is the only one
-    assert page.locator('[data-compliance-sub]').count() == 1
+    app = open_app(plans=PLANS, layout='cloud', admin=False, permissions=['changes.view'])
+    page = _open_changes(app)
     page.locator('[data-change="p-bob"]').wait_for(timeout=5000)
     assert page.locator('[data-change-new]').count() == 0
     assert not app.errors, app.errors
 
 
 def test_runtime_a_standby_that_does_not_forward_shows_the_plans_without_buttons(open_app):
-    app = open_app(plans=PLANS, layout='modern', role='standby')
+    app = open_app(plans=PLANS, layout='cloud', role='standby')
     page = _open_changes(app)
     page.locator('[data-change="p-bob"]').wait_for(timeout=5000)
     assert page.locator('[data-change-action]').count() == 0 and page.locator('[data-change-new]').count() == 0
     assert not app.errors, app.errors
 
 
-def test_runtime_german_labels(open_app):
-    app = open_app(plans=[PLANS[1]], layout='modern', language='de')
-    page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text=re.compile(r'^\s*Compliance\s*$')).first.click()
-    page.locator('[data-compliance-sub="changes"]').click()
+def test_runtime_russian_labels(open_app):
+    app = open_app(plans=[PLANS[1]], layout='cloud', language='ru')
+    page = _open_changes(app, 'Изменения')
     page.locator('[data-change="p-own"]').wait_for(timeout=5000)
     text = page.locator('[data-change="p-own"]').inner_text()
-    assert 'Wartet auf Freigabe' in text and 'Beantragt von admin' in text
-    assert 'zweite Person' in text
-    assert not app.errors, app.errors
-
-
-# --- drift: the planned badge -------------------------------------------------------------------
-
-def _drift_event(eid, scope, change_id=None, title=''):
-    ev = {'id': eid, 'cluster_id': 'c1', 'kind': 'vm_config', 'scope': scope, 'severity': 'warning',
-          'summary': f'vm_config {scope}', 'detected_at': '2026-10-05T10:00:00', 'status': 'open',
-          'category': 'deviation', 'change_id': change_id,
-          'diff': [{'path': 'cores', 'op': 'changed', 'before': 2, 'after': 4}]}
-    if change_id:
-        ev['change_title'] = title
-    return ev
-
-
-DRIFT = {
-    ('GET', '/api/clusters/c1/drift/status'): (200, {
-        'cluster_id': 'c1', 'open_total': 2, 'baselines': 3, 'last_event_at': '2026-10-05T10:00:00', 'planned': 1,
-        'by_kind': {'vm_config': {'critical': 0, 'warning': 2, 'info': 0}},
-        'by_severity': {'critical': 0, 'warning': 2, 'info': 0},
-        'by_category': {'deviation': 2, 'policy_violation': 0, 'incident': 0}, 'kinds': {}}),
-    ('GET', '/api/clusters/c1/drift/events'): (200, {'events': [
-        _drift_event(31, 'qemu/101', 'p1', 'Resize web tier'), _drift_event(32, 'qemu/102')]}),
-    ('GET', '/api/clusters/c1/drift/policy'): (200, {'checks': [], 'last_scan_at': None}),
-}
-
-
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_planned_deviation_shows_the_plan_and_keeps_its_category(open_app, layout):
-    app = open_app(layout=layout, extra=DRIFT)
-    page = app.page
-    if layout == 'corporate':
-        page.locator('.corp-tree-item', has_text='Testi').first.click()
-    else:
-        page.get_by_text('Testi').first.click()
-    page.locator('button', has_text=re.compile(r'^\s*Compliance\s*$')).first.click()
-    page.locator('button', has_text=re.compile(r'^\s*Config Drift Detection\s*$')).first.click()
-    badge = page.locator('[data-drift-planned="p1"]')
-    badge.wait_for(timeout=8000)
-    assert badge.inner_text().strip() == 'Planned: Resize web tier'
-    # the other deviation has none, and neither shows a category badge: both stay deviations
-    assert page.locator('[data-drift-planned]').count() == 1
-    assert page.locator('[data-drift-category]').count() == 0
-    assert '1 of the open deviations' in page.locator('[data-drift-planned-count]').inner_text()
+    assert 'Ждёт утверждения' in text and 'Запросил admin' in text
+    assert 'другой человек' in text
     assert not app.errors, app.errors

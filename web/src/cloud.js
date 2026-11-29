@@ -1438,8 +1438,9 @@
                                 const memP = Math.round(Number(m.mem_percent) || 0);
                                 const diskP = Math.round(Number(m.disk_percent) || 0);
                                 const maint = m.maintenance_mode;
-                                // a standby keeps Manage host only (#625)
-                                const nodeActions = !isAdmin ? [] : !act.has('nodeAction') ? [
+                                // a standby keeps Manage host only (#625); so does an account that is no
+                                // admin: the host dialog shows what its permissions let it read, as in Modern
+                                const nodeActions = !isAdmin || !act.has('nodeAction') ? [
                                     { label: t('cloud.manageHost') || 'Manage host', icon: 'Cog', onClick: () => act.configNode(name) },
                                 ] : [
                                     { label: t('cloud.manageHost') || 'Manage host', icon: 'Cog', onClick: () => act.configNode(name) },

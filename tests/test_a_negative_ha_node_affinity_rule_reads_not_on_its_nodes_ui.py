@@ -29,13 +29,13 @@ KEYS = ['haNotOnNodes', 'haAffinity', 'haAffinityPositive', 'haAffinityNegative'
 
 
 def _ha(browser):  # noqa: F811
-    app = _App(browser, _FakeServer(role='standalone', layout='modern', clusters=[CLUSTER], resources=[VM], metrics=NODE_METRICS, extra={
+    app = _App(browser, _FakeServer(role='standalone', layout='cloud', clusters=[CLUSTER], resources=[VM], metrics=NODE_METRICS, extra={
         **SSE_TOKEN, ('GET', GROUPS): (200, RULES), ('GET', '/api/clusters/c1/proxmox-ha/resources'): (200, []),
         ('POST', GROUPS): (200, {'success': True})}))
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Datacenter').first.click()
-    page.locator('button', has_text='Proxmox Native HA').first.click()
+    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Datacenter\s*$')).first.click()
+    page.locator('.cloud-content button', has_text='Proxmox Native HA').first.click()
+
     page.get_by_text('keep-off-pve3').first.wait_for(timeout=6000)
     return app, page
 

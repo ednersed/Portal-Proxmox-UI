@@ -1,5 +1,5 @@
-"""The API reference in the web UI: an entry in the user menu (Modern and Corporate share
-it, Cloud has its own menu) opens a modal that renders GET /api/pegaprox/openapi.json by
+"""The API reference in the web UI: an entry in the user menu of the Cloud top bar opens a
+modal that renders GET /api/pegaprox/openapi.json by
 area, with method, path, permission, parameters and the description, and a search.
 
 The route is tested in tests/test_api_reference.py. These read the source and the bundle,
@@ -166,14 +166,11 @@ def _shot(app, name):
         app.page.screenshot(path=os.path.join(SHOTS, name), full_page=False)
 
 
-def _open(app, layout='modern', label='API reference'):
+def _open(app, label='API reference'):
+    """From the user menu of the Cloud top bar."""
     page = app.page
-    if layout == 'cloud':
-        page.locator('.cloud-user-btn').first.click()
-        page.locator('.cloud-menu-item', has_text=label).first.click()
-    else:
-        page.locator('header [data-user-menu]').first.click()
-        page.locator('header button', has_text=label).first.click()
+    page.locator('.cloud-user-btn').first.click()
+    page.locator('.cloud-menu-item', has_text=label).first.click()
     page.locator('[data-api-reference]').wait_for(timeout=5000)
 
 
@@ -190,8 +187,8 @@ def _search(page, text):
     page.wait_for_timeout(150)
 
 
-def test_runtime_modern_lists_searches_and_explains_every_route(open_app):
-    app = open_app(role='standalone', layout='modern', extra=READS)
+def test_runtime_it_lists_searches_and_explains_every_route(open_app):
+    app = open_app(role='standalone', extra=READS)
     page = app.page
     before = len(app.server.calls)
     _open(app)
@@ -200,7 +197,7 @@ def test_runtime_modern_lists_searches_and_explains_every_route(open_app):
     assert len(_rows(page)) == TOTAL
     for area in ('vms', 'ha', 'settings'):
         assert page.locator(f'[data-api-area="{area}"]').count() == 1, area
-    _shot(app, 'modern-all.png')
+    _shot(app, 'all.png')
 
     # a permission, as words
     _search(page, 'node.update')
@@ -225,7 +222,7 @@ def test_runtime_modern_lists_searches_and_explains_every_route(open_app):
                    'Request body: a JSON object', 'API token (Authorization: Bearer pgx_...)',
                    'Session (X-Session-ID)', '403', op['operationId']):
         assert needle in text, needle
-    _shot(app, 'modern-detail.png')
+    _shot(app, 'detail.png')
 
     # the method filter and an area
     _search(page, '')
@@ -271,18 +268,17 @@ def test_runtime_modern_lists_searches_and_explains_every_route(open_app):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['cloud'])
-def test_runtime_the_other_layouts_open_it_from_their_user_menu(open_app, layout):
-    app = open_app(role='standalone', layout=layout, extra=READS)
+def test_runtime_slash_is_the_search_of_the_reference(open_app):
+    app = open_app(role='standalone', extra=READS)
     page = app.page
-    _open(app, layout)
+    _open(app)
     page.locator('[data-api-op]').first.wait_for(timeout=10000)
     assert _count(page) == f'{TOTAL} of {TOTAL} operations'
     _search(page, 'GET /api/pegaprox/version')
     assert _rows(page) == ['GET /api/pegaprox/version']
     page.locator('[data-api-op="GET /api/pegaprox/version"] > button').click()
     page.locator('[data-api-detail="GET /api/pegaprox/version"]').wait_for(timeout=3000)
-    _shot(app, f'{layout}-detail.png')
+    _shot(app, 'version-detail.png')
     # "/" is the search of the reference, not the page behind it
     page.locator('[data-api-reference] h3').click()
     page.keyboard.press('/')
@@ -292,21 +288,21 @@ def test_runtime_the_other_layouts_open_it_from_their_user_menu(open_app, layout
     assert not app.errors, app.errors
 
 
-def test_runtime_a_viewer_has_it_and_it_speaks_german(open_app):
-    app = open_app(role='standalone', layout='modern', admin=False, language='de', extra=READS)
+def test_runtime_a_viewer_has_it_and_it_speaks_russian(open_app):
+    app = open_app(role='standalone', admin=False, language='ru', extra=READS)
     page = app.page
-    _open(app, label='API-Referenz')
+    _open(app, label='Справочник API')
     page.locator('[data-api-op]').first.wait_for(timeout=10000)
-    assert _count(page) == f'{TOTAL} von {TOTAL} Operationen'
-    _search(page, 'kein-solcher-pfad-xyz')
+    assert _count(page) == f'{TOTAL} из {TOTAL} операций'
+    _search(page, 'net-takogo-puti-xyz')
     assert _rows(page) == []
-    app.see('Keine Route passt zur Suche.')
-    _shot(app, 'modern-de-viewer.png')
+    app.see('Ни один маршрут не подходит под поиск.')
+    _shot(app, 'ru-viewer.png')
     assert not app.errors, app.errors
 
 
 def test_runtime_a_failed_load_says_so_and_tries_again(open_app):
-    app = open_app(role='standalone', layout='modern', extra={('GET', ROUTE): (500, {'error': 'boom'})})
+    app = open_app(role='standalone', extra={('GET', ROUTE): (500, {'error': 'boom'})})
     page = app.page
     _open(app)
     app.see('The API description could not be loaded.')

@@ -17575,9 +17575,7 @@
                         })}
                     />
                     <div style={{ position: 'fixed', top: 0, left: 0, right: 0, zIndex: 95, pointerEvents: 'none' }}>
-                        <div style={{ pointerEvents: 'auto' }}>
-                            <ConnectionLostBanner connected={wsConnected} />
-                        </div>
+                        <ConnectionLostBanner connected={wsConnected} />
                     </div>
                     {maintDialog && (
                         <MaintenanceDialog clusterId={maintDialog.clusterId} node={maintDialog.node} options={maintDialog.options}
