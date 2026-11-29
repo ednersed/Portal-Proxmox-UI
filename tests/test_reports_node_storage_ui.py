@@ -3,7 +3,7 @@
 The rows are one grid, so the longest node name sets the name column for every row and
 names sharing a long prefix stay apart. The source check reads web/src; the runtime tests
 drive the built bundle in headless Chromium against the fake server of tests/test_ha_ui.py,
-in Modern and Corporate, and skip where Playwright is not installed.
+in Cloud, and skip where Playwright is not installed.
 LW Oct 2026
 """
 import os

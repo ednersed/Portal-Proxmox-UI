@@ -59,7 +59,7 @@ def test_comment_survives_address_edit_apply_revert_and_can_be_changed(network_a
             page.get_by_role('button', name='Save', exact=True).click()
     assert request.value.post_data_json['comments'] == COMMENT
     assert request.value.post_data_json['cidr'] == '192.0.2.20/24'
-    # The existing Modern refresh keeps the editor open after saving.
+    # The refresh after saving keeps the editor open.
     page.get_by_role('button', name='Cancel', exact=True).click()
 
     for name, method in [('Apply Configuration', 'PUT'),

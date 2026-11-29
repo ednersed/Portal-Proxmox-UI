@@ -4,7 +4,7 @@ The shell clips sideways (#727), so what does not fit into the header has no scr
 by. At 1366 wide the old Modern layout lost Add Cluster and the user menu with its logout, and at
 1024 wide the Cloud layout lost its settings as well.
 
-Drives the built bundle in headless Chromium and Firefox with the fake server of the pixel guard;
+Drives the built bundle in headless Chromium and Firefox with the fake server of tests/cloud_views.py;
 skips where Playwright or the browser is not installed.
 """
 import json
@@ -154,13 +154,13 @@ def test_runtime_the_page_starts_below_a_header_of_two_lines(open_at, engine, la
     page = app.page
     page.wait_for_timeout(500)
     found = page.evaluate('''() => {
-      const h = document.querySelector('header, .cloud-topbar').getBoundingClientRect();
-      const main = document.querySelector('.pp-main-wrap, .cloud-body');
+      const h = document.querySelector('.cloud-topbar').getBoundingClientRect();
+      const main = document.querySelector('.cloud-body');
       return {header: h.bottom, main: main.getBoundingClientRect().top};
     }''')
     assert found['main'] >= found['header'] - 1, found
-    # one line is 109 in Modern and 71 in Cloud, so this is the second line
-    assert found['header'] > {'modern': 120, 'cloud': 100}[layout], found
+    # one line is 71 high, so this is the second line
+    assert found['header'] > 100, found
 
 
 @pytest.mark.parametrize('engine', ENGINES)
@@ -182,10 +182,5 @@ def test_the_wrap_rules_are_in_the_source():
         found = re.search(r'^\s*' + re.escape(selector) + r' \{([^}]*)\}', css, re.M)
         assert found, selector
         return found.group(1).replace(' ', '')
-    media = re.search(r'@media \(min-width: 821px\) and \(max-width: (\d+)px\) \{\s*\.pp-header-actions \{([^}]*)\}', css)
-    assert media and 'flex-wrap:wrap' in media.group(2).replace(' ', ''), 'the header actions of Modern wrap'
-    # the box of the header ends at 1600 and, with ten language buttons, the row of the French labels fits on
-    # one line only from 1826: wrapping has to reach that
-    assert int(media.group(1)) >= 1826
     assert 'flex-wrap:wrap' in body('.cloud-topbar')
     assert 'flex-wrap:wrap' in body('.cloud-topbar-actions')
