@@ -9,9 +9,11 @@ unless the lock says otherwise.
 
 A refused save brings the lock along, so a page whose own read failed (a proxy, the
 timeout) follows it at the first refusal instead of refusing every pick without a word.
-A failed read keeps what the page had. The Corporate top bar toggle of a user pinned
-there from another layout of their own stays in this browser: the stored theme belongs
-to their own layout.
+A failed read keeps what the page had.
+
+Portal Proxmox UI draws Cloud only, so the lock holds the language (English or Russian);
+the cases of a pinned layout, the first-login layout picker and the Corporate theme toggle
+went with the other layouts.
 
 The runtime tests drive the built bundle in headless Chromium against the fake server of
 test_ha_ui.py, with the lock, the preferences and the settings save answered the way the
@@ -128,9 +130,9 @@ class _LockServer(_FakeServer):
     way api/settings.py and api/users.py answer them."""
 
     def __init__(self, lock=None, lock_fails=False, signed_in=True, layout_chosen=True,
-                 theme='proxmoxDark', refuse_save=None, **kw):
-        kw.setdefault('layout', 'modern')
-        kw.setdefault('language', 'de')
+                 theme='cloud', refuse_save=None, **kw):
+        kw.setdefault('layout', 'cloud')
+        kw.setdefault('language', 'ru')
         super().__init__(role='standalone', extra={**SSE_TOKEN, ('GET', '/api/plugins'): (200, [])}, **kw)
         self.lock = dict(NO_LOCK, **(lock or {}))
         self.lock_fails = lock_fails
@@ -232,25 +234,24 @@ class _Page(_App):
         return self.page.evaluate("document.body.getAttribute('data-layout')")
 
     def switchers(self):
-        return self.page.evaluate("""() => document.querySelectorAll(
-            'button[title="Deutsch"], select[aria-label="Select language"], .cloud-lang').length""")
+        """the language switchers on the page: one in the top bar, one on the login page"""
+        return self.page.locator('button[title="English"]').count()
 
-    def menu(self):
-        """the user menu's text, which says which language the page speaks"""
-        self.page.locator('[data-user-menu]').first.click()
-        self.page.wait_for_timeout(300)
-        text = self.page.locator('div.absolute.right-0.top-full').first.inner_text()
-        self.page.locator('div.fixed.inset-0.z-40').last.click(position={'x': 5, 'y': 5})
-        self.page.wait_for_timeout(200)
-        return text
+    def speaks(self):
+        """which language the side navigation is in"""
+        nav = self.page.locator('.cloud-sidenav, .cloud-shell').first.inner_text()
+        if 'Виртуальные машины' in nav:
+            return 'ru'
+        return 'en' if 'Virtual Machines' in nav else nav[:200]
 
     def profile(self):
-        self.page.locator('[data-user-menu]').first.click()
+        self.page.locator('.cloud-user-btn').first.click()
+        self.page.locator('.cloud-menu-item', has_text=re.compile(r'^\s*(Profile & preferences|Профиль.*)\s*$')).first.click()
+        self.page.get_by_text(re.compile(r'Time Format|Формат времени')).first.wait_for(timeout=5000)
         self.page.wait_for_timeout(300)
-        self.page.locator('div.absolute.right-0.top-full button').filter(
-            has_text=re.compile(r'My Profile|Mein Profil|Mon profil')).first.click()
-        self.page.get_by_text(re.compile(r'Layout Style|Layout-Stil|Style de mise en page')).first.wait_for(timeout=5000)
-        self.page.wait_for_timeout(300)
+
+    def pick(self, title):
+        self.page.locator(f'.cloud-lang button[title="{title}"]').first.click()
 
 
 @pytest.fixture
@@ -266,172 +267,131 @@ def open_page(browser):  # noqa: F811
         page.ctx.close()
 
 
-GERMAN_BROWSER = "try { localStorage.setItem('pegaprox-language', 'de'); } catch (e) {}"
+LOGIN_RU = 'Имя пользователя'
+RUSSIAN_BROWSER = "try { localStorage.setItem('pegaprox-language', 'ru'); } catch (e) {}"
 
 
 @pytest.mark.parametrize('pinned', [True, False], ids=['pinned', 'counter-check'])
 def test_runtime_the_login_page_speaks_the_pinned_language(open_page, pinned):
-    app = open_page(locale='de-DE', init_js=GERMAN_BROWSER, wait='login', signed_in=False,
+    app = open_page(locale='ru-RU', init_js=RUSSIAN_BROWSER, wait='login', signed_in=False,
                     lock={'language': 'en'} if pinned else None)
     text = app.page.locator('body').inner_text()
     if pinned:
-        assert 'Username' in text and 'Benutzername' not in text, text[:300]
+        assert 'Username' in text and LOGIN_RU not in text, text[:300]
         assert app.switchers() == 0
     else:
-        assert 'Benutzername' in text, text[:300]
+        assert LOGIN_RU in text, text[:300]
         assert app.switchers() == 1
     # the own choice stays stored for when the lock is lifted
-    assert app.page.evaluate("localStorage.getItem('pegaprox-language')") == 'de'
+    assert app.page.evaluate("localStorage.getItem('pegaprox-language')") == 'ru'
     assert not app.errors, app.errors
 
 
 def test_runtime_a_held_account_opens_in_the_pin_without_a_switch(open_page):
-    app = open_page(admin=False, layout_chosen=False, lock={'layout': 'corporate', 'language': 'en'})
-    assert app.page.locator('[data-layout-pick]').count() == 0
-    assert app.layout() == 'corporate'
-    assert 'My Profile' in app.menu()
+    app = open_page(admin=False, language='ru', lock={'language': 'en'})
+    assert app.layout() == 'cloud'
+    assert app.speaks() == 'en'
     assert app.switchers() == 0
     app.profile()
-    assert app.page.locator('[data-ui-lock="layout"]').inner_text() == 'Layout set by your administrator'
     assert app.page.locator('[data-ui-lock="language"]').inner_text() == 'Set by your administrator'
-    assert app.page.get_by_text('Cards, animations, gradients').count() == 0
     assert app.switchers() == 0
     assert app.server.puts == []
     assert not app.errors, app.errors
 
 
 def test_runtime_an_admin_is_exempt_by_default(open_page):
-    app = open_page(admin=True, lock={'layout': 'corporate', 'language': 'en'})
-    assert app.layout() == 'modern'
-    assert 'Mein Profil' in app.menu()
-    assert app.switchers() >= 1
+    app = open_page(admin=True, language='ru', lock={'language': 'en'})
+    assert app.speaks() == 'ru'
+    assert app.switchers() == 1
     app.profile()
     assert app.page.locator('[data-ui-lock]').count() == 0
-    assert app.page.get_by_text(re.compile('Karten, Animationen|Cards, animations')).count() >= 1
     assert not app.errors, app.errors
 
 
 def test_runtime_an_admin_is_held_when_the_lock_says_so(open_page):
-    app = open_page(admin=True, lock={'layout': 'corporate', 'language': 'en', 'admins': True})
-    assert app.layout() == 'corporate'
-    assert 'My Profile' in app.menu() and app.switchers() == 0
+    app = open_page(admin=True, language='ru', lock={'language': 'en', 'admins': True})
+    assert app.speaks() == 'en' and app.switchers() == 0
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['cloud'])
-def test_runtime_a_pinned_language_says_so_in_every_layout(open_page, layout):
-    """Modern and Cloud have their switcher in the top bar, not in My Profile. With the
-    language pinned the top bar has none, so the profile says who set it."""
-    # Portal Proxmox UI speaks English and Russian, so the pin is Russian
-    app = open_page(admin=False, layout=layout, theme='cloud' if layout == 'cloud' else 'proxmoxDark',
-                    lock={'language': 'ru'})
-    assert app.layout() == layout
+def test_runtime_a_pinned_language_says_so_in_the_profile(open_page):
+    """The switcher is in the top bar, not in the profile. With the language pinned the top
+    bar has none, so the profile says who set it."""
+    app = open_page(admin=False, language='en', lock={'language': 'ru'})
+    assert app.speaks() == 'ru'
     assert app.switchers() == 0
-    if layout == 'cloud':
-        app.page.locator('.cloud-user-btn').first.click()
-        app.page.get_by_text(re.compile(r'Профиль')).first.click()
-    else:
-        app.profile()
+    app.profile()
     hint = app.page.locator('[data-ui-lock="language"]')
     hint.wait_for(timeout=5000)
     assert hint.inner_text() == 'Задано вашим администратором'
-    # the layout is not pinned, its cards are there
     assert app.page.locator('[data-ui-lock="layout"]').count() == 0
     assert not app.errors, app.errors
 
 
-def test_runtime_without_a_pin_the_modern_profile_has_no_language_row(open_page):
-    # the counter-check: the row came with the pin, not with this change for everyone
-    app = open_page(admin=False, layout='modern')
+def test_runtime_without_a_pin_the_profile_has_no_language_row(open_page):
+    # the counter-check: the row came with the pin, not for everyone
+    app = open_page(admin=False, language='en')
     app.profile()
     assert app.page.locator('[data-ui-lock]').count() == 0
     assert app.page.get_by_text('Interface language for your account').count() == 0
-    assert app.page.get_by_text('Oberflächensprache für Ihr Konto').count() == 0
     assert not app.errors, app.errors
 
 
 def test_runtime_a_refused_pick_brings_the_lock_when_the_read_failed(open_page):
-    """The lock read fails (a proxy, the timeout): the first-login picker shows. The first
-    pick the server refuses brings the lock, and the pinned layout takes over."""
-    app = open_page(admin=False, layout_chosen=False, lock={'layout': 'corporate'}, lock_fails=True,
-                    wait='picker')
-    page = app.page
-    page.locator('.fixed button').filter(has_text='Modern').first.click()
-    page.wait_for_function("() => document.body.getAttribute('data-layout') === 'corporate'", timeout=8000)
-    _App.wait_for_app(app)
-    assert page.locator('[data-layout-pick]').count() == 0
+    """The lock read fails (a proxy, the timeout): the switcher shows. The first pick the
+    server refuses brings the lock, and the switcher goes."""
+    app = open_page(admin=False, language='en', lock={'language': 'en'}, lock_fails=True)
+    assert app.speaks() == 'en' and app.switchers() == 1
+    app.pick('Русский')
+    app.page.wait_for_function('() => !document.querySelector(\'button[title="English"]\')', timeout=8000)
+    assert app.speaks() == 'en'
     assert [status for status, _ in app.server.puts] == [403]
-    cached = json.loads(page.evaluate("localStorage.getItem('pegaprox-ui-lock')"))
-    assert cached == {'layout': 'corporate', 'language': '', 'admins': False}
+    assert app.server.prefs['language'] == 'en'
+    cached = json.loads(app.page.evaluate("localStorage.getItem('pegaprox-ui-lock')"))
+    assert cached['language'] == 'en' and cached['admins'] is False, cached
     assert not app.errors, app.errors
 
 
 def test_runtime_a_pick_without_a_lock_still_lands(open_page):
     # the counter-check: the same failed read with nothing pinned, the pick is saved
-    app = open_page(admin=False, layout_chosen=False, lock_fails=True, wait='picker')
-    app.page.locator('.fixed button').filter(has_text='Corporate').first.click()
-    app.page.wait_for_function("() => document.body.getAttribute('data-layout') === 'corporate'", timeout=8000)
+    app = open_page(admin=False, language='en', lock_fails=True)
+    app.pick('Русский')
+    app.page.wait_for_function('() => document.body.innerText.includes("Виртуальные машины")', timeout=8000)
     assert [status for status, _ in app.server.puts] == [200]
-    assert app.server.prefs['layout_chosen'] is True
+    assert app.server.prefs['language'] == 'ru'
+    assert app.switchers() == 1
     assert not app.errors, app.errors
 
 
 def test_runtime_a_language_pinned_after_the_page_loaded_takes_over_at_the_refusal(open_page):
-    app = open_page(admin=False, layout='modern', language='de')
-    assert app.switchers() >= 1 and 'Mein Profil' in app.menu()
-    app.server.lock = {'layout': '', 'language': 'fr', 'admins': False}
-    app.page.locator('button[title="English"]').first.click()
-    app.page.wait_for_function('() => !document.querySelector(\'button[title="Deutsch"]\')', timeout=8000)
-    assert 'Mon profil' in app.menu()
+    app = open_page(admin=False, language='ru')
+    assert app.switchers() == 1 and app.speaks() == 'ru'
+    app.server.lock = {'layout': '', 'language': 'ru', 'admins': False}
+    app.pick('English')
+    app.page.wait_for_function('() => !document.querySelector(\'button[title="English"]\')', timeout=8000)
+    assert app.speaks() == 'ru'
     assert [status for status, _ in app.server.puts] == [403]
-    assert app.server.prefs['language'] == 'de'
+    assert app.server.prefs['language'] == 'ru'
     assert not app.errors, app.errors
 
 
 @pytest.mark.parametrize('cached', [True, False], ids=['cached', 'counter-check'])
 def test_runtime_a_failed_read_keeps_the_last_lock(open_page, cached):
-    last = json.dumps({'layout': 'corporate', 'language': 'en', 'admins': False})
+    last = json.dumps({'layout': '', 'language': 'en', 'admins': False})
     init = f"try {{ localStorage.setItem('pegaprox-ui-lock', '{last}'); }} catch (e) {{}}" if cached else ''
-    app = open_page(admin=False, layout='modern', language='de', lock_fails=True, init_js=init)
+    app = open_page(admin=False, language='ru', lock_fails=True, init_js=init)
     assert ('/api/interface/lock' in [p for _, p in app.server.calls])
     if cached:
-        assert app.layout() == 'corporate' and 'My Profile' in app.menu() and app.switchers() == 0
+        assert app.speaks() == 'en' and app.switchers() == 0
     else:
-        assert app.layout() == 'modern' and 'Mein Profil' in app.menu() and app.switchers() >= 1
-    assert not app.errors, app.errors
-
-
-TOGGLE = 'button[title="Light Mode"], button[title="Dark Mode"], button[title="Follow system"]'
-
-
-@pytest.mark.parametrize('own', ['modern', 'corporate'])
-def test_runtime_the_corporate_toggle_keeps_a_foreign_theme_in_this_browser(open_page, own):
-    """Pinned into Corporate from Modern: the toggle paints, and stores nothing, since the
-    stored theme is Modern's. A user whose own layout is Corporate still stores it."""
-    app = open_page(admin=False, layout=own, language='en', lock={'layout': 'corporate'})
-    assert app.layout() == 'corporate'
-    painted = []
-    for _ in range(3):
-        app.page.locator(TOGGLE).first.click()
-        app.page.wait_for_timeout(400)
-        painted.append(app.page.evaluate("localStorage.getItem('pegaprox-theme')"))
-    themes = [body.get('theme') for _, body in app.server.puts if 'theme' in body]
-    # the toggle does its job on the page either way: system, light, dark
-    assert painted == ['system', 'corporateLight', 'corporateDark'], painted
-    if own == 'modern':
-        assert themes == []
-        assert app.server.prefs['theme'] == 'proxmoxDark'
-        # and the pinned Corporate keeps the last pick in this browser
-        assert app.page.evaluate("localStorage.getItem('corp-theme')") == ''
-    else:
-        assert len(themes) == 3 and 'corporateLight' in themes, themes
+        assert app.speaks() == 'ru' and app.switchers() == 1
     assert not app.errors, app.errors
 
 
 def _to_server_tab(app):
     page = app.page
     app.open_settings()
-    page.get_by_role('button', name='Server', exact=True).first.click()
+    page.get_by_role('button', name=re.compile(r'^\s*(Server|Сервер)\s*$')).first.click()
     page.locator('[data-ui-lock-card]').wait_for(timeout=10000)
     page.wait_for_timeout(800)
     page.locator('[data-ui-lock-card]').scroll_into_view_if_needed()
@@ -453,37 +413,35 @@ def _save(app):
 
 
 def test_runtime_the_card_shows_the_lock_and_saves_it(open_page):
-    app = open_page(admin=True, language='en', lock={'layout': 'corporate', 'language': 'en'})
+    app = open_page(admin=True, language='en', lock={'language': 'en'})
     page = _to_server_tab(app)
     card = page.locator('[data-ui-lock-card]')
     assert 'Interface defaults' in card.inner_text() and 'Also apply to administrators' in card.inner_text()
-    assert page.locator('#ui-layout-lock').input_value() == 'corporate'
+    # the layout is no more to pin
+    assert page.locator('#ui-layout-lock').count() == 0
     assert page.locator('#ui-language-lock').input_value() == 'en'
     assert not card.locator('input[type=checkbox]').is_checked()
     languages = page.locator('#ui-language-lock option').evaluate_all('os => os.map(o => o.value)')
-    assert languages == ['', 'de', 'en', 'it', 'fr', 'es', 'pt', 'ko', 'zh', 'pl', 'ru']
+    assert languages == ['', 'ru', 'en']
 
-    # Cloud for the admins too is a lock like any other
-    page.locator('#ui-layout-lock').select_option('cloud')
-    page.locator('#ui-language-lock').select_option('pl')
+    page.locator('#ui-language-lock').select_option('ru')
     card.locator('input[type=checkbox]').check()
-    assert card.locator('.text-yellow-400').count() == 0
     sent = _save(app)
-    assert (sent['ui_layout_lock'], sent['ui_language_lock'], sent['ui_lock_admins']) == ('cloud', 'pl', 'true')
+    assert (sent['ui_language_lock'], sent['ui_lock_admins']) == ('ru', 'true')
+    assert 'ui_layout_lock' not in sent, sent
     # and back to users choose, admins off
-    page.locator('#ui-layout-lock').select_option('')
     page.locator('#ui-language-lock').select_option('')
     card.locator('input[type=checkbox]').uncheck()
     sent = _save(app)
-    assert (sent['ui_layout_lock'], sent['ui_language_lock'], sent['ui_lock_admins']) == ('', '', 'false')
+    assert (sent['ui_language_lock'], sent['ui_lock_admins']) == ('', 'false')
     assert not app.errors, app.errors
 
 
 def test_runtime_the_card_shows_the_servers_refusal(open_page):
-    refusal = 'ui_layout_lock is empty or one of modern, corporate, cloud'
+    refusal = 'ui_language_lock is empty or one of en, ru'
     app = open_page(admin=True, language='en', refuse_save=refusal)
     page = _to_server_tab(app)
-    page.locator('#ui-layout-lock').select_option('modern')
+    page.locator('#ui-language-lock').select_option('ru')
     _save(app)
     toasts = page.evaluate(TOASTS_JS)
     assert any(refusal in t for t in toasts), toasts

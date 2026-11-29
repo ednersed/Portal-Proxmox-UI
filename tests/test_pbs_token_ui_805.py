@@ -17,6 +17,7 @@ import re
 
 import pytest
 
+from cloud_views import _cloud_nav
 from test_ha_ui import CLUSTER, LANGS, _App, _blocks, _classes, _FakeServer, _read, browser  # noqa: F401
 
 PBS = {'id': 'p1', 'name': 'backup1', 'host': '10.0.0.5', 'port': 8007, 'user': 'root@pam',
@@ -49,6 +50,7 @@ def test_runtime_the_edit_dialog_tests_the_saved_server(open_app):
     app = open_app(extra={('GET', '/api/pbs'): (200, [PBS]),
                           ('POST', '/api/pbs/p1/test'): (200, TESTED)})
     page = app.page
+    _cloud_nav(page, 'Backup Servers')
     page.get_by_text('backup1').first.click()
     page.locator('button', has_text='Edit').first.click()
     page.locator('button', has_text='Test Connection').first.click()
@@ -66,7 +68,8 @@ def test_runtime_the_add_dialog_tests_what_was_typed(open_app):
     app = open_app(extra={('GET', '/api/pbs'): (200, []),
                           ('POST', '/api/pbs/test-connection'): (200, TESTED)})
     page = app.page
-    page.get_by_text('Add Backup Server').first.click()
+    _cloud_nav(page, 'Backup Servers')
+    page.locator('[data-cloud-add-pbs]').first.click()
     dialog = page.locator('div.fixed', has_text='Test Connection').last
     dialog.locator('input[placeholder="pbs.example.com"]').fill('10.0.0.7')
     dialog.locator('input[placeholder="user@pam!tokenname"]').fill('svc@pbs!backup')
@@ -82,9 +85,10 @@ def test_runtime_the_add_dialog_tests_what_was_typed(open_app):
 
 def _add_cluster_pbs_tab(app):
     page = app.page
-    # the header's Add Cluster menu opens the Add Cluster dialog on its PBS tab
-    page.locator('button', has_text='Add Cluster').first.click()
-    page.locator('button', has_text='Proxmox Backup Server').first.click()
+    # Add cluster on the Clusters page opens the Add Cluster dialog, here on its PBS tab
+    _cloud_nav(page, 'Clusters')
+    page.locator('[data-cloud-add-cluster]').first.click()
+    page.locator('button', has_text=re.compile(r'^\s*PBS\s*$')).first.click()
     form = page.locator('form').filter(has=page.locator('input[placeholder="pbs.example.com"]')).first
     form.wait_for(timeout=5000)
     return form

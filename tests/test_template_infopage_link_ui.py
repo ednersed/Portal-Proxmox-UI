@@ -73,8 +73,8 @@ def test_the_bundle_carries_the_scheme_check():
 
 def _open_templates(app):
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text=re.compile(r'^\s*Datastore\s*$')).first.click()
+    # the datastores of the cluster: Storage Config in the Cloud navigation
+    page.locator('.cloud-shell').get_by_text('Storage Config', exact=True).first.click()
     page.locator('div.cursor-pointer', has_text='10.0 GB / 100.0 GB').first.click()
     page.locator('button', has_text=re.compile(r'^\s*Templates\s*$')).first.click()
     page.get_by_text('safe-https').first.wait_for(timeout=8000)
@@ -97,7 +97,7 @@ def _info_links(page):
 
 
 def test_runtime_only_web_pages_become_an_info_link(open_app):
-    app = open_app(role='standalone', layout='modern')
+    app = open_app(role='standalone', layout='cloud')
     page = _open_templates(app)
     links = _info_links(page)
     assert set(links) == {t['package'] for t in TEMPLATES}, links

@@ -15,6 +15,8 @@ import time
 
 import pytest
 
+from cloud_views import _cloud_nav
+from test_connection_check_ui import _card_menu
 from test_ha_ui import (CLUSTER, LANGS, SSE_TOKEN, VM, _App, _FakeServer, _blocks, _classes,  # noqa: F401
                         _toasts, browser)
 
@@ -163,6 +165,7 @@ def open_app(browser):
                                                 'failed': [], 'deferred': []})
         extra.update(kw.pop('extra', {}))
         kw.setdefault('role', 'standalone')
+        kw.setdefault('layout', 'cloud')
         app = _App(browser, _PinServer(clusters=[cluster or PIN_CLUSTER], resources=[VM, TYPO],
                                        extra=extra, **kw))
         apps.append(app)
@@ -181,11 +184,11 @@ def _wait_for(page, fn, seconds=5):
     return fn()
 
 
-def _open_settings(app, tab='Settings'):
+def _open_settings(app, nav='Cluster Settings'):
+    """The Cluster Settings page of Cloud for the selected cluster."""
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.get_by_role('button', name=tab, exact=True).first.click()
-    page.get_by_text('Automatic Migration' if tab == 'Settings' else 'Testi').first.wait_for(timeout=5000)
+    _cloud_nav(page, nav)
+    page.locator('[data-cloud-cluster-settings]').wait_for(timeout=5000)
     page.wait_for_timeout(300)
     return page
 
@@ -198,9 +201,8 @@ def _switch(page, field):
     return page.locator(f'[data-pin-switch="{field}"]')
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_switches_show_under_the_tags_and_save(open_app, layout):
-    app = open_app(layout=layout)
+def test_runtime_the_switches_show_under_the_tags_and_save(open_app):
+    app = open_app()
     page = _open_settings(app)
     page.locator('[data-proxlb-pin-switches]').wait_for(timeout=5000)
     for field in ('proxlb_pins_strict', 'proxlb_pins_auto_migrate'):
@@ -226,7 +228,7 @@ def test_runtime_the_switches_show_under_the_tags_and_save(open_app, layout):
 
 
 def test_runtime_the_guests_off_their_pin_with_the_reason(open_app):
-    app = open_app(layout='modern')
+    app = open_app()
     page = _open_settings(app)
     page.locator('[data-pin-row="100"]').wait_for(timeout=5000)
     assert page.locator('[data-pin-count]').inner_text() == '4'
@@ -246,9 +248,8 @@ def test_runtime_the_guests_off_their_pin_with_the_reason(open_app):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_move_back_now_reconciles_and_reads_the_list_again(open_app, layout):
-    app = open_app(layout=layout)
+def test_runtime_move_back_now_reconciles_and_reads_the_list_again(open_app):
+    app = open_app()
     page = _open_settings(app)
     button = page.locator('[data-pin-move-back]')
     button.wait_for(timeout=5000)
@@ -266,7 +267,7 @@ def test_runtime_move_back_now_reconciles_and_reads_the_list_again(open_app, lay
 
 
 def test_runtime_a_failed_return_names_the_guest(open_app):
-    app = open_app(layout='modern', reconcile=False, extra={('POST', RECONCILE): (200, {
+    app = open_app(reconcile=False, extra={('POST', RECONCILE): (200, {
         'violations': ROWS, 'auto_migrate': True, 'migrated': [], 'deferred': [ROWS[0]],
         'failed': [dict(ROWS[0], error='migration failed')]})})
     page = _open_settings(app)
@@ -281,9 +282,9 @@ def test_runtime_a_failed_return_names_the_guest(open_app):
 def test_runtime_no_move_back_for_who_may_not(open_app, who):
     if who == 'server-says-no':
         # an admin of the browser's permission list the server still turns away (a capped one)
-        app = open_app(layout='modern', answer=_answer(can=False))
+        app = open_app(answer=_answer(can=False))
     else:
-        app = open_app(layout='modern', admin=False, permissions=['cluster.view'])
+        app = open_app(admin=False, permissions=['cluster.view'])
     page = _open_settings(app)
     page.locator('[data-pin-row="100"]').wait_for(timeout=5000)
     assert page.locator('[data-pin-move-back]').count() == 0
@@ -294,7 +295,7 @@ def test_runtime_no_move_back_for_who_may_not(open_app, who):
 
 
 def test_runtime_dry_run_keeps_the_button_but_says_why_it_does_nothing(open_app):
-    app = open_app(layout='modern', cluster=dict(PIN_CLUSTER, dry_run=True))
+    app = open_app(cluster=dict(PIN_CLUSTER, dry_run=True))
     page = _open_settings(app)
     button = page.locator('[data-pin-move-back]')
     button.wait_for(timeout=5000)
@@ -305,7 +306,7 @@ def test_runtime_dry_run_keeps_the_button_but_says_why_it_does_nothing(open_app)
 
 @pytest.mark.parametrize('auto_migrate,dry_run,held', [(False, False, True), (True, True, True), (True, False, False)])
 def test_runtime_the_return_says_when_it_is_held_back(open_app, auto_migrate, dry_run, held):
-    app = open_app(layout='modern', cluster=dict(PIN_CLUSTER, proxlb_pins_auto_migrate=True,
+    app = open_app(cluster=dict(PIN_CLUSTER, proxlb_pins_auto_migrate=True,
                                                   auto_migrate=auto_migrate, dry_run=dry_run))
     page = _open_settings(app)
     page.locator('[data-proxlb-pin-switches]').wait_for(timeout=5000)
@@ -317,7 +318,7 @@ def test_runtime_the_return_says_when_it_is_held_back(open_app, auto_migrate, dr
 @pytest.mark.parametrize('cluster', [dict(PIN_CLUSTER, proxlb_tags_enabled=False),
                                      dict(PIN_CLUSTER, cluster_type='xcpng')], ids=['tags-off', 'xcpng'])
 def test_runtime_nothing_while_the_tags_are_off_and_nothing_on_xcpng(open_app, cluster):
-    app = open_app(layout='modern', cluster=cluster)
+    app = open_app(cluster=cluster)
     page = _open_settings(app)
     page.wait_for_timeout(800)
     assert page.locator('[data-proxlb-pin-switches]').count() == 0
@@ -327,7 +328,7 @@ def test_runtime_nothing_while_the_tags_are_off_and_nothing_on_xcpng(open_app, c
 
 
 def test_runtime_switching_the_tags_on_brings_the_pins_and_reads_the_list(open_app):
-    app = open_app(layout='modern', cluster=dict(PIN_CLUSTER, proxlb_tags_enabled=False))
+    app = open_app(cluster=dict(PIN_CLUSTER, proxlb_tags_enabled=False))
     page = _open_settings(app)
     page.locator('label', has_text=re.compile(r'^ProxLB VM Tags$')).locator('.toggle-switch').click()
     page.locator('[data-proxlb-pin-switches]').wait_for(timeout=5000)
@@ -338,7 +339,7 @@ def test_runtime_switching_the_tags_on_brings_the_pins_and_reads_the_list(open_a
 
 def test_runtime_a_list_the_save_has_not_reached_yet_is_read_again(open_app):
     # the tags were just switched on, the server answers before the save arrived
-    app = open_app(layout='modern', answer=_answer(enabled=False, rows=[], unresolved=[]))
+    app = open_app(answer=_answer(enabled=False, rows=[], unresolved=[]))
     page = _open_settings(app)
     assert _wait_for(page, lambda: _reads(app) == 1)
     app.server.extra[('GET', VIOLATIONS)] = (200, _answer())
@@ -349,9 +350,8 @@ def test_runtime_a_list_the_save_has_not_reached_yet_is_read_again(open_app):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_standby_shows_the_switches_locked_and_moves_nothing(open_app, layout):
-    app = open_app(layout=layout, role='standby', reconcile=False)
+def test_runtime_a_standby_shows_the_switches_locked_and_moves_nothing(open_app):
+    app = open_app(role='standby', reconcile=False)
     page = _open_settings(app)
     page.locator('[data-proxlb-pin-switches]').wait_for(timeout=5000)
     assert page.locator('fieldset[data-ha-locked][data-proxlb-pin-switches]').count() == 1
@@ -368,7 +368,7 @@ def test_runtime_a_standby_shows_the_switches_locked_and_moves_nothing(open_app,
 
 def test_runtime_a_long_list_shows_the_first_rows_until_asked(open_app):
     rows = [_row(1000 + i, f'g{i}') for i in range(60)]
-    app = open_app(layout='modern', answer=_answer(rows=rows, unresolved=[]))
+    app = open_app(answer=_answer(rows=rows, unresolved=[]))
     page = _open_settings(app)
     page.locator('[data-pin-row="1000"]').wait_for(timeout=5000)
     assert page.locator('[data-pin-row]').count() == 50
@@ -377,15 +377,13 @@ def test_runtime_a_long_list_shows_the_first_rows_until_asked(open_app):
     assert not app.errors, app.errors
 
 
-def test_runtime_german(open_app):
-    app = open_app(layout='modern', language='de')
-    page = app.page
-    page.get_by_text('Testi').first.click()
-    page.get_by_role('button', name='Einstellungen', exact=True).first.click()
+def test_runtime_russian(open_app):
+    app = open_app(language='ru')
+    page = _open_settings(app, nav='Настройки кластера')
     page.locator('[data-proxlb-pin-switches]').wait_for(timeout=5000)
     text = page.locator('[data-proxlb-pin-switches]').inner_text()
-    assert 'Pins gelten auch beim Node-Drain' in text and 'Gäste auf ihren Pin-Node zurückholen' in text
-    page.get_by_text('Jetzt zurückholen').wait_for(timeout=5000)
+    assert 'Закрепления действуют и при освобождении ноды' in text and 'Возвращать гостей на закреплённую ноду' in text
+    page.get_by_text('Вернуть сейчас', exact=True).wait_for(timeout=5000)
     assert 'proxlbPin' not in page.locator('[data-proxlb-pin-guests]').inner_text()
     assert not app.errors, app.errors
 
@@ -402,13 +400,13 @@ EXPORT = {'name': 'Testi', 'host': '10.0.0.1', 'user': 'root@pam', 'ssl_verifica
 def test_runtime_reconfigure_keeps_the_pin_switches(open_app):
     """The dialog sends the cluster's settings with the new connection, the server builds the
     new manager from that body alone: a switch it leaves out is switched off (#762)."""
-    app = open_app(layout='modern', extra={
+    app = open_app(extra={
         ('POST', '/api/auth/verify-password'): (200, {'success': True}),
         ('GET', '/api/clusters/c1/config/export'): (200, EXPORT),
         ('POST', '/api/clusters/c1/reconfigure'): (200, {'success': True}),
     })
     page = app.page
-    page.locator('button[title="Re-configure Cluster"]').first.click()
+    _card_menu(app).get_by_text('Re-configure Cluster', exact=True).click()
     page.get_by_placeholder('Your Password').fill('correct horse')
     page.get_by_placeholder('Your Password').press('Enter')
     secret = page.locator('input[type="password"][placeholder="Password"]')

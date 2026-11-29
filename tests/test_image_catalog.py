@@ -320,7 +320,7 @@ def test_main_offline_exit_codes(tmp_path, monkeypatch):
     assert chk.main(['--offline']) == 1
 
 
-# --- runtime: the catalog in the browser, all three layouts --------------------------
+# --- runtime: the catalog in the browser, on Cloud ------------------------------------
 #
 # The template library renders whatever /api/templates/catalog returns. Driven against the
 # fake server of test_ha_ui.py with the real CATALOG as that answer; skips without Playwright.
@@ -328,7 +328,7 @@ def test_main_offline_exit_codes(tmp_path, monkeypatch):
 SHOTS = os.environ.get('PP_CATALOG_SHOTS')   # a directory: keep a screenshot per run
 
 
-def _library(browser, layout, role):
+def _library(browser, role):
     reads = {
         ('GET', '/api/templates/catalog'): (200, {'templates': list(tpl.CATALOG)}),
         ('GET', '/api/clusters/c1/templates/deployments'): (200, {'deployments': []}),
@@ -336,17 +336,11 @@ def _library(browser, layout, role):
         # the Automation tab loads its scripts on the way in
         ('GET', '/api/clusters/c1/scripts'): (200, []),
     }
-    app = _App(browser, _FakeServer(role=role, layout=layout, clusters=[CLUSTER], resources=[VM],
+    app = _App(browser, _FakeServer(role=role, layout='cloud', clusters=[CLUSTER], resources=[VM],
                                     extra=reads))
     page = app.page
-    if layout == 'cloud':
-        # the page of Cloud is called after the blueprints above the cards as well (#1220)
-        page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*(Templates|Blueprints & Templates)\s*$')).first.click()
-    else:
-        page.get_by_text('Testi').first.click()
-        page.locator('button', has_text='Automation').first.click()
-        # Modern calls the sub tab after the blueprints above the cards (#1220)
-        page.locator('button', has_text=re.compile(r'^\s*(Cloud-Init Template Library|Blueprints & Templates)\s*$')).first.click()
+    # the page is called after the blueprints above the cards as well (#1220)
+    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*(Templates|Blueprints & Templates)\s*$')).first.click()
     page.get_by_text('Ubuntu 26.04 LTS (Resolute)').first.wait_for(timeout=8000)
     page.wait_for_timeout(300)
     return app
@@ -358,9 +352,8 @@ def _shot(page, name):
         page.screenshot(path=os.path.join(SHOTS, name), full_page=True)
 
 
-@pytest.mark.parametrize('layout', ['cloud'])
-def test_runtime_the_current_catalog_renders(browser, layout):
-    app = _library(browser, layout, 'active')
+def test_runtime_the_current_catalog_renders(browser):
+    app = _library(browser, 'active')
     try:
         page = app.page
         for e in tpl.CATALOG:
@@ -370,14 +363,14 @@ def test_runtime_the_current_catalog_renders(browser, layout):
         deploy = page.locator('button', has_text='Deploy')
         assert deploy.count() == len(tpl.CATALOG)
         assert all(deploy.nth(i).is_enabled() for i in range(deploy.count()))
-        _shot(page, f'catalog-{layout}.png')
+        _shot(page, 'catalog.png')
         assert not app.errors, app.errors
     finally:
         app.ctx.close()
 
 
 def test_runtime_a_standby_shows_the_catalog_but_deploys_nothing(browser):
-    app = _library(browser, 'modern', 'standby')
+    app = _library(browser, 'standby')
     try:
         page = app.page
         deploy = page.locator('button', has_text='Deploy')

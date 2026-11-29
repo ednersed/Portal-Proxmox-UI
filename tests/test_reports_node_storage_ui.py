@@ -3,7 +3,7 @@
 The rows are one grid, so the longest node name sets the name column for every row and
 names sharing a long prefix stay apart. The source check reads web/src; the runtime tests
 drive the built bundle in headless Chromium against the fake server of tests/test_ha_ui.py,
-in Modern and Corporate, and skip where Playwright is not installed.
+in Cloud, and skip where Playwright is not installed.
 LW Oct 2026
 """
 import os
@@ -77,20 +77,17 @@ ROWS_JS = '''() => {
 def open_app(browser):  # noqa: F811
     apps = []
 
-    def _open(layout, names):
+    def _open(names):
         metrics = {n: dict(NODE_METRICS['pve1'], disk_percent=40.0 + 10 * i) for i, n in enumerate(names)}
         extra = dict(SSE_TOKEN)
         extra[('GET', '/api/clusters/c1/reports/summary')] = (200, SUMMARY)
         extra[('GET', '/api/clusters/c1/reports/top-vms')] = (200, [])
-        app = _App(browser, _FakeServer(role='standalone', layout=layout, clusters=[CLUSTER],
+        app = _App(browser, _FakeServer(role='standalone', layout='cloud', clusters=[CLUSTER],
                                         metrics=metrics, extra=extra))
         apps.append(app)
         page = app.page
-        page.get_by_text('Testi').first.click()
-        page.wait_for_timeout(500)
-        page.locator('body').click(position={'x': 5, 'y': 400})
-        page.keyboard.press('g')
-        page.keyboard.press('p')
+        # the Summary report of Cloud
+        page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*Summary\s*$')).first.click()
         page.wait_for_function('() => !!' + GRID_JS, timeout=10000)
         page.wait_for_timeout(300)
         return app
@@ -99,9 +96,8 @@ def open_app(browser):  # noqa: F811
         app.ctx.close()
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_names_with_a_shared_prefix_stay_apart(open_app, layout):
-    app = open_app(layout, SAME_PREFIX)
+def test_runtime_names_with_a_shared_prefix_stay_apart(open_app):
+    app = open_app(SAME_PREFIX)
     rows = app.page.evaluate(ROWS_JS)
     assert [n['text'] for n in rows['names']] == SAME_PREFIX
     for n in rows['names']:
@@ -117,9 +113,10 @@ def test_runtime_names_with_a_shared_prefix_stay_apart(open_app, layout):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_long_name_truncates_on_a_narrow_screen(open_app, layout):
-    app = open_app(layout, LONG)
+def test_runtime_a_long_name_truncates_on_a_narrow_screen(open_app):
+    app = open_app(LONG)
+    # a phone: the side navigation of Cloud folded away, as one would at this width
+    app.page.locator('.cloud-nav-collapse').click()
     app.page.set_viewport_size({'width': 420, 'height': 1000})
     app.page.wait_for_timeout(500)
     rows = app.page.evaluate(ROWS_JS)

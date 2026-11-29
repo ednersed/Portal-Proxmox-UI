@@ -7,8 +7,8 @@ drew "0.0%", "0" and "No running VMs": a failed read says so now, and so does a 
 server says it could not read (live.unread, tests/test_report_summary_says_what_it_did_not_read.py).
 
 The bundle runs in headless Chromium (Firefox too where Playwright has it) against the fake
-server of tests/test_ha_ui.py, in Modern and Corporate (Cloud has no Summary); skipped where
-Playwright is not installed.
+server of tests/test_ha_ui.py, on the Summary page of Cloud; skipped where Playwright is not
+installed.
 NS Nov 2026
 """
 import json
@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
+from cloud_views import _cloud_nav
 from test_ha_ui import BASE, CLUSTER, SSE_TOKEN, _App, _FakeServer
 
 LIVE = {'cpu_percent': 40.0, 'mem_percent': 55.0, 'vms_running': 2, 'cts_running': 1}
@@ -84,16 +85,12 @@ def browser(request):
 def open_app(browser):
     apps = []
 
-    def _open(layout, language='en', **kw):
-        app = _App(browser, _ReportServer(role='standalone', layout=layout, language=language,
+    def _open(language='en', summary_label='Summary', **kw):
+        app = _App(browser, _ReportServer(role='standalone', layout='cloud', language=language,
                                           clusters=[CLUSTER], extra=dict(SSE_TOKEN), **kw))
         apps.append(app)
         page = app.page
-        page.get_by_text('Testi').first.click()
-        page.wait_for_timeout(500)
-        page.locator('body').click(position={'x': 5, 'y': 400})
-        page.keyboard.press('g')
-        page.keyboard.press('p')
+        _cloud_nav(page, summary_label)
         page.wait_for_function('() => !!document.getElementById("report-summary-content")', timeout=10000)
         page.wait_for_timeout(500)
         return app
@@ -119,9 +116,8 @@ TILES_JS = '''() => {
 }'''
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_memory_list_is_the_memory_ranking(open_app, layout):
-    app = open_app(layout)
+def test_runtime_the_memory_list_is_the_memory_ranking(open_app):
+    app = open_app()
     page = app.page
     cpu = page.evaluate(CARD_JS, 'Highest CPU Usage')
     mem = page.evaluate(CARD_JS, 'Highest Memory Usage')
@@ -135,9 +131,8 @@ def test_runtime_the_memory_list_is_the_memory_ranking(open_app, layout):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_summary_that_could_not_be_read_shows_no_zeros(open_app, layout):
-    app = open_app(layout, summary=(500, {'error': 'boom'}))
+def test_runtime_a_summary_that_could_not_be_read_shows_no_zeros(open_app):
+    app = open_app(summary=(500, {'error': 'boom'}))
     page = app.page
     tiles = page.evaluate(TILES_JS)
     assert tiles['unread'] == ['summary'], tiles
@@ -156,16 +151,15 @@ def test_runtime_a_summary_that_could_not_be_read_shows_no_zeros(open_app, layou
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
 @pytest.mark.parametrize('unread', [['nodes', 'guests'], ['guests']])
-def test_runtime_a_figure_the_server_could_not_read_is_a_dash(open_app, layout, unread):
+def test_runtime_a_figure_the_server_could_not_read_is_a_dash(open_app, unread):
     body = dict(SUMMARY, live=dict(LIVE, cpu_percent=0, mem_percent=0, vms_running=0, cts_running=0, unread=unread))
     if unread == ['guests']:
         body['live'].update(cpu_percent=40.0, mem_percent=55.0)
     else:
         body.update(cpu=dict(SUMMARY['cpu'], current=0, avg=0, min=0, max=0),
                     memory=dict(SUMMARY['memory'], current=0, avg=0, min=0, max=0))
-    app = open_app(layout, summary=(200, body))
+    app = open_app(summary=(200, body))
     tiles = app.page.evaluate(TILES_JS)
     want = (['cpu', 'memory'] if 'nodes' in unread else []) + ['vms', 'cts']
     assert tiles['unread'] == want, tiles
@@ -176,9 +170,8 @@ def test_runtime_a_figure_the_server_could_not_read_is_a_dash(open_app, layout, 
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_ranking_that_could_not_be_read_is_no_empty_list(open_app, layout):
-    app = open_app(layout, top={'cpu': (503, {'error': 'Cluster not connected', 'offline': True}),
+def test_runtime_a_ranking_that_could_not_be_read_is_no_empty_list(open_app):
+    app = open_app(top={'cpu': (503, {'error': 'Cluster not connected', 'offline': True}),
                                 'memory': (503, {'error': 'Cluster not connected', 'offline': True})})
     page = app.page
     for title, mark in (('Highest CPU Usage', 'top-cpu'), ('Highest Memory Usage', 'top-mem')):
@@ -189,26 +182,26 @@ def test_runtime_a_ranking_that_could_not_be_read_is_no_empty_list(open_app, lay
 
 
 def test_runtime_an_empty_ranking_still_says_no_running_vms(open_app):
-    app = open_app('modern', top={'cpu': (200, []), 'memory': (200, [])})
+    app = open_app(top={'cpu': (200, []), 'memory': (200, [])})
     card = app.page.evaluate(CARD_JS, 'Highest Memory Usage')
     assert 'No running VMs' in card['text'] and 'Could not be read' not in card['text'], card
     assert not app.errors, app.errors
 
 
-def test_runtime_the_lines_speak_german(open_app):
+def test_runtime_the_lines_speak_russian(open_app):
     body = dict(SUMMARY, live=dict(LIVE, unread=['guests']))
-    app = open_app('modern', language='de', summary=(200, body),
+    app = open_app(language='ru', summary_label='Сводка', summary=(200, body),
                    top={'cpu': (503, {'error': 'x'}), 'memory': (200, TOP_MEM)})
     text = app.page.evaluate(TILES_JS)['text']
-    assert text.count('Konnte nicht gelesen werden') == 3, text
+    assert text.count('Не удалось прочитать') == 3, text
     app.server.summary = (500, {'error': 'boom'})
-    app.page.locator('button[title="Aktualisieren"], button[title="Refresh"]').first.click()
-    app.page.get_by_text('Der Bericht konnte nicht gelesen werden').first.wait_for(timeout=5000)
+    # another period reads the summary again
+    app.page.locator('#report-summary-content').locator('xpath=..').get_by_role('button', name='Последний час').click()
+    app.page.get_by_text('Не удалось прочитать отчёт').first.wait_for(timeout=5000)
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_null_figures_of_the_server_draw_no_average(open_app, layout):
+def test_runtime_null_figures_of_the_server_draw_no_average(open_app):
     # the server's answer when the node status did not answer and no snapshot of the window
     # had CPU or memory: null figures, a stored guest count still there. An average line
     # under the dash said "avg 0% · 0%-0%" for them.
@@ -217,7 +210,7 @@ def test_runtime_null_figures_of_the_server_draw_no_average(open_app, layout):
                 cpu=dict(blank), memory=dict(blank),
                 vms_running={'avg': 3, 'min': 3, 'max': 3, 'current': 3, 'samples': [3]},
                 live=dict(LIVE, cpu_percent=0, mem_percent=0, unread=['nodes']))
-    app = open_app(layout, summary=(200, body))
+    app = open_app(summary=(200, body))
     tiles = app.page.evaluate(TILES_JS)
     assert tiles['unread'] == ['cpu', 'memory'], tiles
     assert 'avg' not in tiles['grid'], tiles['grid']
@@ -225,12 +218,11 @@ def test_runtime_null_figures_of_the_server_draw_no_average(open_app, layout):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_none_running_now_is_zero_not_the_stored_count(open_app, layout):
+def test_runtime_none_running_now_is_zero_not_the_stored_count(open_app):
     # the guest list was read and says no VM runs now; a stored snapshot of the window
     # still had 3. The tile took the stored 3 because 0 is falsy.
     body = dict(SUMMARY, live=dict(LIVE, vms_running=0, cts_running=0))
-    app = open_app(layout, summary=(200, body))
+    app = open_app(summary=(200, body))
     counts = app.page.evaluate('''() => Array.from(document.querySelectorAll(
         '#report-summary-content .text-orange-400, #report-summary-content .text-purple-400'))
         .filter(e => e.classList.contains('text-4xl')).map(e => e.textContent.trim())''')

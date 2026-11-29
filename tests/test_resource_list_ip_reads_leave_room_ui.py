@@ -12,7 +12,7 @@ import re
 
 import pytest
 
-from test_corp_redesigned_guard_ui import VM, _exact, _GuardApp, _GuardServer, browser  # noqa: F401
+from cloud_views import VM, _exact, _GuardApp, _GuardServer, browser  # noqa: F401
 
 WAITING = [dict(VM, vmid=200 + i, name=f'app{i:02d}') for i in range(12)]
 KNOWN = dict(VM, vmid=300, name='known01', ip='10.9.8.7', ip_addresses=['10.9.8.7', '10.9.8.8'])

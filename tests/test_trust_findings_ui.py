@@ -126,10 +126,10 @@ READS = {
 def open_app(browser):
     apps = []
 
-    def _open(layout='modern', **kw):
+    def _open(**kw):
         extra = dict(READS)
         extra.update(SSE_TOKEN)
-        app = _App(browser, _FakeServer(role='standalone', layout=layout, clusters=[CLUSTER], resources=[VM],
+        app = _App(browser, _FakeServer(role='standalone', layout='cloud', clusters=[CLUSTER], resources=[VM],
                                         metrics=NODE_METRICS, extra=extra, **kw))
         apps.append(app)
         return app
@@ -138,30 +138,26 @@ def open_app(browser):
         app.ctx.close()
 
 
-def _settings_compliance(app, layout):
+def _settings_compliance(app, settings='Settings', tab='Compliance'):
+    """The Compliance tab of the settings dialog, opened from the Cloud top bar."""
     page = app.page
-    tabs = page.get_by_role('button', name='Compliance', exact=True)
-    if layout == 'cloud':
-        # the cloud nav has a Compliance item of its own: the modal's tab comes after it
-        before = tabs.count()
-        page.locator('button[title="Settings"]').first.click()
-        page.get_by_text('Portal Proxmox UI Settings').first.wait_for(timeout=5000)
-        assert tabs.count() == before + 1
-        tabs.last.click()
-    else:
-        # no cluster is open yet, so the settings tab is the only one of that name
-        page.locator('body').click(position={'x': 5, 'y': 400})
-        page.keyboard.press('g')
-        page.keyboard.press(',')
-        tabs.first.click()
+    tabs = page.get_by_role('button', name=tab, exact=True)
+    # the cloud nav has a Compliance item of its own: the dialog's tab comes after it
+    before = tabs.count()
+    page.locator(f'.cloud-topbar button[title="{settings}"]').first.click()
+    wait = 50
+    while tabs.count() == before and wait:
+        page.wait_for_timeout(100)
+        wait -= 1
+    assert tabs.count() == before + 1
+    tabs.last.click()
     page.locator('[data-testid="compliance-checked-of"]').wait_for(timeout=8000)
     return page
 
 
-@pytest.mark.parametrize('layout', ['cloud'])
-def test_runtime_self_check_says_what_it_checked(open_app, layout):
-    app = open_app(layout)
-    page = _settings_compliance(app, layout)
+def test_runtime_self_check_says_what_it_checked(open_app):
+    app = open_app()
+    page = _settings_compliance(app)
     assert page.locator('[data-testid="compliance-checked-of"]').inner_text().strip() == '2 of 3 controls checked'
     https = page.locator('[data-testid="compliance-control-https_enabled"]').inner_text()
     assert 'Not checked: Behind a reverse proxy' in https
@@ -183,24 +179,26 @@ def test_runtime_self_check_says_what_it_checked(open_app, layout):
     assert not app.errors, app.errors
 
 
-def test_runtime_an_intact_chain_says_so_in_german(open_app):
+def test_runtime_an_intact_chain_says_so_in_russian(open_app):
     intact = dict(INTEGRITY, intact=True, potentially_tampered=0,
                   chain=dict(INTEGRITY['chain'], edited=0, edited_seqs=[], missing=0, missing_ranges=[],
                              after_checkpoint=0, pruned_through=0),
                   legacy=None)
-    app = open_app('modern', language='de')
+    app = open_app(language='ru')
     app.server.extra[('GET', '/api/audit/integrity')] = (200, intact)
-    page = _settings_compliance(app, 'modern')
-    assert page.locator('[data-testid="compliance-checked-of"]').inner_text().strip() == '2 von 3 Kontrollen geprüft'
-    page.get_by_role('button', name=re.compile('Integrität prüfen|Verify Integrity')).first.click()
-    page.get_by_text('Seit Beginn der Kette wurde nichts geändert, entfernt oder umsortiert.').first.wait_for(timeout=5000)
+    page = _settings_compliance(app, settings='Настройки', tab='Соответствие')
+    assert page.locator('[data-testid="compliance-checked-of"]').inner_text().strip() == \
+        'Проверено 2 из 3 средств контроля'
+    page.get_by_role('button', name='Проверить целостность').first.click()
+    page.get_by_text('С момента начала цепочки ничего не изменено, не удалено и не переставлено.').first.wait_for(
+        timeout=5000)
     assert page.locator('[data-testid="audit-legacy"]').count() == 0
     assert not app.errors, app.errors
 
 
 def _verify(app, integrity):
     app.server.extra[('GET', '/api/audit/integrity')] = (200, integrity)
-    page = _settings_compliance(app, 'modern')
+    page = _settings_compliance(app)
     page.get_by_role('button', name='Verify Integrity').first.click()
     box = page.locator('[data-testid="audit-chain-findings"]')
     box.wait_for(timeout=5000)
@@ -214,7 +212,7 @@ def test_runtime_an_end_cut_with_its_checkpoint_is_named(open_app):
                chain=dict(INTEGRITY['chain'], edited=0, edited_seqs=[], missing=5, missing_ranges=[[48, 52]],
                           truncated=True, after_checkpoint=0, checkpoints_missing=1, checkpoints_broken=0,
                           anchor='ok', anchor_seq=52, restarted=False, no_start=False))
-    app = open_app('modern')
+    app = open_app()
     text = _verify(app, cut)
     assert '1 signed checkpoints are missing from the database.' in text
     assert 'The log ends before its last signed checkpoint' in text
@@ -227,7 +225,7 @@ def test_runtime_a_chain_started_over_and_a_missing_copy(open_app):
                      chain=dict(INTEGRITY['chain'], edited=0, edited_seqs=[], missing=0, missing_ranges=[],
                                 after_checkpoint=0, pruned_through=0, restarted=True, restarted_after=812,
                                 anchor='ok', no_start=False))
-    app = open_app('modern')
+    app = open_app()
     text = _verify(app, restarted)
     assert ('The chain was started over. The one this server kept a copy of reached entry 812 '
             'and is no longer in the database.') in text
@@ -236,34 +234,27 @@ def test_runtime_a_chain_started_over_and_a_missing_copy(open_app):
     calm = dict(INTEGRITY, intact=True, potentially_tampered=0, legacy=None,
                 chain=dict(INTEGRITY['chain'], edited=0, edited_seqs=[], missing=0, missing_ranges=[],
                            after_checkpoint=0, pruned_through=0, anchor='missing'))
-    app = open_app('modern', language='de')
+    app = open_app(language='ru')
     app.server.extra[('GET', '/api/audit/integrity')] = (200, calm)
-    page = _settings_compliance(app, 'modern')
-    page.get_by_role('button', name=re.compile('Integrität prüfen|Verify Integrity')).first.click()
-    page.get_by_text('Seit Beginn der Kette wurde nichts geändert, entfernt oder umsortiert.').first.wait_for(timeout=5000)
-    assert page.get_by_text('Neben dem Verschlüsselungsschlüssel liegt noch keine Kopie des letzten Prüfpunkts.',
+    page = _settings_compliance(app, settings='Настройки', tab='Соответствие')
+    page.get_by_role('button', name='Проверить целостность').first.click()
+    page.get_by_text('С момента начала цепочки ничего не изменено, не удалено и не переставлено.').first.wait_for(
+        timeout=5000)
+    assert page.get_by_text('Рядом с ключом шифрования ещё не хранится копия последней контрольной точки',
                             exact=False).count() == 1
     assert not app.errors, app.errors
 
 
-def _cluster_compliance(app, layout):
+def _cluster_compliance(app):
     page = app.page
-    if layout == 'cloud':
-        page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Compliance\s*$')).first.click()
-    else:
-        if layout == 'corporate':
-            page.locator('.corp-tree-item', has_text='Testi').first.click()
-        else:
-            page.get_by_text('Testi').first.click()
-        page.locator('button', has_text=re.compile(r'^\s*Compliance\s*$')).first.click()
+    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Compliance\s*$')).first.click()
     page.get_by_text('pve1', exact=True).first.wait_for(timeout=8000)
     return page
 
 
-@pytest.mark.parametrize('layout', ['cloud'])
-def test_runtime_dashboard_keeps_unread_controls_out_of_the_score(open_app, layout):
-    app = open_app(layout)
-    page = _cluster_compliance(app, layout)
+def test_runtime_dashboard_keeps_unread_controls_out_of_the_score(open_app):
+    app = open_app()
+    page = _cluster_compliance(app)
     card = page.locator('div.bg-proxmox-dark', has=page.get_by_text('pve1', exact=True)).last
     card.get_by_text('1 not checked').wait_for(timeout=5000)
     text = card.inner_text()
@@ -271,16 +262,10 @@ def test_runtime_dashboard_keeps_unread_controls_out_of_the_score(open_app, layo
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_harden_node_marks_the_unread_control(open_app, layout):
-    app = open_app(layout)
+def test_runtime_harden_node_marks_the_unread_control(open_app):
+    app = open_app()
     page = app.page
-    if layout == 'corporate':
-        page.locator('.corp-tree-item', has_text='Testi').first.click()
-    else:
-        page.get_by_text('Testi').first.click()
-    page.locator('button', has_text=re.compile(r'^\s*Automation\s*$')).first.click()
-    page.get_by_role('button', name=re.compile(r'^\s*Harden PVE Node\s*$')).first.click()
+    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Harden PVE Node\s*$')).first.click()
     page.locator('select', has=page.locator('option', has_text='pve1')).first.select_option('pve1')
     page.get_by_role('button', name=re.compile('Check Status')).first.click()
     page.get_by_text('1/2 controls active').first.wait_for(timeout=8000)

@@ -17,7 +17,7 @@ LOG = [{'timestamp': '2026-11-06T10:00:00', 'user': 'alice', 'action': 'user.log
 
 
 def _open(browser):  # noqa: F811
-    app = _App(browser, _FakeServer(role='standalone', layout='modern', clusters=[CLUSTER], resources=[VM],
+    app = _App(browser, _FakeServer(role='standalone', layout='cloud', clusters=[CLUSTER], resources=[VM],
                                     metrics=NODE_METRICS, extra={
         **SSE_TOKEN,
         ('GET', '/api/users'): (200, USERS),

@@ -11,7 +11,7 @@ STORED = {'password_min_length': 8, 'password_require_uppercase': True}
 
 
 def _open(browser, answer):  # noqa: F811
-    app = _App(browser, _FakeServer(role='standalone', layout='modern', clusters=[CLUSTER], resources=[VM],
+    app = _App(browser, _FakeServer(role='standalone', layout='cloud', clusters=[CLUSTER], resources=[VM],
                                     metrics=NODE_METRICS, extra={
         **SSE_TOKEN, ('GET', SERVER): (200, STORED), ('POST', SERVER): answer}))
     app.open_settings()

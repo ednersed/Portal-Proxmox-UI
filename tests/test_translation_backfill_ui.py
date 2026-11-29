@@ -6,17 +6,14 @@ were defined in Portuguese alone: t() falls back to the key, not to the `|| 'App
 to the call, so every other language showed the raw word "apply". The tenant hint under
 the user's tenant was missing in six languages and said something else in Portuguese.
 
-Source checks read web/src/translations.js; the runtime tests drive the built bundle in
-headless Chromium against the fake server of tests/test_ha_ui.py and skip where Playwright
-is not installed. LW Oct 2026
+Source checks read web/src/translations.js and the bundle. (The runtime test of the word Apply
+was in the Corporate VM configuration, gone with Corporate.) LW Oct 2026
 """
 import json
 import os
 import re
 
 import pytest
-
-from test_ha_ui import CLUSTER, SSE_TOKEN, VM, VM_CONFIG, _App, _FakeServer, browser  # noqa: F401
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LANGS = ['en', 'ru']
@@ -132,60 +129,3 @@ def test_the_bundle_was_rebuilt():
     # Portal Proxmox UI: Russian is the one file build.sh writes next to the bundle
     texts = json.loads(_read('web', 'i18n', 'ru.json')).values()
     assert any('PBS' in v for v in texts)
-
-
-# --- runtime -------------------------------------------------------------------------------
-
-WORDS = {
-    'de': {'esxiNetworksTab': 'Netzwerke', 'esxiTasksEventsTab': 'Aufgaben & Ereignisse',
-           'esxiSearchVms': 'VMs suchen...', 'esxiGuestOs': 'Gast-OS', 'vmInformation': 'VM-Informationen',
-           'powerState': 'Betriebszustand', 'poweredOn': 'AN', 'editEsxiServer': 'ESXi-Server bearbeiten',
-           'passwordUnchangedPlaceholder': '(unverändert)', 'testConnection': 'Verbindung testen',
-           'connectionSuccessful': 'Verbindung erfolgreich!', 'resources': 'Ressourcen',
-           'configuration': 'Konfiguration', 'apply': 'Übernehmen'},
-    'ko': {'esxiNetworksTab': '네트워크', 'esxiTasksEventsTab': '작업 및 이벤트',
-           'esxiSearchVms': 'VM 검색...', 'esxiGuestOs': '게스트 OS', 'vmInformation': 'VM 정보',
-           'powerState': '전원 상태', 'poweredOn': '켜짐', 'editEsxiServer': 'ESXi 서버 편집',
-           'passwordUnchangedPlaceholder': '(변경 안 함)', 'testConnection': '연결 테스트',
-           'connectionSuccessful': '연결에 성공했습니다!', 'resources': '리소스',
-           'configuration': '구성', 'apply': '적용'},
-}
-# the app, not the bundle's own script text
-TEXT_JS = '() => document.getElementById("root").textContent'
-
-
-@pytest.fixture
-def open_app(browser):
-    apps = []
-
-    def _open(**kw):
-        kw.setdefault('role', 'standalone')
-        app = _App(browser, _FakeServer(**kw))
-        apps.append(app)
-        return app
-    yield _open
-    for app in apps:
-        app.ctx.close()
-
-
-@pytest.mark.parametrize('lang', ['de', 'ko'])
-def test_runtime_apply_is_a_word_in_the_corporate_vm_configuration(open_app, lang):
-    """The Corporate configuration modal shows Apply once something changed. It said
-    "apply" in every language but Portuguese."""
-    w = WORDS[lang]
-    app = open_app(layout='corporate', language=lang, clusters=[CLUSTER], resources=[VM],
-                   extra={('GET', '/api/clusters/c1/vms/pve1/qemu/100/config'): (200, VM_CONFIG), **SSE_TOKEN})
-    page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text=w['resources']).first.click()
-    page.get_by_text('web01').first.wait_for(timeout=5000)
-    page.wait_for_timeout(300)
-    page.locator(f'button[title="{w["configuration"]}"]').first.click()
-    name = page.locator('input[value="web01"]').first
-    name.wait_for(timeout=8000)
-    name.fill('web02')
-    button = page.locator('.corp-vm-modal-actions button', has_text=w['apply'])
-    button.wait_for(timeout=3000)
-    assert button.inner_text().strip() == w['apply']
-    assert page.locator('.corp-vm-modal-actions button', has_text='apply').count() == 0
-    assert not app.errors, app.errors

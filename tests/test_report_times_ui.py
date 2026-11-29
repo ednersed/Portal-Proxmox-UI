@@ -115,11 +115,11 @@ class _Zoned:
 def open_app(browser):  # noqa: F811
     apps = []
 
-    def _open(layout, extra, twelve=False, **kw):
+    def _open(extra, twelve=False, **kw):
         routes = dict(SSE_TOKEN)
         routes.update(extra)
         kw.setdefault('role', 'standalone')
-        app = _App(_Zoned(browser, twelve), _FakeServer(layout=layout, clusters=[CLUSTER], resources=[VM],
+        app = _App(_Zoned(browser, twelve), _FakeServer(layout='cloud', clusters=[CLUSTER], resources=[VM],
                                                          extra=routes, **kw))
         apps.append(app)
         return app
@@ -164,24 +164,20 @@ CHARTS_JS = '''() => Array.from(document.querySelectorAll('canvas'))
 
 def _open_reports(app):
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.wait_for_timeout(500)
-    page.locator('body').click(position={'x': 5, 'y': 400})
-    page.keyboard.press('g')
-    page.keyboard.press('p')
+    # the Summary report of Cloud
+    page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*Summary\s*$')).first.click()
     page.wait_for_function('''() => Array.from(document.querySelectorAll('canvas'))
         .some(c => window.Chart && window.Chart.getChart(c))''', timeout=10000)
     page.wait_for_timeout(300)
     return page
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
 @pytest.mark.parametrize('twelve', [False, True])
-def test_runtime_the_report_charts_read_in_browser_time(open_app, report, layout, twelve):
+def test_runtime_the_report_charts_read_in_browser_time(open_app, report, twelve):
     stamps, body = report
     extra = {('GET', '/api/clusters/c1/reports/summary'): (200, body),
              ('GET', '/api/clusters/c1/reports/top-vms'): (200, [])}
-    app = open_app(layout, extra, twelve=twelve)
+    app = open_app(extra, twelve=twelve)
     page = _open_reports(app)
     want = [_in_browser_tz(s).strftime('%I:%M %p' if twelve else '%H:%M') for s in stamps]
     charts = page.evaluate(CHARTS_JS)
@@ -193,11 +189,9 @@ def test_runtime_the_report_charts_read_in_browser_time(open_app, report, layout
 ORACLE_JS = '''([ms, opts]) => new Intl.DateTimeFormat('en-US', Object.assign({timeZone: 'America/New_York'}, opts))
     .format(new Date(ms)).replace(/[\\u202f\\u00a0]/g, ' ')'''
 TIME = {'hour': '2-digit', 'minute': '2-digit', 'second': '2-digit', 'hour12': False}
-DATE_TIME = dict(TIME, year='numeric', month='2-digit', day='2-digit')
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_cve_scan_says_its_time_in_browser_time(open_app, server_tz, api, seed, layout):  # noqa: F811
+def test_runtime_a_cve_scan_says_its_time_in_browser_time(open_app, server_tz, api, seed):  # noqa: F811
     admin, m = _admin(api, seed)
     m.is_connected = True
     stored = (datetime.now() - timedelta(minutes=3)).replace(microsecond=0).isoformat()
@@ -210,23 +204,15 @@ def test_runtime_a_cve_scan_says_its_time_in_browser_time(open_app, server_tz, a
     extra = {('GET', '/api/clusters/c1/reports/summary'): (200, {'period': 'day', 'timestamps': []}),
              ('GET', '/api/clusters/c1/reports/top-vms'): (200, []),
              ('POST', '/api/clusters/c1/reports/cve-scan'): (200, body)}
-    app = open_app(layout, extra)
+    app = open_app(extra)
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.wait_for_timeout(500)
-    page.locator('body').click(position={'x': 5, 'y': 400})
-    page.keyboard.press('g')
-    page.keyboard.press('p')
-    page.locator('button', has_text=re.compile(r'^\s*CVE Scanner\s*$')).first.click()
-    page.locator('button', has_text='Scan All Nodes').first.click()
-    page.locator('button', has_text=re.compile(r'pve1[\s\S]*Up to date')).first.click()
-    page.get_by_text('Kernel: 6.14.8-2-pve').first.wait_for(timeout=8000)
+    page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*CVE Scanner\s*$')).first.click()
+    page.locator('button', has_text='Run scan').first.click()
+    seen = page.locator('[data-cve-scanned]').first
+    seen.wait_for(timeout=8000)
 
     node_time = page.evaluate(ORACLE_JS, [_epoch_ms(stored), TIME])
     # the minutes alone tell New York (UTC-4/-5) from Kolkata (UTC+5:30)
     assert node_time.endswith(_in_browser_tz(stored).strftime(':%M:%S')), node_time
-    page.get_by_text(f'Scanned at: {node_time}').first.wait_for(timeout=3000)
-    scanned = datetime.fromisoformat(body['scanned_at'])
-    footer = page.evaluate(ORACLE_JS, [int(scanned.timestamp() * 1000), DATE_TIME])
-    page.get_by_text(f'Scanned at {footer}').first.wait_for(timeout=3000)
+    assert seen.inner_text() == f'Scanned at: {node_time}', (seen.inner_text(), node_time)
     assert not app.errors, app.errors

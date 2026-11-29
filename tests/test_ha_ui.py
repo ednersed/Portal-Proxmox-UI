@@ -817,7 +817,7 @@ class _App:
         self.wait_for_app()
 
     def open_settings(self):
-        # "g ," is the settings shortcut in Modern and Corporate
+        # "g ," is the settings shortcut
         self.page.locator('body').click(position={'x': 5, 'y': 400})
         self.page.keyboard.press('g')
         self.page.keyboard.press(',')

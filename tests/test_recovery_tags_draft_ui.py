@@ -1,9 +1,9 @@
 """Typed critical tags survive a reload of the recovery assurance panel.
 
-The Modern panel (RecoveryAssurance in ui.js) wrote the server's critical tags into the
-input on every load, and it loads again after each confirm, withdraw and report refresh.
-Tags typed while such a load was on its way were replaced when it answered, and Save
-then sent the old tags. The Corporate panel keeps its own draft and had no such gap.
+The panel (RecoveryAssurance in ui.js, on the Storage Config page of Cloud) wrote the server's
+critical tags into the input on every load, and it loads again after each confirm, withdraw and
+report refresh. Tags typed while such a load was on its way were replaced when it answered, and
+Save then sent the old tags.
 
 The reload is held with page.route until the tags are typed, so the order is the same on
 every run. Drives the built bundle in headless Chromium against the fake server of
@@ -26,8 +26,8 @@ def _answer_the_reload(app, panel, held):
 
 
 def test_runtime_tags_typed_during_a_reload_are_the_tags_saved(open_app):
-    app = open_app(extra=_assurance_reads(), layout='modern')
-    page = _open_tab(app, 'modern')
+    app = open_app(extra=_assurance_reads(), layout='cloud')
+    page = _open_tab(app)
     panel = page.locator('[data-rasr-panel="c1"]')
     panel.wait_for(timeout=8000)
     tags = panel.locator('[data-rasr-tags]')
@@ -55,8 +55,8 @@ def test_runtime_tags_typed_during_a_reload_are_the_tags_saved(open_app):
 
 def test_runtime_saved_tags_stay_in_the_field_until_the_reload_answers(open_app):
     """Dropping the draft before the reload answered showed the old tags again for that time."""
-    app = open_app(extra=_assurance_reads(), layout='modern')
-    page = _open_tab(app, 'modern')
+    app = open_app(extra=_assurance_reads(), layout='cloud')
+    page = _open_tab(app)
     panel = page.locator('[data-rasr-panel="c1"]')
     panel.wait_for(timeout=8000)
     tags = panel.locator('[data-rasr-tags]')
@@ -81,8 +81,8 @@ def test_runtime_saved_tags_stay_in_the_field_until_the_reload_answers(open_app)
 
 def test_runtime_tags_typed_after_save_was_pressed_are_kept(open_app):
     """The input stays open during a save, and what was typed since is not what was saved."""
-    app = open_app(extra=_assurance_reads(), layout='modern')
-    page = _open_tab(app, 'modern')
+    app = open_app(extra=_assurance_reads(), layout='cloud')
+    page = _open_tab(app)
     panel = page.locator('[data-rasr-panel="c1"]')
     panel.wait_for(timeout=8000)
     tags = panel.locator('[data-rasr-tags]')

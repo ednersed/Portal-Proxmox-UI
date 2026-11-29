@@ -1,15 +1,16 @@
 """LVM and thin pools of a node read the shapes PVE sends, at runtime.
 
 PVE answers disks/lvm as a tree ({leaf, children: [{name, size, free, children}]}) and the pages
-read a list of {vg, size, free}: no volume group showed in either layout and the thin pool dialog
+read a list of {vg, size, free}: no volume group showed and the thin pool dialog
 had none to pick. disks/lvmthin has used / lv_size, the pages read usage and metadata_usage.
-Drives the built bundle in headless Chromium against the fake server of tests/test_ha_ui.py.
+Drives the built bundle in headless Chromium against the fake server of tests/test_ha_ui.py, in the
+Disks tab of the Cloud host dialog.
 LW Nov 2026
 """
-import re
 
 import pytest  # noqa: F401
 
+from cloud_views import open_host
 from test_ha_ui import CLUSTER, NODE_METRICS, NODE_PATH, NODE_READS, VM, _App, _FakeServer, browser  # noqa: F401
 
 GIB = 1024 ** 3
@@ -31,17 +32,9 @@ def _server(layout):
                        metrics=NODE_METRICS, extra=extra)
 
 
-def _corp_sub(page, label):
-    page.locator('.corp-tree-item', has_text='Testi').first.click()
-    page.locator('.corp-tree-child', has_text='pve1').first.click()
-    page.locator('.corp-tab-strip').last.get_by_text('Configure').click()
-    page.locator('.corp-subnav-item', has_text=re.compile(rf'^{label}$')).first.click()
-
-
-def _modern_storage(page):
-    page.get_by_text('Testi').first.click()
-    page.locator('button[title="Node Configuration"]').first.click()
-    page.locator('button', has_text=re.compile(r'^\s*Disks\s*$')).last.click()
+def _host_disks(page):
+    # the Disks tab of the host dialog of pve1 (Manage host on its Cloud card)
+    open_host(page, 'pve1', 'Disks')
 
 
 def _run(browser, layout, steps, server=None):
@@ -53,30 +46,13 @@ def _run(browser, layout, steps, server=None):
         app.ctx.close()
 
 
-def test_runtime_corporate_lists_the_volume_groups_of_the_tree(browser):
+
+
+
+
+def test_runtime_the_host_dialog_shows_the_groups_and_offers_them_for_a_thin_pool(browser):  # noqa: F811
     def steps(page, server):
-        _corp_sub(page, 'LVM')
-        row = page.locator('.corp-datagrid tr', has_text='vgdata')
-        row.wait_for(timeout=8000)
-        assert '800' in row.inner_text()
-        pve = page.locator('.corp-datagrid tr', has=page.locator('td', has_text=re.compile(r'^pve$'))).inner_text()
-        assert '400' in pve and '100' in pve
-        assert page.get_by_text('No LVM volumes').count() == 0
-    _run(browser, 'corporate', steps)
-
-
-def test_runtime_corporate_shows_the_data_share_a_thin_pool_uses(browser):
-    def steps(page, server):
-        _corp_sub(page, 'LVM-Thin')
-        row = page.locator('.corp-datagrid tr', has=page.locator('td', has_text=re.compile(r'^data$')))
-        row.wait_for(timeout=8000)
-        assert row.locator('td').nth(3).inner_text().strip() == '61%'
-    _run(browser, 'corporate', steps)
-
-
-def test_runtime_modern_shows_the_groups_and_offers_them_for_a_thin_pool(browser):
-    def steps(page, server):
-        _modern_storage(page)
+        _host_disks(page)
         page.get_by_text('vgdata').first.wait_for(timeout=8000)
         page.get_by_text('61% used').first.wait_for(timeout=8000)
         page.locator('button', has_text='Create LVM-Thin').first.click()
@@ -84,4 +60,4 @@ def test_runtime_modern_shows_the_groups_and_offers_them_for_a_thin_pool(browser
         page.locator('select option[value="vgdata"]').wait_for(state='attached', timeout=8000)
         values = [options.nth(i).get_attribute('value') for i in range(options.count())]
         assert 'pve' in values and 'vgdata' in values
-    _run(browser, 'modern', steps)
+    _run(browser, 'cloud', steps)

@@ -1,8 +1,8 @@
 """Pending updates and Ceph across all clusters, on the All Clusters overview.
 
 The source checks read web/src and the bundle; the runtime tests drive the built bundle in
-headless Chromium against the fake server of tests/test_ha_ui.py, in Modern and Corporate,
-as an active instance and as a standby, in English and German. They skip where Playwright
+headless Chromium against the fake server of tests/test_ha_ui.py, on the All clusters page of
+Cloud, as an active instance and as a standby, in English and Russian. They skip where Playwright
 is not installed. The routes behind the panels are tested in tests/test_overviews_updates_ceph.py.
 LW Oct 2026
 """
@@ -12,6 +12,7 @@ import time
 
 import pytest
 
+from cloud_views import _cloud_nav
 from test_ha_ui import CLUSTER, SSE_TOKEN, VM, _App, _FakeServer, _classes, _wait_for_call, browser  # noqa: F401
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -233,8 +234,12 @@ def open_app(browser):
         extra.update(kw.pop('extra', {}))
         kw.setdefault('role', 'standalone')
         kw.setdefault('clusters', [SHOWN, BRANCH])
+        kw.setdefault('layout', 'cloud')
+        nav = kw.pop('nav', 'All clusters')
         app = _App(browser, _FakeServer(resources=[VM], extra=extra, **kw))
         apps.append(app)
+        _cloud_nav(app.page, nav)
+        app.page.locator('[data-cloud-page="allclusters"]').wait_for(timeout=10000)
         return app
     yield _open
     for app in apps:
@@ -270,9 +275,8 @@ def _only_reads(app):
     return [c for c in app.server.calls if c[0] != 'GET' and c[1] not in ('/api/sse/token', '/api/sse/subscribe')]
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_pending_updates_of_every_host(open_app, layout):
-    app = open_app(layout=layout)
+def test_runtime_the_pending_updates_of_every_host(open_app):
+    app = open_app()
     page = app.page
     panel = _on(app, 'updates')
     assert 'Pending updates across all clusters' in panel.inner_text()
@@ -306,14 +310,13 @@ def test_runtime_the_pending_updates_of_every_host(open_app, layout):
     assert page.locator('[data-updates-overview-unchecked]').inner_text() == 'No update check yet: Branch'
     assert page.locator('[data-updates-overview-unlisted]').inner_text() == \
         'Not listed: Pooled (your access covers single guests only)'
-    _shot(page, f'{layout}_updates_overview.png')
+    _shot(page, 'updates_overview.png')
     assert [c for c in app.server.calls if c == UP] == [UP]
     assert not _only_reads(app) and not app.errors, (_only_reads(app), app.errors)
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_sort_and_filter_the_updates(open_app, layout):
-    app = open_app(layout=layout)
+def test_runtime_sort_and_filter_the_updates(open_app):
+    app = open_app()
     page = app.page
     _on(app, 'updates')
     sort = lambda col: page.locator(f'[data-updates-overview-sort="{col}"]').click()  # noqa: E731
@@ -333,6 +336,7 @@ def test_runtime_sort_and_filter_the_updates(open_app, layout):
     # the choice is the user's: a reload keeps it
     page.reload(wait_until='load')
     app.wait_for_app()
+    _cloud_nav(page, 'All clusters')
     _on(app, 'updates')
     assert page.locator('[data-updates-overview-pending]').is_checked() and len(_rows(page)) == 4
     assert not app.errors, app.errors
@@ -340,7 +344,7 @@ def test_runtime_sort_and_filter_the_updates(open_app, layout):
 
 def test_runtime_every_host_up_to_date(open_app):
     calm = {'hosts': [_h('c1', 'Testi', 'node', 'pve1', 0)], 'clusters': [_c('c1', 'Testi')]}
-    app = open_app(layout='modern', updates=(200, calm))
+    app = open_app(updates=(200, calm))
     page = app.page
     _on(app, 'updates')
     page.locator('[data-updates-overview-pending]').check()
@@ -349,36 +353,32 @@ def test_runtime_every_host_up_to_date(open_app):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_row_opens_the_update_manager_of_its_cluster(open_app, layout):
-    app = open_app(layout=layout, extra={('GET', '/api/clusters/c1/updates/status'): (200, {'success': True})})
+def test_runtime_a_row_opens_the_update_manager_of_its_cluster(open_app):
+    app = open_app(extra={('GET', '/api/clusters/c1/updates/status'): (200, {'success': True})})
     page = app.page
     _on(app, 'updates')
     page.locator('[data-updates-overview-row="c1:node:pve1"] td').first.click()
-    manager = page.locator('[data-update-manager]')
-    manager.wait_for(timeout=8000)
-    assert 'Update Manager' in manager.inner_text()
+    # the Update Manager page of Cloud, with the row's cluster picked
     assert _wait_for_call(app, ('GET', '/api/clusters/c1/updates/status'))
-    page.wait_for_timeout(600)
-    # scrolled to it
-    assert manager.evaluate('e => { const r = e.getBoundingClientRect(); return r.top < window.innerHeight && r.bottom > 0; }')
-    _shot(page, f'{layout}_updates_overview_opened.png')
+    assert page.locator('[data-cloud-page="allclusters"]').count() == 0
+    assert page.locator('.cloud-cluster-select').input_value() == 'c1'
+    page.get_by_text('Update Manager').last.wait_for(timeout=8000)
+    _shot(page, 'updates_overview_opened.png')
     assert not app.errors, app.errors
 
 
 def test_runtime_an_unchecked_cluster_opens_its_update_manager(open_app):
-    app = open_app(layout='modern')
+    app = open_app()
     page = app.page
     _on(app, 'updates')
     page.locator('[data-updates-overview-open="c2"]').click()
-    page.locator('[data-update-manager]').wait_for(timeout=8000)
     assert _wait_for_call(app, ('GET', '/api/clusters/c2/updates/status'))
+    assert page.locator('.cloud-cluster-select').input_value() == 'c2'
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_ceph_of_every_cluster(open_app, layout):
-    app = open_app(layout=layout)
+def test_runtime_ceph_of_every_cluster(open_app):
+    app = open_app()
     page = app.page
     panel = _on(app, 'ceph')
     text = panel.inner_text()
@@ -401,29 +401,28 @@ def test_runtime_ceph_of_every_cluster(open_app, layout):
     # a cluster without Ceph is not news; one that lost it is
     assert page.locator('[data-ceph-overview-unlisted]').inner_text() == \
         'Not listed: Lost (no answer), Pooled (your access covers single guests only)'
-    _shot(page, f'{layout}_ceph_overview.png')
+    _shot(page, 'ceph_overview.png')
     assert [c for c in app.server.calls if c == CE] == [CE]
     assert not _only_reads(app) and not app.errors, (_only_reads(app), app.errors)
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_ceph_row_opens_the_ceph_page_of_its_cluster(open_app, layout):
+def test_runtime_a_ceph_row_opens_the_ceph_page_of_its_cluster(open_app):
     none = {'available': False, 'status': None, 'osd': [], 'mon': [], 'mds': [], 'mgr': [], 'pools': [], 'fs': [], 'rules': []}
-    app = open_app(layout=layout, extra={('GET', '/api/clusters/c1/datacenter/ceph'): (200, none)})
+    app = open_app(extra={('GET', '/api/clusters/c1/datacenter/ceph'): (200, none)})
     page = app.page
     _on(app, 'ceph')
     page.locator('[data-ceph-overview-row="c1"] td').first.click()
     # the datacenter tab opened on its Ceph section, which reads the cluster's Ceph
     assert _wait_for_call(app, ('GET', '/api/clusters/c1/datacenter/ceph'), seconds=8)
     page.wait_for_timeout(400)
-    _shot(page, f'{layout}_ceph_overview_opened.png')
+    _shot(page, 'ceph_overview_opened.png')
     assert not app.errors, app.errors
 
 
 def test_runtime_no_ceph_anywhere_no_panel(open_app):
     plain = {'ceph': [], 'clusters': [{'cluster_id': 'c1', 'cluster_name': 'Testi', 'state': 'none', 'had_ceph': False},
                                       {'cluster_id': 'c2', 'cluster_name': 'Branch', 'state': 'unreadable', 'had_ceph': False}]}
-    app = open_app(layout='modern', ceph=(200, plain))
+    app = open_app(ceph=(200, plain))
     assert _wait_for_call(app, CE)
     _on(app, 'updates')
     app.page.wait_for_timeout(300)
@@ -433,7 +432,7 @@ def test_runtime_no_ceph_anywhere_no_panel(open_app):
 
 def test_runtime_a_ceph_that_went_silent_keeps_the_panel(open_app):
     lost = {'ceph': [], 'clusters': [{'cluster_id': 'c1', 'cluster_name': 'Testi', 'state': 'unreadable', 'had_ceph': True}]}
-    app = open_app(layout='corporate', ceph=(200, lost))
+    app = open_app(ceph=(200, lost))
     page = app.page
     page.locator('[data-ceph-overview-unlisted]').wait_for(timeout=10000)
     assert page.locator('[data-ceph-overview-unlisted]').inner_text() == 'Not listed: Testi (Vienna) (no answer)'
@@ -442,32 +441,32 @@ def test_runtime_a_ceph_that_went_silent_keeps_the_panel(open_app):
 
 
 def test_runtime_without_the_permissions_there_is_no_panel_and_no_read(open_app):
-    app = open_app(layout='modern', admin=False, permissions=['vm.view', 'storage.view'])
+    app = open_app(admin=False, permissions=['vm.view', 'storage.view'])
     app.page.wait_for_timeout(1500)
     assert app.page.locator('[data-updates-overview]').count() == 0
     assert app.page.locator('[data-ceph-overview]').count() == 0
     assert UP not in app.server.calls and CE not in app.server.calls
-    app = open_app(layout='modern', admin=False, permissions=['node.view'])
+    app = open_app(admin=False, permissions=['node.view'])
     _on(app, 'updates')
     assert CE not in app.server.calls and app.page.locator('[data-ceph-overview]').count() == 0
     assert not app.errors, app.errors
 
 
 def test_runtime_a_refusal_hides_the_panels_and_a_failure_says_so(open_app):
-    app = open_app(layout='modern', admin=False, permissions=['node.view', 'cluster.view'],
+    app = open_app(admin=False, permissions=['node.view', 'cluster.view'],
                    updates=(403, {'error': 'Permission denied'}), ceph=(403, {'error': 'Permission denied'}))
     assert _wait_for_call(app, UP) and _wait_for_call(app, CE)
     app.page.wait_for_timeout(500)
     assert app.page.locator('[data-updates-overview]').count() == 0
     assert app.page.locator('[data-ceph-overview]').count() == 0
-    app = open_app(layout='corporate', updates=(500, {'error': 'boom'}), ceph=(500, {'error': 'boom'}))
+    app = open_app(updates=(500, {'error': 'boom'}), ceph=(500, {'error': 'boom'}))
     app.page.locator('[data-updates-overview-failed]').wait_for(timeout=10000)
     assert app.page.locator('[data-updates-overview-failed]').inner_text() == 'The update overview could not be read.'
     assert app.page.locator('[data-ceph-overview-failed]').inner_text() == 'The Ceph overview could not be read.'
 
 
 def test_runtime_a_folded_panel_reads_nothing(open_app):
-    app = open_app(layout='modern')
+    app = open_app()
     page = app.page
     for kind, call in (('updates', UP), ('ceph', CE)):
         panel = _on(app, kind)
@@ -475,6 +474,7 @@ def test_runtime_a_folded_panel_reads_nothing(open_app):
         assert page.locator(f'[data-{kind}-overview-row]').count() == 0
     page.reload(wait_until='load')
     app.wait_for_app()
+    _cloud_nav(page, 'All clusters')
     page.locator('[data-updates-overview]').wait_for(timeout=10000)
     page.locator('[data-ceph-overview]').wait_for(timeout=10000)
     page.wait_for_timeout(800)
@@ -488,9 +488,8 @@ def test_runtime_a_folded_panel_reads_nothing(open_app):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_standby_shows_both_and_sends_nothing(open_app, layout):
-    app = open_app(layout=layout, role='standby')
+def test_runtime_a_standby_shows_both_and_sends_nothing(open_app):
+    app = open_app(role='standby')
     page = app.page
     for kind in ('updates', 'ceph'):
         panel = _on(app, kind)
@@ -500,18 +499,18 @@ def test_runtime_a_standby_shows_both_and_sends_nothing(open_app, layout):
         assert set(buttons) <= {'Refresh', 'Collapse', 'fold', 'Open the update manager of this cluster'}, buttons
         panel.locator('button[title="Refresh"]').click()
     page.wait_for_timeout(300)
-    _shot(page, f'{layout}_updates_ceph_standby.png')
+    _shot(page, 'updates_ceph_standby.png')
     assert not _only_reads(app), _only_reads(app)
     assert not app.errors, app.errors
 
 
-def test_runtime_it_speaks_german(open_app):
-    app = open_app(layout='modern', language='de')
+def test_runtime_it_speaks_russian(open_app):
+    app = open_app(language='ru', nav='Все кластеры')
     page = app.page
     text = _on(app, 'updates').inner_text()
-    assert 'Ausstehende Updates aller Cluster' in text and '16 Update(s) auf 3 Host(s)' in text
-    assert 'Prüfung fehlgeschlagen' in text and 'Noch keine Update-Prüfung: Branch' in text
+    assert 'Ожидающие обновления всех кластеров' in text and 'Обновлений: 16 на хостах: 3' in text
+    assert 'проверка не удалась' in text and 'Ещё не проверялись:' in text and 'Branch' in text
     ceph = _on(app, 'ceph').inner_text()
-    assert 'Ceph aller Cluster' in ceph and '2 von 3 up, 3 in' in ceph and '2 von 3 im Quorum' in ceph
-    _shot(page, 'modern_updates_ceph_de.png')
+    assert 'Ceph всех кластеров' in ceph and 'Работают 2 из 3, в кластере 3' in ceph and 'В кворуме 2 из 3' in ceph
+    _shot(page, 'updates_ceph_ru.png')
     assert not app.errors, app.errors

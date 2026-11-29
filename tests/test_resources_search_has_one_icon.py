@@ -1,7 +1,8 @@
-"""The search box of the Modern resources list has one icon, inside the field.
+"""The search box of the VM list has one icon, in the middle of the field.
 
-A second Icons.Search stood in the box without any position: it sat on its own line above the
-field, and the height it took pushed the real icon up towards the edge of the field.
+In Modern's resources list a second Icons.Search stood in the box without any position: it sat on
+its own line above the field, and the height it took pushed the real icon up towards the edge of
+the field. The Cloud list keeps one, centred.
 
 Drives the built bundle in headless Chromium and Firefox with the fake server of tests/test_ha_ui.py;
 skips where Playwright or the browser is not installed.
@@ -20,16 +21,15 @@ def test_runtime_one_icon_in_the_middle_of_the_field(engine):
         except Exception as e:
             pytest.skip(f'no {engine} for Playwright: {e}')
         try:
-            app = _App(br, _FakeServer(role='standalone', layout='modern', clusters=[CLUSTER], resources=[VM],
+            app = _App(br, _FakeServer(role='standalone', layout='cloud', clusters=[CLUSTER], resources=[VM],
                                        metrics=NODE_METRICS, extra=dict(SSE_TOKEN)))
             page = app.page
-            page.get_by_text('Testi').first.click()
-            page.locator('button', has_text='Resources').first.click()
-            field = page.locator('input[placeholder^="Search by name"]').first
+            page.locator('.cloud-nav-item', has_text='Virtual Machines').first.click()
+            field = page.locator('input[placeholder^="Search name, ID"]').first
             field.wait_for(timeout=6000)
             page.wait_for_timeout(200)
             found = page.evaluate('''() => {
-              const input = document.querySelector('input[placeholder^="Search by name"]');
+              const input = document.querySelector('input[placeholder^="Search name, ID"]');
               const box = input.getBoundingClientRect();
               const icons = [...input.parentElement.querySelectorAll('svg')].map(s => s.getBoundingClientRect());
               return {count: icons.length, offset: icons.map(r => (r.top + r.bottom) / 2 - (box.top + box.bottom) / 2)};

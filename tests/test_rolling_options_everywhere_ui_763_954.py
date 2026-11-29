@@ -3,10 +3,10 @@
 
 The schedule dialog of the rolling update shows them like the dialog of a run started by
 hand, with the plan of the cluster as it is now; they are saved with the schedule and come
-back when it is opened again. The maintenance dialog of a node (the node card in Modern,
-the node row and the node view in Corporate) shows them with the plan of that node: its
+back when it is opened again. The maintenance dialog of a node (Maintenance mode in the
+Actions of its card on the Hosts page of Cloud) shows them with the plan of that node: its
 templates, the rules over its guests, and rules another maintenance holds off already.
-Both off on each opening, gone on XCP-ng.
+Both off on each opening.
 
 The source checks read web/src and the bundle. The runtime tests drive the built bundle in
 headless Chromium; the plans come from the real routes of the app over a manager whose
@@ -22,6 +22,7 @@ import pytest
 
 from test_ha_ui import (BASE, LANGS, NODE_METRICS, _App, _FakeServer, _blocks, _classes,  # noqa: F401
                         browser)
+from cloud_views import _cloud_menu_item, _cloud_nav
 from test_rolling_options_ui_763_954 import CLUSTER, READS, _to_updates
 from test_rolling_options_everywhere_763_954 import MGUESTS, _stateful
 from test_rolling_templates_affinity_763_954 import SAN_TEMPLATE, _manager, _Pve, _reads
@@ -198,8 +199,8 @@ def real_app(browser, api, seed):  # noqa: F811
     api.set_manager('cluster_1', mgr)
     admin = seed.user('admin', role='admin')
 
-    def _open(layout='modern', **kw):
-        app = _App(browser, _Server(api.as_user(admin), layout=layout, **kw))
+    def _open(**kw):
+        app = _App(browser, _Server(api.as_user(admin), layout='cloud', **kw))
         app.page.on('dialog', lambda d: d.accept())   # the capacity question after the dialog
         app.pve = pve
         apps.append(app)
@@ -215,9 +216,9 @@ def _shot(app, name):
         app.page.screenshot(path=os.path.join(SHOTS, f'{name}.png'))
 
 
-def _open_schedule(app, layout):
+def _open_schedule(app):
     page = app.page
-    head = _to_updates(app, layout)
+    head = _to_updates(app)
     button = page.locator('button[title^="Schedule"]')
     if not button.count():
         head.click()
@@ -233,10 +234,9 @@ def _wait_plan(dialog, kind):
     dialog.page.wait_for_timeout(300)
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_schedule_dialog_offers_and_saves_both_options(real_app, layout):
-    app = real_app(layout=layout)
-    dialog = _open_schedule(app, layout)
+def test_runtime_the_schedule_dialog_offers_and_saves_both_options(real_app):
+    app = real_app()
+    dialog = _open_schedule(app)
     assert dialog.locator('[data-testid="schedule-evac-options"]').count() == 0, 'only with the schedule on'
     dialog.locator('div.w-12.h-6').first.click()
     options = dialog.locator('[data-testid="schedule-evac-options"]')
@@ -252,7 +252,7 @@ def test_runtime_the_schedule_dialog_offers_and_saves_both_options(real_app, lay
     dialog.locator('[data-testid="schedule-move-templates"]').check()
     dialog.locator('[data-testid="schedule-relax-affinity"]').check()
     assert 'Switched off before the first evacuation and on again at the end' in options.inner_text()
-    _shot(app, f'schedule-options-{layout}')
+    _shot(app, 'schedule-options')
     dialog.locator('button', has_text=re.compile(r'^\s*Save\s*$')).click()
     app.page.wait_for_timeout(500)
     body = [b for b in app.server.bodies[SCHEDULE] if b][-1]
@@ -265,8 +265,8 @@ def test_runtime_a_saved_schedule_brings_its_options_back_and_skipping_takes_the
     saved = {'enabled': True, 'schedule_type': 'recurring', 'day': 'sunday', 'time': '03:00',
              'include_reboot': False, 'skip_evacuation': False, 'migrate_templates': True,
              'relax_anti_affinity': False}
-    app = real_app(layout='modern', extra={('GET', SCHEDULE): (200, saved)})
-    dialog = _open_schedule(app, 'modern')
+    app = real_app(extra={('GET', SCHEDULE): (200, saved)})
+    dialog = _open_schedule(app)
     _wait_plan(dialog, 'schedule')
     assert dialog.locator('[data-testid="schedule-move-templates"]').is_checked()
     assert not dialog.locator('[data-testid="schedule-relax-affinity"]').is_checked()
@@ -312,18 +312,24 @@ def _maintenance_body(app):
     return app.server.bodies[MAINT][-1]
 
 
-def test_runtime_the_node_card_asks_with_both_options_in_modern(real_app):
-    app = real_app(layout='modern')
+def _open_maintenance(app, node='pve5', hosts='Hosts', item='Maintenance mode'):
+    """Maintenance mode in the Actions of the node's card on the Hosts page."""
     page = app.page
-    page.get_by_text('Testi').first.click()
-    button = page.locator('button[title="Enter Maintenance Mode"]')
-    button.first.wait_for(timeout=8000)
-    # the card of pve5 (pve4 comes first)
-    page.locator('button[title="Enter Maintenance Mode"]').nth(1).click()
+    _cloud_nav(page, hosts)
+    card = page.locator('.cloud-node-card', has_text=node).first
+    card.wait_for(timeout=8000)
+    card.locator('button[title="Actions"]').first.click()
+    _cloud_menu_item(page, item)
     dialog = page.locator('[data-testid="maint-dialog"]')
     dialog.wait_for(timeout=5000)
+    return dialog
+
+
+def test_runtime_the_host_card_asks_with_both_options(real_app):
+    app = real_app()
+    dialog = _open_maintenance(app)
     assert 'pve5' in dialog.inner_text()
-    _check_maintenance_dialog(app, dialog, 'maintenance-options-modern')
+    _check_maintenance_dialog(app, dialog, 'maintenance-options')
     dialog.locator('button', has_text='Enable maintenance').click()
     body = _maintenance_body(app)
     assert body == {'enable': True, 'migrate_templates': True, 'relax_anti_affinity': True}
@@ -333,16 +339,13 @@ def test_runtime_the_node_card_asks_with_both_options_in_modern(real_app):
 
 
 def test_runtime_both_options_are_off_on_each_opening(real_app):
-    app = real_app(layout='modern')
-    page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button[title="Enter Maintenance Mode"]').first.wait_for(timeout=8000)
-    page.locator('button[title="Enter Maintenance Mode"]').nth(1).click()
-    dialog = page.locator('[data-testid="maint-dialog"]')
+    app = real_app()
+    dialog = _open_maintenance(app)
     _wait_plan(dialog, 'maint')
     dialog.locator('[data-testid="maint-relax-affinity"]').check()
     dialog.locator('button', has_text='Cancel').click()
-    page.locator('button[title="Enter Maintenance Mode"]').nth(1).click()
+    dialog.wait_for(state='detached', timeout=5000)
+    dialog = _open_maintenance(app)
     _wait_plan(dialog, 'maint')
     assert not dialog.locator('[data-testid="maint-relax-affinity"]').is_checked()
     dialog.locator('button', has_text='Enable maintenance').click()
@@ -351,73 +354,15 @@ def test_runtime_both_options_are_off_on_each_opening(real_app):
     assert not app.errors, app.errors
 
 
-def test_runtime_the_node_row_asks_with_both_options_in_corporate(real_app):
-    app = real_app(layout='corporate')
-    page = app.page
-    page.locator('.corp-tree-item', has_text='Testi').first.click()
-    row = page.locator('.corp-node-row', has_text='pve5').first
-    row.wait_for(timeout=8000)
-    row.get_by_text('pve5').first.click()
-    row.locator('.corp-toolbar').wait_for(timeout=3000)
-    row.locator('.corp-toolbar button', has_text='Enter Maintenance Mode').click()
-    dialog = page.locator('[data-testid="maint-dialog"]')
-    dialog.wait_for(timeout=5000)
-    _check_maintenance_dialog(app, dialog, 'maintenance-options-corporate-row')
-    dialog.locator('button').last.click()
-    body = _maintenance_body(app)
-    assert body == {'enable': True, 'migrate_templates': True, 'relax_anti_affinity': True}
-    assert not app.errors, app.errors
+# (the node row and the node view of Corporate asked the same way and went with Corporate; an
+# XCP-ng host showed neither option, and XCP-ng goes from Portal Proxmox UI)
 
 
-def test_runtime_the_node_view_asks_with_both_options_in_corporate(real_app):
-    app = real_app(layout='corporate')
-    page = app.page
-    page.locator('.corp-tree-item', has_text='Testi').first.click()
-    child = page.locator('.corp-tree-child', has_text='pve5').first
-    child.wait_for(timeout=8000)
-    child.click()
-    page.locator('.corp-toolbar button', has_text='Actions').last.click()
-    page.locator('.corp-dropdown button', has_text=re.compile(r'^\s*Maintenance\s*$')).last.click()
-    dialog = page.locator('[data-testid="maint-dialog"]')
-    dialog.wait_for(timeout=5000)
-    assert 'pve5' in dialog.inner_text()
-    _check_maintenance_dialog(app, dialog, 'maintenance-options-corporate-view')
-    dialog.locator('button').last.click()
-    body = _maintenance_body(app)
-    assert body == {'enable': True, 'migrate_templates': True, 'relax_anti_affinity': True}
-    assert not app.errors, app.errors
-
-
-def test_runtime_an_xcpng_host_shows_neither_option(real_app, api):
-    app = real_app(layout='modern')
-    api.set_manager('cluster_1', api.make_fake_manager('cluster_1', cluster_type='xcpng'))
-    page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button[title="Enter Maintenance Mode"]').first.wait_for(timeout=8000)
-    page.locator('button[title="Enter Maintenance Mode"]').nth(1).click()
-    dialog = page.locator('[data-testid="maint-dialog"]')
-    dialog.wait_for(timeout=5000)
-    deadline = 50
-    while deadline and ('GET', '/api/clusters/cluster_1/nodes/pve5/maintenance-plan') not in app.server.calls:
-        page.wait_for_timeout(100)
-        deadline -= 1
-    page.wait_for_timeout(300)
-    assert dialog.locator('[data-testid="maint-evac-options"]').count() == 0
-    dialog.locator('button', has_text='Enable maintenance').click()
-    assert _maintenance_body(app) == {'enable': True, 'migrate_templates': False, 'relax_anti_affinity': False}
-    assert not app.errors, app.errors
-
-
-def test_runtime_the_maintenance_dialog_speaks_german(real_app):
-    app = real_app(layout='modern', language='de')
-    page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button[title="Wartungsmodus aktivieren"], button[title="Enter Maintenance Mode"]').first.wait_for(
-        timeout=8000)
-    page.locator('button[title="Wartungsmodus aktivieren"], button[title="Enter Maintenance Mode"]').nth(1).click()
-    dialog = page.locator('[data-testid="maint-dialog"]')
+def test_runtime_the_maintenance_dialog_speaks_russian(real_app):
+    app = real_app(language='ru')
+    dialog = _open_maintenance(app, hosts='Хосты', item='Режим обслуживания')
     _wait_plan(dialog, 'maint')
     text = dialog.inner_text()
-    assert 'Negative Affinitätsregeln während der Wartung nachgeben lassen' in text
-    assert 'Bereits aus für die Wartung von pve4: web-apart' in text
+    assert 'Ослабить негативные правила affinity на время обслуживания' in text
+    assert 'Уже выключены для обслуживания pve4: web-apart' in text
     assert not app.errors, app.errors

@@ -233,10 +233,10 @@ def _shot(app, name):
         app.page.screenshot(path=os.path.join(SHOTS, f'{name}.png'))
 
 
-def _open_resources(app):
+def _open_resources(app, nav='Virtual Machines'):
     """The Cloud list of the virtual machines, with its boxes to tick."""
     page = app.page
-    page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*Virtual Machines\s*$')).first.click()
+    page.locator('.cloud-nav-item').filter(has_text=re.compile(rf'^\s*{nav}\s*$')).first.click()
     page.get_by_text('web01').first.wait_for(timeout=5000)
     page.locator('table thead input[type="checkbox"]').first.wait_for(timeout=5000)
     page.wait_for_timeout(200)

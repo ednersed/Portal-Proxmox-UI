@@ -5,8 +5,8 @@ A run PegaProx did not live through comes back paused with the reason 'interrupt
 that waits, says which node was in which phase and that nothing goes on by itself, and
 offers Continue and Cancel like for any other pause; a standby shows the run and neither
 button. A cancel that could not undo everything lists what is left, and the last runs of
-the cluster are a list that is read when it is opened. Modern, Corporate and Cloud share
-the section.
+the cluster are a list that is read when it is opened. The section is on the Update
+Manager page of Cloud.
 
 The source checks read web/src and the bundle. The runtime tests drive the built bundle in
 headless Chromium with the fake server of tests/test_ha_ui.py; they skip where Playwright
@@ -207,8 +207,8 @@ class _Server(_FakeServer):
 def ui(browser):  # noqa: F811
     apps = []
 
-    def _open(layout='modern', **kw):
-        app = _App(browser, _Server(layout=layout, **kw))
+    def _open(**kw):
+        app = _App(browser, _Server(layout='cloud', **kw))
         apps.append(app)
         return app
     yield _open
@@ -222,18 +222,17 @@ def _shot(app, name):
         app.page.screenshot(path=os.path.join(SHOTS, f'{name}.png'))
 
 
-def _paused_banner(app, layout):
-    _to_updates(app, layout)
+def _paused_banner(app, nav='Update Manager'):
+    _to_updates(app, nav=nav)
     banner = app.page.locator('[data-testid="rolling-paused"]')
     # the section opens by itself for a run that waits
     banner.wait_for(timeout=8000)
     return banner
 
 
-@pytest.mark.parametrize('layout', ['cloud'])
-def test_runtime_an_interrupted_run_says_where_and_continues(ui, layout):
-    app = ui(layout=layout)
-    banner = _paused_banner(app, layout)
+def test_runtime_an_interrupted_run_says_where_and_continues(ui):
+    app = ui()
+    banner = _paused_banner(app)
     assert banner.get_attribute('data-reason') == 'interrupted'
     text = banner.locator('[data-testid="rolling-interrupted"]').inner_text()
     assert ('Portal Proxmox UI stopped while pve1 was in the phase updating (a restart, or another instance took over).'
@@ -242,7 +241,7 @@ def test_runtime_an_interrupted_run_says_where_and_continues(ui, layout):
     assert app.page.locator('[data-testid="rolling-paused-pill"]').inner_text().strip() == 'Paused'
     assert banner.locator('[data-testid="rolling-cancel"]').inner_text().strip() == 'Cancel Update'
     banner.scroll_into_view_if_needed()
-    _shot(app, f'rolling-interrupted-{layout}')
+    _shot(app, 'rolling-interrupted')
 
     banner.locator('[data-testid="rolling-continue"]').click()
     app.page.wait_for_timeout(1500)
@@ -252,10 +251,9 @@ def test_runtime_an_interrupted_run_says_where_and_continues(ui, layout):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_cancel_lists_what_it_could_not_undo(ui, layout):
-    app = ui(layout=layout)
-    banner = _paused_banner(app, layout)
+def test_runtime_a_cancel_lists_what_it_could_not_undo(ui):
+    app = ui()
+    banner = _paused_banner(app)
     banner.locator('[data-testid="rolling-cancel"]').click()
     report = app.page.locator('[data-testid="rolling-cancel-report"]')
     report.wait_for(timeout=8000)
@@ -268,13 +266,13 @@ def test_runtime_a_cancel_lists_what_it_could_not_undo(ui, layout):
         'maintenance', 'ha_rules', 'guests_stay']
     assert ('DELETE', ROLLING) in app.server.calls
     assert 'Rolling Update Cancelled' in app.page.locator('body').inner_text()
-    _shot(app, f'rolling-cancel-report-{layout}')
+    _shot(app, 'rolling-cancel-report')
     assert not app.errors, app.errors
 
 
 def test_runtime_the_history_is_read_when_opened(ui):
-    app = ui(layout='modern', run={})
-    _to_updates(app, 'modern')
+    app = ui(run={})
+    _to_updates(app)
     page = app.page
     head = page.get_by_text('Update Manager').last
     if not page.locator('[data-testid="rolling-history"]').count():
@@ -301,9 +299,9 @@ def test_runtime_the_history_is_read_when_opened(ui):
 
 
 def test_runtime_a_standby_shows_the_run_without_continue_or_cancel(ui):
-    app = ui(layout='modern', role='standby')
-    banner = _paused_banner(app, 'modern')
-    assert 'PegaProx stopped while pve1' in banner.inner_text()
+    app = ui(role='standby')
+    banner = _paused_banner(app)
+    assert 'Portal Proxmox UI stopped while pve1' in banner.inner_text()
     assert banner.locator('[data-testid="rolling-continue"]').count() == 0
     assert banner.locator('[data-testid="rolling-cancel"]').count() == 0
     assert not [c for c in app.server.calls if c[0] != 'GET' and c[1] in (RESUME, ROLLING)]
@@ -311,8 +309,8 @@ def test_runtime_a_standby_shows_the_run_without_continue_or_cancel(ui):
 
 
 def test_runtime_a_cancel_under_way_offers_no_buttons(ui):
-    app = ui(layout='modern', run=dict(INTERRUPTED, current_step='cancelling'))
-    banner = _paused_banner(app, 'modern')
+    app = ui(run=dict(INTERRUPTED, current_step='cancelling'))
+    banner = _paused_banner(app)
     assert 'Cancelling: the nodes come out of maintenance' in banner.locator('[data-testid="rolling-cancelling"]').inner_text()
     assert banner.locator('[data-testid="rolling-continue"]').count() == 0
     assert not app.errors, app.errors
@@ -321,24 +319,19 @@ def test_runtime_a_cancel_under_way_offers_no_buttons(ui):
 def test_runtime_another_pause_still_shows_its_own_message(ui):
     run = dict(INTERRUPTED, paused_reason='node_failure', current_step='paused_failure',
                paused_details={'node': 'pve1', 'message': 'Update failed on pve1. Verify the node is healthy.'})
-    app = ui(layout='modern', run=run)
-    banner = _paused_banner(app, 'modern')
+    app = ui(run=run)
+    banner = _paused_banner(app)
     assert 'Update failed on pve1. Verify the node is healthy.' in banner.inner_text()
     assert banner.locator('[data-testid="rolling-interrupted"]').count() == 0
     assert banner.locator('[data-testid="rolling-continue"]').count() == 1
     assert not app.errors, app.errors
 
 
-def test_runtime_it_speaks_german(ui):
-    app = ui(layout='modern', language='de')
-    page = app.page
-    page.get_by_text('Testi').first.click()
-    page.wait_for_timeout(500)
-    page.locator('button', has_text=re.compile(r'^\s*Einstellungen\s*$')).last.click()
-    banner = page.locator('[data-testid="rolling-paused"]')
-    banner.wait_for(timeout=8000)
+def test_runtime_it_speaks_russian(ui):
+    app = ui(language='ru')
+    banner = _paused_banner(app, nav='Менеджер обновлений')
     text = banner.inner_text()
-    assert 'Rolling Update pausiert' in text
-    assert 'PegaProx wurde angehalten, während pve1 in der Phase updating war' in text
-    assert banner.locator('[data-testid="rolling-continue"]').inner_text().strip() == 'Update fortsetzen'
+    assert 'Поэтапное обновление приостановлено' in text
+    assert 'Portal Proxmox UI остановился, когда pve1 была на этапе updating' in text
+    assert banner.locator('[data-testid="rolling-continue"]').inner_text().strip() == 'Продолжить обновление'
     assert not app.errors, app.errors

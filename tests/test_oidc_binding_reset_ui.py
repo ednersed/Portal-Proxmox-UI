@@ -9,7 +9,7 @@ Local accounts, unbound ones and ones keyed on their subject show none. The ques
 also says to delete, not reset, an account named with the part before the @ only.
 
 The runtime part drives web/index.html in headless Chromium against the real app, in
-Modern and Corporate.
+the Cloud layout.
 
 LW Nov 2026
 """
@@ -121,9 +121,8 @@ def _resets(backend):
     return [c for c in backend.calls if c[0] == 'DELETE' and c[1].endswith('/oidc-binding')]
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_an_admin_resets_the_binding_of_a_bound_account(users_tab, db, layout):
-    page, backend, errors = users_tab(layout)
+def test_runtime_an_admin_resets_the_binding_of_a_bound_account(users_tab, db):
+    page, backend, errors = users_tab('cloud')
     button = page.locator(f'[data-oidc-binding-reset="{BOUND}"]')
     assert button.count() == 0                       # not outside the edit mode
 
@@ -136,7 +135,7 @@ def test_runtime_an_admin_resets_the_binding_of_a_bound_account(users_tab, db, l
     _edit(page, BOUND)
     button.wait_for(timeout=3000)
     if os.environ.get('PEGAPROX_UI_SHOTS'):
-        page.screenshot(path=os.path.join(os.environ['PEGAPROX_UI_SHOTS'], f'oidc-reset-{layout}-edit.png'))
+        page.screenshot(path=os.path.join(os.environ['PEGAPROX_UI_SHOTS'], 'oidc-reset-edit.png'))
     assert button.inner_text().strip() == 'Reset sign-in binding'
     assert 'identity provider subject' in button.get_attribute('title')
 
@@ -161,12 +160,12 @@ def test_runtime_an_admin_resets_the_binding_of_a_bound_account(users_tab, db, l
     page.wait_for_function(f'() => !document.querySelector(\'[data-oidc-binding-reset="{BOUND}"]\')',
                            timeout=5000)
     if os.environ.get('PEGAPROX_UI_SHOTS'):
-        page.screenshot(path=os.path.join(os.environ['PEGAPROX_UI_SHOTS'], f'oidc-reset-{layout}.png'))
+        page.screenshot(path=os.path.join(os.environ['PEGAPROX_UI_SHOTS'], 'oidc-reset.png'))
     assert not errors, errors
 
 
 def test_runtime_a_refused_reset_shows_the_server_s_answer(users_tab, db, monkeypatch):
-    page, backend, errors = users_tab('modern')
+    page, backend, errors = users_tab('cloud')
     _edit(page, BOUND)
     real = backend.handle
 

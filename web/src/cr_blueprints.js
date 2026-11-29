@@ -302,7 +302,11 @@
                 return () => { gone = true; if (timer) clearTimeout(timer); };
             }, [dep.id]);
             const status = row ? row.status : 'queued';
-            const step = row && CR_BP_STEPS.includes(row.step) ? row.step : (row && row.status === 'completed' ? 'done' : 'template');
+            // before the first read (or a row without a step) a deploy stands at its first step: the
+            // template build only when one is needed, else the clone, so a deploy from a template
+            // never shows the template step, not even until the first answer comes
+            const first = dep.build_needed ? 'template' : 'clone';
+            const step = row && CR_BP_STEPS.includes(row.step) ? row.step : (row && row.status === 'completed' ? 'done' : first);
             const at = CR_BP_STEPS.indexOf(step);
             const steps = CR_BP_STEPS.filter(s => s !== 'template' || dep.build_needed || step === 'template');
             const pct = row && Number.isFinite(Number(row.progress)) ? Math.max(0, Math.min(100, Number(row.progress))) : 0;

@@ -125,7 +125,7 @@ def test_placeholders_survive_translation():
             assert sorted(re.findall(r'\{\w+\}', _value(block, key))) == sorted(re.findall(r'\{\w+\}', en)), (lang, key)
 
 
-def test_the_austrian_flag_stays_on_german():
+def test_the_russian_flag_stays_on_russian():
     assert "{ code: 'ru', flag: '\U0001F1F7\U0001F1FA', label: 'RU'," in _read('web', 'src', 'contexts.js')
 
 
@@ -190,8 +190,8 @@ class _Server(_FakeServer):
 def ui(browser):  # noqa: F811
     apps = []
 
-    def _open(layout='modern', **kw):
-        app = _App(browser, _Server(layout=layout, **kw))
+    def _open(**kw):
+        app = _App(browser, _Server(layout='cloud', **kw))
         apps.append(app)
         return app
     yield _open
@@ -205,9 +205,9 @@ def _shot(app, name):
         app.page.screenshot(path=os.path.join(SHOTS, f'{name}.png'))
 
 
-def _copy_button(app, layout='modern', cluster_name='Testi'):
+def _copy_button(app, cluster_name='Testi'):
     page = app.page
-    head = _to_updates(app, layout, cluster_name)
+    head = _to_updates(app, cluster_name)
     button = page.locator('[data-testid="updates-copy-text"]')
     if not button.count():
         head.click()
@@ -250,10 +250,9 @@ def _rows(section):
     return [re.split(r'\s{2,}', line.strip()) for line in section[1:]]
 
 
-@pytest.mark.parametrize('layout', ['cloud'])
-def test_runtime_the_list_goes_out_as_text_over_plain_http(ui, layout):
-    app = ui(layout=layout)
-    button = _copy_button(app, layout)
+def test_runtime_the_list_goes_out_as_text_over_plain_http(ui):
+    app = ui()
+    button = _copy_button(app)
     _wait_listed(app)
     assert button.inner_text().strip() == 'Copy as text'
     assert button.is_enabled()
@@ -289,7 +288,7 @@ def test_runtime_the_list_goes_out_as_text_over_plain_http(ui, layout):
     # the page polls on (the rolling status, the version check), the click asks for nothing
     after = [c for c in app.server.calls[calls:] if c[0] != 'GET' or ('/updates' in c[1] and c[1] != STATUS_URL)]
     assert after == [], after
-    _shot(app, f'update-copy-{layout}')
+    _shot(app, 'update-copy')
     assert not app.errors, app.errors
 
 
@@ -308,9 +307,9 @@ def test_runtime_the_columns_line_up_and_carry_what_the_table_shows(ui):
         assert not any(line != line.rstrip() for line in table)
     # the expanded node in the page: every cell of a row is in the text, cut versions as a prefix
     for node in ('pve1', 'pve2'):
-        app.page.get_by_text(node, exact=True).first.click()
+        app.page.locator('.cloud-content').get_by_text(node, exact=True).first.click()
         app.page.wait_for_timeout(300)
-        cells = app.page.locator('[data-update-manager] table tbody tr').evaluate_all(
+        cells = app.page.locator('.cloud-content table tbody tr').evaluate_all(
             'rows => rows.map(r => Array.from(r.querySelectorAll("td")).map(td => td.innerText.trim()))')
         copied = _rows(_section(text, f'{node} - '))[1:]
         assert len(cells) == len(copied), (cells, copied)
@@ -399,23 +398,21 @@ def test_runtime_a_standby_without_a_list_has_the_button_off(ui):
     assert not app.errors, app.errors
 
 
-def test_runtime_it_speaks_german(ui):
-    app = ui(language='de')
+def test_runtime_it_speaks_russian(ui):
+    app = ui(language='ru')
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.wait_for_timeout(500)
-    page.locator('button', has_text=re.compile(r'^\s*Einstellungen\s*$')).last.click()
+    page.locator('.cloud-nav-item', has_text='Менеджер обновлений').first.click()
     button = page.locator('[data-testid="updates-copy-text"]')
     if not button.count():
-        page.get_by_text('Update Manager').last.click()
+        page.get_by_text('Менеджер обновлений').last.click()
     button.wait_for(timeout=8000)
     _wait_listed(app)
-    assert button.inner_text().strip() == 'Als Text kopieren'
+    assert button.inner_text().strip() == 'Копировать как текст'
     page.evaluate(WATCH_COPY)
     button.click()
-    _wait_toast(app, 'Update-Liste in die Zwischenablage kopiert')
+    _wait_toast(app, 'Список обновлений скопирован в буфер обмена')
     text = _copied(app)[0]
-    assert text.startswith('Ausstehende Updates - Testi\nZuletzt geprüft: ')
-    assert 'Unvollständig: 1 Host(s) konnten nicht geprüft werden' in text
-    assert _rows(_section(text, 'pve1 - '))[0][0] == 'Paket'
+    assert text.startswith('Ожидающие обновления - Testi\nПоследняя проверка: ')
+    assert 'Неполно: не удалось проверить хостов: 1' in text
+    assert _rows(_section(text, 'pve1 - '))[0][0] == 'Пакет'
     assert not app.errors, app.errors

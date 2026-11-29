@@ -81,7 +81,7 @@ def forced(api, db):
     s['force_2fa'] = True
     save_server_settings(s)
     salt, pw_hash = hash_password(PASSWORD)
-    # layout not chosen yet: the screen after the enrolment is the layout choice
+    # a first login: past the enrolment the page opens on Cloud, there is no layout to choose
     db.save_user('ops', {'password_salt': salt, 'password_hash': pw_hash, 'role': 'user',
                          'enabled': True, 'auth_source': 'local', 'language': 'en'})
     return api
@@ -132,14 +132,13 @@ def test_runtime_the_setup_screen_gets_through_and_the_session_works(browser, fo
         page.locator('input[placeholder="000000"]').fill(code)
         page.get_by_role('button', name='Verify').click()
 
-        # past the enrolment: the layout choice of a first login, and it saves
-        page.get_by_text('Corporate').first.wait_for(timeout=15000)
+        # past the enrolment: the page (Cloud, the one layout, no layout choice) reads the cluster
         mark = len(backend.calls)
-        page.locator('[data-layout-pick="cloud"]').click()
+        page.locator('.cloud-shell').first.wait_for(timeout=15000)
         page.wait_for_timeout(800)
         after = backend.calls[mark:]
 
-        assert ('PUT', '/api/user/preferences', 200, None) in after, after
+        assert [c for c in after if c[0] == 'GET' and c[1].startswith('/api/') and c[2] == 200], after
         assert not [c for c in after if c[3] == 'MFA_ENROLMENT_REQUIRED'], after
         assert _fetch_status(page, '/api/pbs')[0] == 200
         assert not errors, errors

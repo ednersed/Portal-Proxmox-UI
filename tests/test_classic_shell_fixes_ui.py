@@ -1,6 +1,6 @@
 """Classic shell: the task bar on a task that ended badly or with warnings, the Refresh of
-the corporate cluster header, the affinity toggle of the topology, the task log of an
-XCP-ng task, and Escape on PegaProx Settings and My Profile.
+the top bar, the affinity toggle of the topology, the task log of an XCP-ng task, and
+Escape on PegaProx Settings and My Profile.
 
 - The task list never marked a task failed (core/manager.py get_tasks asked getattr() of
   a dict), so a backup with "job errors" was green and not counted.
@@ -10,15 +10,17 @@ XCP-ng task, and Escape on PegaProx Settings and My Profile.
 - An XCP-ng task log came back as one character per line (tests/test_xcpng_task_log_lines.py).
 - Escape closed neither Settings nor My Profile.
 
-The runtime tests drive the built bundle against the fake server of tests/test_ha_ui.py
-in headless Chromium, the topology and Escape in Firefox too; they skip where Playwright
-or the browser is not installed.
+The runtime tests drive the built bundle on Cloud against the fake server of
+tests/test_ha_ui.py in headless Chromium, the topology and Escape in Firefox too; they skip
+where Playwright or the browser is not installed. The Corporate cases (its recent tasks
+panel, its cluster header) went with the Corporate layout.
 NS Nov 2026
 """
 import re
 
 import pytest
 
+from cloud_views import _cloud_menu_item, _cloud_nav
 from test_ha_ui import CLUSTER, LANGS, NODE_METRICS, SSE_TOKEN, VM, _App, _blocks, _FakeServer, _read
 
 VM2 = dict(VM, vmid=101, name='db01')
@@ -98,6 +100,7 @@ def open_app(browsers):
         reads = dict(SSE_TOKEN)
         reads.update(extra or {})
         kw.setdefault('role', 'standalone')
+        kw.setdefault('layout', 'cloud')
         kw.setdefault('clusters', [CLUSTER])
         kw.setdefault('resources', [VM, VM2])
         kw.setdefault('metrics', NODE_METRICS)
@@ -109,12 +112,10 @@ def open_app(browsers):
         app.ctx.close()
 
 
-def _select(app, layout):
+def _select(app):
+    # Cloud opens on the one cluster there is
     page = app.page
-    if layout == 'corporate':
-        page.locator('.corp-tree-item', has_text='Testi').first.click()
-    else:
-        page.get_by_text('Testi').first.click()
+    page.locator('.cloud-cluster-select').first.wait_for(state='attached', timeout=8000)
     page.wait_for_timeout(600)
     return page
 
@@ -138,9 +139,15 @@ def pve_tasks(monkeypatch):
 
 ROWS_JS = '''() => Array.from(document.querySelectorAll('.pp-taskbar tbody tr')).map(tr => {
     const dot = tr.querySelector('td span'), chip = tr.querySelector('td:last-child span');
-    return {chip: chip ? chip.innerText.trim() : '', dot: dot ? dot.className : '',
+    return {chip: chip ? chip.textContent.trim() : '', dot: dot ? dot.className : '',
             title: chip ? (chip.getAttribute('title') || '') : ''};
 })'''
+
+
+def _show_bar(page):
+    if page.locator('.pp-taskbar').count() == 0:
+        page.locator('[data-cloud-show-taskbar]').first.click()
+    page.locator('.pp-taskbar').first.wait_for(timeout=5000)
 
 
 def _open_bar(page):
@@ -149,21 +156,22 @@ def _open_bar(page):
     page.wait_for_timeout(300)
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_task_that_ended_badly_is_counted_and_drawn_red(open_app, pve_tasks, layout):
-    app = open_app(layout=layout, extra={('GET', '/api/clusters/c1/tasks'): (200, pve_tasks)})
-    page = _select(app, layout)
+def test_runtime_a_task_that_ended_badly_is_counted_and_drawn_red(open_app, pve_tasks):
+    app = open_app(extra={('GET', '/api/clusters/c1/tasks'): (200, pve_tasks)})
+    page = _select(app)
+    _show_bar(page)
     bar = page.locator('.pp-taskbar')
     bar.get_by_text(re.compile(r'^\s*1 failed\s*$', re.I)).first.wait_for(timeout=8000)
     _open_bar(page)
     rows = {r['chip']: r for r in page.evaluate(ROWS_JS)}
-    # the failed chip says what Proxmox said (the server status is 'failed'), like Cloud
-    assert set(rows) == {'job errors', 'OK', 'WARNINGS: 1', 'running'}, rows
+    # the failed chip says what Proxmox said (the server status is 'failed'), like the Tasks
+    # page; a running task is "Running" there and here
+    assert set(rows) == {'job errors', 'OK', 'WARNINGS: 1', 'Running'}, rows
     assert 'bg-red-500' in rows['job errors']['dot']
     assert 'bg-green-500' in rows['OK']['dot']
     # ended with warnings: yellow, neither failed nor plain green
     assert 'bg-yellow-500' in rows['WARNINGS: 1']['dot'], rows['WARNINGS: 1']
-    assert 'bg-blue-500' in rows['running']['dot']
+    assert 'bg-blue-500' in rows['Running']['dot']
     # and in the tooltip too, as before
     assert rows['job errors']['title'] == 'job errors'
     # the "failed tasks" filter finds it
@@ -173,21 +181,8 @@ def test_runtime_a_task_that_ended_badly_is_counted_and_drawn_red(open_app, pve_
     assert not app.errors, app.errors
 
 
-def test_runtime_the_corporate_recent_tasks_colour_a_warning_yellow(open_app, pve_tasks):
-    app = open_app(layout='corporate', extra={('GET', '/api/clusters/c1/tasks'): (200, pve_tasks)})
-    page = _select(app, 'corporate')
-    page.locator('.corp-tasks-item').first.wait_for(timeout=8000)
-    dots = page.evaluate('''() => Array.from(document.querySelectorAll('.corp-tasks-item')).map(i =>
-        [i.querySelector('.corp-tasks-desc').innerText.trim(), getComputedStyle(i.querySelector('.corp-tasks-status')).backgroundColor])''')
-    colours = [c for _d, c in dots]
-    # red for the failed backup, yellow for the one with warnings, green for OK, blue running
-    assert sorted(colours) == sorted(['rgb(245, 79, 71)', 'rgb(247, 180, 40)', 'rgb(96, 181, 21)',
-                                      'rgb(73, 175, 217)']), dots
-    assert not app.errors, app.errors
-
-
 def test_runtime_the_cloud_task_list_keeps_the_words_of_a_failed_task(open_app, pve_tasks):
-    app = open_app(layout='cloud', extra={('GET', '/api/clusters/c1/tasks'): (200, pve_tasks)})
+    app = open_app(extra={('GET', '/api/clusters/c1/tasks'): (200, pve_tasks)})
     page = app.page
     page.locator('.cloud-shell button', has_text=re.compile(r'^\s*Tasks\s*$')).first.click()
     page.locator('.cloud-table-row').first.wait_for(timeout=8000)
@@ -198,12 +193,12 @@ def test_runtime_the_cloud_task_list_keeps_the_words_of_a_failed_task(open_app, 
     assert not app.errors, app.errors
 
 
-# --- Refresh in the corporate cluster header ---
+# --- Refresh in the top bar ---
 
-def test_runtime_the_cluster_header_refresh_reads_the_cluster_again(open_app):
-    app = open_app(layout='corporate')
-    page = _select(app, 'corporate')
-    button = page.locator('.corp-content-header button', has_text='Refresh')
+def test_runtime_the_top_bar_refresh_reads_the_cluster_again(open_app):
+    app = open_app()
+    page = _select(app)
+    button = page.locator('.cloud-topbar-actions button[title="Refresh"]')
     button.wait_for(timeout=8000)
     page.wait_for_timeout(500)
     before = len(app.server.calls)
@@ -219,10 +214,10 @@ def test_runtime_the_cluster_header_refresh_reads_the_cluster_again(open_app):
 
 # --- the affinity toggle of the topology ---
 
-def _topology(app, layout):
-    page = _select(app, layout)
-    page.locator('button', has_text='Resources').first.click()
-    page.locator('button:not([data-corp-tool])', has_text=re.compile(r'^\s*Topology\s*$')).first.click()
+def _topology(app):
+    page = _select(app)
+    # the hosts and guests of the cluster as a diagram: the Resource map page of Cloud
+    _cloud_nav(page, 'Resource map')
     toggle = page.locator('button', has_text=re.compile(r'^[○●] Affinity$'))
     toggle.wait_for(timeout=8000)
     page.wait_for_timeout(500)
@@ -234,10 +229,9 @@ RULES = {('GET', '/api/clusters/c1/affinity-rules'): (200, {'rules': [
 
 
 @pytest.mark.parametrize('engine', ['chromium', 'firefox'])
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_affinity_toggle_draws_the_rules(open_app, engine, layout):
-    app = open_app(engine=engine, layout=layout, extra=RULES)
-    page, toggle = _topology(app, layout)
+def test_runtime_the_affinity_toggle_draws_the_rules(open_app, engine):
+    app = open_app(engine=engine, extra=RULES)
+    page, toggle = _topology(app)
     toggle.click()
     page.locator('svg line[stroke="#60b515"]').first.wait_for(state='attached', timeout=5000)
     assert toggle.inner_text().startswith('●')
@@ -253,9 +247,8 @@ def test_runtime_the_affinity_toggle_draws_the_rules(open_app, engine, layout):
 @pytest.mark.parametrize('answer', [(500, {'error': 'boom'}), (403, {'error': 'Access denied'}),
                                     (200, {'rules': [], 'error': 'Alert operation failed'})])
 def test_runtime_an_unread_rule_list_is_not_shown_as_no_rules(open_app, engine, answer):
-    app = open_app(engine=engine, layout='corporate',
-                   extra={('GET', '/api/clusters/c1/affinity-rules'): answer})
-    page, toggle = _topology(app, 'corporate')
+    app = open_app(engine=engine, extra={('GET', '/api/clusters/c1/affinity-rules'): answer})
+    page, toggle = _topology(app)
     toggle.click()
     note = page.locator('[data-affinity-unread]')
     note.wait_for(timeout=5000)
@@ -275,8 +268,8 @@ def test_runtime_an_unread_rule_list_is_not_shown_as_no_rules(open_app, engine, 
 
 
 def test_runtime_a_cluster_without_rules_shows_no_note(open_app):
-    app = open_app(layout='modern', extra={('GET', '/api/clusters/c1/affinity-rules'): (200, {'rules': []})})
-    page, toggle = _topology(app, 'modern')
+    app = open_app(extra={('GET', '/api/clusters/c1/affinity-rules'): (200, {'rules': []})})
+    page, toggle = _topology(app)
     toggle.click()
     page.wait_for_timeout(600)
     assert toggle.inner_text().startswith('●')
@@ -292,8 +285,8 @@ def _settings_open(page):
 
 def _open_profile(app):
     page = app.page
-    page.locator('[data-user-menu]').first.click()
-    page.locator('button', has_text='My Profile').first.click()
+    page.locator('.cloud-user-btn').first.click()
+    _cloud_menu_item(page, 'Profile & preferences')
     page.locator('button', has_text=re.compile(r'^\s*Appearance\s*$')).first.wait_for(timeout=5000)
 
 
@@ -302,9 +295,8 @@ def _profile_open(page):
 
 
 @pytest.mark.parametrize('engine', ['chromium', 'firefox'])
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_escape_closes_the_settings(open_app, engine, layout):
-    app = open_app(engine=engine, layout=layout)
+def test_runtime_escape_closes_the_settings(open_app, engine):
+    app = open_app(engine=engine)
     app.open_settings()
     app.page.keyboard.press('Escape')
     app.page.wait_for_timeout(300)
@@ -323,7 +315,7 @@ def test_runtime_escape_closes_the_settings(open_app, engine, layout):
 
 @pytest.mark.parametrize('engine', ['chromium', 'firefox'])
 def test_runtime_escape_in_an_inner_dialog_leaves_the_settings(open_app, engine):
-    app = open_app(engine=engine, layout='modern')
+    app = open_app(engine=engine)
     page = app.page
     app.open_settings()
     page.locator('button', has_text='Cluster Groups').first.click()
@@ -339,7 +331,7 @@ def test_runtime_escape_in_an_inner_dialog_leaves_the_settings(open_app, engine)
 
 @pytest.mark.parametrize('engine', ['chromium', 'firefox'])
 def test_runtime_escape_on_a_select_is_the_selects(open_app, engine):
-    app = open_app(engine=engine, layout='modern')
+    app = open_app(engine=engine)
     page = app.page
     app.open_settings()
     page.locator('button', has_text=re.compile(r'^\s*Add User\s*$')).first.click()
@@ -352,14 +344,16 @@ def test_runtime_escape_on_a_select_is_the_selects(open_app, engine):
 
 
 def test_runtime_escape_closes_only_the_dialog_on_top(open_app):
-    app = open_app(layout='modern')
+    app = open_app()
     page = app.page
     app.open_settings()
     page.keyboard.press('?')
-    page.get_by_text('Show keyboard shortcuts').first.wait_for(timeout=3000)
-    page.keyboard.press('Escape')
+    shortcuts = page.locator('h3', has_text=re.compile(r'^\s*Keyboard shortcuts\s*$'))
+    shortcuts.first.wait_for(timeout=3000)
+    # the dialog listens for Escape once it has drawn
     page.wait_for_timeout(300)
-    assert page.get_by_text('Show keyboard shortcuts').count() == 0
+    page.keyboard.press('Escape')
+    shortcuts.first.wait_for(state='detached', timeout=3000)
     assert _settings_open(page), 'the settings under the shortcuts went with them'
     page.keyboard.press('Escape')
     page.wait_for_timeout(300)
@@ -368,9 +362,8 @@ def test_runtime_escape_closes_only_the_dialog_on_top(open_app):
 
 
 @pytest.mark.parametrize('engine', ['chromium', 'firefox'])
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_escape_closes_my_profile(open_app, engine, layout):
-    app = open_app(engine=engine, layout=layout)
+def test_runtime_escape_closes_my_profile(open_app, engine):
+    app = open_app(engine=engine)
     _open_profile(app)
     app.page.keyboard.press('Escape')
     app.page.wait_for_timeout(300)

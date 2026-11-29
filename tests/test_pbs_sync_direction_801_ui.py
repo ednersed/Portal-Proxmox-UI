@@ -6,15 +6,14 @@ and one Source -> Target column: a pull reads "remote / remote-store -> store", 
 "store -> remote / remote-store", a job without a remote syncs between two datastores of
 the same PBS. Beside a datastore the Type of a sync row names its direction in one phrase
 ("Pull sync"), not the sync verb some languages use for the button next to it. Runtime tests
-drive the built bundle against the fake server of tests/test_ha_ui.py, in every layout
-that shows the PBS jobs (the Cloud layout lists the servers only).
+drive the built bundle against the fake server of tests/test_ha_ui.py, on the Backup Servers
+page of Cloud.
 """
 import os
 import re
 
-import pytest
-
 from test_ha_ui import LANGS, PBS, _App, _FakeServer, _blocks, _classes, browser  # noqa: F401
+from test_pbs_gc_view_ui import _open_server
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KEYS = ('pbsSyncDirection', 'pbsSyncPull', 'pbsSyncPush', 'pbsSyncPullJob', 'pbsSyncPushJob')
@@ -42,7 +41,6 @@ READS = {
     ('GET', '/api/pbs/p1/jobs'): (200, JOBS),
     ('POST', '/api/pbs/p1/jobs/sync/push-dr/run'): (200, {'data': 'UPID:run'}),
 }
-LAYOUTS = ['modern', 'corporate', 'corporate-redesigned']
 
 
 def _read(*parts):
@@ -102,12 +100,14 @@ def test_the_bundle_was_rebuilt():
 
 # -- runtime ------------------------------------------------------------------------------------
 
-def _open_pbs(app, layout):
+def _open_pbs(app, nav='Backup Servers'):
     page = app.page
-    where = page.locator('.cr-sidebar') if layout == 'corporate-redesigned' else page
-    where.get_by_text('backup01', exact=True).first.click()
+    _open_server(page, nav)
     page.get_by_text('4.0').first.wait_for(timeout=5000)
     return page
+
+
+RU_NAV = 'Серверы резервного копирования'
 
 
 def _row(page, job_id):
@@ -118,12 +118,11 @@ def _cells(row):
     return [' '.join(c.inner_text().split()) for c in row.locator('td').all()]
 
 
-@pytest.mark.parametrize('layout', LAYOUTS)
-def test_the_jobs_tab_shows_each_direction_and_where_the_data_goes(browser, layout):
-    app = _App(browser, _FakeServer(role='standalone', layout=layout, extra=READS))
+def test_the_jobs_tab_shows_each_direction_and_where_the_data_goes(browser):  # noqa: F811
+    app = _App(browser, _FakeServer(role='standalone', layout='cloud', extra=READS))
     try:
-        page = _open_pbs(app, layout)
-        page.get_by_role('button', name='Jobs').first.click()
+        page = _open_pbs(app)
+        page.locator('.cloud-content').get_by_role('button', name='Jobs').first.click()
         push = _row(page, 'push-dr')
         push.wait_for(timeout=5000)
         table = push.locator('xpath=ancestor::table[1]')
@@ -147,12 +146,11 @@ def test_the_jobs_tab_shows_each_direction_and_where_the_data_goes(browser, layo
         app.ctx.close()
 
 
-@pytest.mark.parametrize('layout', LAYOUTS)
-def test_beside_the_datastore_a_sync_row_says_its_direction(browser, layout):
-    app = _App(browser, _FakeServer(role='standalone', layout=layout, extra=READS))
+def test_beside_the_datastore_a_sync_row_says_its_direction(browser):  # noqa: F811
+    app = _App(browser, _FakeServer(role='standalone', layout='cloud', extra=READS))
     try:
-        page = _open_pbs(app, layout)
-        page.get_by_role('button', name='Datastores').first.click()
+        page = _open_pbs(app)
+        page.locator('.cloud-content').get_by_role('button', name='Datastores').first.click()
         page.get_by_role('button', name=re.compile(r'^local1\b')).click()
         table = page.locator('[data-pbs-datastore-schedules="local1"]')
         table.wait_for(timeout=5000)
@@ -168,34 +166,34 @@ def test_beside_the_datastore_a_sync_row_says_its_direction(browser, layout):
         app.ctx.close()
 
 
-def test_the_jobs_tab_in_german(browser):
-    app = _App(browser, _FakeServer(role='standalone', layout='modern', language='de', extra=READS))
+def test_the_jobs_tab_in_russian(browser):  # noqa: F811
+    app = _App(browser, _FakeServer(role='standalone', layout='cloud', language='ru', extra=READS))
     try:
-        page = _open_pbs(app, 'modern')
-        page.get_by_role('button', name='Jobs').first.click()
+        page = _open_pbs(app, RU_NAV)
+        page.locator('.cloud-content').get_by_role('button', name='Задания').first.click()
         push = _row(page, 'push-dr')
         push.wait_for(timeout=5000)
         headers = ' '.join(push.locator('xpath=ancestor::table[1]').locator('thead').inner_text().split()).lower()
-        assert 'richtung' in headers and 'quelle → ziel' in headers
-        assert _cells(push)[1] == 'Senden'
-        assert _cells(_row(page, 'pull-offsite'))[1] == 'Abrufen'
+        assert 'направление' in headers and 'источник → цель' in headers
+        assert _cells(push)[1] == 'Отправка'
+        assert _cells(_row(page, 'pull-offsite'))[1] == 'Получение'
         assert not app.errors, app.errors
     finally:
         app.ctx.close()
 
 
-def test_beside_the_datastore_the_type_reads_as_one_phrase_in_spanish(browser):
-    # es translates the sync button as a verb ("Sincronizar"), the Type has its own label
-    app = _App(browser, _FakeServer(role='standalone', layout='modern', language='es', extra=READS))
+def test_beside_the_datastore_the_type_reads_as_one_phrase_in_russian(browser):  # noqa: F811
+    # the sync button is a verb ("Синхронизировать"), the Type has its own label
+    app = _App(browser, _FakeServer(role='standalone', layout='cloud', language='ru', extra=READS))
     try:
-        page = _open_pbs(app, 'modern')
-        page.get_by_role('button', name='Datastores').first.click()
+        page = _open_pbs(app, RU_NAV)
+        page.locator('.cloud-content').get_by_role('button', name='Хранилища данных').first.click()
         page.get_by_role('button', name=re.compile(r'^local1\b')).click()
         table = page.locator('[data-pbs-datastore-schedules="local1"]')
         table.wait_for(timeout=5000)
         sync = table.locator('[data-pbs-schedule-kind="sync"]')
-        assert [_cells(r)[0] for r in sync.all()] == ['Sincronización (recepción)', 'Sincronización (envío)']
-        assert 'Sincronizar' not in table.inner_text()
+        assert [_cells(r)[0] for r in sync.all()] == ['Синхронизация (получение)', 'Синхронизация (отправка)']
+        assert 'Синхронизировать' not in table.inner_text()
         assert not app.errors, app.errors
     finally:
         app.ctx.close()

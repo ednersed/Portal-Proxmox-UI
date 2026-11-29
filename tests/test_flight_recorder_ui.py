@@ -2,20 +2,17 @@
 
 Export downloads the signed bundle for the window and the filters on screen; verify takes a
 bundle file, asks the server and says valid or invalid with the reason. Both sit on the cluster
-timeline in every layout it is reachable in, and not on a node or a guest. Runtime tests drive
+timeline page of Cloud, and not on a node or a guest. Runtime tests drive
 the built bundle in headless Chromium against the fake server of tests/test_ha_ui.py.
 NS Oct 2026
 """
 import json
-import os
 import re
 from urllib.parse import parse_qs, urlparse
 
-import pytest
-
-from test_ha_ui import LANGS, _blocks, browser  # noqa: F401
-from test_timeline_ui import (_TimelineServer, _open_cluster_timeline, _wait_for, open_app,  # noqa: F401
-                              _read)
+from cloud_views import open_host
+from test_ha_ui import _blocks, browser  # noqa: F401
+from test_timeline_ui import _open_cluster_timeline, _open_guest_timeline, _read, open_app  # noqa: F401
 
 EXPORT = '/api/timeline/evidence'
 VERIFY = '/api/timeline/evidence/verify'
@@ -28,14 +25,6 @@ def _reads(app):
     return [parse_qs(urlparse(u).query) for u in app.server.urls if urlparse(u).path == EXPORT]
 
 
-def _open(app, layout):
-    if layout == 'cloud':
-        app.page.locator('.cloud-nav').get_by_text('Timeline', exact=True).click()
-        app.page.locator('[data-timeline="cluster"] [data-tl-row]').first.wait_for(timeout=5000)
-        return app.page
-    return _open_cluster_timeline(app)
-
-
 # -- source -------------------------------------------------------------------------------------
 
 def test_every_key_exists_once_per_language_with_a_real_text():
@@ -46,7 +35,7 @@ def test_every_key_exists_once_per_language_with_a_real_text():
             assert len(found) == 1, (lang, key)
             if lang == 'en':
                 en[key] = found[0]
-            elif lang != 'de' or key != 'flrExport':
+            else:
                 assert found[0] != en.get(key), (lang, key)
     for lang, block in _blocks().items():
         value = re.search(r"^ +flrVerifyInvalid: '(.*)',$", block, re.M).group(1)
@@ -72,10 +61,9 @@ def test_the_bundle_carries_it():
 
 # -- runtime ------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize('layout', ['cloud'])
-def test_runtime_export_downloads_the_bundle_for_the_window_on_screen(open_app, layout):
-    app = open_app(layout=layout, extra={('GET', EXPORT): (200, BUNDLE)})
-    page = _open(app, layout)
+def test_runtime_export_downloads_the_bundle_for_the_window_on_screen(open_app):
+    app = open_app(extra={('GET', EXPORT): (200, BUNDLE)})
+    page = _open_cluster_timeline(app)
     assert page.locator('[data-tl-export]').inner_text().strip() == 'Export evidence'
     assert page.locator('[data-tl-evidence]').get_by_text('Verify evidence').count() == 1
     page.locator('[data-tl-range]').select_option('168')
@@ -97,10 +85,9 @@ def test_runtime_export_downloads_the_bundle_for_the_window_on_screen(open_app, 
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['cloud'])
-def test_runtime_verify_says_valid_and_invalid_with_the_reason(open_app, layout):
-    app = open_app(layout=layout, extra={('POST', VERIFY): (200, {'valid': True, 'reason': 'ok'})})
-    page = _open(app, layout)
+def test_runtime_verify_says_valid_and_invalid_with_the_reason(open_app):
+    app = open_app(extra={('POST', VERIFY): (200, {'valid': True, 'reason': 'ok'})})
+    page = _open_cluster_timeline(app)
     file = {'name': 'bundle.json', 'mimeType': 'application/json', 'buffer': json.dumps(BUNDLE).encode()}
     page.locator('[data-tl-verify]').set_input_files(file)
     page.locator('[data-tl-verdict="ok"]').wait_for(timeout=5000)
@@ -115,9 +102,8 @@ def test_runtime_verify_says_valid_and_invalid_with_the_reason(open_app, layout)
 
 
 def test_runtime_a_failed_export_and_a_failed_verify_say_so(open_app):
-    app = open_app(layout='modern', extra={('GET', EXPORT): (500, {'error': 'boom'}),
-                                           ('POST', VERIFY): (400, {'error': 'bad body'})})
-    page = _open(app, 'modern')
+    app = open_app(extra={('GET', EXPORT): (500, {'error': 'boom'}), ('POST', VERIFY): (400, {'error': 'bad body'})})
+    page = _open_cluster_timeline(app)
     page.locator('[data-tl-export]').click()
     page.locator('[data-tl-verdict="bad"]').wait_for(timeout=5000)
     assert page.locator('[data-tl-verdict]').inner_text() == 'The bundle could not be created'
@@ -128,34 +114,29 @@ def test_runtime_a_failed_export_and_a_failed_verify_say_so(open_app):
 
 
 def test_runtime_a_node_and_a_guest_timeline_have_no_bundle(open_app):
-    app = open_app(layout='corporate')
+    app = open_app()
     page = app.page
-    page.locator('.corp-tree-item', has_text='Testi').first.click()
-    child = page.locator('.corp-tree-child', has_text='pve1').first
-    child.wait_for(timeout=5000)
-    child.click()
-    page.locator('.corp-tab-strip').last.get_by_text('Monitor').click()
-    page.locator('[data-corp-node-timeline]').click()
+    open_host(page, 'pve1', 'Timeline')
     page.locator('[data-timeline="node"] [data-tl-row="task:u1"]').wait_for(timeout=5000)
     assert page.locator('[data-tl-export]').count() == 0 and page.locator('[data-tl-verify]').count() == 0
-    page.locator('[data-timeline="node"] [data-tl-row="task:u1"] [data-tl-open-guest="100"]').click()
-    page.get_by_text('Snapshots').first.wait_for(timeout=5000)
-    page.locator('[data-corp-vm-timeline]').click()
+    page.keyboard.press('Escape')
+    app = open_app()
+    page = _open_guest_timeline(app)
     page.locator('[data-timeline="guest"] [data-tl-row="alert:a1"]').wait_for(timeout=5000)
     assert page.locator('[data-tl-export]').count() == 0 and page.locator('[data-tl-verify]').count() == 0
 
 
-def test_runtime_it_speaks_german(open_app):
-    app = open_app(layout='modern', language='de', extra={('POST', VERIFY): (200, {'valid': True, 'reason': 'ok'})})
-    page = _open_cluster_timeline(app, name='Zeitachse')
-    assert page.locator('[data-tl-export]').inner_text().strip() == 'Nachweis exportieren'
+def test_runtime_it_speaks_russian(open_app):
+    app = open_app(language='ru', extra={('POST', VERIFY): (200, {'valid': True, 'reason': 'ok'})})
+    page = _open_cluster_timeline(app, name='Хронология')
+    assert page.locator('[data-tl-export]').inner_text().strip() == 'Экспорт доказательств'
     page.locator('[data-tl-verify]').set_input_files(
         {'name': 'b.json', 'mimeType': 'application/json', 'buffer': json.dumps(BUNDLE).encode()})
     page.locator('[data-tl-verdict="ok"]').wait_for(timeout=5000)
-    assert page.locator('[data-tl-verdict]').inner_text().startswith('Gültig')
+    assert page.locator('[data-tl-verdict]').inner_text().startswith('Действителен')
 
 
 def test_runtime_a_standby_shows_the_buttons(open_app):
-    app = open_app(layout='corporate', role='standby')
+    app = open_app(role='standby')
     page = _open_cluster_timeline(app)
     assert page.locator('[data-tl-export]').count() == 1 and page.locator('[data-tl-verify]').count() == 1

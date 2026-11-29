@@ -2,8 +2,9 @@
 schedule dialog and the restore_test_age alert rule.
 
 Source checks read web/src and the bundle; the runtime tests drive the built bundle in
-headless Chromium against the fake server of tests/test_ha_ui.py, in Modern, Corporate and
-Cloud, as an active instance and as a standby, in English and German. They skip where
+headless Chromium against the fake server of tests/test_ha_ui.py, on the Storage Config,
+Backups and Alert rules pages of Cloud, as an active instance and as a standby, in English and
+Russian. They skip where
 Playwright is not installed. The routes behind them are tested in tests/test_recovery_report.py.
 LW Oct 2026
 """
@@ -237,13 +238,10 @@ def _shot(page, name):
         page.screenshot(path=os.path.join(SHOTS, name), full_page=False)
 
 
-def _open_tab(app, layout):
+def _open_tab(app, nav='Storage Config'):
+    """The Restore tests tab of the Storage Config page of Cloud (nav: its name in the language shown)."""
     page = app.page
-    if layout == 'corporate':
-        page.locator('.corp-tree-item', has_text='Testi').first.click()
-    else:
-        page.get_by_text('Testi').first.click()
-    page.locator('button', has_text=re.compile(r'^\s*Datastore\s*$')).first.click()
+    page.locator('.cloud-nav-item', has_text=re.compile(rf'^\s*{re.escape(nav)}\s*$')).first.click()
     page.locator('[data-rtest-tab]').first.click()
     page.locator('[data-rtest-row]').first.wait_for(timeout=8000)
     page.wait_for_timeout(300)
@@ -254,10 +252,9 @@ def _body(app, path):
     return [b for b in app.server.bodies.get(path, []) if b][-1]
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_report_the_schedule_and_a_guest(open_app, layout):
-    app = open_app(layout=layout)
-    page = _open_tab(app, layout)
+def test_runtime_the_report_the_schedule_and_a_guest(open_app):
+    app = open_app(layout='cloud')
+    page = _open_tab(app)
     panel = page.locator('[data-rtest-panel="c1"]')
     assert 'Restore tests' in panel.inner_text()
     rows = page.locator('[data-rtest-row]')
@@ -301,13 +298,13 @@ def test_runtime_the_report_the_schedule_and_a_guest(open_app, layout):
     while time.time() < deadline and not asked():
         page.wait_for_timeout(100)
     assert asked()
-    _shot(page, f'rtest_{layout}.png')
+    _shot(page, 'rtest.png')
     assert not app.errors, app.errors
 
 
 def test_runtime_an_admin_sets_what_the_tests_do(open_app):
-    app = open_app(layout='modern')
-    page = _open_tab(app, 'modern')
+    app = open_app(layout='cloud')
+    page = _open_tab(app)
     settings = page.locator('[data-rtest-settings]')
     assert 'new MAC addresses' in settings.inner_text()
     assert page.locator('[data-rtest-rule="guest:101"]').inner_text().count('pg_isready') == 1
@@ -335,8 +332,8 @@ def test_runtime_an_admin_sets_what_the_tests_do(open_app):
 
 
 def test_runtime_the_schedule_dialog_takes_the_oldest_backup_too(open_app):
-    app = open_app(layout='corporate')
-    page = _open_tab(app, 'corporate')
+    app = open_app(layout='cloud')
+    page = _open_tab(app)
     page.locator('[data-rtest-edit-schedule]').click()
     page.locator('[data-rtest-max-age]').wait_for(timeout=5000)
     page.locator('[data-rtest-max-age]').fill('14')
@@ -348,8 +345,8 @@ def test_runtime_the_schedule_dialog_takes_the_oldest_backup_too(open_app):
 
 def test_runtime_a_refused_schedule_says_why(open_app):
     extra = _reads({('PUT', '/api/pbs/verify-schedule'): (400, {'error': 'hour is a whole number from 0 to 23'})})
-    app = open_app(extra, layout='modern')
-    page = _open_tab(app, 'modern')
+    app = open_app(extra, layout='cloud')
+    page = _open_tab(app)
     page.locator('[data-rtest-edit-schedule]').click()
     page.locator('[data-rtest-max-age]').wait_for(timeout=5000)
     page.get_by_role('button', name='Save').last.click()
@@ -362,11 +359,11 @@ def test_runtime_a_refused_schedule_says_why(open_app):
 OFF = dict(STATUS['policy'], enabled=False, confirmed_at=None)
 
 
-def _schedule_dialog(open_app, layout, policy):
+def _schedule_dialog(open_app, policy):
     app = open_app(_reads({('GET', '/api/pbs/verify-schedule'): (200, policy),
                            ('GET', '/api/pbs/verify-schedule/status'): (200, dict(STATUS, policy=policy))}),
-                   layout=layout)
-    page = _open_tab(app, layout)
+                   layout='cloud')
+    page = _open_tab(app)
     page.locator('[data-rtest-edit-schedule]').click()
     page.locator('[data-rtest-max-gb]').wait_for(timeout=5000)
     return app, page
@@ -376,9 +373,8 @@ def _puts(app):
     return [c for c in app.server.calls if c == ('PUT', '/api/pbs/verify-schedule')]
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_switching_the_run_on_asks_first_and_says_what_it_does(open_app, layout):
-    app, page = _schedule_dialog(open_app, layout, OFF)
+def test_runtime_switching_the_run_on_asks_first_and_says_what_it_does(open_app):
+    app, page = _schedule_dialog(open_app, OFF)
     assert page.locator('[data-rtest-max-gb]').input_value() == '32' and page.locator('[data-rtest-max-gb]').is_disabled()
     page.locator('[data-rtest-enabled]').check()
     page.locator('[data-rtest-max-gb]').fill('64')
@@ -393,7 +389,7 @@ def test_runtime_switching_the_run_on_asks_first_and_says_what_it_does(open_app,
     # nothing is stored before the yes
     page.wait_for_timeout(300)
     assert _puts(app) == []
-    _shot(page, f'rtest_consent_{layout}.png')
+    _shot(page, 'rtest_consent.png')
     page.locator('[data-rtest-consent-confirm]').click()
     assert _wait_for_call(app, ('PUT', '/api/pbs/verify-schedule'))
     body = _body(app, '/api/pbs/verify-schedule')
@@ -402,9 +398,8 @@ def test_runtime_switching_the_run_on_asks_first_and_says_what_it_does(open_app,
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_cancel_keeps_the_run_off_and_saving_it_off_asks_nothing(open_app, layout):
-    app, page = _schedule_dialog(open_app, layout, OFF)
+def test_runtime_cancel_keeps_the_run_off_and_saving_it_off_asks_nothing(open_app):
+    app, page = _schedule_dialog(open_app, OFF)
     page.locator('[data-rtest-enabled]').check()
     page.get_by_role('button', name='Save').last.click()
     page.locator('[data-rtest-consent]').wait_for(timeout=5000)
@@ -425,7 +420,7 @@ def test_runtime_cancel_keeps_the_run_off_and_saving_it_off_asks_nothing(open_ap
 
 def test_runtime_a_run_switched_on_before_it_asked_asks_when_saved(open_app):
     # on since before the question existed: no yes on record, so the next save asks
-    app, page = _schedule_dialog(open_app, 'modern', dict(STATUS['policy'], confirmed_at=None))
+    app, page = _schedule_dialog(open_app, dict(STATUS['policy'], confirmed_at=None))
     page.locator('[data-rtest-max-age]').fill('14')
     page.get_by_role('button', name='Save').last.click()
     page.locator('[data-rtest-consent]').wait_for(timeout=5000)
@@ -451,12 +446,11 @@ SKIPS = [{'cluster_id': 'c1', 'vmid': 105, 'name': 'files01', 'volid': 'pbs:back
           'task_id': None, 'cause': 'the cluster is not connected'}]
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_tab_shows_what_the_last_run_left_out_and_why(open_app, layout):
+def test_runtime_the_tab_shows_what_the_last_run_left_out_and_why(open_app):
     last = dict(STATUS['last_run'], results=STATUS['last_run']['results'] + SKIPS,
                 counts={'picked': 2, 'passed': 1, 'failed': 1, 'skipped': 5})
-    app = open_app(_reads({('GET', '/api/pbs/verify-schedule/status'): (200, dict(STATUS, last_run=last))}), layout=layout)
-    page = _open_tab(app, layout)
+    app = open_app(_reads({('GET', '/api/pbs/verify-schedule/status'): (200, dict(STATUS, last_run=last))}), layout='cloud')
+    page = _open_tab(app)
     assert 'up to 5 guests per week, backups up to 32 GB' in page.locator('[data-rtest-limits]').inner_text()
     skipped = page.locator('[data-rtest-skipped]')
     assert 'Skipped in the last run (5)' in skipped.inner_text()
@@ -471,14 +465,13 @@ def test_runtime_the_tab_shows_what_the_last_run_left_out_and_why(open_app, layo
     assert 'the cluster is not connected' in texts[4]
     # the tests that ran stay where they were
     assert page.locator('[data-rtest-result]').evaluate_all('rs => rs.map(r => r.dataset.rtestResult)') == ['101', '100']
-    _shot(page, f'rtest_skipped_{layout}.png')
+    _shot(page, 'rtest_skipped.png')
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_standby_reads_and_offers_no_change(open_app, layout):
-    app = open_app(layout=layout, role='standby')
-    page = _open_tab(app, layout)
+def test_runtime_a_standby_reads_and_offers_no_change(open_app):
+    app = open_app(layout='cloud', role='standby')
+    page = _open_tab(app)
     assert page.locator('[data-rtest-row]').count() == 3
     assert page.locator('[data-rtest-readonly]').count() == 1
     for sel in ('[data-rtest-save]', '[data-rtest-edit-schedule]', '[data-rtest-rule-form]', '[data-rtest-rule-remove="guest:101"]'):
@@ -492,9 +485,9 @@ def test_runtime_a_standby_reads_and_offers_no_change(open_app, layout):
 
 def test_runtime_a_confined_caller_sees_its_report_without_the_settings(open_app):
     confined = {'cluster': {'rto_minutes': 10}, 'guests': [], 'tags': [], 'can_edit': False, 'limits': {}}
-    app = open_app(_reads({('GET', '/api/clusters/c1/recovery-settings'): (200, confined)}), layout='modern', admin=False,
+    app = open_app(_reads({('GET', '/api/clusters/c1/recovery-settings'): (200, confined)}), layout='cloud', admin=False,
                    permissions=['backup.view', 'vm.view', 'storage.view'])
-    page = _open_tab(app, 'modern')
+    page = _open_tab(app)
     assert page.locator('[data-rtest-settings]').count() == 0
     assert page.locator('[data-rtest-edit-schedule]').count() == 0
     assert not app.errors, app.errors
@@ -509,8 +502,8 @@ def test_runtime_a_confined_caller_reads_its_check_command_masked(open_app):
         checks=dict(GUEST['checks'], command='', command_set=True))
     app = open_app(_reads({('GET', '/api/clusters/c1/recovery-settings'): (200, confined),
                            ('GET', '/api/clusters/c1/recovery-report/100'): (200, guest)}),
-                   layout='modern', admin=False, permissions=['backup.view', 'vm.view', 'storage.view'])
-    page = _open_tab(app, 'modern')
+                   layout='cloud', admin=False, permissions=['backup.view', 'vm.view', 'storage.view'])
+    page = _open_tab(app)
     page.locator('[data-rtest-row="100"]').click()
     check = page.locator('[data-rtest-detail="100"] [data-rtest-check="command"]')
     check.wait_for(timeout=5000)
@@ -518,17 +511,16 @@ def test_runtime_a_confined_caller_reads_its_check_command_masked(open_app):
     assert not app.errors, app.errors
 
 
-def test_runtime_the_tab_speaks_german(open_app):
-    app = open_app(layout='modern', language='de')
+def test_runtime_the_tab_speaks_russian(open_app):
+    app = open_app(layout='cloud', language='ru')
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text=re.compile(r'^\s*Datenspeicher\s*$')).first.click()
+    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Настройка хранилищ\s*$')).first.click()
     tab = page.locator('[data-rtest-tab]').first
-    assert tab.inner_text().strip() == 'Wiederherstellungstests'
+    assert tab.inner_text().strip() == 'Тесты восстановления'
     tab.click()
     page.locator('[data-rtest-row]').first.wait_for(timeout=8000)
     text = page.locator('[data-rtest-panel="c1"]').inner_text()
-    assert 'Wöchentlicher Lauf' in text and 'Nie getestet' in text and 'Fehlschlagend' in text
+    assert 'Еженедельный запуск' in text and 'Не проверялся' in text and 'Не проходит' in text
     assert not app.errors, app.errors
 
 
@@ -565,25 +557,19 @@ ALERT_READS = {
 }
 
 
-def _to_alerts(app, layout):
+def _to_alerts(app):
     page = app.page
-    if layout == 'corporate':
-        page.locator('.corp-tree-item', has_text='Testi').first.click()
-    else:
-        page.get_by_text('Testi').first.click()
-    page.locator('button', has_text=re.compile(r'^\s*(Automation|Automatisierung)\s*$')).first.click()
-    page.get_by_role('button', name=re.compile(r'^\s*(Alerts|Alarme)\s*$')).first.click()
+    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Alert rules\s*$')).first.click()
     page.locator('[data-alert-rule="r9"]').wait_for(timeout=8000)
     page.wait_for_timeout(300)
     return page
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_alert_rule(open_app, layout):
+def test_runtime_the_alert_rule(open_app):
     extra = dict(ALERT_READS)
     extra.update(SSE_TOKEN)
-    app = open_app(extra, layout=layout)
-    page = _to_alerts(app, layout)
+    app = open_app(extra, layout='cloud')
+    page = _to_alerts(app)
     assert 'No restore test passed in 14 days - except tagged no-backup, lab' in page.locator('[data-alert-rule="r9"]').inner_text()
     page.locator('button', has_text='New Alert').first.click()
     page.locator('select[name="metric"]').select_option('restore_test_age')

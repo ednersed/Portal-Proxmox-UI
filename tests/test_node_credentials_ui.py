@@ -12,6 +12,8 @@ import time
 
 import pytest
 
+from test_connection_check_ui import _open_check
+from test_cluster_dialog_ssh_user_ui import _add_cluster as _cloud_add_cluster, _open_reconfigure
 from test_ha_ui import CLUSTER, LANGS, _classes, _read, browser, open_app  # noqa: F401 (fixtures)
 
 BASE = '/api/clusters/c1/node-credentials'
@@ -142,22 +144,6 @@ def _extra(state=STATE):
                                               'checked': ['pve1', 'pve2']})}
 
 
-def _reauth(page):
-    page.get_by_placeholder('Your Password').fill('correct horse')
-    page.get_by_placeholder('Your Password').press('Enter')
-
-
-def _open_reconfigure(app, layout):
-    page = app.page
-    if layout == 'corporate':
-        page.locator('.corp-tree-item', has_text='Testi').first.click(button='right')
-        menu = page.locator('.corp-context-menu').first
-        menu.wait_for(timeout=3000)
-        menu.get_by_text('Re-configure Cluster').click()
-    else:
-        page.locator('button[title="Re-configure Cluster"]').first.click()
-    _reauth(page)
-    page.locator('[data-node-creds="c1"]').wait_for(timeout=5000)
 
 
 def _wait(page, cond, timeout=6.0):
@@ -169,11 +155,10 @@ def _wait(page, cond, timeout=6.0):
     return False
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_section_lists_sets_clears_and_checks(open_app, layout):
-    app = open_app(role='standalone', layout=layout, clusters=[CLUSTER], extra=_extra())
+def test_runtime_the_section_lists_sets_clears_and_checks(open_app):
+    app = open_app(role='standalone', layout='cloud', clusters=[CLUSTER], extra=_extra())
     page = app.page
-    _open_reconfigure(app, layout)
+    _open_reconfigure(app)
     box = page.locator('[data-node-creds="c1"]')
     # collapsed until asked for, and nothing is read before
     assert ('GET', BASE) not in app.server.calls
@@ -213,9 +198,9 @@ def test_runtime_the_section_lists_sets_clears_and_checks(open_app, layout):
 def test_runtime_a_refused_save_shows_the_servers_words(open_app):
     extra = _extra()
     extra[('PUT', f'{BASE}/pve2')] = (400, {'error': 'The password must not contain control characters or line breaks'})
-    app = open_app(role='standalone', layout='modern', clusters=[CLUSTER], extra=extra)
+    app = open_app(role='standalone', layout='cloud', clusters=[CLUSTER], extra=extra)
     page = app.page
-    _open_reconfigure(app, 'modern')
+    _open_reconfigure(app)
     page.locator('[data-node-creds="c1"]').get_by_text('Node credentials').click()
     page.locator('[data-node-cred="pve2"] input[type="password"]').fill('x')
     page.locator('[data-node-cred="pve2"] button', has_text='Save').click()
@@ -225,9 +210,9 @@ def test_runtime_a_refused_save_shows_the_servers_words(open_app):
 
 def test_runtime_a_token_cluster_and_ssh_off_say_so(open_app):
     state = dict(STATE, token_auth=True, ssh_disabled=True, cluster_password=False)
-    app = open_app(role='standalone', layout='corporate', clusters=[CLUSTER], extra=_extra(state))
+    app = open_app(role='standalone', layout='cloud', clusters=[CLUSTER], extra=_extra(state))
     page = app.page
-    _open_reconfigure(app, 'corporate')
+    _open_reconfigure(app)
     page.locator('[data-node-creds="c1"]').get_by_text('Node credentials').click()
     page.locator('[data-node-cred="pve1"]').wait_for(timeout=5000)
     text = page.locator('[data-node-creds="c1"]').inner_text()
@@ -235,28 +220,21 @@ def test_runtime_a_token_cluster_and_ssh_off_say_so(open_app):
     assert not app.errors, app.errors
 
 
-def test_runtime_it_speaks_german(open_app):
-    app = open_app(role='standalone', layout='modern', language='de', clusters=[CLUSTER], extra=_extra())
+def test_runtime_it_speaks_russian(open_app):
+    app = open_app(role='standalone', layout='cloud', language='ru', clusters=[CLUSTER], extra=_extra())
     page = app.page
-    page.locator('button[title="Cluster neu konfigurieren"]').first.click()
-    page.locator('input[type="password"]').first.fill('correct horse')
-    page.locator('input[type="password"]').first.press('Enter')
+    _open_reconfigure(app, 'Кластеры', 'Действия', 'Перенастроить кластер')
     box = page.locator('[data-node-creds="c1"]')
-    box.wait_for(timeout=5000)
-    box.get_by_text('Node-Zugangsdaten').click()
+    box.get_by_text('Учётные данные нод').click()
     page.locator('[data-node-cred="pve2"]').wait_for(timeout=5000)
     text = box.inner_text()
-    assert 'Anmeldung abgelehnt' in text and 'Nutzt das Cluster-Passwort' in text and 'Eigenes Passwort gesetzt' in text
+    assert 'Вход отклонён' in text and 'Использует пароль кластера' in text and 'Свой пароль задан' in text
     assert not app.errors, app.errors
 
 
-def _add_cluster(app, layout):
-    page = app.page
-    if layout == 'corporate':
-        page.locator('button[title="Add Cluster"]').first.click()
-    else:
-        page.locator('button', has_text='Add Cluster').first.click()
-        page.get_by_role('button', name=re.compile(r'^Proxmox VE')).first.click()
+def _add_cluster(app):
+    # Add cluster on the Cloud Clusters page, the dialog on Proxmox VE
+    page = _cloud_add_cluster(app)
     page.get_by_placeholder('Production Cluster').fill('Lab Two')
     page.get_by_placeholder('proxmox.example.com').fill('10.0.9.1')
     page.get_by_placeholder('root@pam or user@pam!tokenid').fill('root@pam')
@@ -264,20 +242,19 @@ def _add_cluster(app, layout):
     page.locator('form button[type="submit"]').last.click()
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_adding_a_cluster_asks_the_refused_nodes_right_away(open_app, layout):
+def test_runtime_adding_a_cluster_asks_the_refused_nodes_right_away(open_app):
     """No trip through Re-configure: the popup waits for the background login check and
     puts the password field of the refused node in front of the user."""
     c2 = '/api/clusters/c2/node-credentials'
     state = dict(STATE, cluster_id='c2')
-    app = open_app(role='standalone', layout=layout, clusters=[CLUSTER], extra={
+    app = open_app(role='standalone', layout='cloud', clusters=[CLUSTER], extra={
         ('POST', '/api/clusters'): (201, {'id': 'c2', 'message': 'Cluster added successfully', 'node_check': True}),
         ('GET', c2): (200, state),
         ('PUT', f'{c2}/pve2'): (200, {'success': True, 'node': 'pve2', 'has_password': True}),
         ('POST', f'{c2}/check'): (200, {'cluster_id': 'c2', 'nodes': [], 'refused': [], 'checked': ['pve2']}),
     })
     page = app.page
-    _add_cluster(app, layout)
+    _add_cluster(app)
     pop = page.locator('[data-node-logins="c2"]')
     pop.wait_for(timeout=8000)
     assert _wait(page, lambda: pop.get_attribute('data-node-logins-phase') == 'refused', timeout=10)
@@ -300,17 +277,16 @@ def test_runtime_adding_a_cluster_asks_the_refused_nodes_right_away(open_app, la
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_re_configure_that_cleared_node_passwords_says_so(open_app, layout):
+def test_runtime_a_re_configure_that_cleared_node_passwords_says_so(open_app):
     """Pointed at another address, the server drops the nodes' own passwords
     (node_passwords_cleared); the notice names them and leads back to the section."""
     extra = _extra()
     extra[('POST', '/api/clusters/c1/reconfigure')] = (200, {
         'success': True, 'message': 'Cluster re-configured successfully',
         'node_passwords_cleared': ['pve2', 'pve3']})
-    app = open_app(role='standalone', layout=layout, clusters=[CLUSTER], extra=extra)
+    app = open_app(role='standalone', layout='cloud', clusters=[CLUSTER], extra=extra)
     page = app.page
-    _open_reconfigure(app, layout)
+    _open_reconfigure(app)
     page.get_by_placeholder('proxmox.example.com').fill('10.0.0.50')
     page.locator('input[type="password"][placeholder="Password"]').fill('cluster-pw')
     page.locator('form button[type="submit"]').last.click()
@@ -322,7 +298,8 @@ def test_runtime_a_re_configure_that_cleared_node_passwords_says_so(open_app, la
     text = note.inner_text()
     assert 'the own passwords of pve2, pve3 were cleared' in text and 'refused' not in text
     note.locator('button', has_text='Open node credentials').click()
-    _reauth(page)
+    page.get_by_placeholder('Your Password').fill('correct horse')
+    page.get_by_placeholder('Your Password').press('Enter')
     page.locator('[data-node-creds="c1"] [data-node-cred="pve2"]').wait_for(timeout=5000)
     assert not app.errors, app.errors
 
@@ -330,9 +307,9 @@ def test_runtime_a_re_configure_that_cleared_node_passwords_says_so(open_app, la
 def test_runtime_a_re_configure_that_cleared_nothing_shows_no_notice(open_app):
     extra = _extra()
     extra[('POST', '/api/clusters/c1/reconfigure')] = (200, {'success': True})
-    app = open_app(role='standalone', layout='modern', clusters=[CLUSTER], extra=extra)
+    app = open_app(role='standalone', layout='cloud', clusters=[CLUSTER], extra=extra)
     page = app.page
-    _open_reconfigure(app, 'modern')
+    _open_reconfigure(app)
     page.locator('input[type="password"][placeholder="Password"]').fill('cluster-pw')
     page.locator('form button[type="submit"]').last.click()
     assert _wait(page, lambda: '/api/clusters/c1/reconfigure' in app.server.bodies)
@@ -344,10 +321,10 @@ def test_runtime_a_re_configure_that_cleared_nothing_shows_no_notice(open_app):
 def test_runtime_every_node_logged_in_says_so_and_closes(open_app):
     c2 = '/api/clusters/c2/node-credentials'
     fine = dict(STATE, cluster_id='c2', nodes=[dict(STATE['nodes'][0])])
-    app = open_app(role='standalone', layout='corporate', clusters=[CLUSTER], extra={
+    app = open_app(role='standalone', layout='cloud', clusters=[CLUSTER], extra={
         ('POST', '/api/clusters'): (201, {'id': 'c2', 'node_check': True}),
         ('GET', c2): (200, fine)})
-    _add_cluster(app, 'corporate')
+    _add_cluster(app)
     pop = app.page.locator('[data-node-logins="c2"]')
     pop.wait_for(timeout=8000)
     assert _wait(app.page, lambda: pop.count() and pop.get_attribute('data-node-logins-phase') == 'ok', timeout=10)
@@ -361,9 +338,9 @@ def test_runtime_every_node_logged_in_says_so_and_closes(open_app):
 
 def test_runtime_no_popup_without_a_login_check(open_app):
     """An API token cluster without SSH, or SSH switched off: the add answers node_check false"""
-    app = open_app(role='standalone', layout='modern', clusters=[CLUSTER], extra={
+    app = open_app(role='standalone', layout='cloud', clusters=[CLUSTER], extra={
         ('POST', '/api/clusters'): (201, {'id': 'c2', 'node_check': False})})
-    _add_cluster(app, 'modern')
+    _add_cluster(app)
     assert _wait(app.page, lambda: '/api/clusters' in app.server.bodies)
     app.page.wait_for_timeout(2500)
     assert app.page.locator('[data-node-logins]').count() == 0
@@ -379,10 +356,10 @@ def test_runtime_the_connection_check_names_the_refused_nodes(open_app):
                         {'id': 'ssh:pve2', 'kind': 'ssh', 'status': 'fail', 'hint': 'ssh_auth_refused',
                          'node': 'pve2', 'user': 'root', 'method': 'password', 'ip': '10.0.0.2',
                          'code': 'AUTH_REFUSED', 'credential': 'cluster'}]}
-    app = open_app(role='standalone', layout='modern', clusters=[CLUSTER],
+    app = open_app(role='standalone', layout='cloud', clusters=[CLUSTER],
                    extra={('POST', '/api/clusters/c1/connection-check'): (200, report)})
     page = app.page
-    page.locator('button[title="Check connection"]').first.click()
+    _open_check(app)
     page.locator('[data-conn-check] button', has_text='Run check').click()
     page.locator('[data-check-refused]').wait_for(timeout=5000)
     assert 'Refused by pve2' in page.locator('[data-check-refused]').inner_text()

@@ -1,8 +1,8 @@
 """Storage across all clusters and the inventory CSV, on the All Clusters overview.
 
 The source checks read web/src and the bundle; the runtime tests drive the built bundle in
-headless Chromium against the fake server of tests/test_ha_ui.py, in Modern and Corporate,
-as an active instance and as a standby, in English and German. They skip where Playwright
+headless Chromium against the fake server of tests/test_ha_ui.py, on the All clusters page of
+Cloud, as an active instance and as a standby, in English and Russian. They skip where Playwright
 is not installed. The routes behind the page are tested in
 tests/test_overviews_storage_inventory.py.
 LW Oct 2026
@@ -11,10 +11,10 @@ import csv
 import io
 import os
 import re
-import time
 
 import pytest
 
+from cloud_views import _cloud_nav
 from test_ha_ui import CLUSTER, SSE_TOKEN, VM, _App, _FakeServer, _classes, _toasts, _wait_for_call, browser  # noqa: F401
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -220,8 +220,12 @@ def open_app(browser):
         extra.update(kw.pop('extra', {}))
         kw.setdefault('role', 'standalone')
         kw.setdefault('clusters', [SHOWN])
+        kw.setdefault('layout', 'cloud')
+        nav = kw.pop('nav', 'All clusters')
         app = _App(browser, _FakeServer(resources=[VM], extra=extra, **kw))
         apps.append(app)
+        _cloud_nav(app.page, nav)
+        app.page.locator('[data-cloud-page="allclusters"]').wait_for(timeout=10000)
         return app
     yield _open
     for app in apps:
@@ -252,10 +256,9 @@ def _over(page):
         'rs => rs.map(r => r.dataset.storageOverviewRow)')
 
 
-def _tint(page, key, layout):
-    """The background a row shows: Corporate paints it on the cells, Modern on the row."""
-    cell = ' td:nth-child(3)' if layout == 'corporate' else ''
-    return page.locator(f'[data-storage-overview-row="{key}"]{cell}').evaluate('e => getComputedStyle(e).backgroundColor')
+def _tint(page, key):
+    """The background a row shows."""
+    return page.locator(f'[data-storage-overview-row="{key}"]').evaluate('e => getComputedStyle(e).backgroundColor')
 
 
 def _cells(page, key):
@@ -270,9 +273,8 @@ def _download(page, button):
         return dl.suggested_filename, list(csv.reader(io.StringIO(fh.read())))
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_storage_of_every_cluster_fullest_first(open_app, layout):
-    app = open_app(layout=layout)
+def test_runtime_the_storage_of_every_cluster_fullest_first(open_app):
+    app = open_app()
     page = app.page
     panel = _storage_on(app)
     assert 'Storage across all clusters' in panel.inner_text()
@@ -281,10 +283,10 @@ def test_runtime_the_storage_of_every_cluster_fullest_first(open_app, layout):
     # above 85 % by default: highlighted, and the header says how many
     assert _over(page) == ['c2:b1:local-zfs', 'c1:pve1:local-lvm']
     assert page.locator('[data-storage-overview-above]').inner_text() == '2 above 85%'
-    # and it shows on an odd and on an even row alike (Corporate stripes its cells)
-    red = 'rgba(245, 79, 71, 0.08)' if layout == 'corporate' else 'rgba(239, 68, 68, 0.1)'
-    assert [_tint(page, key, layout) for key in BY_USAGE[:3]] == [red, red, _tint(page, BY_USAGE[2], layout)]
-    assert _tint(page, BY_USAGE[2], layout) != red
+    # and it shows on an odd and on an even row alike
+    red = 'rgba(239, 68, 68, 0.1)'
+    assert [_tint(page, key) for key in BY_USAGE[:3]] == [red, red, _tint(page, BY_USAGE[2])]
+    assert _tint(page, BY_USAGE[2]) != red
     # cluster, node, storage, type, shared, used, total, usage, status
     assert _cells(page, 'c1:pve1:local-lvm') == ['Testi (Vienna)', 'pve1', 'local-lvm', 'lvmthin', 'No',
                                                  '90.0 GB', '100.0 GB', '90.0%', 'Active']
@@ -297,14 +299,13 @@ def test_runtime_the_storage_of_every_cluster_fullest_first(open_app, layout):
     assert _cells(page, 'c2:b1:local-zfs')[0] == 'Branch'
     assert page.locator('[data-storage-overview-unlisted]').inner_text() == \
         'Not listed: Cold (offline), Pooled (your access covers single guests only)'
-    _shot(page, f'{layout}_storage_overview.png')
+    _shot(page, 'storage_overview.png')
     assert [c for c in app.server.calls if c == ST] == [ST]
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_sort_filter_and_threshold(open_app, layout):
-    app = open_app(layout=layout)
+def test_runtime_sort_filter_and_threshold(open_app):
+    app = open_app()
     page = app.page
     _storage_on(app)
     sort = lambda col: page.locator(f'[data-storage-overview-sort="{col}"]').click()  # noqa: E731
@@ -331,10 +332,11 @@ def test_runtime_sort_filter_and_threshold(open_app, layout):
     page.locator('[data-storage-overview-threshold]').fill('70')
     assert _rows(page) == ['c2:b1:local-zfs', 'c1:pve1:local-lvm', 'c1:pve2:local']
     assert page.locator('[data-storage-overview-above]').inner_text() == '3 above 70%'
-    _shot(page, f'{layout}_storage_overview_filtered.png')
+    _shot(page, 'storage_overview_filtered.png')
     # the threshold is the user's: a reload keeps it
     page.reload(wait_until='load')
     app.wait_for_app()
+    _cloud_nav(page, 'All clusters')
     _storage_on(app)
     assert page.locator('[data-storage-overview-threshold]').input_value() == '70'
     assert _over(page) == ['c2:b1:local-zfs', 'c1:pve1:local-lvm', 'c1:pve2:local']
@@ -342,13 +344,14 @@ def test_runtime_sort_filter_and_threshold(open_app, layout):
 
 
 def test_runtime_a_folded_panel_reads_nothing(open_app):
-    app = open_app(layout='modern')
+    app = open_app()
     page = app.page
     panel = _storage_on(app)
     panel.locator('button[title="Collapse"]').click()
     assert page.locator('[data-storage-overview-row]').count() == 0
     page.reload(wait_until='load')
     app.wait_for_app()
+    _cloud_nav(page, 'All clusters')
     page.locator('[data-storage-overview]').wait_for(timeout=10000)
     before = app.server.calls.count(ST)
     page.wait_for_timeout(800)
@@ -364,7 +367,7 @@ def test_runtime_a_folded_panel_reads_nothing(open_app):
 
 
 def test_runtime_without_storage_view_there_is_no_panel_and_no_read(open_app):
-    app = open_app(layout='modern', admin=False, permissions=['vm.view', 'cluster.view'])
+    app = open_app(admin=False, permissions=['vm.view', 'cluster.view'])
     app.page.wait_for_timeout(1500)
     assert app.page.locator('[data-storage-overview]').count() == 0
     assert ST not in app.server.calls
@@ -374,20 +377,19 @@ def test_runtime_without_storage_view_there_is_no_panel_and_no_read(open_app):
 
 
 def test_runtime_a_refusal_hides_the_panel_and_a_failure_says_so(open_app):
-    app = open_app(layout='modern', admin=False, permissions=['vm.view', 'storage.view'],
+    app = open_app(admin=False, permissions=['vm.view', 'storage.view'],
                    storage=(403, {'error': 'Permission denied'}))
     assert _wait_for_call(app, ST)
     app.page.wait_for_timeout(500)
     assert app.page.locator('[data-storage-overview]').count() == 0
-    app = open_app(layout='corporate', storage=(500, {'error': 'boom'}))
+    app = open_app(storage=(500, {'error': 'boom'}))
     app.page.locator('[data-storage-overview-failed]').wait_for(timeout=10000)
     assert app.page.locator('[data-storage-overview-failed]').inner_text() == 'The storage overview could not be read.'
     assert app.page.locator('[data-storage-overview-empty]').count() == 0
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_inventory_of_every_cluster_as_csv(open_app, layout):
-    app = open_app(layout=layout)
+def test_runtime_the_inventory_of_every_cluster_as_csv(open_app):
+    app = open_app()
     page = app.page
     button = page.locator('[data-inventory-csv="all"]')
     button.wait_for(timeout=10000)
@@ -410,28 +412,23 @@ def test_runtime_the_inventory_of_every_cluster_as_csv(open_app, layout):
     toasts = _toasts(page)
     assert any('Exported 3 guests' in x for x in toasts), toasts
     assert any('Not in the export: Cold' in x for x in toasts), toasts
-    _shot(page, f'{layout}_inventory_export.png')
+    _shot(page, 'inventory_export.png')
     assert not app.errors, app.errors
 
 
-def _open_resources(app, layout):
+def _open_resources(app):
     page = app.page
-    if layout == 'corporate':
-        page.locator('.corp-tree-item', has_text='Testi').first.click()
-    else:
-        page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Resources').first.click()
+    _cloud_nav(page, 'Virtual Machines')
     page.get_by_text('web01').first.wait_for(timeout=5000)
     page.wait_for_timeout(300)
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_cluster_export_carries_the_inventory(open_app, layout):
+def test_runtime_the_cluster_export_carries_the_inventory(open_app):
     one = {'guests': [g for g in INVENTORY['guests'] if g['cluster_id'] == 'c1'],
            'clusters': [INVENTORY['clusters'][2]]}
-    app = open_app(layout=layout, inventory=(200, one))
+    app = open_app(inventory=(200, one))
     page = app.page
-    _open_resources(app, layout)
+    _open_resources(app)
     button = page.locator('[data-inventory-csv="c1"]')
     assert button.inner_text().strip() == 'Export CSV'
     name, rows = _download(page, button)
@@ -445,22 +442,21 @@ def test_runtime_the_cluster_export_carries_the_inventory(open_app, layout):
 
 
 def test_runtime_a_failed_export_says_so(open_app):
-    app = open_app(layout='modern', inventory=(500, {'error': 'boom'}))
+    app = open_app(inventory=(500, {'error': 'boom'}))
     page = app.page
     page.locator('[data-inventory-csv="all"]').click()
     assert _wait_for_call(app, INV)
     page.wait_for_timeout(500)
     assert any('The inventory could not be read' in x for x in _toasts(page)), _toasts(page)
-    app = open_app(layout='modern', inventory=(200, {'guests': [], 'clusters': []}))
+    app = open_app(inventory=(200, {'guests': [], 'clusters': []}))
     app.page.locator('[data-inventory-csv="all"]').click()
     assert _wait_for_call(app, INV)
     app.page.wait_for_timeout(500)
     assert any('No guests to export' in x for x in _toasts(app.page)), _toasts(app.page)
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_standby_shows_both_and_sends_nothing(open_app, layout):
-    app = open_app(layout=layout, role='standby')
+def test_runtime_a_standby_shows_both_and_sends_nothing(open_app):
+    app = open_app(role='standby')
     page = app.page
     panel = _storage_on(app)
     assert _rows(page) == BY_USAGE
@@ -472,19 +468,19 @@ def test_runtime_a_standby_shows_both_and_sends_nothing(open_app, layout):
     _, rows = _download(page, page.locator('[data-inventory-csv="all"]'))
     assert len(rows) == 4
     page.wait_for_timeout(300)
-    _shot(page, f'{layout}_overviews_standby.png')
+    _shot(page, 'overviews_standby.png')
     assert not [c for c in app.server.calls if c[0] != 'GET' and c[1] not in ('/api/sse/token', '/api/sse/subscribe')]
     assert not app.errors, app.errors
 
 
-def test_runtime_it_speaks_german(open_app):
-    app = open_app(layout='modern', language='de')
+def test_runtime_it_speaks_russian(open_app):
+    app = open_app(language='ru', nav='Все кластеры')
     page = app.page
     panel = _storage_on(app)
     text = panel.inner_text()
-    assert 'Speicher aller Cluster' in text and '2 über 85%' in text
-    assert 'Nicht aufgeführt: Cold (offline), Pooled (Ihr Zugriff umfasst nur einzelne Gäste)' in text
-    assert 'inaktiv auf pve3' in text and '3 Nodes' in text
-    assert page.locator('[data-inventory-csv="all"]').inner_text().strip() == 'Inventar als CSV'
-    _shot(page, 'modern_storage_overview_de.png')
+    assert 'Хранилища всех кластеров' in text and 'Выше 85%: 2' in text
+    assert 'Не показаны:' in text and 'Cold (не в сети)' in text
+    assert 'неактивно на pve3' in text and 'Нод: 3' in text
+    assert page.locator('[data-inventory-csv="all"]').inner_text().strip() == 'Инвентаризация CSV'
+    _shot(page, 'storage_overview_ru.png')
     assert not app.errors, app.errors

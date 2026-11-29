@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from pegaprox.core.manager import PegaProxManager
+from cloud_views import open_host
 from test_ha_ui import CLUSTER, NODE_METRICS, NODE_PATH, NODE_READS, VM, _App, _FakeServer, browser
 
 
@@ -72,46 +73,31 @@ def test_hosts_route_keeps_cluster_access_gate(api, seed):
     manager.get_node_hosts.assert_not_called()
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
 @pytest.mark.parametrize('role', ['active', 'standby'])
 @pytest.mark.parametrize('hosts_content', ['', '127.0.0.1 localhost\n'])
-def test_failed_hosts_read_is_visible_and_retry_recovers_in_browser(browser, layout, role, hosts_content):
+def test_failed_hosts_read_is_visible_and_retry_recovers_in_browser(browser, role, hosts_content):
     extra = dict(NODE_READS)
     extra[('GET', NODE_PATH + '/hosts')] = (502, {'error': 'Could not read hosts file from node'})
-    server = _FakeServer(role=role, layout=layout, clusters=[CLUSTER], resources=[VM],
+    server = _FakeServer(role=role, layout='cloud', clusters=[CLUSTER], resources=[VM],
                          metrics=NODE_METRICS, extra=extra)
     app = _App(browser, server)
     try:
         page = app.page
-        if layout == 'modern':
-            page.get_by_text('Testi').first.click()
-            page.locator('button[title="Node Configuration"]').first.click()
-            page.locator('button', has_text='System').last.click()
-        else:
-            page.locator('.corp-tree-item', has_text='Testi').first.click()
-            page.locator('.corp-tree-child', has_text='pve1').first.click()
-            page.locator('.corp-tab-strip').last.get_by_text('Configure').click()
-            page.locator('.corp-subnav-item', has_text='Hosts File').first.click()
+        # the System tab of the host dialog of pve1 (Manage host on its Cloud card)
+        open_host(page, 'pve1', 'System')
 
         alert = page.get_by_role('alert').filter(has_text='Could not read the hosts file from this node')
         alert.wait_for(timeout=8000)
         assert 'No data' not in alert.inner_text()
-        if layout == 'modern':
-            hosts_panel = page.get_by_text('/etc/hosts', exact=True).locator('../..')
-            assert hosts_panel.locator('textarea').is_disabled()
-        else:
-            assert page.get_by_role('button', name='Edit').last.is_disabled()
+        hosts_panel = page.get_by_text('/etc/hosts', exact=True).locator('../..')
+        assert hosts_panel.locator('textarea').is_disabled()
 
         server.extra[('GET', NODE_PATH + '/hosts')] = (200, {'data': hosts_content})
         retry = alert.get_by_role('button', name='Retry')
         assert retry.is_enabled()
         retry.click()
         alert.wait_for(state='hidden', timeout=8000)
-        if layout == 'modern':
-            assert hosts_panel.locator('textarea').input_value() == hosts_content
-        else:
-            hosts_panel = page.get_by_text('Hosts File', exact=True).last.locator('../..')
-            assert hosts_panel.locator('pre').inner_text() == hosts_content
+        assert hosts_panel.locator('textarea').input_value() == hosts_content
         assert not [error for error in app.errors if 'pageerror' in error], app.errors
     finally:
         app.ctx.close()

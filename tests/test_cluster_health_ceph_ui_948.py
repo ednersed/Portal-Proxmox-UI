@@ -4,11 +4,11 @@ The card the report showed ("92 Excellent", 2/2 nodes online, Ceph in HEALTH_ERR
 ClusterHealth widget of the cluster overview, and its number is the load of the nodes.
 It now takes the Ceph factor of /api/clusters/<id>/health: a HEALTH_WARN holds it at 75,
 a HEALTH_ERR at 25, and the Ceph status, its checks and why the number is held show under
-it. The pill in the Corporate header polls the same route; one request serves both.
+it. (The pill in the Corporate header polled the same route and went with Corporate.)
 
 The source checks read web/src and the bundle; the runtime tests drive the built bundle in
-headless Chromium against the fake server of tests/test_ha_ui.py, in Modern and Corporate,
-in English and German. They skip where Playwright is not installed. The route is tested in
+headless Chromium against the fake server of tests/test_ha_ui.py, on the Overview of Cloud,
+in English and Russian. They skip where Playwright is not installed. The route is tested in
 tests/test_cluster_health_ceph_948.py.
 NS Oct 2026
 """
@@ -17,6 +17,7 @@ import re
 
 import pytest
 
+from cloud_views import _cloud_nav
 from test_ha_ui import CLUSTER, SSE_TOKEN, VM, NODE_METRICS, _App, _FakeServer, _classes, browser  # noqa: F401
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -137,11 +138,11 @@ SILENT = dict(_ceph(None, 'warning', 75, delta=-25), value='not answering', sile
 def open_app(browser):
     apps = []
 
-    def _open(health=None, layout='modern', language='en', clusters=None):
+    def _open(health=None, language='en', clusters=None):
         extra = dict(SSE_TOKEN)
         if health is not None:
             extra[HEALTH] = health
-        app = _App(browser, _FakeServer(role='standalone', layout=layout, language=language,
+        app = _App(browser, _FakeServer(role='standalone', layout='cloud', language=language,
                                         clusters=clusters or [CLUSTER], resources=[VM], metrics=METRICS,
                                         extra=extra))
         apps.append(app)
@@ -151,12 +152,10 @@ def open_app(browser):
         app.ctx.close()
 
 
-def _card(app, layout):
+def _card(app, nav='Overview'):
+    """The Cluster Health card on the Overview of the selected cluster."""
     page = app.page
-    if layout == 'corporate':
-        page.locator('.corp-tree-item', has_text='Testi').first.click()
-    else:
-        page.get_by_text('Testi').first.click()
+    _cloud_nav(page, nav)
     card = page.locator('[data-cluster-health]')
     card.wait_for(timeout=10000)
     card.scroll_into_view_if_needed()
@@ -172,114 +171,103 @@ def _settle(app, call=HEALTH, seconds=4):
     app.page.wait_for_timeout(400)
 
 
-def _number(card, layout):
-    sel = 'span.text-\\[13px\\]' if layout == 'corporate' else 'span.text-2xl'
-    return card.locator(sel).first.inner_text().strip()
+def _number(card):
+    return card.locator('span.text-2xl').first.inner_text().strip()
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_health_err_takes_the_card_out_of_excellent(open_app, layout):
-    app = open_app(health=(200, _body(ERR)), layout=layout)
-    card = _card(app, layout)
+def test_runtime_health_err_takes_the_card_out_of_excellent(open_app):
+    app = open_app(health=(200, _body(ERR)))
+    card = _card(app)
     _settle(app)
     text = card.inner_text()
-    assert _number(card, layout) == '25' and 'Critical' in text and 'Excellent' not in text, text
+    assert _number(card) == '25' and 'Critical' in text and 'Excellent' not in text, text
     ceph = card.locator('[data-cluster-health-ceph="HEALTH_ERR"]')
     assert ceph.count() == 1
     assert 'HEALTH_ERR' in ceph.inner_text()
     assert 'Held at 25 while Ceph reports HEALTH_ERR' in text
-    if layout == 'modern':
-        assert 'PG_DAMAGED, OSD_DOWN, OSD_HOST_DOWN' in ceph.inner_text()
-    else:
-        assert ceph.get_attribute('title') == 'PG_DAMAGED, OSD_DOWN, OSD_HOST_DOWN'
+    assert 'PG_DAMAGED, OSD_DOWN, OSD_HOST_DOWN' in ceph.inner_text()
     # what the card shows next to it is still the load of the nodes
     assert '2/2' in text
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_without_ceph_the_card_is_what_it_was(open_app, layout):
-    app = open_app(health=(200, _body()), layout=layout)
-    card = _card(app, layout)
+def test_runtime_without_ceph_the_card_is_what_it_was(open_app):
+    app = open_app(health=(200, _body()))
+    card = _card(app)
     _settle(app)
-    assert _number(card, layout) == '92' and 'Excellent' in card.inner_text()
+    assert _number(card) == '92' and 'Excellent' in card.inner_text()
     assert card.locator('[data-cluster-health-ceph]').count() == 0
     assert not app.errors, app.errors
 
 
 def test_runtime_a_route_that_fails_leaves_the_card_as_it_was(open_app):
     app = open_app(health=(500, {'error': 'boom'}))
-    card = _card(app, 'modern')
+    card = _card(app)
     _settle(app)
-    assert _number(card, 'modern') == '92' and 'Excellent' in card.inner_text()
+    assert _number(card) == '92' and 'Excellent' in card.inner_text()
     assert card.locator('[data-cluster-health-ceph]').count() == 0
 
 
 def test_runtime_health_warn_holds_it_at_good(open_app):
     app = open_app(health=(200, _body(WARN)))
-    card = _card(app, 'modern')
+    card = _card(app)
     _settle(app)
     text = card.inner_text()
-    assert _number(card, 'modern') == '75' and 'Good' in text
+    assert _number(card) == '75' and 'Good' in text
     assert 'Ceph HEALTH_WARN' in text and 'OSD_NEARFULL' in text
     assert 'Held at 75 while Ceph reports HEALTH_WARN' in text
 
 
 def test_runtime_health_ok_and_unknown_change_nothing_but_show(open_app):
     app = open_app(health=(200, _body(OK)))
-    card = _card(app, 'modern')
+    card = _card(app)
     _settle(app)
     text = card.inner_text()
-    assert _number(card, 'modern') == '92' and 'Excellent' in text and 'Ceph HEALTH_OK' in text
+    assert _number(card) == '92' and 'Excellent' in text and 'Ceph HEALTH_OK' in text
     assert 'Held at' not in text
 
     app = open_app(health=(200, _body(UNKNOWN)))
-    card = _card(app, 'modern')
+    card = _card(app)
     _settle(app)
     text = card.inner_text()
-    assert _number(card, 'modern') == '92' and 'Excellent' in text
+    assert _number(card) == '92' and 'Excellent' in text
     assert card.locator('[data-cluster-health-ceph="unknown"]').inner_text().splitlines()[0].strip() == 'Ceph Unknown'
     assert 'No current Ceph status, not counted' in text
 
 
 def test_runtime_a_ceph_gone_silent_holds_it_at_good(open_app):
     app = open_app(health=(200, _body(SILENT)))
-    card = _card(app, 'modern')
+    card = _card(app)
     _settle(app)
     text = card.inner_text()
-    assert _number(card, 'modern') == '75' and 'Good' in text and 'Excellent' not in text
+    assert _number(card) == '75' and 'Good' in text and 'Excellent' not in text
     assert 'Ceph has not answered for minutes, held at 75' in text
     assert 'No current Ceph status' not in text
 
 
-def test_runtime_the_corporate_pill_and_card_share_one_request(open_app):
-    app = open_app(health=(200, _body(UNKNOWN)), layout='corporate')
-    card = _card(app, 'corporate')
+def test_runtime_the_card_asks_once(open_app):
+    app = open_app(health=(200, _body(UNKNOWN)))
+    card = _card(app)
     _settle(app)
     app.page.wait_for_timeout(1500)
     assert app.server.calls.count(HEALTH) == 1, app.server.calls
     assert card.locator('[data-cluster-health-ceph="unknown"]').count() == 1
-    # the pill's breakdown says '?' for a factor it has no status for, not 'ok'
-    app.page.locator('.corp-content-header span', has_text='health').first.click()
-    row = app.page.locator('div.flex.items-center.justify-between', has_text='Ceph').last
-    row.wait_for(timeout=3000)
-    assert row.inner_text().split() == ['Ceph', 'unknown', '?'], row.inner_text()
     assert not app.errors, app.errors
 
 
 def test_runtime_a_disconnected_cluster_is_not_asked(open_app):
     app = open_app(health=(200, _body(ERR)), clusters=[dict(CLUSTER, connected=False)])
     page = app.page
-    page.get_by_text('Testi').first.click()
+    _cloud_nav(page, 'Overview')
     page.wait_for_timeout(2000)
     assert HEALTH not in app.server.calls
     assert not app.errors, app.errors
 
 
-def test_runtime_it_speaks_german(open_app):
-    app = open_app(health=(200, _body(ERR)), language='de')
-    card = _card(app, 'modern')
+def test_runtime_it_speaks_russian(open_app):
+    app = open_app(health=(200, _body(ERR)), language='ru')
+    card = _card(app, nav='Обзор')
     _settle(app)
     text = card.inner_text()
-    assert _number(card, 'modern') == '25' and 'Kritisch' in text
-    assert 'Auf 25 begrenzt, solange Ceph HEALTH_ERR meldet' in text
+    assert _number(card) == '25' and 'Критично' in text
+    assert 'Ограничено значением 25, пока Ceph сообщает HEALTH_ERR' in text

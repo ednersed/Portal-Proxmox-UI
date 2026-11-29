@@ -1,5 +1,5 @@
-"""The connection check in the web UI: the cluster menu (Corporate), the card button
-(Modern) and the modal that shows what POST .../connection-check found.
+"""The connection check in the web UI: Check connection in the menu of a cluster card on the
+Cloud Clusters page, and the modal that shows what POST .../connection-check found.
 
 The route is tested in tests/test_connection_check.py. These read the source and the
 bundle, and the runtime tests drive the built bundle in headless Chromium against the
@@ -156,7 +156,6 @@ REPORT = {
          'code': 'NODE_OFFLINE'},
     ],
 }
-XCP = dict(CLUSTER, id='x1', name='Pool', display_name='Pool', cluster_type='xcpng')
 
 
 def _shot(app, name):
@@ -165,13 +164,21 @@ def _shot(app, name):
         app.page.screenshot(path=os.path.join(SHOTS, name), full_page=False)
 
 
-def _open_from_corporate_menu(app):
+def _card_menu(app, name='Testi', clusters='Clusters', actions='Actions'):
+    """The menu of a cluster card on the Cloud Clusters page."""
     page = app.page
-    page.locator('.corp-tree-item', has_text='Testi').first.click(button='right')
-    menu = page.locator('.corp-context-menu').first
+    page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*%s\s*$' % clusters)).first.click()
+    card = page.locator('.cloud-card-grid .cloud-card', has_text=name).first
+    card.locator(f'button[title="{actions}"]').first.click()
+    menu = page.locator('.cloud-menu').first
     menu.wait_for(timeout=3000)
-    menu.get_by_text('Check connection').click()
-    page.locator('[data-conn-check="c1"]').wait_for(timeout=3000)
+    return menu
+
+
+def _open_check(app, clusters='Clusters', actions='Actions', label='Check connection'):
+    """Check connection in the menu of the card of Testi."""
+    _card_menu(app, 'Testi', clusters, actions).get_by_text(label, exact=True).click()
+    app.page.locator('[data-conn-check="c1"]').wait_for(timeout=3000)
 
 
 def _run(app):
@@ -179,11 +186,11 @@ def _run(app):
     app.page.locator('[data-check-item="ssh:pve2"]').wait_for(timeout=5000)
 
 
-def test_runtime_corporate_menu_runs_the_check_and_shows_the_fixes(open_app):
-    app = open_app(role='standalone', layout='corporate', clusters=[CLUSTER],
+def test_runtime_the_card_menu_runs_the_check_and_shows_the_fixes(open_app):
+    app = open_app(role='standalone', layout='cloud', clusters=[CLUSTER],
                    extra={('POST', PATH): (200, REPORT)})
     page = app.page
-    _open_from_corporate_menu(app)
+    _open_check(app)
     dialog = page.locator('[data-conn-check="c1"]')
     assert 'XCP-ng pools and Proxmox Backup Server' in dialog.inner_text()
     # nothing is sent until the admin asks
@@ -191,7 +198,7 @@ def test_runtime_corporate_menu_runs_the_check_and_shows_the_fixes(open_app):
     _run(app)
     assert app.server.bodies[PATH] == [{'ssh': True}]
     text = dialog.inner_text()
-    for needle in ('6 passed', '3 warnings', '2 failed', '1 skipped', 'API token created by PegaProx',
+    for needle in ('6 passed', '3 warnings', '2 failed', '1 skipped', 'API token created by Portal Proxmox UI',
                    'root@pam!pegaprox', 'certificate differs from the node', 'TLS-inspecting proxy',
                    'This server cannot reach the address', 'VM.Migrate', 'Migration, load balancing, maintenance mode',
                    'only on some guests, pools or storages', 'Quorate, 3 of 3 nodes online', 'pve3 +12.5 s',
@@ -199,7 +206,8 @@ def test_runtime_corporate_menu_runs_the_check_and_shows_the_fixes(open_app):
                    'fail2ban', 'root@10.0.0.2', 'The node is offline and was not contacted', 'took 2.4 s'):
         assert needle in text, needle
     assert page.locator('[data-check-item="ssh:pve2"]').get_attribute('data-check-status') == 'fail'
-    _shot(app, 'corporate-results.png')
+    assert 'Hardware' not in text
+    _shot(app, 'results.png')
 
     # without SSH this time
     dialog.locator('input[type="checkbox"]').uncheck()
@@ -208,71 +216,59 @@ def test_runtime_corporate_menu_runs_the_check_and_shows_the_fixes(open_app):
     dialog.locator('button', has_text='Run again').click()
     page.get_by_text('SSH logins were not tested').wait_for(timeout=5000)
     assert app.server.bodies[PATH][-1] == {'ssh': False}
-    assert not app.errors, app.errors
-
-
-def test_runtime_modern_card_button_opens_it(open_app):
-    app = open_app(role='standalone', layout='modern', clusters=[CLUSTER],
-                   extra={('POST', PATH): (200, REPORT)})
-    page = app.page
-    page.locator('button[title="Check connection"]').first.click()
-    page.locator('[data-conn-check="c1"]').wait_for(timeout=3000)
-    _shot(app, 'modern-intro.png')
-    _run(app)
-    assert 'Hardware' not in page.locator('[data-conn-check]').inner_text()
-    _shot(app, 'modern-results.png')
     page.locator('[data-conn-check] button[title="Close"]').click()
     assert page.locator('[data-conn-check]').count() == 0
     assert not app.errors, app.errors
 
 
-def test_runtime_it_speaks_german(open_app):
-    app = open_app(role='standalone', layout='corporate', language='de', clusters=[CLUSTER],
+
+
+def test_runtime_it_speaks_russian(open_app):
+    app = open_app(role='standalone', layout='cloud', language='ru', clusters=[CLUSTER],
                    extra={('POST', PATH): (200, REPORT)})
     page = app.page
-    page.locator('.corp-tree-item', has_text='Testi').first.click(button='right')
-    page.locator('.corp-context-menu').first.get_by_text('Verbindung prüfen').click()
-    page.locator('[data-conn-check] button', has_text='Prüfung starten').click()
+    _open_check(app, 'Кластеры', 'Действия', 'Проверка подключения')
+    page.locator('[data-conn-check] button', has_text='Запустить проверку').click()
     page.locator('[data-check-item="ssh:pve2"]').wait_for(timeout=5000)
     text = page.locator('[data-conn-check]').inner_text()
-    assert 'Der Node hat die Anmeldung abgelehnt' in text and 'Quorum vorhanden, 3 von 3 Nodes online' in text
-    _shot(app, 'corporate-de.png')
+    assert 'Нода отклонила вход' in text and 'Кворум есть, в сети 3 из 3 нод' in text
+    _shot(app, 'ru.png')
     assert not app.errors, app.errors
 
 
 def test_runtime_a_refusal_shows_the_servers_words(open_app):
-    app = open_app(role='standalone', layout='corporate', clusters=[CLUSTER],
+    app = open_app(role='standalone', layout='cloud', clusters=[CLUSTER],
                    extra={('POST', PATH): (403, {'error': 'Access denied: this action affects the whole cluster'})})
-    _open_from_corporate_menu(app)
+    _open_check(app)
     app.page.locator('[data-conn-check] button', has_text='Run check').click()
     app.see('Access denied: this action affects the whole cluster')
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['corporate', 'modern'])
-def test_runtime_nothing_to_click_on_a_standby_for_a_viewer_or_for_xcpng(open_app, layout):
-    for kw in ({'role': 'standby', 'clusters': [CLUSTER]}, {'role': 'standalone', 'admin': False, 'clusters': [CLUSTER]},
-               {'role': 'standalone', 'clusters': [XCP]}):
-        app = open_app(layout=layout, **kw)
+def test_runtime_nothing_to_click_on_a_standby_or_for_a_viewer(open_app):
+    # (an XCP-ng pool had none in upstream's layouts either; XCP-ng goes from Portal Proxmox UI)
+    for kw in ({'role': 'standby', 'clusters': [CLUSTER]}, {'role': 'standalone', 'admin': False, 'clusters': [CLUSTER]}):
+        app = open_app(layout='cloud', **kw)
         page = app.page
         name = kw['clusters'][0]['name']
-        if layout == 'corporate':
-            page.locator('.corp-tree-item', has_text=name).first.click(button='right')
-            menu = page.locator('.corp-context-menu').first
+        page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*Clusters\s*$')).first.click()
+        card = page.locator('.cloud-card-grid .cloud-card', has_text=name).first
+        card.wait_for(timeout=5000)
+        actions = card.locator('button[title="Actions"]')
+        if actions.count():
+            actions.first.click()
+            menu = page.locator('.cloud-menu').first
             menu.wait_for(timeout=3000)
             assert 'Check connection' not in menu.inner_text(), kw
             page.keyboard.press('Escape')
-        else:
-            page.get_by_text(name).first.wait_for(timeout=3000)
-            assert page.locator('button[title="Check connection"]').count() == 0, kw
         assert ('POST', PATH) not in app.server.calls
         assert not app.errors, (kw, app.errors)
 
 
 def test_runtime_a_forwarding_standby_hands_it_to_the_active(open_app):
     """Forwarding on: the standby shows the actions again and the active runs the check."""
-    app = open_app(role='standby', layout='corporate', clusters=[CLUSTER], forward_writes=True)
-    _open_from_corporate_menu(app)
+    app = open_app(role='standby', layout='cloud', clusters=[CLUSTER], forward_writes=True)
+    _open_check(app)
     app.page.locator('[data-conn-check] button', has_text='Run check').click()
     app.page.wait_for_timeout(800)
     assert ('POST', PATH) in app.server.forwarded

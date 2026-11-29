@@ -17,7 +17,7 @@ CLUSTER2 = dict(CLUSTER, id='c2', name='Zweit')
     ((400, {'error': REASON}), f'Error: {REASON}', 'text-red-400'),
 ])
 def test_runtime_a_refusal_shows_its_reason_in_red(browser, answer, text, colour):  # noqa: F811
-    app = _App(browser, _FakeServer(role='standalone', layout='modern', clusters=[CLUSTER, CLUSTER2], resources=[VM], metrics=NODE_METRICS,
+    app = _App(browser, _FakeServer(role='standalone', layout='cloud', clusters=[CLUSTER, CLUSTER2], resources=[VM], metrics=NODE_METRICS,
                                     extra={**SSE_TOKEN, ('POST', '/api/multi-sdn/vnets/validate'): answer,
                                            ('GET', '/api/multi-sdn/vnets'): (200, [])}))
     try:

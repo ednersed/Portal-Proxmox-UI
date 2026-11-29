@@ -151,13 +151,13 @@ CONFIGS = {
                           'description': 'Primary database.\nBackup window 02:00, ask ops first.'},
     ('c2', 'lxc', 301): {'net0': 'name=eth0,hwaddr=BC:24:11:CC:DD:03,ip=192.168.9.30/24'},
 }
-PLACEHOLDER = {'modern': 'Search all clusters...', 'corporate': 'Search in all inventories...'}
 
 
 class _Server(_FakeServer):
     """The page from the fake server, the search from the app."""
 
     def __init__(self, client, **kw):
+        kw.setdefault('layout', 'cloud')
         super().__init__(role='standalone', clusters=[C1, C2], resources=C1_VMS, **kw)
         self.client = client
 
@@ -222,9 +222,8 @@ def _match_rows(page, timeout=5000):
     return out
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_mac_in_any_spelling_finds_the_guest_in_another_cluster(real_app, layout):
-    app = real_app(layout=layout)
+def test_runtime_a_mac_in_any_spelling_finds_the_guest_in_another_cluster(real_app):
+    app = real_app()
     page = app.page
     for spelling in ('bc-24-11-aa-bb-02', 'BC2411AABB02', 'bc:24:11:aa:bb:02'):
         box = _palette(app, spelling)
@@ -240,9 +239,8 @@ def test_runtime_a_mac_in_any_spelling_finds_the_guest_in_another_cluster(real_a
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_picking_the_hit_opens_that_guest(real_app, layout):
-    app = real_app(layout=layout)
+def test_runtime_picking_the_hit_opens_that_guest(real_app):
+    app = real_app()
     page = app.page
     box = _palette(app, MAC_DB)
     _match_rows(page)
@@ -251,13 +249,12 @@ def test_runtime_picking_the_hit_opens_that_guest(real_app, layout):
     # the cluster of the hit is open, on the resources, with the guest picked
     page.wait_for_timeout(800)
     assert any(c[1].startswith('/api/clusters/c2/') for c in app.server.calls), app.server.calls[-15:]
-    if layout == 'corporate':
-        page.locator('.corp-breadcrumb-current', has_text='db-primary').wait_for(timeout=3000)
+    assert page.locator('.cloud-cluster-select').input_value() == 'c2'
     assert not app.errors, app.errors
 
 
 def test_runtime_notes_and_every_ip_show_what_matched(real_app):
-    app = real_app(layout='modern')
+    app = real_app()
     page = app.page
     _palette(app, 'backup window')
     rows = _match_rows(page)
@@ -273,7 +270,7 @@ def test_runtime_notes_and_every_ip_show_what_matched(real_app):
 def test_runtime_names_stay_with_the_open_cluster(real_app):
     """The server finds db-primary in Zweit by its name: that is the header search's job,
     the palette adds what only the index knows."""
-    app = real_app(layout='modern')
+    app = real_app()
     page = app.page
     _palette(app, 'db-primary')
     page.wait_for_function('() => !document.querySelector("[data-cmdpal-searching]")', timeout=5000)
@@ -292,7 +289,7 @@ def test_runtime_a_pool_user_sees_no_foreign_mac(real_app, seed):
     with rbac._pool_cache_lock:
         rbac._pool_membership_cache['c2'] = {'data': {'301:lxc': 'pool_1'}, 'timestamp': time.time(),
                                              'refreshing': False}
-    app = real_app(user=user, layout='modern', admin=False)
+    app = real_app(user=user, admin=False)
     page = app.page
     _palette(app, 'mac:bc:24:11')
     rows = _match_rows(page)
@@ -304,32 +301,18 @@ def test_runtime_a_pool_user_sees_no_foreign_mac(real_app, seed):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_header_search_says_what_matched(real_app, layout):
-    app = real_app(layout=layout)
-    page = app.page
-    page.fill(f'input[placeholder="{PLACEHOLDER[layout]}"]', 'bc2411aabb02')
-    chip = page.locator('.pp-search-results [data-search-match]').first
-    chip.wait_for(timeout=5000)
-    assert chip.get_attribute('data-search-match') == 'mac'
-    assert ' '.join(chip.inner_text().split()) == f'MAC: {MAC_DB} (net0)'
-    # an IP hit on the address the row shows anyway gets no chip
-    page.fill(f'input[placeholder="{PLACEHOLDER[layout]}"]', '10.1.0.10')
-    page.locator('.pp-search-results', has_text='web01').wait_for(timeout=5000)
-    page.wait_for_timeout(300)
-    assert page.locator('.pp-search-results [data-search-match]').count() == 0
-    assert not app.errors, app.errors
+# (the header search of Modern and Corporate said what matched as well; Cloud's search button opens the palette)
 
 
-def test_runtime_german_labels(real_app):
-    app = real_app(layout='modern', language='de')
+def test_runtime_russian_labels(real_app):
+    app = real_app(language='ru')
     page = app.page
     page.locator('body').click(position={'x': 5, 'y': 400})
     page.keyboard.press('Control+k')
-    box = page.get_by_placeholder('Suche Cluster, VMs, Aktionen…')
+    box = page.get_by_placeholder('Поиск кластеров, VM, действий…')
     box.wait_for(timeout=5000)
-    page.get_by_text('Findet auch MAC, IP und Notizen').wait_for(timeout=3000)
+    page.get_by_text('Также ищет по MAC, IP и заметкам').wait_for(timeout=3000)
     box.fill('backup window')
     rows = _match_rows(page)
-    assert rows[0][1:] == ('notes', 'Notizen Primary database. Backup window 02:00, ask ops first.'), rows
+    assert rows[0][1:] == ('notes', 'Заметки Primary database. Backup window 02:00, ask ops first.'), rows
     assert not app.errors, app.errors

@@ -163,10 +163,10 @@ WATCH_ROOT = """(() => {
     }).observe(document, { childList: true, subtree: true, characterData: true });
 })();"""
 
-# the login form (loginTitle) and the dashboard without clusters (addCluster), per language
-TITLE = {'en': 'Sign in to PegaProx', 'de': 'Bei PegaProx anmelden', 'fr': 'Connexion à PegaProx',
-         'it': 'Accedi a PegaProx', 'pl': 'Zaloguj do PegaProx'}
-ADD = {'it': 'Aggiungi cluster', 'fr': 'Ajouter un Cluster'}
+# the login form (loginTitle) and an entry of the side navigation of Cloud, per language
+# (Portal Proxmox UI speaks English and Russian: Russian is the one language that is a file)
+TITLE = {'en': 'Sign in to Portal Proxmox UI', 'ru': 'Вход в Portal Proxmox UI'}
+NAV = {'en': 'Virtual Machines', 'ru': 'Виртуальные машины'}
 
 
 class _Page:
@@ -269,15 +269,15 @@ def _shows(p, lang, texts=None):
     return bool(form) and all(TITLE[lang] in t for t in form)
 
 
-LOCK_FR = json.dumps({'layout': '', 'language': 'fr', 'admins': False})
+LOCK_RU = json.dumps({'layout': '', 'language': 'ru', 'admins': False})
 
 
 @pytest.mark.parametrize('storage,locale,lang', [
-    ({'pegaprox-language': 'de'}, 'en-US', 'de'),
+    ({'pegaprox-language': 'ru'}, 'en-US', 'ru'),
     # what the cached lock pins outranks the user's own pick
-    ({'pegaprox-language': 'de', 'pegaprox-ui-lock': LOCK_FR}, 'en-US', 'fr'),
+    ({'pegaprox-language': 'en', 'pegaprox-ui-lock': LOCK_RU}, 'en-US', 'ru'),
     # nothing stored: the browser's language
-    ({}, 'it-IT', 'it'),
+    ({}, 'ru-RU', 'ru'),
 ])
 def test_runtime_the_page_opens_in_its_language_from_the_first_render(open_page, storage, locale, lang):
     p = open_page(storage=storage, locale=locale)
@@ -292,77 +292,77 @@ def test_runtime_the_page_opens_in_its_language_from_the_first_render(open_page,
 
 @pytest.mark.parametrize('status', [404, 500])
 def test_runtime_a_language_file_that_fails_leaves_the_page_in_english(open_page, status):
-    p = open_page(storage={'pegaprox-language': 'de'}, status=status)
+    p = open_page(storage={'pegaprox-language': 'ru'}, status=status)
     _form(p)
     p.page.wait_for_timeout(300)
-    assert p.files == [_url('de')]
+    assert p.files == [_url('ru')]
     assert _shows(p, 'en'), p.texts()
     # no key stands in for a text, nothing threw, and it was said once
     root = p.page.locator('#root').inner_text()
     assert 'loginTitle' not in root and 'loginButton' not in root
     assert not p.errors, p.errors
-    assert len(p.warnings) == 1 and 'de' in p.warnings[0], p.warnings
+    assert len(p.warnings) == 1 and 'ru' in p.warnings[0], p.warnings
     # the form works
     p.page.locator('input').first.fill('admin')
 
 
 def test_runtime_picking_the_language_again_asks_again_for_a_file_that_failed(open_page):
     # the <head> got a 503 (a restart, a failover), the server is fine by the time the user clicks
-    p = open_page(storage={'pegaprox-language': 'de'}, status=503, status_times=1)
+    p = open_page(storage={'pegaprox-language': 'ru'}, status=503, status_times=1)
     _form(p)
     p.page.wait_for_timeout(300)
-    assert p.files == [_url('de')] and _shows(p, 'en'), (p.files, p.texts())
-    # DE is the language the page has, so the click changes nothing but the file is asked for again
-    p.page.locator('button[title="Deutsch"]').click()
-    p.see(TITLE['de'])
-    assert p.files == [_url('de'), _url('de')], p.files
+    assert p.files == [_url('ru')] and _shows(p, 'en'), (p.files, p.texts())
+    # RU is the language the page has, so the click changes nothing but the file is asked for again
+    p.page.locator('button[title="Русский"]').click()
+    p.see(TITLE['ru'])
+    assert p.files == [_url('ru'), _url('ru')], p.files
     assert p.page.get_by_text(TITLE['en'], exact=True).count() == 0
     assert not p.errors and len(p.warnings) == 1, (p.errors, p.warnings)
 
 
 def test_runtime_the_session_restore_asks_again_for_the_language_of_the_account(open_page):
-    # signed in, German for the account and in the browser; the early request failed
-    p = open_page(storage={'pegaprox-language': 'de'}, status=503, status_times=1,
-                  logged_out=False, language='de')
-    p.see('Cluster hinzufügen', timeout=12000)
-    assert p.page.get_by_text('Add Cluster', exact=True).count() == 0
-    assert p.files == [_url('de'), _url('de')], p.files
+    # signed in, Russian for the account and in the browser; the early request failed
+    p = open_page(storage={'pegaprox-language': 'ru'}, status=503, status_times=1,
+                  logged_out=False, language='ru')
+    p.see(NAV['ru'], timeout=12000)
+    assert p.page.get_by_text(NAV['en'], exact=True).count() == 0
+    assert p.files == [_url('ru'), _url('ru')], p.files
     assert not p.errors and len(p.warnings) == 1, (p.errors, p.warnings)
 
 
 def test_runtime_an_early_request_that_stalls_lets_go_of_its_language(open_page):
     # the request of the <head> never gets an answer; the page starts in English after 4 s
-    p = open_page(storage={'pegaprox-language': 'de'}, hold=True, clock=True)
+    p = open_page(storage={'pegaprox-language': 'ru'}, hold=True, clock=True)
     _form(p)
-    assert p.files == [_url('de')] and len(p.held) == 1 and _shows(p, 'en')
+    assert p.files == [_url('ru')] and len(p.held) == 1 and _shows(p, 'en')
     # past the 15 s every language request gets, counted from the <head>
     p.ctx.clock.fast_forward('00:12')
     p.page.wait_for_timeout(300)
     # that request is gone for good; the next ones get their answer
     p.hold, p.held = False, []
     p.page.locator('button[title="English"]').click()
-    p.page.locator('button[title="Deutsch"]').click()
-    p.see(TITLE['de'])
-    assert p.files == [_url('de'), _url('de')], p.files
+    p.page.locator('button[title="Русский"]').click()
+    p.see(TITLE['ru'])
+    assert p.files == [_url('ru'), _url('ru')], p.files
     # the stall was said once, as any other file that did not come
-    assert len(p.warnings) == 1 and 'de' in p.warnings[0], p.warnings
+    assert len(p.warnings) == 1 and 'ru' in p.warnings[0], p.warnings
     assert not p.errors, p.errors
 
 
 def test_runtime_a_slow_file_lets_the_page_start_in_english_and_switch_when_it_comes(open_page):
-    p = open_page(storage={'pegaprox-language': 'de'}, hold=True)
+    p = open_page(storage={'pegaprox-language': 'ru'}, hold=True)
     t0 = time.time()
     _form(p)
     waited = time.time() - t0
     # it waited for the file a while (4 s from the start of the bundle), then went ahead
     assert waited > 2.5, waited
-    assert p.files == [_url('de')] and len(p.held) == 1
+    assert p.files == [_url('ru')] and len(p.held) == 1
     assert _shows(p, 'en')
     p.release()
-    p.see(TITLE['de'])
+    p.see(TITLE['ru'])
     assert p.page.get_by_text(TITLE['en'], exact=True).count() == 0
     # asked for once, the early request of the <head> was taken over
-    assert p.files == [_url('de')]
+    assert p.files == [_url('ru')]
     assert not p.errors and not p.warnings, (p.errors, p.warnings)
 
 
@@ -371,46 +371,46 @@ def test_runtime_switching_loads_the_file_first_and_keeps_the_old_language_meanw
     p.see(TITLE['en'])
     # English is in the bundle, nothing to fetch
     assert p.files == []
-    p.page.locator('button[title="Deutsch"]').click()
+    p.page.locator('button[title="Русский"]').click()
     p.page.wait_for_timeout(500)
-    assert p.files == [_url('de')]
+    assert p.files == [_url('ru')]
     # while the file is on the way the form stays English, no key shows
     assert p.page.get_by_text(TITLE['en'], exact=True).count() == 1
     assert 'loginTitle' not in p.page.locator('#root').inner_text()
-    assert p.page.evaluate("() => localStorage.getItem('pegaprox-language')") == 'de'
+    assert p.page.evaluate("() => localStorage.getItem('pegaprox-language')") == 'ru'
     p.release()
-    p.see(TITLE['de'])
-    assert _shows(p, 'de', p.texts()[-1:])
-    # back to English needs nothing, and German again is there already
+    p.see(TITLE['ru'])
+    assert _shows(p, 'ru', p.texts()[-1:])
+    # back to English needs nothing, and Russian again is there already
     p.page.locator('button[title="English"]').click()
     p.see(TITLE['en'])
-    p.page.locator('button[title="Deutsch"]').click()
-    p.see(TITLE['de'])
-    assert p.files == [_url('de')]
+    p.page.locator('button[title="Русский"]').click()
+    p.see(TITLE['ru'])
+    assert p.files == [_url('ru')]
     assert not p.errors and not p.warnings, (p.errors, p.warnings)
 
 
 def test_runtime_the_language_of_the_account_and_a_switch_after_sign_in_load_their_files(open_page):
-    # the server says Italian on session restore, the browser holds nothing
-    p = open_page(logged_out=False, language='it')
-    p.see(ADD['it'])
-    assert p.files == [_url('it')], p.files
-    assert p.page.evaluate("() => localStorage.getItem('pegaprox-language')") == 'it'
-    # a switch of a signed-in user goes to the server as well
-    p.page.locator('button[title="Français"]').click()
-    p.see(ADD['fr'])
-    assert p.files == [_url('it'), _url('fr')], p.files
+    # the server says Russian on session restore, the browser holds nothing
+    p = open_page(logged_out=False, language='ru')
+    p.see(NAV['ru'])
+    assert p.files == [_url('ru')], p.files
+    assert p.page.evaluate("() => localStorage.getItem('pegaprox-language')") == 'ru'
+    # a switch of a signed-in user goes to the server as well; English is in the bundle
+    p.page.locator('button[title="English"]').click()
+    p.see(NAV['en'])
+    assert p.files == [_url('ru')], p.files
     assert ('PUT', '/api/user/preferences') in p.server.calls
     assert not p.errors and not p.warnings, (p.errors, p.warnings)
 
 
 def test_runtime_a_lock_that_arrives_loads_its_language(open_page):
-    lock = {'layout': '', 'language': 'pl', 'admins': False}
+    lock = {'layout': '', 'language': 'ru', 'admins': False}
     p = open_page(storage={'pegaprox-language': 'en'},
                   extra={('GET', '/api/interface/lock'): (200, lock)})
-    p.see(TITLE['pl'])
+    p.see(TITLE['ru'])
     p.page.wait_for_timeout(300)
-    assert p.files == [_url('pl')], p.files
-    # the cached copy makes the next page open in Polish right away
-    assert json.loads(p.page.evaluate("() => localStorage.getItem('pegaprox-ui-lock')"))['language'] == 'pl'
+    assert p.files == [_url('ru')], p.files
+    # the cached copy makes the next page open in Russian right away
+    assert json.loads(p.page.evaluate("() => localStorage.getItem('pegaprox-ui-lock')"))['language'] == 'ru'
     assert not p.errors and not p.warnings, (p.errors, p.warnings)
