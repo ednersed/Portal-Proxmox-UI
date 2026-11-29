@@ -65,7 +65,7 @@ def test_any_other_wheel_stops_the_build(fname):
 
 
 def test_the_build_wants_the_binary_one_for_every_architecture(tmp_path):
-    for f in ('flask_sock-0.7.0-py3-none-any.whl', 'xenapi-26.20.0-py3-none-any.whl',
+    for f in ('flask_sock-0.7.0-py3-none-any.whl',
               'sqlcipher3-0.6.4-cp313-cp313-manylinux_2_28_x86_64.whl'):
         (tmp_path / f).write_bytes(b'')
     with pytest.raises(SystemExit) as e:
@@ -129,8 +129,6 @@ def _wheels(d, machines=('aarch64',), module=None):
     d.mkdir()
     _fake_wheel(d / 'flask_sock-0.7.0-py3-none-any.whl', name='flask_sock', version='0.7.0',
                 tag='py3-none-any', purelib=True)
-    _fake_wheel(d / 'xenapi-26.20.0-py3-none-any.whl', name='xenapi', version='26.20.0',
-                tag='py3-none-any', purelib=True)
     for m in machines:
         _fake_wheel(d / f'sqlcipher3-0.6.4-cp313-cp313-manylinux_2_28_{m}.whl',
                     tag=f'cp313-cp313-manylinux_2_28_{m}', machine=module or m)
@@ -142,8 +140,7 @@ def test_with_arch_the_build_takes_the_wheels_of_that_one_machine(tmp_path):
     out = tmp_path / 'out'
     debs.main(['x', '--arch', 'arm64', str(_wheels(tmp_path / 'w')), str(out)])
     assert sorted(os.listdir(out)) == ['python3-flask-sock_0.7.0-0pegaprox1_all.deb',
-                                       'python3-sqlcipher3_0.6.4-0pegaprox1_arm64.deb',
-                                       'python3-xenapi_26.20.0-0pegaprox1_all.deb']
+                                       'python3-sqlcipher3_0.6.4-0pegaprox1_arm64.deb']
 
 
 @pytest.mark.parametrize('arch,machines', [
@@ -155,7 +152,7 @@ def test_with_arch_the_wheels_have_to_be_exactly_those_of_that_machine(tmp_path,
     with pytest.raises(SystemExit) as e:
         debs.main(['x', '--arch', arch, str(_wheels(tmp_path / 'w', machines)), str(tmp_path / 'out')])
     assert str(e.value).startswith("build-python-debs: expected one wheel each for [('flask-sock', 'all'), "
-                                   f"('sqlcipher3', '{arch}'), ('xenapi', 'all')], found")
+                                   f"('sqlcipher3', '{arch}')], found")
     assert not (tmp_path / 'out').exists()
 
 

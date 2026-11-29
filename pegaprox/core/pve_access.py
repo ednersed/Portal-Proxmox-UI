@@ -12,7 +12,6 @@ recipe()        the pveum commands for a Portal Proxmox UI role, a dedicated acc
 capabilities()  per feature of Portal Proxmox UI that depends on the connection, whether it works
                 with this cluster and what it needs where it does not. The reasons come
                 from the places that refuse today: ssh_blocked_reason for SSH,
-                ssh_password_for for the paths that sign in by password only,
                 pve_root_access for root@pam, password_login for a stored password that is
                 no token secret, and the privileges the connection check read.
 
@@ -44,14 +43,13 @@ OPTIONAL = ('uploads', 'nodeConfig', 'nodePower', 'syslog', 'sdn', 'mappings', '
 # What a role cannot give, and the features behind each
 NOT_BY_ROLE = (
     ('ssh', ('nodeShell', 'rollingUpdates', 'smbios', 'customScripts', 'hardening', 'haAgents',
-             'transferCheck', 'fileRestoreCt', 'esxiMigration')),
+             'transferCheck', 'fileRestoreCt')),
     ('root_pam', ('rawDevices', 'cephOsd')),
-    ('password_login', ('guestTerminal', 'crossCluster', 'siteRecovery')),
+    ('password_login', ('guestTerminal', 'crossCluster')),
 )
 
 # id, the PRIVILEGE_NEEDS features it uses, what else it needs:
 #   ssh            an SSH login to the nodes (key, the cluster's password or a node's own)
-#   ssh_password   an SSH password - the path that takes it never uses the key
 #   ssh_on         SSH not switched off for the cluster
 #   password_login a user name and password, not a token typed in as the user
 #   root           root@pam with a password (pve_root_access)
@@ -70,12 +68,10 @@ CAPABILITIES = (
     ('backups', ('backups', 'disks'), ()),
     ('replication', ('guests', 'replication'), ()),
     ('crossCluster', ('migration', 'create', 'remoteMigration'), ('password_login',)),
-    ('siteRecovery', ('migration', 'create', 'power', 'remoteMigration'), ('password_login',)),
     ('nodeCredentials', (), ('ssh_on',)),
     ('transferCheck', (), ('ssh',)),
     ('fileRestoreVm', ('backups', 'agent'), ()),
     ('fileRestoreCt', ('backups',), ('ssh',)),
-    ('esxiMigration', ('create', 'disks'), ('ssh_password',)),
 )
 
 PVE_RELEASES = (8, 9)
@@ -266,19 +262,6 @@ def _ssh(mgr, cid):
     return 'partial', [{'code': 'ssh_some_nodes', 'nodes': _own_nodes(cid)}]
 
 
-def _ssh_password(mgr, cid):
-    from pegaprox.utils.ssh import ssh_password_for
-    cfg = mgr.config
-    if bool(getattr(cfg, 'ssh_disabled', False)):
-        return 'no', [{'code': 'ssh_disabled'}]
-    if ssh_password_for(cfg):
-        return 'yes', []
-    own = _own_nodes(cid)
-    if own:
-        return 'partial', [{'code': 'ssh_some_nodes', 'nodes': own}]
-    return 'no', [{'code': 'ssh_password', 'key': bool(getattr(cfg, 'ssh_key', ''))}]
-
-
 def _root(mgr):
     probe = getattr(mgr, 'pve_root_access', None)
     info = probe() if callable(probe) else None
@@ -321,7 +304,6 @@ def capabilities(cid, mgr, priv_item, source):
     cfg = mgr.config
     checks = {
         'ssh': lambda: _ssh(mgr, cid),
-        'ssh_password': lambda: _ssh_password(mgr, cid),
         'ssh_on': lambda: (('no', [{'code': 'ssh_disabled'}])
                            if bool(getattr(cfg, 'ssh_disabled', False)) else ('yes', [])),
         'password_login': lambda: (('no', [{'code': password_login(cfg)}])

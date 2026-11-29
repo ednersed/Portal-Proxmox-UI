@@ -141,19 +141,17 @@ def test_a_token_without_ssh_says_what_each_feature_needs(db):
     assert caps['guestTerminal']['needs'] == [{'code': 'token_login'}]
     assert caps['crossCluster']['needs'] == [{'code': 'token_login'}]
     assert caps['rawDevices']['needs'] == [{'code': 'root_token'}] == caps['cephOsd']['needs']
-    assert caps['esxiMigration']['needs'] == [{'code': 'ssh_password', 'key': False}]
-    # a key: the SSH features come back, the password-only path does not
+    # a key: the SSH features come back
     m.config.ssh_key = 'KEY'
     caps = _matrix(m)
-    assert caps['nodeShell']['status'] == 'yes' and caps['esxiMigration']['status'] == 'no'
-    assert caps['esxiMigration']['needs'] == [{'code': 'ssh_password', 'key': True}]
+    assert caps['nodeShell']['status'] == 'yes'
 
 
 def test_ssh_switched_off_closes_every_ssh_feature_and_the_node_credentials(db):
     m = Mgr(ssh_disabled=True)
     m.config.ssh_key = 'KEY'
     caps = _matrix(m)
-    for f in ('nodeShell', 'hardening', 'nodeCredentials', 'esxiMigration', 'fileRestoreCt'):
+    for f in ('nodeShell', 'hardening', 'nodeCredentials', 'fileRestoreCt'):
         assert caps[f]['status'] == 'no' and {'code': 'ssh_disabled'} in caps[f]['needs'], f
     assert caps['fileRestoreVm']['status'] == 'yes'
 
@@ -165,7 +163,6 @@ def test_node_passwords_make_a_token_cluster_partly_reachable(db, monkeypatch):
     caps = _matrix(m)
     assert caps['nodeShell']['status'] == 'partial'
     assert caps['nodeShell']['needs'] == [{'code': 'ssh_some_nodes', 'nodes': ['pve1', 'pve2']}]
-    assert caps['esxiMigration']['status'] == 'partial'
 
 
 def test_another_user_or_no_password_has_no_root_only_changes(db):

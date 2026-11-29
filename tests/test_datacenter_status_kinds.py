@@ -13,11 +13,3 @@ def test_an_esxi_connection_has_no_datacenter_status(api, seed):
     api.set_manager(CID, m)
     r = api.as_user(seed.user('root', role='admin')).get(f'/api/clusters/{CID}/datacenter/status')
     assert r.status_code == 400 and r.get_json()['code'] == 'UNSUPPORTED'
-
-
-def test_the_overview_poll_leaves_esxi_connections_out():
-    import os
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    with open(os.path.join(root, 'web', 'src', 'dashboard.js'), encoding='utf-8') as fh:
-        src = fh.read()
-    assert "data.filter(c => c.connected && c.cluster_type !== 'esxi')" in src

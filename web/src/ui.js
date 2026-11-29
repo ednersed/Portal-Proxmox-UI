@@ -3,10 +3,6 @@
         // Charts, Gauge, Toast, NodeJoin wizards
         // ═══════════════════════════════════════════════
 
-        // LW May 2026 — picks the layout-appropriate logo at render time.
-        // dark pegasus only when corporate light is active; everywhere else the white pegasus
-        // looks correct against the dark backgrounds. reads body data-attr so it updates
-        // synchronously with the corp-theme toggle.
         // Portal Proxmox UI: one app icon (gradient tile) that reads on light and dark
         function getLogoSrc() {
             return '/images/portal-logo.png';
@@ -846,12 +842,11 @@
                                     enabled: true,
                                     mode: 'index',
                                     intersect: false,
-                                    // NS: adapt tooltip to corp light mode
-                                    backgroundColor: document.body.dataset.corpTheme === 'light' ? 'rgba(255,255,255,0.95)' : 'rgba(30, 30, 40, 0.95)',
-                                    titleColor: document.body.dataset.corpTheme === 'light' ? '#333' : '#e5e7eb',
-                                    bodyColor: document.body.dataset.corpTheme === 'light' ? '#555' : '#fff',
-                                    borderColor: document.body.dataset.corpTheme === 'light' ? '#cfd8dc' : 'rgba(255,255,255,0.1)',
-                                    borderWidth: document.body.dataset.corpTheme === 'light' ? 1 : 0,
+                                    backgroundColor: 'rgba(30, 30, 40, 0.95)',
+                                    titleColor: '#e5e7eb',
+                                    bodyColor: '#fff',
+                                    borderColor: 'rgba(255,255,255,0.1)',
+                                    borderWidth: 0,
                                     callbacks: {
                                         label: function(c) {
                                             var val = c.parsed.y;
@@ -867,19 +862,19 @@
                             scales: {
                                 x: {
                                     ticks: {
-                                        color: document.body.dataset.corpTheme === 'light' ? '#888' : '#6b7280',
+                                        color: '#6b7280',
                                         font: { size: 10 },
                                         maxTicksLimit: 8,
                                         maxRotation: 0,
                                     },
-                                    grid: { color: document.body.dataset.corpTheme === 'light' ? 'rgba(0,0,0,0.08)' : 'rgba(75, 85, 99, 0.3)' }
+                                    grid: { color: 'rgba(75, 85, 99, 0.3)' }
                                 },
                                 y: {
                                     beginAtZero: true,
                                     min: yMin,
                                     max: yMax,
                                     ticks: {
-                                        color: document.body.dataset.corpTheme === 'light' ? '#888' : '#6b7280',
+                                        color: '#6b7280',
                                         font: { size: 10 },
                                         callback: function(value) {
                                             var fn = formatRef.current;
@@ -887,7 +882,7 @@
                                             return value.toFixed(yMax && yMax <= 10 ? 1 : 0) + unitStr;
                                         }
                                     },
-                                    grid: { color: document.body.dataset.corpTheme === 'light' ? 'rgba(0,0,0,0.08)' : 'rgba(75, 85, 99, 0.3)' }
+                                    grid: { color: 'rgba(75, 85, 99, 0.3)' }
                                 }
                             }
                         }

@@ -3,8 +3,7 @@ light/dark preference and switches live, without a reload.
 
 The shape is the reporter's: `system` is an ordinary theme value, so the server
 whitelist, session restore and the picker need no special casing, and it resolves
-to a concrete palette in exactly ONE place. Corporate resolves to
-corporateLight/corporateDark; every other layout to corporateLight/proxmoxDark,
+to a concrete palette in exactly ONE place: corporateLight or proxmoxDark,
 because corporateLight is the only light palette the frontend defines.
 
 These tests execute the SHIPPED functions out of index.html.original in node,
@@ -135,16 +134,14 @@ def test_a_light_desktop_gets_the_light_palette(run):
     assert got['modern']['light'] is True and got['modern']['dark'] is False
 
 
-def test_a_dark_desktop_keeps_each_layout_on_its_own_dark_palette(run):
-    """corporateDark for Corporate, proxmoxDark everywhere else - swapping those
-    two would hand Corporate the orange chrome it deliberately does not use."""
-    got = run({'modern': {'prefersLight': False, 'layout': 'modern', 'apply': 'system'},
-               'cloud':  {'prefersLight': False, 'layout': 'cloud', 'apply': 'system'},
-               'corp':   {'prefersLight': False, 'layout': 'corporate', 'apply': 'system'}})
-    assert got['modern']['resolved'] == 'proxmoxDark'
+def test_a_dark_desktop_gets_the_dark_palette(run):
+    """proxmoxDark, whatever data-layout a stale page still carries: Corporate and its
+    corporateDark are gone."""
+    got = run({'cloud': {'prefersLight': False, 'layout': 'cloud', 'apply': 'system'},
+               'corp':  {'prefersLight': False, 'layout': 'corporate', 'apply': 'system'}})
     assert got['cloud']['resolved'] == 'proxmoxDark'
-    assert got['corp']['resolved'] == 'corporateDark'
-    assert got['corp']['dark'] is True and got['corp']['light'] is False
+    assert got['corp']['resolved'] == 'proxmoxDark'
+    assert got['cloud']['dark'] is True and got['cloud']['light'] is False
 
 
 def test_no_preference_at_all_stays_dark(run):
@@ -228,23 +225,9 @@ def test_the_shipped_bundle_carries_it_too():
     assert 'resolveSystemTheme' in built, 'web/index.html was not rebuilt'
 
 
-def test_corporate_gets_its_light_gate_set_when_the_os_is_light(run):
-    """data-corp-theme gates EVERY light override in the corporate stylesheet (#296).
-    Painting the light variables without setting it leaves every component dark-on-light,
-    and the OS-change listener has no other way to set it - it does not go through the
-    header toggle."""
-    got = run({'x': {'prefersLight': True, 'layout': 'corporate', 'apply': 'system'}})['x']
-    assert got['resolved'] == 'corporateLight'
-    assert got['corpTheme'] == 'light', got
-
-
-def test_corporate_clears_the_light_gate_again_when_the_os_goes_dark(run):
-    got = run({'x': {'prefersLight': False, 'layout': 'corporate', 'apply': 'system'}})['x']
-    assert got['corpTheme'] == '', got
-
-
-def test_a_non_corporate_layout_is_left_alone(run):
-    """Only Corporate reads data-corp-theme; setting it elsewhere would be noise."""
+def test_the_corporate_light_gate_is_never_set(run):
+    """data-corp-theme gated the light overrides of the Corporate stylesheet, which is gone
+    with that layout. Nothing sets it any more."""
     got = run({'x': {'prefersLight': True, 'layout': 'modern', 'apply': 'system'}})['x']
     assert got['corpTheme'] == '<unset>', got
 

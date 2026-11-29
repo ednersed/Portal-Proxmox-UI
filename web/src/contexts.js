@@ -798,19 +798,3 @@
         }
 
 
-        // LW: Feb 2026 - layout hook. Portal Proxmox UI renders Cloud; the Modern parts
-        // it still carries are mounted inside the Cloud shell
-        function useLayout() {
-            const layout = 'cloud';  // Portal Proxmox UI: the only layout
-            const isCloud = layout === 'cloud';
-
-            // Set data-layout on body whenever layout changes
-            useEffect(() => {
-                document.body.setAttribute('data-layout', layout);
-                // NS: force the cloud theme on layout change + F5-restore so the
-                // teal/navy variables apply even if a stale theme was stored.
-                applyTheme('cloud');
-            }, [layout]);
-
-            return { layout, isCloud };
-        }

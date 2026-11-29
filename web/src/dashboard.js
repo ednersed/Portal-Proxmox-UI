@@ -11307,8 +11307,7 @@
                         }
                         
                         // fetch status for all clusters (overview)
-                        // LW Oct 2026 - an ESXi connection has no datacenter status to poll
-                        const connectedClusters = data.filter(c => c.connected && c.cluster_type !== 'esxi');
+                        const connectedClusters = data.filter(c => c.connected);
                         const allGuests = [];
                         
                         // NS #594 — this used to be a serial await-loop: one slow cluster
@@ -17520,7 +17519,7 @@
                             onMigrate={handleBulkMigrate} onClose={() => setCloudBulkMigrate(null)} />
                     )}
                     {configNode && selectedCluster && (
-                        <NodeModal node={configNode} clusterId={selectedCluster.id} clusterType={selectedCluster.cluster_type || 'proxmox'} onClose={() => setConfigNode(null)} addToast={addToast} />
+                        <NodeModal node={configNode} clusterId={selectedCluster.id} onClose={() => setConfigNode(null)} addToast={addToast} />
                     )}
                     {dashMigrateVm && (
                         <MigrateModal vm={dashMigrateVm} nodes={Object.keys(clusterMetrics)} clusterId={dashMigrateVm._clusterId || selectedCluster?.id} onMigrate={handleMigrate} onClose={() => setDashMigrateVm(null)} />
@@ -17538,7 +17537,7 @@
                         <CreateSnapshotModal isQemu={dashSnapshotVm.type === 'qemu'} loading={dashSnapshotLoading} onSubmit={handleDashSnapshotSubmit} onClose={() => setDashSnapshotVm(null)} />
                     )}
                     {showCreateVm && selectedCluster && (
-                        <CreateVmModal vmType={showCreateVm} clusterId={selectedCluster.id} clusterType={selectedCluster.cluster_type || 'proxmox'} nodes={Object.keys(clusterMetrics)} onCreate={handleCreateVm} onClose={() => setShowCreateVm(null)} />
+                        <CreateVmModal vmType={showCreateVm} clusterId={selectedCluster.id} nodes={Object.keys(clusterMetrics)} onCreate={handleCreateVm} onClose={() => setShowCreateVm(null)} />
                     )}
                     {consoleStack.map(c => (
                         c.info ? (

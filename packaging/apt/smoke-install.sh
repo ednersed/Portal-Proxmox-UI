@@ -29,10 +29,10 @@ echo "deb [signed-by=/etc/apt/keyrings/pegaprox.asc] http://127.0.0.1:8079 trixi
 apt-get update -q
 apt-get install -y -q pegaprox </dev/null
 
-apt-cache policy pegaprox python3-flask-sock python3-xenapi python3-sqlcipher3
+apt-cache policy pegaprox python3-flask-sock python3-sqlcipher3
 got=$(dpkg-query -W -f '${Version}' pegaprox)
 [ "$got" = "$want" ] || { echo "smoke: pegaprox $got is installed, the build made $want" >&2; exit 1; }
-for pkg in python3-flask-sock python3-xenapi python3-sqlcipher3; do
+for pkg in python3-flask-sock python3-sqlcipher3; do
   dpkg-query -W -f '${Package} ${Version} ${db:Status-Status}\n' "$pkg"
 done
 

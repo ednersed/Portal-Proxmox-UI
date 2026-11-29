@@ -101,22 +101,19 @@ def _selectors(css):
     return found
 
 
-def test_the_css_block_is_one_and_every_rule_is_scoped():
+def test_no_rule_of_the_stylesheet_waits_for_a_layout_that_never_comes():
+    """The body only ever carries data-layout="cloud", and nothing sets data-corp-variant,
+    data-corp-theme or data-cr-tasks. The rules of Corporate and its redesign that needed them
+    (about 2,400, three quarters of the page template) are gone and stay gone."""
     html = _read('web', 'index.html.original')
-    # LW Nov 2026 - the title of the block lost its "(Preview)"
-    assert html.count('LW Oct 2026 - Corporate Layout - Redesigned\n') == 1
-    title = html.index('LW Oct 2026 - Corporate Layout - Redesigned\n')
-    start = html.rindex('/*', 0, title)
-    block = html[start:html.index('</style>', start)]
-    sels = _selectors(block)
-    assert len(sels) > 150
+    css = ''.join(re.findall(r'<style[^>]*>(.*?)</style>', html, re.S))
+    sels = _selectors(css)
+    assert len(sels) > 300
     for sel in sels:
-        for part in sel.split(','):
-            assert 'data-corp-variant="redesigned"' in part, part
-    # nothing outside the block knows the attribute
-    rest = html[:start] + html[html.index('</style>', start):]
-    assert 'corp-variant' not in rest
-    assert '\u2014' not in block
+        for attr in ('data-corp-variant', 'data-corp-theme', 'data-cr-tasks', 'data-layout="corporate"',
+                     'data-layout="modern"'):
+            assert attr not in sel, sel
+    assert 'Corporate Layout - Redesigned' not in html
 
 
 def test_no_em_dash_in_the_new_files():

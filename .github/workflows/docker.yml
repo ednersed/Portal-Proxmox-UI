@@ -26,6 +26,9 @@ jobs:
     permissions:
       contents: read
       packages: write
+      # signed build provenance of the pushed image (Sigstore through GitHub's OIDC token)
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -117,6 +120,15 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+
+      - name: Attest provenance
+        if: github.event_name != 'pull_request'
+        # verify: gh attestation verify oci://<image>:<tag> -R <owner>/Portal-Proxmox-UI
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.img.outputs.name }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
 
       - name: Digest
         if: github.event_name != 'pull_request'

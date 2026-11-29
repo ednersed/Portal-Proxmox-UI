@@ -573,52 +573,6 @@
             );
         }
 
-
-        // LW Sep 2026 - Automated installations. PegaProx serves answer files to the
-        // Proxmox auto-installer and lists the machines that fetched one. The server
-        // hands the token out once, so the reveal box carries the finished prepare-iso
-        // command rather than the bare token.
-        const AUTOINSTALL_TEMPLATE = [
-            '[global]',
-            'keyboard = "de"',
-            'country = "de"',
-            'fqdn = "pve01.example.com"',
-            'mailto = "root@example.com"',
-            'timezone = "Europe/Berlin"',
-            '# the hash button above the editor writes this line (or: mkpasswd -m sha-512)',
-            'root-password-hashed = "$6$...replace me..."',
-            '',
-            '[network]',
-            'source = "from-dhcp"',
-            '',
-            '[disk-setup]',
-            'filesystem = "ext4"',
-            'disk-list = ["sda"]',
-            ''
-        ].join('\n');
-
-        // ISO 3166-1 alpha-2, lowercase like the installer wants it
-        const AUTOINSTALL_COUNTRIES = (
-            'ad ae af ag ai al am ao aq ar as at au aw ax az ba bb bd be bf bg bh bi bj bl bm bn bo bq br bs bt ' +
-            'bv bw by bz ca cc cd cf cg ch ci ck cl cm cn co cr cu cv cw cx cy cz de dj dk dm do dz ec ee eg eh ' +
-            'er es et fi fj fk fm fo fr ga gb gd ge gf gg gh gi gl gm gn gp gq gr gs gt gu gw gy hk hm hn hr ht ' +
-            'hu id ie il im in io iq ir is it je jm jo jp ke kg kh ki km kn kp kr kw ky kz la lb lc li lk lr ls ' +
-            'lt lu lv ly ma mc md me mf mg mh mk ml mm mn mo mp mq mr ms mt mu mv mw mx my mz na nc ne nf ng ni ' +
-            'nl no np nr nu nz om pa pe pf pg ph pk pl pm pn pr ps pt pw py qa re ro rs ru rw sa sb sc sd se sg ' +
-            'sh si sj sk sl sm sn so sr ss st sv sx sy sz tc td tf tg th tj tk tl tm tn to tr tt tv tw tz ua ug ' +
-            'um us uy uz va vc ve vg vi vn vu wf ws ye yt za zm zw'
-        ).split(' ');
-        const AUTOINSTALL_CTRL_RE = /[\x00-\x1f\x7f]/;
-        const AUTOINSTALL_SSH_KEY_RE = /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+={0,3}( [^\x00-\x1f\x7f]*)?$/;
-        const AUTOINSTALL_GLOB_RE = /^[A-Za-z0-9_.:+\-\/*?\[\]!]{1,128}$/;
-        const AUTOINSTALL_DISK_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.:\-\/]{0,63}$/;
-
-
-
-
-
-
-
         // datetime-local speaks browser time, the server stores UTC
         const utcToLocalInput = (iso) => {
             if (!iso) return '';
