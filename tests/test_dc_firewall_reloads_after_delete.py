@@ -4,6 +4,8 @@ Proxmox renumbers what follows. The rows here kept their old pos, so the next de
 
 Drives the built bundle in headless Chromium with the fake server of tests/test_ha_ui.py.
 """
+import re
+
 import pytest
 
 from test_ha_ui import CLUSTER, NODE_METRICS, SSE_TOKEN, VM, browser, _App, _FakeServer  # noqa: F401
@@ -14,12 +16,12 @@ LIST = [{'pos': 0, 'type': 'in', 'action': 'ACCEPT', 'enable': 1, 'comment': 'fi
 
 
 def _rules(browser, answer):  # noqa: F811
-    app = _App(browser, _FakeServer(role='standalone', layout='modern', clusters=[CLUSTER], resources=[VM], metrics=NODE_METRICS, extra={
+    app = _App(browser, _FakeServer(role='standalone', layout='cloud', clusters=[CLUSTER], resources=[VM], metrics=NODE_METRICS, extra={
         **SSE_TOKEN, ('GET', RULES): (200, LIST), ('DELETE', RULES + '/0'): answer}))
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Datacenter').first.click()
-    page.locator('button', has_text='Firewall').first.click()
+    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Datacenter\s*$')).first.click()
+    page.locator('.cloud-content button', has_text='Firewall').first.click()
+
     page.get_by_text('first').first.wait_for(timeout=6000)
     page.on('dialog', lambda d: d.accept())
     return app, page

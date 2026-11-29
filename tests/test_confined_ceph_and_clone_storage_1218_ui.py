@@ -20,7 +20,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from test_ha_ui import _FakeServer, _App, browser, CLUSTER, VM_CONFIG, NODE_METRICS  # noqa: F401
+from test_ha_ui import _FakeServer, _App, _guest_menu, _open_guest, _open_node_config, browser, CLUSTER, VM_CONFIG, NODE_METRICS  # noqa: F401
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CID = 'c1'
@@ -75,7 +75,7 @@ class _RealReads(_FakeServer):
         from pegaprox.models.permissions import ROLE_PERMISSIONS, ROLE_USER, ROLE_ADMIN
         perms = list(ROLE_PERMISSIONS[ROLE_ADMIN if ui_role == 'admin' else ROLE_USER])
         user = {'username': ui_user, 'role': ui_role, 'display_name': ui_user,
-                'ui_layout': kw.get('layout', 'modern'), 'layout_chosen': True, 'theme': '',
+                'ui_layout': kw.get('layout', 'cloud'), 'layout_chosen': True, 'theme': '',
                 'language': 'en', 'permissions': perms, 'enabled': True, 'auth_source': 'local'}
         self.extra[('GET', '/api/auth/check')] = (200, {'authenticated': True, 'session_id': 'sid', 'user': user,
                                                         'ha': {'role': 'standalone'}, 'default_theme': 'proxmoxDark'})
@@ -131,7 +131,7 @@ def world(api, seed):
 def open_app(browser, world):
     apps = []
 
-    def _open(kind, layout='modern'):
+    def _open(kind, layout='cloud'):
         _api_user, ui_user, ui_role = KINDS[kind]
         resources = [VM100, VM101] if kind == 'confined' else [VM100, VM101, VM200]
         app = _App(browser, _RealReads(world[0][kind], ui_user, ui_role, role='standalone', layout=layout,
@@ -173,10 +173,7 @@ def test_the_two_strings_are_in_every_language_once():
 def test_runtime_the_node_dialog_says_a_ceph_refusal(open_app, kind):
     app = open_app(kind)
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button[title="Node Configuration"]').first.wait_for(timeout=8000)
-    page.locator('button[title="Node Configuration"]').first.click()
-    page.get_by_text('Proxmox Node').first.wait_for(timeout=5000)
+    _open_node_config(app)
     page.locator('button', has_text='Ceph').last.click()
     _ceph_settled(page)
     body = page.locator('body').inner_text()
@@ -195,10 +192,10 @@ def test_runtime_the_node_dialog_says_a_ceph_refusal(open_app, kind):
 def test_runtime_datacenter_ceph_says_a_refusal(open_app, kind):
     app = open_app(kind)
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Datacenter').first.click()
+    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Datacenter\s*$')).first.click()
     page.wait_for_timeout(800)
-    page.locator('button', has_text='Ceph').first.click()
+    # the tab of the Datacenter page, not the Ceph page of the navigation
+    page.locator('.cloud-content button', has_text='Ceph').first.click()
     _ceph_settled(page)
     body = page.locator('body').inner_text()
     reads = _real(app, '/api/clusters/c1/datacenter/ceph')
@@ -211,34 +208,11 @@ def test_runtime_datacenter_ceph_says_a_refusal(open_app, kind):
     assert not app.errors, app.errors
 
 
-def test_runtime_the_classic_corporate_node_view_says_a_ceph_refusal(open_app):
-    app = open_app('confined', layout='corporate')
-    page = app.page
-    page.locator('.corp-tree-item', has_text='Testi').first.click()
-    child = page.locator('.corp-tree-child', has_text='pve1').first
-    child.wait_for(timeout=8000)
-    child.click()
-    strip = page.locator('.corp-tab-strip').last
-    strip.get_by_text('Configure').wait_for(timeout=5000)
-    strip.get_by_text('Configure').click()
-    page.locator('.corp-subnav-item', has_text='Ceph').first.click()
-    _ceph_settled(page)
-    body = page.locator('body').inner_text()
-    assert not _says_not_installed(body), _says_not_installed(body)
-    assert NO_ACCESS in body
-    assert set(_real(app, '/api/clusters/c1/nodes/pve1/ceph/status')) == {403}
-    assert not app.errors, app.errors
-
-
 def _open_clone(app):
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Resources').first.click()
-    page.get_by_text('web01').first.wait_for(timeout=5000)
-    page.wait_for_timeout(500)
-    page.locator('button[title="More Actions"]').first.click()
-    page.wait_for_timeout(300)
-    page.locator('button', has_text='Clone').first.click()
+    _open_guest(app)
+    menu, _ = _guest_menu(app)
+    menu.get_by_text('Clone', exact=True).first.click()
     modal = page.locator('div.fixed', has_text='Target Node').last
     modal.wait_for(timeout=5000)
     return modal

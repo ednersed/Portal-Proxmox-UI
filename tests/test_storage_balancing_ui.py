@@ -1,4 +1,4 @@
-"""The classic Storage Balancing tab and the Datastore tab, in the browser.
+"""The Storage Balancing tab and the Datastore tab (Storage Config of Cloud), in the browser.
 
   * a status that could not be read (refused, failed, the wrong shape, or a group whose members
     could not be compared) is said to be so, never "Balanced"; the answer for a group picked
@@ -260,18 +260,15 @@ def _shot(page, name):
         page.screenshot(path=os.path.join(SHOTS, name), full_page=False)
 
 
-def _open_cluster(app, layout):
+def _open_cluster(app):
+    """Storage Config of Cloud: the Datastore tab of the cluster."""
     page = app.page
-    if layout == 'corporate':
-        page.locator('.corp-tree-item', has_text='Testi').first.click()
-    else:
-        page.get_by_text('Testi').first.click()
-    page.locator('button', has_text=re.compile(r'^\s*Datastore\s*$')).first.click()
+    page.locator('.cloud-shell').get_by_text('Storage Config', exact=True).first.click()
     return page
 
 
-def _balancing(app, layout, group='fast', gid='g1'):
-    page = _open_cluster(app, layout)
+def _balancing(app, group='fast', gid='g1'):
+    page = _open_cluster(app)
     page.locator('button', has_text='Storage Balancing').first.click()
     page.locator('div.cursor-pointer', has_text=group).first.click()
     assert _wait_for_call(app, ('GET', f'/api/clusters/c1/storage-clusters/{gid}/status'), seconds=8)
@@ -294,11 +291,10 @@ def _set_range(page, index, value):
 
 
 @pytest.mark.parametrize('engine', ['chromium', 'firefox'])
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_group_whose_members_cannot_be_compared_is_not_balanced(open_app, layout, engine):
+def test_runtime_a_group_whose_members_cannot_be_compared_is_not_balanced(open_app, engine):
     st = _status(storages=[_member('ceph-a', 80.0), _member('ceph-b', state='inactive')], imbalance=None)
-    app = open_app(_reads(status={'g1': st}), layout=layout, engine=engine)
-    page = _balancing(app, layout)
+    app = open_app(_reads(status={'g1': st}), engine=engine)
+    page = _balancing(app)
     detail = _detail(page)
     text = detail.inner_text()
     assert 'Balanced' not in text and 'well balanced' not in text, text
@@ -310,16 +306,15 @@ def test_runtime_a_group_whose_members_cannot_be_compared_is_not_balanced(open_a
     assert '80%' in page.locator('[data-sb-member="ceph-a"]').inner_text()
     # nothing sticks out of its card
     assert page.evaluate('() => document.documentElement.scrollWidth <= window.innerWidth')
-    _shot(page, f'sb_unjudged_{layout}_{engine}.png')
+    _shot(page, f'sb_unjudged_{engine}.png')
     assert not app.errors, app.errors
 
 
 @pytest.mark.parametrize('engine', ['chromium', 'firefox'])
 @pytest.mark.parametrize('answer', [(500, {'error': 'Failed to get storage cluster status'}), (200, [])])
 def test_runtime_a_status_that_could_not_be_read_says_so(open_app, answer, engine):
-    app = open_app(_reads(over={('GET', '/api/clusters/c1/storage-clusters/g1/status'): answer}),
-                   layout='modern', engine=engine)
-    page = _balancing(app, 'modern')
+    app = open_app(_reads(over={('GET', '/api/clusters/c1/storage-clusters/g1/status'): answer}), engine=engine)
+    page = _balancing(app)
     text = _detail(page).inner_text()
     assert 'Balanced' not in text and 'well balanced' not in text, text
     assert 'The balancing status could not be read' in text, text
@@ -336,9 +331,8 @@ def test_runtime_a_status_that_could_not_be_read_says_so(open_app, answer, engin
 
 def test_runtime_the_next_groups_failed_read_does_not_show_the_previous_group(open_app):
     groups = [_group('g1', 'fast'), _group('g2', 'slow')]
-    app = open_app(_reads(groups, over={('GET', '/api/clusters/c1/storage-clusters/g2/status'): (429, {'error': 'API rate limit exceeded, please try again'})}),
-                   layout='modern')
-    page = _balancing(app, 'modern', 'fast')
+    app = open_app(_reads(groups, over={('GET', '/api/clusters/c1/storage-clusters/g2/status'): (429, {'error': 'API rate limit exceeded, please try again'})}))
+    page = _balancing(app, 'fast')
     assert 'Action Recommended' in _detail(page).inner_text()
     page.locator('div.cursor-pointer', has_text='slow').first.click()
     page.wait_for_timeout(800)
@@ -352,8 +346,8 @@ def test_runtime_the_next_groups_failed_read_does_not_show_the_previous_group(op
 
 def test_runtime_a_running_containers_volume_has_no_migrate_button(open_app):
     st = _status(recs=[_rec(100, 'web01'), _rec(300, 'ct-db', 'lxc', movable=False)])
-    app = open_app(_reads(status={'g1': st}), layout='corporate')
-    page = _balancing(app, 'corporate')
+    app = open_app(_reads(status={'g1': st}))
+    page = _balancing(app)
     # one Migrate button, the VM's; the container's row says why it has none
     migrate = _detail(page).locator('button', has_text=re.compile(r'^\s*Migrate\s*$'))
     assert migrate.count() == 1
@@ -364,9 +358,8 @@ def test_runtime_a_running_containers_volume_has_no_migrate_button(open_app):
 
 
 def test_runtime_a_refused_auto_balance_switch_goes_back_and_says_why(open_app):
-    app = open_app(_reads(over={('PUT', '/api/clusters/c1/storage-clusters/g1'): (403, {'error': 'Access denied'})}),
-                   layout='modern')
-    page = _balancing(app, 'modern')
+    app = open_app(_reads(over={('PUT', '/api/clusters/c1/storage-clusters/g1'): (403, {'error': 'Access denied'})}))
+    page = _balancing(app)
     toggle = _toggle(page, 'Auto-Balance')
     assert 'active' not in toggle.get_attribute('class')
     toggle.click()
@@ -379,9 +372,8 @@ def test_runtime_a_refused_auto_balance_switch_goes_back_and_says_why(open_app):
 
 
 def test_runtime_the_enabled_switch_moves_when_the_server_takes_it(open_app):
-    app = open_app(_reads(over={('PUT', '/api/clusters/c1/storage-clusters/g1'): (200, _group(enabled=False))}),
-                   layout='modern')
-    page = _balancing(app, 'modern')
+    app = open_app(_reads(over={('PUT', '/api/clusters/c1/storage-clusters/g1'): (200, _group(enabled=False))}))
+    page = _balancing(app)
     toggle = _toggle(page, 'Enabled')
     assert 'active' in toggle.get_attribute('class')
     toggle.click()
@@ -392,9 +384,8 @@ def test_runtime_the_enabled_switch_moves_when_the_server_takes_it(open_app):
 
 
 def test_runtime_a_refused_threshold_goes_back_and_says_why(open_app):
-    app = open_app(_reads(over={('PUT', '/api/clusters/c1/storage-clusters/g1'): (403, {'error': 'Access denied'})}),
-                   layout='corporate')
-    page = _balancing(app, 'corporate')
+    app = open_app(_reads(over={('PUT', '/api/clusters/c1/storage-clusters/g1'): (403, {'error': 'Access denied'})}))
+    page = _balancing(app)
     slider = page.locator('input[type="range"]').nth(0)
     assert slider.input_value() == '20'
     _set_range(page, 0, 35)
@@ -407,9 +398,8 @@ def test_runtime_a_refused_threshold_goes_back_and_says_why(open_app):
 
 
 def test_runtime_the_tolerance_is_the_stored_one_and_a_refusal_puts_it_back(open_app):
-    app = open_app(_reads(over={('PUT', '/api/clusters/c1/storage-clusters/g1'): (403, {'error': 'Access denied'})}),
-                   layout='modern')
-    page = _balancing(app, 'modern')
+    app = open_app(_reads(over={('PUT', '/api/clusters/c1/storage-clusters/g1'): (403, {'error': 'Access denied'})}))
+    page = _balancing(app)
     tol = page.locator('input[type="range"]').nth(1)
     assert tol.input_value() == '7'
     _set_range(page, 1, 12)
@@ -423,8 +413,8 @@ def test_runtime_the_tolerance_is_the_stored_one_and_a_refusal_puts_it_back(open
 
 
 def test_runtime_a_threshold_and_a_tolerance_change_are_both_sent(open_app):
-    app = open_app(layout='modern')
-    page = _balancing(app, 'modern')
+    app = open_app()
+    page = _balancing(app)
     _set_range(page, 0, 30)
     _set_range(page, 1, 9)
     page.wait_for_timeout(1200)
@@ -456,7 +446,7 @@ class _HeldPuts:
 
 
 def _two_threshold_changes(app):
-    page = _balancing(app, 'modern')
+    page = _balancing(app)
     held = _HeldPuts(page, '/api/clusters/c1/storage-clusters/g1')
     slider = page.locator('input[type="range"]').nth(0)
     assert slider.input_value() == '20'
@@ -470,7 +460,7 @@ def _two_threshold_changes(app):
 
 
 def test_runtime_two_refused_changes_end_on_the_value_the_server_kept(open_app):
-    app = open_app(layout='modern')
+    app = open_app()
     page, held, slider = _two_threshold_changes(app)
     held.answer(0, 403, {'error': 'Access denied'})
     held.answer(1, 403, {'error': 'Access denied'})
@@ -480,7 +470,7 @@ def test_runtime_two_refused_changes_end_on_the_value_the_server_kept(open_app):
 
 
 def test_runtime_a_late_answer_to_an_older_change_does_not_overwrite_the_newer_one(open_app):
-    app = open_app(layout='modern')
+    app = open_app()
     page, held, slider = _two_threshold_changes(app)
     held.answer(1, 200, _group(threshold=40))
     held.answer(0, 200, _group(threshold=35))
@@ -489,7 +479,7 @@ def test_runtime_a_late_answer_to_an_older_change_does_not_overwrite_the_newer_o
 
 
 def test_runtime_a_refused_newer_change_goes_back_to_what_the_older_one_saved(open_app):
-    app = open_app(layout='modern')
+    app = open_app()
     page, held, slider = _two_threshold_changes(app)
     held.answer(0, 200, _group(threshold=35))
     held.answer(1, 403, {'error': 'Access denied'})
@@ -498,9 +488,8 @@ def test_runtime_a_refused_newer_change_goes_back_to_what_the_older_one_saved(op
 
 
 def test_runtime_the_create_dialog_explains_the_tolerance_and_starts_again_at_5(open_app):
-    app = open_app(_reads(over={('POST', '/api/clusters/c1/storage-clusters'): (201, _group('g9', 'new'))}),
-                   layout='modern')
-    page = _open_cluster(app, 'modern')
+    app = open_app(_reads(over={('POST', '/api/clusters/c1/storage-clusters'): (201, _group('g9', 'new'))}))
+    page = _open_cluster(app)
     page.locator('button', has_text='Storage Balancing').first.click()
     page.locator('div.cursor-pointer', has_text='fast').first.wait_for(timeout=5000)
 
@@ -549,8 +538,8 @@ def _dialogs(page):
 
 @pytest.mark.parametrize('failure', ['not_json', 'no_answer'])
 def test_runtime_a_failed_migration_says_so(open_app, failure):
-    app = open_app(_reads(status={'g1': _status(recs=[_rec(100, 'web01')])}), layout='modern')
-    page = _balancing(app, 'modern')
+    app = open_app(_reads(status={'g1': _status(recs=[_rec(100, 'web01')])}))
+    page = _balancing(app)
     seen = _dialogs(page)
 
     def refuse(route):
@@ -568,9 +557,8 @@ def test_runtime_a_failed_migration_says_so(open_app, failure):
 
 @pytest.mark.parametrize('engine', ['chromium', 'firefox'])
 def test_runtime_a_storage_whose_content_could_not_be_read_shows_that_not_the_one_before(open_app, engine):
-    app = open_app(_reads(over={('GET', '/api/clusters/c1/datastores/ceph-b/content'): (500, {'error': 'Proxmox VE did not answer'})}),
-                   layout='modern', engine=engine)
-    page = _open_cluster(app, 'modern')
+    app = open_app(_reads(over={('GET', '/api/clusters/c1/datastores/ceph-b/content'): (500, {'error': 'Proxmox VE did not answer'})}), engine=engine)
+    page = _open_cluster(app)
     page.locator('div.rounded-lg.cursor-pointer', has_text='ceph-a').first.click()
     page.get_by_text('vm-100-disk-0').first.wait_for(timeout=5000)
     page.locator('div.rounded-lg.cursor-pointer', has_text='ceph-b').first.click()
@@ -588,8 +576,8 @@ def test_runtime_a_storage_whose_content_could_not_be_read_shows_that_not_the_on
 @pytest.mark.parametrize('enabled', [True, False])
 def test_runtime_the_auto_balance_box_needs_an_enabled_group(open_app, enabled):
     g = _group(auto_balance=True, enabled=enabled)
-    app = open_app(_reads([g], status={'g1': _status(enabled=enabled)}), layout='modern')
-    page = _balancing(app, 'modern')
+    app = open_app(_reads([g], status={'g1': _status(enabled=enabled)}))
+    page = _balancing(app)
     assert ('Auto-Balance Active' in _detail(page).inner_text()) is enabled
 
 
@@ -602,9 +590,8 @@ def test_runtime_a_refused_member_change_says_why(open_app, change):
     st = _status(storages=[_member(n, 50.0) for n in storages])
     app = open_app(_reads([_group(storages=storages)], status={'g1': st},
                           over={('GET', '/api/clusters/c1/datastores'): (200, DATASTORES_3),
-                                ('PUT', '/api/clusters/c1/storage-clusters/g1'): (403, {'error': 'Access denied'})}),
-                   layout='modern')
-    page = _balancing(app, 'modern')
+                                ('PUT', '/api/clusters/c1/storage-clusters/g1'): (403, {'error': 'Access denied'})}))
+    page = _balancing(app)
     if change == 'add':
         _detail(page).locator('select').first.select_option('ceph-c')
     else:
@@ -615,26 +602,23 @@ def test_runtime_a_refused_member_change_says_why(open_app, change):
 
 
 @pytest.mark.parametrize('engine', ['chromium', 'firefox'])
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_status_where_nothing_could_be_read_says_why(open_app, layout, engine):
+def test_runtime_a_status_where_nothing_could_be_read_says_why(open_app, engine):
     st = _status(storages=[_member('ceph-a', state='unreadable'), _member('ceph-b', state='unavailable')],
                  imbalance=None, read_error='No node of the cluster is online')
-    app = open_app(_reads(status={'g1': st}), layout=layout, engine=engine)
-    page = _balancing(app, layout)
+    app = open_app(_reads(status={'g1': st}), engine=engine)
+    page = _balancing(app)
     assert page.locator('[data-sb-read-error]').inner_text() == 'No node of the cluster is online'
     assert 'not available on any node that is online' in page.locator('[data-sb-member="ceph-b"]').inner_text()
     assert page.evaluate('() => document.documentElement.scrollWidth <= window.innerWidth')
-    _shot(page, f'sb_read_error_{layout}_{engine}.png')
+    _shot(page, f'sb_read_error_{engine}.png')
     assert not app.errors, app.errors
 
 
-# --- the Datastore tab and the sidebar ------------------------------------------------------
+# --- the Datastore tab ------------------------------------------------------------------------
 
-def _sidebar_datastores(app):
-    page = app.page
-    page.locator('.corp-view-switcher button[title="Datastore View"]').click()
-    page.locator('.corp-tree-item', has_text='Testi').first.click()
-    page.locator('.corp-tree-child', has_text='ceph-a').first.wait_for(timeout=8000)
+def _datastores(app):
+    page = _open_cluster(app)
+    page.locator('div.rounded-lg.cursor-pointer', has_text='ceph-a').first.wait_for(timeout=8000)
     return page
 
 
@@ -653,32 +637,25 @@ def _refresh(app, page):
 
 
 def test_runtime_a_refresh_keeps_the_storage_picked_in_the_tab(open_app):
-    app = open_app(layout='corporate', clock=True)
-    page = _sidebar_datastores(app)
-    page.locator('.corp-tree-child', has_text='ceph-a').first.click()
-    page.wait_for_timeout(800)
-    if _shown(page) != 'ceph-a':
-        _refresh(app, page)
+    app = open_app(clock=True)
+    page = _datastores(app)
+    page.locator('div.rounded-lg.cursor-pointer', has_text='ceph-a').first.click()
+    page.wait_for_timeout(500)
     assert _shown(page) == 'ceph-a'
     page.locator('div.rounded-lg.cursor-pointer', has_text='ceph-b').first.click()
     page.wait_for_timeout(500)
     assert _shown(page) == 'ceph-b'
     _refresh(app, page)
     assert _shown(page) == 'ceph-b'
-    # the same storage clicked in the sidebar again opens it again
-    page.locator('.corp-tree-child', has_text='ceph-a').first.click()
-    page.wait_for_timeout(800)
-    assert _shown(page) == 'ceph-a'
     assert not app.errors, app.errors
 
 
 def test_runtime_a_refresh_keeps_the_sub_tab(open_app):
-    app = open_app(layout='corporate', clock=True)
-    page = _sidebar_datastores(app)
-    page.locator('.corp-tree-child', has_text='ceph-a').first.click()
-    page.wait_for_timeout(800)
+    app = open_app(clock=True)
+    page = _datastores(app)
     page.locator('button', has_text='Storage Balancing').first.click()
     page.locator('div.cursor-pointer', has_text='fast').first.wait_for(timeout=5000)
     _refresh(app, page)
-    assert page.locator('.corp-tab-strip button.active', has_text='Storage Balancing').count() == 1
     assert page.locator('div.cursor-pointer', has_text='fast').first.is_visible()
+    assert _shown(page) is None
+    assert not app.errors, app.errors

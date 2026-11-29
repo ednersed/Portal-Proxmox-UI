@@ -57,14 +57,13 @@ BASE = '/api/clusters/c1/datacenter/backup'
 
 
 def test_runtime_all_nodes_and_an_emptied_email_reach_the_route(browser):  # noqa: F811
-    app = _App(browser, _FakeServer(role='standalone', layout='modern', clusters=[CLUSTER], resources=[VM],
+    app = _App(browser, _FakeServer(role='standalone', layout='cloud', clusters=[CLUSTER], resources=[VM],
                                     metrics=NODE_METRICS, extra={
         **SSE_TOKEN, ('GET', BASE): (200, [JOB]), ('GET', BASE + '/last-runs'): (200, {'jobs': {}}),
         ('PUT', BASE + '/job-1'): (200, {'success': True})}))
     page = app.page
     try:
-        page.get_by_text('Testi').first.click()
-        page.locator('button', has_text='Datacenter').first.click()
+        page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Datacenter\s*$')).first.click()
         page.locator('button', has_text=re.compile(r'^\s*Backup\s*$')).first.click()
         page.locator('button[title="Edit"]').first.click()
         dialog = page.locator('.max-w-2xl', has_text='Edit Backup Job')
