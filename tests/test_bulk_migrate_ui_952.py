@@ -1,7 +1,7 @@
 """The bulk migration dialog, its progress and the card that keeps it in reach (#952).
 
-The bulk bar of the table (Modern, Corporate), the bulk bar of the Cloud list and the
-"Migrate all" of a node open one dialog: target, live, local disks and how the guests go,
+The bulk bar of the Cloud list of the VMs and the "Migrate all" of the host menu open one
+dialog: target, live, local disks and how the guests go,
 one at a time from four guests on, a few at a time or all at once. The run is the
 server's; the page shows its progress in a dialog and a card above the toasts that stays
 through other pages and a reload, and says what a restart of PegaProx does to it.
@@ -93,7 +93,7 @@ def test_placeholders_survive_translation():
             assert sorted(re.findall(r'\{\w+\}', value)) == sorted(re.findall(r'\{\w+\}', en)), (lang, key)
 
 
-def test_the_austrian_flag_stays_on_german():
+def test_the_russian_flag_stays_on_russian():
     assert "{ code: 'ru', flag: '\U0001F1F7\U0001F1FA', label: 'RU'," in _read('web', 'src', 'contexts.js')
 
 
@@ -156,8 +156,8 @@ GUESTS = [
     dict(_LOAD, vmid=100, name='web01', type='qemu', status='running', node='pve1'),
     dict(_LOAD, vmid=101, name='db01', type='qemu', status='running', node='pve1'),
     dict(_LOAD, vmid=102, name='cache01', type='qemu', status='running', node='pve1'),
-    dict(_LOAD, vmid=200, name='ct01', type='lxc', status='running', node='pve1'),
-    dict(_LOAD, vmid=201, name='ct02', type='lxc', status='stopped', node='pve1'),
+    dict(_LOAD, vmid=200, name='app01', type='qemu', status='running', node='pve1'),
+    dict(_LOAD, vmid=201, name='app02', type='qemu', status='stopped', node='pve1'),
 ]
 _NODE = {'status': 'online', 'cpu_percent': 5.0, 'mem_percent': 20.0, 'disk_percent': 10.0, 'score': 42.0,
          'uptime': 86400, 'loadavg': [0.1, 0.2, 0.3], 'netin': 0, 'netout': 0, 'mem_used': 6871947673,
@@ -205,11 +205,11 @@ def real_app(browser, api, seed, monkeypatch):  # noqa: F811
     bulk.reset_for_tests()
     apps = []
 
-    def _open(user=None, layout='modern', **kw):
+    def _open(user=None, layout='cloud', **kw):
         who = user or seed.user('admin', role='admin')
         if not hasattr(_open, 'pve'):
             _open.pve = _Pve(api, guests=GUESTS)
-        app = _App(browser, _Server(api.as_user(who), layout=layout, **kw))
+        app = _App(browser, _Server(api.as_user(who), layout='cloud', **kw))
         app.pve = _open.pve
         apps.append(app)
         return app
@@ -233,16 +233,11 @@ def _shot(app, name):
         app.page.screenshot(path=os.path.join(SHOTS, f'{name}.png'))
 
 
-def _open_resources(app, layout):
+def _open_resources(app):
+    """The Cloud list of the virtual machines, with its boxes to tick."""
     page = app.page
-    if layout == 'corporate':
-        page.locator('.corp-tree-item', has_text='Testi').first.click()
-    else:
-        page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Resources').first.click()
+    page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*Virtual Machines\s*$')).first.click()
     page.get_by_text('web01').first.wait_for(timeout=5000)
-    if layout == 'modern':
-        page.locator('button[title="List View"]').first.click()
     page.locator('table thead input[type="checkbox"]').first.wait_for(timeout=5000)
     page.wait_for_timeout(200)
 
@@ -291,10 +286,10 @@ def _bodies(app):
     return [b for m, p, b in app.server.sent if p.endswith('/vms/bulk-migrate')]
 
 
-def test_runtime_one_at_a_time_from_the_table_survives_other_pages_and_a_reload(real_app):
-    app = real_app(layout='modern')
+def test_runtime_one_at_a_time_from_the_list_survives_other_pages_and_a_reload(real_app):
+    app = real_app(layout='cloud')
     page, pve = app.page, None
-    _open_resources(app, 'modern')
+    _open_resources(app)
     _tick(app, 100, 101, 102, 200)
     modal = _dialog(app)
     # four guests: one at a time unless picked otherwise
@@ -304,17 +299,17 @@ def test_runtime_one_at_a_time_from_the_table_survives_other_pages_and_a_reload(
         's => Array.from(s.options).map(o => o.value)') == ['', 'pve2', 'pve3']
     assert modal.locator('[data-testid="bulk-migrate-run"]').is_disabled()
     modal.locator('[data-testid="bulk-migrate-target"]').select_option('pve2')
-    _shot(app, 'bulk-migrate-dialog-modern')
+    _shot(app, 'bulk-migrate-dialog')
     modal.locator('[data-testid="bulk-migrate-run"]').click()
     progress = page.locator('[data-testid="mig-run-modal"]')
     progress.wait_for(timeout=5000)
     pve = app.pve
     assert _bodies(app) == [{'vms': [{'vmid': v, 'node': 'pve1', 'type': t} for v, t in
-                                     ((100, 'qemu'), (101, 'qemu'), (102, 'qemu'), (200, 'lxc'))],
+                                     ((100, 'qemu'), (101, 'qemu'), (102, 'qemu'), (200, 'qemu'))],
                              'target': 'pve2', 'online': True, 'with_local_disks': False, 'mode': 'sequential'}]
     _wait_rows(app, {'100': 'migrating', '101': 'wait', '102': 'wait', '200': 'wait'})
     assert 'Bulk migration to pve2' in progress.inner_text() and 'One at a time' in progress.inner_text()
-    _shot(app, 'bulk-migrate-progress-modern')
+    _shot(app, 'bulk-migrate-progress')
     pve.finish(100)
     _wait_rows(app, {'100': 'done', '101': 'migrating', '102': 'wait', '200': 'wait'})
     assert pve.order() == [100, 101] and pve.peak == 1
@@ -325,10 +320,10 @@ def test_runtime_one_at_a_time_from_the_table_survives_other_pages_and_a_reload(
     card.wait_for(timeout=3000)
     assert 'Migrating to pve2' in card.inner_text()
     _until(app, lambda: '1 of 4 done, 0 failed' in card.inner_text(), what='the card to count the first one')
-    page.locator('button', has_text='Overview').first.click()
+    page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*Overview\s*$')).first.click()
     page.wait_for_timeout(300)
     assert card.count() == 1
-    _shot(app, 'bulk-migrate-card-modern')
+    _shot(app, 'bulk-migrate-card')
 
     # a reload: the run is the server's, the card comes back
     page.reload()
@@ -350,7 +345,7 @@ def test_runtime_one_at_a_time_from_the_table_survives_other_pages_and_a_reload(
     # the card says it is over until it is put away
     page.locator('[data-testid="mig-run-card"][data-state="done"]').wait_for(timeout=8000)
     assert 'Bulk migration to pve2 finished' in card.inner_text()
-    _shot(app, 'bulk-migrate-card-done-modern')
+    _shot(app, 'bulk-migrate-card-done')
     card.locator('[data-testid="mig-run-dismiss"]').click()
     assert card.count() == 0
     page.reload()
@@ -360,17 +355,17 @@ def test_runtime_one_at_a_time_from_the_table_survives_other_pages_and_a_reload(
     assert not app.errors, app.errors
 
 
-def test_runtime_a_few_at_a_time_and_cancel_the_rest_in_corporate(real_app):
-    app = real_app(layout='corporate')
+def test_runtime_a_few_at_a_time_and_cancel_the_rest(real_app):
+    app = real_app(layout='cloud')
     page = app.page
-    _open_resources(app, 'corporate')
+    _open_resources(app)
     _tick(app, 100, 101, 102, 200, 201)
     modal = _dialog(app)
     modal.locator('[data-mig-mode="parallel"] input[type="radio"]').check()
     modal.locator('[data-testid="mig-run-parallel"]').fill('2')
     modal.locator('[data-testid="bulk-migrate-target"]').select_option('pve2')
     modal.locator('[data-testid="bulk-migrate-local"]').check()
-    _shot(app, 'bulk-migrate-dialog-corporate')
+    _shot(app, 'bulk-migrate-dialog')
     modal.locator('[data-testid="bulk-migrate-run"]').click()
     progress = page.locator('[data-testid="mig-run-modal"]')
     progress.wait_for(timeout=5000)
@@ -378,7 +373,7 @@ def test_runtime_a_few_at_a_time_and_cancel_the_rest_in_corporate(real_app):
     assert (body['mode'], body['parallel'], body['with_local_disks']) == ('parallel', 2, True)
     _wait_rows(app, {'100': 'migrating', '101': 'migrating', '102': 'wait', '200': 'wait', '201': 'wait'})
     assert app.pve.peak == 2
-    _shot(app, 'bulk-migrate-progress-corporate')
+    _shot(app, 'bulk-migrate-progress')
     progress.locator('[data-testid="mig-run-cancel"]').click()
     assert 'Migrations already running finish' in progress.locator('[data-testid="mig-run-cancel-ask"]').inner_text()
     progress.locator('[data-testid="mig-run-cancel-yes"]').click()
@@ -389,14 +384,14 @@ def test_runtime_a_few_at_a_time_and_cancel_the_rest_in_corporate(real_app):
     _wait_rows(app, {'100': 'done', '101': 'done', '102': 'cancelled', '200': 'cancelled', '201': 'cancelled'})
     _until(app, lambda: 'cancelled -' in progress.inner_text(), what='the run to read cancelled')
     assert app.pve.order() == [100, 101]
-    _shot(app, 'bulk-migrate-cancelled-corporate')
+    _shot(app, 'bulk-migrate-cancelled')
     assert not app.errors, app.errors
 
 
 def test_runtime_the_server_forgets_the_run_and_the_page_says_so(real_app):
-    app = real_app(layout='modern')
+    app = real_app(layout='cloud')
     page = app.page
-    _open_resources(app, 'modern')
+    _open_resources(app)
     _tick(app, 100, 101, 102, 200)
     modal = _dialog(app)
     modal.locator('[data-testid="bulk-migrate-target"]').select_option('pve2')
@@ -414,8 +409,8 @@ def test_runtime_the_server_forgets_the_run_and_the_page_says_so(real_app):
     card.click()
     gone = progress.locator('[data-testid="mig-run-gone"]')
     gone.wait_for(timeout=5000)
-    assert 'PegaProx restarted or another instance took over' in gone.inner_text()
-    _shot(app, 'bulk-migrate-gone-modern')
+    assert 'Portal Proxmox UI restarted or another instance took over' in gone.inner_text()
+    _shot(app, 'bulk-migrate-gone')
     # the worker of the run that was let go ends here, not in the next test
     for run in held:
         bulk.cancel(run, 'test')
@@ -431,10 +426,10 @@ def test_runtime_the_server_refusal_stays_in_the_dialog(real_app, seed):
     # MK Nov 2026 - one of theirs on pve2, the target: a confined caller moves guests onto
     # a node of theirs only, and the refusal here is the one about 101
     seed.vm_acl('cluster_1', 300, users=['portal'])
-    app = real_app(user=seed.user('portal', role='user', tenant_id='acme'), layout='modern')
+    app = real_app(user=seed.user('portal', role='user', tenant_id='acme'), layout='cloud')
     with app.pve.lock:
         app.pve.guests[300] = dict(GUESTS[0], vmid=300, name='there01', node='pve2')
-    _open_resources(app, 'modern')
+    _open_resources(app)
     _tick(app, 100, 101)
     modal = _dialog(app)
     # two guests: all at once, as the call always did
@@ -465,30 +460,31 @@ def test_runtime_cloud_migrates_its_selection_all_at_once(real_app):
     modal.locator('[data-testid="bulk-migrate-run"]').click()
     page.locator('[data-testid="mig-run-modal"]').wait_for(timeout=5000)
     _wait_rows(app, {'100': 'started', '101': 'started'})
-    assert 'PegaProx does not wait for them' in page.locator('[data-testid="mig-run-modal"]').inner_text()
+    assert 'Portal Proxmox UI does not wait for them' in page.locator('[data-testid="mig-run-modal"]').inner_text()
     assert app.pve.running() == [100, 101]
     _shot(app, 'bulk-migrate-progress-cloud')
     assert not app.errors, app.errors
 
 
 def test_runtime_migrate_all_of_a_node_goes_one_at_a_time(real_app):
-    app = real_app(layout='modern')
+    app = real_app(layout='cloud')
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button[data-node-guests="pve1"]').wait_for(timeout=5000)
-    page.locator('button[data-node-guests="pve1"]').click()
-    page.locator('[role="menu"] [data-action="migrateall"]').click()
+    page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*Hosts\s*$')).first.click()
+    card = page.locator('.cloud-node-card', has_text='pve1').first
+    card.wait_for(timeout=5000)
+    card.locator('button[title="Actions"]').first.click()
+    page.locator('.cloud-menu').first.get_by_text('Migrate all', exact=True).click()
     modal = page.locator('[data-testid="node-guests-modal"]')
     modal.wait_for(timeout=3000)
     assert _mode(modal) == 'sequential'
     assert modal.locator('[data-testid="node-guests-workers"]').count() == 0
     modal.locator('label[data-guest="201"] input').uncheck()
-    _shot(app, 'bulk-migrate-node-modern')
+    _shot(app, 'bulk-migrate-node')
     modal.locator('[data-testid="node-guests-run"]').click()
     page.locator('[data-testid="mig-run-modal"]').wait_for(timeout=5000)
     assert page.locator('[data-testid="node-guests-modal"]').count() == 0
     assert _bodies(app) == [{'vms': [{'vmid': v, 'node': 'pve1', 'type': t} for v, t in
-                                     ((100, 'qemu'), (101, 'qemu'), (102, 'qemu'), (200, 'lxc'))],
+                                     ((100, 'qemu'), (101, 'qemu'), (102, 'qemu'), (200, 'qemu'))],
                              'target': 'pve2', 'online': True, 'with_local_disks': False, 'mode': 'sequential'}]
     assert not [c for c in app.server.calls if '/guests/' in c[1]]
     _wait_rows(app, {'100': 'migrating', '101': 'wait', '102': 'wait', '200': 'wait'})
@@ -499,8 +495,8 @@ def test_runtime_a_standby_shows_the_progress_and_offers_no_cancel(real_app, see
     """A run of the active, read on a standby whose writes are refused: the card and the
     dialog are there, the cancel and the Migrate of the Cloud bar are not."""
     admin = seed.user('admin', role='admin')
-    active = real_app(user=admin, layout='modern')
-    _open_resources(active, 'modern')
+    active = real_app(user=admin, layout='cloud')
+    _open_resources(active)
     _tick(active, 100, 101, 102, 200)
     modal = _dialog(active)
     modal.locator('[data-testid="bulk-migrate-target"]').select_option('pve2')
