@@ -991,6 +991,27 @@ def test_runtime_the_progress_is_read_until_the_deploy_ends(open_app):
     assert page.locator('[data-bp-note="warnings"]').count() == 0
 
 
+@pytest.mark.parametrize('node,first', [('pve1', 'clone'), ('pve2', 'template')])
+def test_runtime_before_the_first_read_the_deploy_stands_at_its_first_step(open_app, node, first):
+    # the first progress read takes its time (a busy server): until it answers the deploy
+    # stands at its first step, the template build only when one is needed. A deploy that
+    # clones an existing template showed a template step meanwhile
+    app = open_app(progress=[RUNNING])
+    page = _page(app)
+    held = []
+    page.route('**/api/blueprints/deployments/d1', lambda route: held.append(route))
+    _deploy(page)
+    page.locator('[data-bp-dep="node"]').select_option(node)
+    page.wait_for_timeout(300)
+    page.locator('[data-bp-deploy-go]').click()
+    _need(page, '[data-bp-progress="d1"]', 'the dialog shows the progress of the deploy it started')
+    assert _wait(page, lambda: len(held) >= 1)
+    steps = page.evaluate("() => Object.fromEntries([...document.querySelectorAll('[data-bp-step]')].map(s => [s.dataset.bpStep, s.dataset.state]))")
+    assert ('template' in steps) == (first == 'template'), steps
+    assert steps[first] == 'current', steps
+    assert not app.errors, app.errors
+
+
 def test_runtime_a_failed_deploy_stops_the_reads_and_says_why(open_app):
     app = open_app(progress=[FAILED])
     page = _page(app)

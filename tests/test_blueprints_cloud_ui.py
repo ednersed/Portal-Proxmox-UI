@@ -850,7 +850,11 @@ def test_runtime_a_dialog_takes_the_focus_and_hands_it_back(open_app, layout):
         assert page.evaluate(inside), key
     page.keyboard.press('Escape')
     assert _wait(page, lambda: page.locator('[data-bp-modal]').count() == 0)
-    assert page.evaluate("() => document.activeElement && document.activeElement.hasAttribute('data-bp-new')")
+    # React hands the focus back in the cleanup of the dialog's effect, which may run a moment
+    # after the dialog left the page
+    back = "() => document.activeElement && document.activeElement.hasAttribute('data-bp-new')"
+    assert _wait(page, lambda: page.evaluate(back), timeout=2), page.evaluate(
+        "() => document.activeElement && document.activeElement.outerHTML.slice(0, 200)")
 
 
 @pytest.mark.parametrize('layout', LAYOUTS)
