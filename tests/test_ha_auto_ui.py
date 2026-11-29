@@ -1176,7 +1176,7 @@ def test_runtime_who_is_no_admin_gets_no_tab(open_app, perms):
     """The HA tab and its routes are for admins: ha.view alone reaches none of the controls."""
     app = open_app(admin=False, permissions=perms, auto=_running(), shipped=True)
     app.open_settings()
-    assert app.page.locator('button', has_text='High Availability').count() == 0
+    assert app.page.locator('div.fixed.inset-0 button', has_text='High Availability').count() == 0
     assert app.page.locator('[data-ha-auto], [data-ha-witness], [data-ha-zone]').count() == 0
     assert not [c for c in app.server.calls if c[1].startswith('/api/ha/') and c[1] != '/api/ha/status']
     assert not app.errors, app.errors

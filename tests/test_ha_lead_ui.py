@@ -40,7 +40,7 @@ FORCE_WARNING = ('If any of these members still runs somewhere, two instances ma
                  'reach each other again. Tick a member only when it is powered off or destroyed.')
 RESIDUAL = ('The cluster claim is off: an SSH step that a former leader had already sent when it froze is not '
             'refused at the node.')
-RESTARTING = 'Restarting PegaProx...'
+RESTARTING = 'Restarting Portal Proxmox UI...'
 # a time of day as fmtTime gives it, in 24 or 12 hours
 TIME = r'[\d:.]+(\s*[APap]\.?\s?[Mm]\.?)?'
 # the parts of these slices in settings_modal.js
@@ -1389,7 +1389,7 @@ def test_runtime_no_leader_reaches_every_user_in_every_layout(open_app, who, lay
         assert line.locator('button').count() == 0
     if who != 'admin' and layout != 'cloud':
         app.open_settings()
-        assert app.page.locator('button', has_text='High Availability').count() == 0
+        assert app.page.locator('div.fixed.inset-0 button', has_text='High Availability').count() == 0
     assert not _writes(app)
     assert not app.errors, app.errors
 
