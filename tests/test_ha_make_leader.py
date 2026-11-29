@@ -321,8 +321,8 @@ def test_a_planned_restart_changes_nothing_in_a_manual_group_or_alone(auto, seed
 
 
 def test_every_restart_an_admin_asks_for_holds_the_lease_first():
-    """The update, the rollback and the restart button restart the process in a thread
-    of their own: each asks ha.planned_restart before anything that ends the process."""
+    """The restart button restarts the process in a thread of its own: the route and the
+    thread each ask ha.planned_restart before anything that ends the process."""
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                         'pegaprox', 'api', 'settings.py')
     tree = ast.parse(open(path, encoding='utf-8').read())
@@ -340,4 +340,4 @@ def test_every_restart_an_admin_asks_for_holds_the_lease_first():
         held = min(c.lineno for c in calls if ast.unparse(c.func) == 'ha.planned_restart')
         ends = [c.lineno for c in calls if ast.unparse(c.func) in enders]
         assert held < min(ends), fn.name
-    assert found >= 3
+    assert found == 2

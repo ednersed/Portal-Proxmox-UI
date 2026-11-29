@@ -39,8 +39,7 @@ GATES = [
       'cleanup_deleted_scripts', 'cleanup_orphaned_excluded_vms'], ['_wait_a_minute']),
     ('pegaprox/background/scheduler.py', 'scheduler_loop', ['run_scheduled_tasks'], ['sleep']),
     ('pegaprox/background/alerts.py', 'alert_check_loop',
-     ['check_and_send_alerts', 'process_alert_lifecycle', 'check_node_status_transitions',
-      'check_update_available_alert'], ['sleep']),
+     ['check_and_send_alerts', 'process_alert_lifecycle', 'check_node_status_transitions'], ['sleep']),
     ('pegaprox/background/password_expiry.py', 'password_expiry_check_loop',
      ['check_password_expiry'], ['sleep']),
     ('pegaprox/background/cross_cluster_lb.py', 'run_cross_cluster_balance_check',
@@ -345,7 +344,7 @@ def test_alert_loop_keeps_only_the_local_cleanup_on_a_standby(which, role, monke
     import pegaprox.background.alerts as alerts
     role(which)
     calls = _recorder(monkeypatch, alerts, 'check_and_send_alerts', 'process_alert_lifecycle',
-                      'check_node_status_transitions', 'check_update_available_alert',
+                      'check_node_status_transitions',
                       '_periodic_session_cleanup', '_periodic_audit_cleanup')
     monkeypatch.setattr(alerts, '_alert_running', False)
 
@@ -355,7 +354,7 @@ def test_alert_loop_keeps_only_the_local_cleanup_on_a_standby(which, role, monke
         assert calls == ['_periodic_session_cleanup', '_periodic_audit_cleanup']
     else:
         assert calls == ['check_and_send_alerts', 'process_alert_lifecycle',
-                         'check_node_status_transitions', 'check_update_available_alert',
+                         'check_node_status_transitions',
                          '_periodic_session_cleanup', '_periodic_audit_cleanup']
 
 

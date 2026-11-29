@@ -400,9 +400,7 @@ EXITS = {
     ('pegaprox/utils/vnc_tunnel.py', '_echo_server', 'socket'): (1, 'console'),
     ('pegaprox/utils/vnc_tunnel.py', '_ssh_server', 'socket'): (1, 'console'),
     # this host
-    ('pegaprox/api/settings.py', '_detect_install_method', 'subprocess'): (1, 'local'),
-    ('pegaprox/api/settings.py', 'perform_pegaprox_update', 'subprocess'): (7, 'local'),
-    # systemctl for the update, the rollback and the restart button
+    # systemctl for the restart button
     ('pegaprox/api/settings.py', '_restart_through_systemd', 'subprocess'): (3, 'local'),
     ('pegaprox/api/settings.py', 'generate_support_bundle', 'subprocess'): (1, 'local'),
     ('pegaprox/core/manager.py', 'PegaProxManager._get_pegaprox_server_ip', 'socket'): (1, 'local'),
@@ -412,10 +410,6 @@ EXITS = {
     # the listening socket of the console websocket servers (`sock_cls = socket.socket`)
     ('pegaprox/utils/concurrent.py', 'gevent_listen_socket', 'socket'): (3, 'local'),
     # outside the clusters
-    ('pegaprox/api/settings.py', 'check_pegaprox_update', 'http-direct'): (1, 'external'),
-    ('pegaprox/api/settings.py', 'perform_pegaprox_update', 'http-direct'): (5, 'external'),
-    ('pegaprox/api/settings.py', 'get_pegaprox_changelog', 'http-direct'): (1, 'external'),
-    ('pegaprox/background/alerts.py', 'check_update_available_alert', 'http-direct'): (1, 'external'),
     ('pegaprox/utils/webhooks.py', '_post_ntfy', 'http-direct'): (1, 'external'),
     ('pegaprox/utils/webhooks.py', 'send_to_channel', 'http-direct'): (1, 'external'),
     ('pegaprox/utils/oidc.py', 'get_oidc_endpoints', 'http-direct'): (1, 'external'),
@@ -488,9 +482,11 @@ def test_the_inventory_counts_what_the_report_says():
     # client, the V2P migrator and the cross-hypervisor moves (XHM), and every exit of the
     # XCP-ng manager, and the member calls and console tunnel of the federation, and the
     # two listeners of the syslog receiver, and the QNetd helper (its local socket, the
-    # bounded SSH command and the SFTP copy of the helper)
-    assert sum(n for n, _v in EXITS.values()) == 193 and len(EXITS) == 119
-    assert len({(f, q) for f, q, _k in EXITS}) == 109
+    # bounded SSH command and the SFTP copy of the helper), and the self-updater (its
+    # update check, changelog, download and install, the install-method probe and the
+    # update-available alert)
+    assert sum(n for n, _v in EXITS.values()) == 177 and len(EXITS) == 113
+    assert len({(f, q) for f, q, _k in EXITS}) == 104
     assert by['guard'] == 32 and by['client'] == 59
 
 
@@ -697,8 +693,6 @@ AUTOMATIONS = {
     ('pegaprox/api/realtime.py', 'update_sse_subscription'): (1, 'read'),
     ('pegaprox/api/reports.py', '<module>'): (2, 'read'),
     ('pegaprox/api/schedules.py', 'start_scheduler'): (1, 'confirm'),
-    ('pegaprox/api/settings.py', 'perform_pegaprox_update'): (1, 'local'),
-    ('pegaprox/api/settings.py', 'rollback_pegaprox_update'): (1, 'local'),
     ('pegaprox/api/settings.py', 'restart_server'): (1, 'local'),
     # the worker of a rolling update, for a start (by hand or by a schedule) and for a
     # Continue after a restart

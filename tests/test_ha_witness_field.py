@@ -498,20 +498,22 @@ def test_the_branch_this_instance_follows(tmp_path, monkeypatch):
     assert ha_api.update_branch() == 'main'
 
 
-@pytest.mark.parametrize('script, start', [
-    ('update.sh', 'if [ "$GITHUB_BRANCH" = main ]; then\n    rm -f .pegaprox-branch'),
-    ('deploy.sh', 'if [ "$GITHUB_BRANCH" = main ]; then\n                rm -f "$INSTALL_DIR/.pegaprox-branch"'),
+@pytest.mark.parametrize('script, line', [
+    ('update.sh', 'rm -f .pegaprox-branch'),
+    ('deploy.sh', 'rm -f "$INSTALL_DIR/.pegaprox-branch"'),
 ])
-def test_an_install_from_a_branch_writes_down_which(tmp_path, script, start):
+def test_an_install_takes_a_release_and_drops_a_branch_marker(tmp_path, script, line):
+    """Portal Proxmox UI installs a release tag, never a branch: a marker left by an
+    install from a branch before is removed, and none is written."""
     text = _read(script)
-    at = text.index(start)
-    block = text[at:text.index('fi\n', at) + 3]
-    for branch, want in (('Testing', 'Testing\n'), ('main', None), ('Testing', 'Testing\n')):
-        out = subprocess.run(['bash', '-c', block], cwd=str(tmp_path), capture_output=True, text=True, timeout=30,
-                             env=dict(os.environ, GITHUB_BRANCH=branch, INSTALL_DIR=str(tmp_path)))
-        assert out.returncode == 0, out.stderr
-        marker = tmp_path / '.pegaprox-branch'
-        assert (marker.read_text() if marker.exists() else None) == want
+    assert 'GITHUB_BRANCH' not in text
+    assert [ln.strip() for ln in text.splitlines() if '.pegaprox-branch' in ln and not
+            ln.lstrip().startswith('#')] == [line]
+    (tmp_path / '.pegaprox-branch').write_text('Testing\n')
+    out = subprocess.run(['bash', '-c', line], cwd=str(tmp_path), capture_output=True, text=True, timeout=30,
+                         env=dict(os.environ, INSTALL_DIR=str(tmp_path)))
+    assert out.returncode == 0, out.stderr
+    assert not (tmp_path / '.pegaprox-branch').exists()
 
 
 # --- (f) update --to-leader, then the installer again ------------------------------------------------------------

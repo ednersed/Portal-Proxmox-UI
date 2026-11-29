@@ -566,7 +566,7 @@ def test_only_the_active_instance_reads_and_sends(which, role, qc, sent, monkeyp
     _rules(monkeypatch, _qrule())
     qc.q['pve3'] = _q('Connect failed')
     for name in ('check_and_send_alerts', 'process_alert_lifecycle', 'check_node_status_transitions',
-                 'check_update_available_alert', '_periodic_session_cleanup', '_periodic_audit_cleanup'):
+                 '_periodic_session_cleanup', '_periodic_audit_cleanup'):
         monkeypatch.setattr(A, name, lambda *a, **k: None)
     monkeypatch.setattr(A, '_alert_running', False)
     _drive(monkeypatch, A, A.alert_check_loop)

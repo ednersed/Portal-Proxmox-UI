@@ -336,7 +336,7 @@ LOCAL_TABLES = (
 LOCAL_SETTING_KEYS = frozenset((
     'domain', 'port', 'ssl_enabled', 'http_redirect_port', 'reverse_proxy_enabled',
     'trusted_proxies', 'proxy_bind_address', 'oidc_redirect_uri',
-    'alert_last_notified_version', 'hardware_monitoring',
+    'hardware_monitoring',
     'hardware_monitoring_redfish', MEMBER_SETTING,
 ))
 LOCAL_SETTING_PREFIXES = ('acme_',)

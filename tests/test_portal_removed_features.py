@@ -65,11 +65,20 @@ def test_every_removed_rule_exists_and_is_swapped(flask_app):
 @pytest.mark.parametrize('path,method', [
     ('/api/pegaprox/check-update', 'get'),
     ('/api/pegaprox/update', 'post'),
+    ('/api/pegaprox/update/rollback', 'post'),
     ('/api/pegaprox/changelog', 'get'),
 ])
-def test_removed_routes_answer_404_even_for_an_admin(api, seed, path, method):
+def test_the_self_updater_is_gone_even_for_an_admin(api, seed, path, method):
+    """It pulled PegaProx code from upstream servers. Its routes and its code are gone, and
+    so is the daily version poll of the alert loop."""
     admin = seed.user('root', role='admin', tenant_id='default')
     resp = getattr(api.as_user(admin), method)(path)
+    assert resp.status_code in (404, 405)
+
+
+def test_a_removed_rule_answers_404_even_for_an_admin(api, seed):
+    admin = seed.user('root', role='admin', tenant_id='default')
+    resp = api.as_user(admin).post('/api/clusters/cluster_1/nodes/pve1/lxc', json={})
     assert resp.status_code == 404
     assert resp.get_json()['code'] == 'REMOVED'
 
@@ -88,17 +97,31 @@ def test_container_guest_routes_are_refused(api, seed):
     assert ok.status_code == 200, ok.get_data(as_text=True)
 
 
-def test_no_upstream_update_poll():
+def test_nothing_asks_upstream_servers_for_code():
+    """No URL of upstream PegaProx's repository or update mirror is left in the code."""
+    import glob
+    import json
+    import os
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    files = glob.glob(os.path.join(root, 'pegaprox', '**', '*.py'), recursive=True)
+    files += [os.path.join(root, n) for n in ('update.sh', 'deploy.sh')]
+    texts = {}
+    for f in files:
+        with open(f, encoding='utf-8') as fh:
+            texts[os.path.relpath(f, root)] = fh.read()
+    # version.json: the fields the scripts read. Its changelog text is history and may name
+    # upstream's image.
+    with open(os.path.join(root, 'version.json'), encoding='utf-8') as fh:
+        manifest = json.load(fh)
+    texts['version.json'] = json.dumps({k: v for k, v in manifest.items() if 'changelog' not in k})
+    hits = []
+    for name, text in texts.items():
+        for needle in ('updates.pegaprox.com', 'PegaProx/project-pegaprox', 'pegaprox/pegaprox'):
+            if needle in text:
+                hits.append((name, needle))
+    assert hits == []
     from pegaprox.background import alerts
-    called = []
-    import requests
-    orig = requests.get
-    requests.get = lambda *a, **k: called.append(a) or (_ for _ in ()).throw(AssertionError('network'))
-    try:
-        alerts.check_update_available_alert()
-    finally:
-        requests.get = orig
-    assert called == []
+    assert not hasattr(alerts, 'check_update_available_alert')
 
 
 def _tables(db):

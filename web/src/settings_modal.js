@@ -1016,7 +1016,6 @@
                 smtp_verify_tls: true,
                 alert_email_recipients: [],
                 alert_cooldown: 300,
-                alert_update_available: false,
             });
             const [serverLoading, setServerLoading] = useState(false);
             const [showRestartConfirm, setShowRestartConfirm] = useState(false);
@@ -1716,7 +1715,6 @@
                             // Alert settings
                             alert_email_recipients: data.alert_email_recipients || [],
                             alert_cooldown: data.alert_cooldown || 300,
-                            alert_update_available: !!data.alert_update_available,
                             // Security settings
                             login_max_attempts: data.login_max_attempts || 5,
                             login_lockout_time: data.login_lockout_time || 300,
@@ -1931,7 +1929,6 @@
                     if (serverSettings.alert_cooldown) {
                         formData.append('alert_cooldown', serverSettings.alert_cooldown);
                     }
-                    formData.append('alert_update_available', serverSettings.alert_update_available ? 'true' : 'false');
 
                     if (serverSettings.ssl_cert_file) {
                         formData.append('ssl_cert', serverSettings.ssl_cert_file);
@@ -2087,7 +2084,6 @@
                             smtp_verify_tls: serverSettings.smtp_verify_tls !== false,
                             alert_email_recipients: serverSettings.alert_email_recipients,
                             alert_cooldown: serverSettings.alert_cooldown,
-                            alert_update_available: !!serverSettings.alert_update_available,
                         })
                     });
                     
@@ -6740,21 +6736,6 @@
                                                 className="w-32 px-3 py-2 bg-proxmox-darker border border-proxmox-border rounded-lg text-white text-sm"
                                             />
                                             <span className="text-xs text-gray-500 ml-2">(min 60s)</span>
-                                        </div>
-
-                                        {/* NS Apr 2026 (#331) — update-available email toggle.
-                                            Uses the same recipients list; dedup handled server-side. */}
-                                        <div className="pt-2 border-t border-proxmox-border">
-                                            <label className="flex items-center gap-2 cursor-pointer select-none">
-                                                <input
-                                                    type="checkbox"
-                                                    checked={!!serverSettings.alert_update_available}
-                                                    onChange={e => setServerSettings({...serverSettings, alert_update_available: e.target.checked})}
-                                                    className="w-4 h-4"
-                                                />
-                                                <span className="text-sm text-white">{t('alertUpdateAvailable') || 'Email me when a Portal Proxmox UI update is available'}</span>
-                                            </label>
-                                            <p className="text-xs text-gray-500 mt-1 ml-6">{t('alertUpdateAvailableDesc') || 'Polled once a day. Notifies once per new version to the recipients listed above.'}</p>
                                         </div>
                                     </div>
 

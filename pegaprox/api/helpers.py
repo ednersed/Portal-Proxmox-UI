@@ -106,10 +106,6 @@ def load_server_settings():
         # Alert notification settings
         'alert_email_recipients': [],  # list of email addresses
         'alert_cooldown': 300,  # Don't send same alert within 5 min
-        # NS Apr 2026 (#331) — email notification when a new PegaProx release appears.
-        # Opt-in; re-uses alert_email_recipients. Dedupes via last-notified-version.
-        'alert_update_available': False,
-        'alert_last_notified_version': '',
         # NS 2026-04-24 — when true, validate_session() invalidates a session if the
         # source IP changes. Default off because mobile roaming / carrier NAT
         # legitimately shifts IPs mid-session.

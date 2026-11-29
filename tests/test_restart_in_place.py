@@ -54,4 +54,5 @@ def test_the_restart_button_restarts_in_place_where_systemctl_cannot(api, seed, 
 def test_no_restart_path_ends_in_a_plain_exit_0():
     src = open(settings_mod.__file__, encoding='utf-8').read()
     assert 'os._exit(0)' not in src
-    assert src.count('ha.leave_process()') >= 3
+    # the restart button; the update and the rollback that also restarted are gone
+    assert src.count('ha.leave_process()') == 1
