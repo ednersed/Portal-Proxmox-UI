@@ -26,12 +26,14 @@ BOX_START = "{(serverSettings.smtp_tls || serverSettings.smtp_ssl) && ("
 BOX_END = '{/* Test Email */}'
 DASHES = (chr(0x2014), chr(0x2013))
 
-LABEL = {'en': 'Verify the server certificate', 'de': 'Serverzertifikat prüfen'}
+LABEL = {'en': 'Verify the server certificate', 'ru': 'Проверять сертификат сервера'}
 WARNING = {'en': 'The certificate of the mail server is not checked.',
-           'de': 'Das Zertifikat des Mailservers wird nicht geprüft.'}
-TITLE = {'en': 'PegaProx Settings', 'de': 'PegaProx Einstellungen'}
-SAVE = {'en': 'Save SMTP Settings', 'de': 'SMTP Einstellungen speichern'}
-TEST = {'en': 'Send Test Email', 'de': 'Test-Email senden'}
+           'ru': 'Сертификат почтового сервера не проверяется.'}
+# the Settings button of the Cloud top bar, the title of its dialog, the Server tab
+OPEN = {'en': ('Settings', 'Portal Proxmox UI Settings', 'Server'),
+        'ru': ('Настройки', 'Настройки Portal Proxmox UI', 'Сервер')}
+SAVE = {'en': 'Save SMTP Settings', 'ru': 'Сохранить настройки SMTP'}
+TEST = {'en': 'Send Test Email', 'ru': 'Отправить тестовое письмо'}
 
 
 @pytest.fixture(scope='module')
@@ -117,7 +119,7 @@ def open_app(browser):
     apps = []
 
     def _open(language='en', **settings):
-        app = _App(browser, _FakeServer(role='standalone', layout='modern', language=language,
+        app = _App(browser, _FakeServer(role='standalone', layout='cloud', language=language,
                                         extra=_extra(**settings)))
         apps.append(app)
         return app
@@ -128,11 +130,10 @@ def open_app(browser):
 
 def _to_smtp(app, lang='en'):
     page = app.page
-    page.locator('body').click(position={'x': 5, 'y': 400})
-    page.keyboard.press('g')
-    page.keyboard.press(',')
-    page.get_by_text(TITLE[lang]).first.wait_for(timeout=5000)
-    page.get_by_role('button', name='Server', exact=True).first.click()
+    button, title, tab = OPEN[lang]
+    page.locator(f'button[title="{button}"]').first.click()
+    page.get_by_text(title).first.wait_for(timeout=5000)
+    page.get_by_role('button', name=tab, exact=True).first.click()
     page.get_by_role('button', name=SAVE[lang]).first.wait_for(timeout=5000)
     page.wait_for_timeout(300)
     return page
@@ -237,11 +238,11 @@ def test_runtime_the_box_shows_only_with_tls_or_ssl(open_app):
     assert not app.errors, app.errors
 
 
-def test_runtime_it_speaks_german(open_app):
-    app = open_app(language='de', smtp_verify_tls=False)
-    page = _to_smtp(app, 'de')
-    assert _box_of(page, 'de').is_visible()
-    _warning(page, 'de').first.wait_for(timeout=3000)
+def test_runtime_it_speaks_russian(open_app):
+    app = open_app(language='ru', smtp_verify_tls=False)
+    page = _to_smtp(app, 'ru')
+    assert _box_of(page, 'ru').is_visible()
+    _warning(page, 'ru').first.wait_for(timeout=3000)
     body = page.locator('body').inner_text()
-    assert 'smtpVerifyTls' not in body and 'Sicherheitswarnung' in body
+    assert 'smtpVerifyTls' not in body and 'Предупреждение безопасности' in body
     assert not app.errors, app.errors

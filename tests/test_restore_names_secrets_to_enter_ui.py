@@ -104,18 +104,17 @@ ANSWER = {'mode': 'merge', 'dry_run': True, 'backup_version': '1.5.0', 'backup_d
 
 
 # what the way to the results reads in the two languages the tests click through
-LABELS = {'en': ('PegaProx Settings', 'Security Settings', 'Restore Backup', 'Validate Backup', 'Dry Run Results'),
-          'de': ('PegaProx Einstellungen', 'Sicherheitseinstellungen', 'Backup wiederherstellen',
-                 'Backup validieren', 'Testlauf-Ergebnisse')}
+LABELS = {'en': ('Settings', 'Portal Proxmox UI Settings', 'Security Settings', 'Restore Backup', 'Validate Backup',
+                 'Dry Run Results'),
+          'ru': ('Настройки', 'Настройки Portal Proxmox UI', 'Настройки безопасности', 'Восстановить из резервной копии',
+                 'Проверить резервную копию', 'Результаты пробного прогона')}
 
 
 def _restore_results(app, language='en'):
-    title, tab, restore, validate, results = LABELS[language]
+    button, title, tab, restore, validate, results = LABELS[language]
     page = app.page
-    # "g ," is the settings shortcut
-    page.locator('body').click(position={'x': 5, 'y': 400})
-    page.keyboard.press('g')
-    page.keyboard.press(',')
+    # the Settings button of the Cloud top bar
+    page.locator(f'button[title="{button}"]').first.click()
     page.get_by_text(title).first.wait_for(timeout=5000)
     page.get_by_role('button', name=tab, exact=True).first.click()
     page.locator('button', has_text=restore).first.click()
@@ -131,7 +130,7 @@ def _restore_results(app, language='en'):
 
 
 def test_runtime_the_dry_run_lists_what_to_enter_again(open_app):
-    app = open_app(role='standalone', layout='modern', extra={('POST', '/api/config/restore'): (200, ANSWER)})
+    app = open_app(role='standalone', layout='cloud', extra={('POST', '/api/config/restore'): (200, ANSWER)})
 
     box = _restore_results(app)
 
@@ -153,7 +152,7 @@ def test_runtime_the_dry_run_lists_what_to_enter_again(open_app):
 def test_runtime_without_any_the_results_stay_green(open_app):
     answer = dict(ANSWER, secrets_to_enter=None)
     del answer['secrets_to_enter']
-    app = open_app(role='standalone', layout='modern', extra={('POST', '/api/config/restore'): (200, answer)})
+    app = open_app(role='standalone', layout='cloud', extra={('POST', '/api/config/restore'): (200, answer)})
 
     box = _restore_results(app)
 
@@ -162,15 +161,15 @@ def test_runtime_without_any_the_results_stay_green(open_app):
     assert not app.errors, app.errors
 
 
-def test_runtime_the_list_speaks_german(open_app):
-    app = open_app(role='standalone', layout='modern', language='de',
+def test_runtime_the_list_speaks_russian(open_app):
+    app = open_app(role='standalone', layout='cloud', language='ru',
                    extra={('POST', '/api/config/restore'): (200, ANSWER)})
 
-    text = _restore_results(app, 'de').inner_text()
+    text = _restore_results(app, 'ru').inner_text()
 
-    for line in ('Neu einzugebende Geheimnisse', 'Die Wiederherstellung konnte sie nicht übernehmen',
-                 'SMTP-Passwort', 'Alarmkanal "ops"', 'Cluster "lab": Passwort',
-                 'Cluster "lab": eigenes Root-Passwort von Node(s) pve2, pve3',
-                 'Cluster "lab": Schlüssel der HA-Self-Fence-Agenten', 'BMC-Passwort des Fencing von Node(s) pve1'):
+    for line in ('Секреты для повторного ввода', 'Восстановление не смогло их сохранить',
+                 'Пароль SMTP', 'Канал оповещений "ops"', 'Кластер "lab": пароль',
+                 'Кластер "lab": собственный пароль root нод pve2, pve3',
+                 'Кластер "lab": ключ HA-агентов самоизоляции', 'пароль BMC фенсинга нод pve1'):
         assert line in text, text
     assert not app.errors, app.errors
