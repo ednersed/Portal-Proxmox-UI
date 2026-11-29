@@ -15,6 +15,7 @@ import re
 
 import pytest
 
+from cloud_views import _cloud_menu_item, _cloud_nav, _exact
 from test_ha_ui import (CLUSTER, LANGS, VM_CONFIG, _App, _FakeServer, _blocks, _classes, _read,  # noqa: F401
                         browser)
 
@@ -40,7 +41,7 @@ GUESTS = [
     _guest(100, 'web01', uptime=3600, diskread=500 * MiB, diskwrite=20 * MiB, agent_running=True),
     _guest(101, 'db01', uptime=7200, diskread=900 * MiB, diskwrite=300 * MiB, agent_running=False),
     _guest(102, 'app01', uptime=100, diskread=5 * MiB, diskwrite=MiB),
-    _guest(200, 'ct01', type='lxc', uptime=50, diskread=MiB, diskwrite=MiB),
+    _guest(103, 'idle01', uptime=50, diskread=MiB, diskwrite=MiB),
     _guest(300, 'old01', status='stopped', uptime=0, cpu_percent=0, mem_percent=0, mem=0),
 ]
 
@@ -85,7 +86,7 @@ def open_app(browser):
 
     def _open(clock=False, **kw):
         kw.setdefault('role', 'standalone')
-        kw.setdefault('layout', 'modern')
+        kw.setdefault('layout', 'cloud')
         kw.setdefault('clusters', [CLUSTER])
         kw.setdefault('resources', [dict(g) for g in GUESTS])
         app = _App(browser, _ListServer(**kw), clock=clock)
@@ -103,23 +104,16 @@ def _shot(app, name):
         app.page.screenshot(path=os.path.join(SHOTS, f'{name}.png'))
 
 
-def _resources(app, layout='modern', table=True):
+def _resources(app, nav='Virtual Machines'):
     page = app.page
-    if layout == 'corporate':
-        page.locator('.corp-tree-item', has_text='Testi').first.click()
-    else:
-        page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Resources').first.click()
-    page.get_by_text('web01').first.wait_for(timeout=8000)
-    if table and layout != 'corporate':
-        page.locator('button[title="List View"]').first.click()
-    if table:
-        page.locator('table th[data-col="vmid"]').first.wait_for(timeout=5000)
+    _cloud_nav(page, nav)
+    page.locator('.cloud-table-row', has_text='web01').first.wait_for(timeout=8000)
     page.wait_for_timeout(200)
 
 
 def _row(app, name):
-    return app.page.locator('table tbody tr', has=app.page.get_by_text(name, exact=True)).first
+    page = app.page
+    return page.locator('.cloud-table-row', has=page.locator('.cloud-table-name-text', has_text=_exact(name))).first
 
 
 def _columns(app, *keys):
@@ -135,7 +129,14 @@ def _columns(app, *keys):
 
 
 def _headers(app):
-    return app.page.locator('table thead th[data-col]').evaluate_all('els => els.map(e => e.dataset.col)')
+    # the headings of the guest list as written (the stylesheet shows them in capitals), the
+    # sort arrow left out
+    return [h.replace('\u25b2', '').replace('\u25bc', '').strip()
+            for h in app.page.locator('.cloud-table thead th').all_text_contents()]
+
+
+def _th(app, text):
+    return app.page.locator('.cloud-table thead th', has_text=text).first
 
 
 # --- charts ---------------------------------------------------------------------------------------
@@ -178,7 +179,10 @@ def test_runtime_the_metrics_dialog_draws_gaps(open_app):
     app = open_app()
     page = app.page
     _resources(app)
-    _row(app, 'web01').locator('button[title="Metrics"]').click()
+    # the detailed metrics of a guest open from the Capacity tab of its page
+    _row(app, 'web01').click()
+    page.locator('.cloud-tab', has_text=_exact('Capacity')).first.click()
+    page.locator('button', has_text='Open detailed metrics').first.click()
     charts = _charts(app, 7)
     _check_gaps(charts, [2.0, 2.0, 2.4, 2.4])
     psi = next(c for c in charts if c['labels'] == ['Some', 'Full'])
@@ -195,19 +199,8 @@ def test_runtime_the_metrics_dialog_draws_gaps(open_app):
     active = page.evaluate("""() => window.Chart.getChart(document.querySelector('canvas'))
         .tooltip.getActiveElements().map(a => a.index)""")
     assert not set(active) & GAPS, active
-    _shot(app, 'chart_gaps_modern')
+    _shot(app, 'chart_gaps')
     assert not app.errors, app.errors
-
-
-def test_runtime_the_corporate_guest_view_draws_gaps(open_app):
-    app = open_app(layout='corporate')
-    page = app.page
-    page.locator('.corp-tree-item', has_text='Testi').first.click()
-    page.locator('.corp-tree-child', has_text='web01').first.click()
-    charts = _charts(app, 6)
-    _check_gaps(charts, [2.0, 2.0, 2.4, 2.4])
-    _shot(app, 'chart_gaps_corporate')
-    assert not [e for e in app.errors if 'guest-info' not in e], app.errors
 
 
 # --- the optional columns -------------------------------------------------------------------------
@@ -216,22 +209,19 @@ def test_runtime_the_columns_start_off_and_are_picked_per_user(open_app):
     app = open_app()
     page = app.page
     _resources(app)
-    base = ['vmid', 'name', 'type', 'node', 'ip', 'cpu_percent', 'mem', 'disk', 'status', 'actions']
+    base = ['', 'Name', 'ID', 'Status', 'Host', 'CPU', 'RAM', '']
     assert _headers(app) == base
     _columns(app, 'agent')
-    assert _headers(app) == base[:8] + ['agent'] + base[8:]
+    assert _headers(app) == base[:7] + ['Guest agent'] + base[7:]
     _columns(app, 'diskio')
-    assert _headers(app) == base[:8] + ['agent', 'diskio'] + base[8:]
+    assert _headers(app) == base[:7] + ['Guest agent', 'Disk I/O'] + base[7:]
     assert json.loads(page.evaluate("localStorage.getItem('pegaprox-vmcols-admin')")) == ['agent', 'diskio']
-    # the picker belongs to the table view
-    page.locator('button[title="Grid View"]').first.click()
-    assert page.locator('[data-col-picker]').count() == 0
     page.reload(wait_until='load')
     app.wait_for_app()
     _resources(app)
-    assert _headers(app) == base[:8] + ['agent', 'diskio'] + base[8:]
+    assert _headers(app) == base[:7] + ['Guest agent', 'Disk I/O'] + base[7:]
     _columns(app, 'agent')
-    assert _headers(app) == base[:8] + ['diskio'] + base[8:]
+    assert _headers(app) == base[:7] + ['Disk I/O'] + base[7:]
     assert not app.errors, app.errors
 
 
@@ -244,20 +234,20 @@ def test_runtime_the_agent_column(open_app):
     assert cell('db01').get_attribute('data-agent') == 'down' and cell('db01').inner_text().strip() == 'No'
     assert cell('app01').get_attribute('data-agent') == 'none'
     assert cell('app01').get_attribute('title') == 'Not checked yet'
-    assert cell('ct01').get_attribute('data-agent') == 'none' and cell('ct01').get_attribute('title') is None
-    assert cell('old01').get_attribute('data-agent') == 'none'
+    # a stopped VM has no agent to ask
+    assert cell('old01').get_attribute('data-agent') == 'none' and cell('old01').get_attribute('title') is None
     # the agent comes up: the next poll redraws the row although nothing else moved
     app.server.resources = [dict(g, agent_running=True) if g['vmid'] == 102 else dict(g) for g in GUESTS]
     app.page.clock.run_for(15500)
     app.page.wait_for_function(
-        """() => { const r = [...document.querySelectorAll('table tbody tr')].find(t => t.innerText.includes('app01'));
+        """() => { const r = [...document.querySelectorAll('.cloud-table-row')].find(t => t.innerText.includes('app01'));
                    return r && r.querySelector('[data-agent="up"]'); }""", timeout=5000)
     # sorted by it: the ones with an agent last going up, first going down
-    app.page.locator('table thead th[data-col="agent"]').click()
-    app.page.locator('table thead th[data-col="agent"]').click()
-    names = app.page.locator('table tbody tr td:nth-child(3)').all_inner_texts()
-    assert [n.split('\n')[0] for n in names][:3] in (['web01', 'app01', 'db01'], ['app01', 'web01', 'db01'])
-    _shot(app, 'list_agent_modern')
+    _th(app, 'Guest agent').click()
+    _th(app, 'Guest agent').click()
+    names = app.page.locator('.cloud-table-row .cloud-table-name-text').all_inner_texts()
+    assert names[:3] in (['web01', 'app01', 'db01'], ['app01', 'web01', 'db01']), names
+    _shot(app, 'list_agent')
     assert not app.errors, app.errors
 
 
@@ -267,20 +257,20 @@ def _io(app, name):
 
 
 def test_runtime_disk_rates_from_two_samples(open_app):
-    app = open_app(clock=True, layout='corporate')
-    _resources(app, 'corporate')
+    app = open_app(clock=True)
+    _resources(app)
     _columns(app, 'diskio')
     # one sample is no rate yet
-    for name in ('web01', 'db01', 'app01', 'ct01'):
+    for name in ('web01', 'db01', 'app01', 'idle01'):
         assert _io(app, name)[0] == 'none', name
     assert _row(app, 'web01').locator('[data-io]').get_attribute('title') == 'Shown from the next update on'
     assert _io(app, 'old01')[0] == 'none'
 
     # ten seconds later by the guests' uptime: web01 read 100 MiB and wrote 10 KiB, db01's
-    # node has not sampled again, app01 restarted, the container did nothing
+    # node has not sampled again, app01 restarted, idle01 did nothing
     nxt = {100: dict(uptime=3610, diskread=600 * MiB, diskwrite=20 * MiB + 10240),
            102: dict(uptime=5, diskread=1000, diskwrite=1000),
-           200: dict(uptime=70)}
+           103: dict(uptime=70)}
     app.server.resources = [dict(g, **nxt.get(g['vmid'], {})) for g in GUESTS]
     app.page.clock.run_for(15500)
     app.page.wait_for_function(
@@ -288,7 +278,7 @@ def test_runtime_disk_rates_from_two_samples(open_app):
     state, read, write, text = _io(app, 'web01')
     assert (state, read, write) == ('rate', str(10 * MiB), '1024')
     assert 'Read 10 MB/s' in text and 'Write 1.0 KB/s' in text
-    assert _io(app, 'ct01')[:3] == ('rate', '0', '0') and '0 B/s' in _io(app, 'ct01')[3]
+    assert _io(app, 'idle01')[:3] == ('rate', '0', '0') and '0 B/s' in _io(app, 'idle01')[3]
     assert _io(app, 'db01')[0] == 'none'
     assert _io(app, 'app01')[0] == 'none'
 
@@ -297,42 +287,40 @@ def test_runtime_disk_rates_from_two_samples(open_app):
     app.server.resources[0].update(uptime=3620)
     app.page.clock.run_for(15500)
     app.page.wait_for_function(
-        """() => { const r = [...document.querySelectorAll('table tbody tr')].find(t => t.innerText.includes('web01'));
+        """() => { const r = [...document.querySelectorAll('.cloud-table-row')].find(t => t.innerText.includes('web01'));
                    const c = r && r.querySelector('[data-io]'); return c && c.dataset.ioRead === '0'; }""", timeout=5000)
 
     # sorted by throughput
     app.server.resources[0].update(uptime=3630, diskread=700 * MiB)
     app.page.clock.run_for(15500)
     app.page.wait_for_function(
-        """() => { const r = [...document.querySelectorAll('table tbody tr')].find(t => t.innerText.includes('web01'));
+        """() => { const r = [...document.querySelectorAll('.cloud-table-row')].find(t => t.innerText.includes('web01'));
                    const c = r && r.querySelector('[data-io]'); return c && c.dataset.ioRead === String(10 * 1048576); }""", timeout=5000)
-    th = app.page.locator('table thead th[data-col="diskio"]')
+    th = _th(app, 'Disk I/O')
     th.click()
     th.click()
-    first = app.page.locator('table tbody tr').first
+    first = app.page.locator('.cloud-table-row').first
     assert 'web01' in first.inner_text()
-    _shot(app, 'list_diskio_corporate')
+    _shot(app, 'list_diskio')
     assert not app.errors, app.errors
 
 
-def test_runtime_the_columns_in_corporate_and_german(open_app):
-    app = open_app(layout='corporate', language='de')
+def test_runtime_the_columns_in_russian(open_app):
+    app = open_app(language='ru')
     page = app.page
-    page.locator('.corp-tree-item', has_text='Testi').first.click()
-    page.locator('button', has_text='Ressourcen').first.click()
-    page.locator('table th[data-col="vmid"]').first.wait_for(timeout=8000)
+    _resources(app, nav='Виртуальные машины')
     picker = page.locator('[data-col-picker]')
-    assert picker.inner_text().strip() == 'Spalten'
+    assert picker.get_attribute('title') == 'Столбцы'
     picker.click()
     menu = page.locator('[data-col-menu]')
     text = menu.inner_text()
-    for needle in ('Gast-Agent', 'Ob der QEMU Guest Agent einer laufenden VM antwortet', 'Disk-I/O'):
+    for needle in ('Гостевой агент', 'Отвечает ли QEMU guest agent работающей VM', 'Дисковый I/O'):
         assert needle in text, needle
     menu.locator('[data-col-toggle="agent"] input').click()
     page.mouse.click(5, 990)
-    assert 'GAST-AGENT' in page.locator('table thead th[data-col="agent"]').inner_text().upper()
-    assert _row(app, 'web01').locator('[data-agent="up"]').inner_text().strip() == 'Ja'
-    _shot(app, 'list_columns_corporate_de')
+    assert 'Гостевой агент' in _headers(app)
+    assert _row(app, 'web01').locator('[data-agent="up"]').inner_text().strip() == 'Да'
+    _shot(app, 'list_columns_ru')
     assert not app.errors, app.errors
 
 
@@ -340,7 +328,7 @@ def test_runtime_a_standby_shows_the_columns(open_app):
     app = open_app(role='standby')
     _resources(app)
     _columns(app, 'agent', 'diskio')
-    assert 'agent' in _headers(app) and 'diskio' in _headers(app)
+    assert 'Guest agent' in _headers(app) and 'Disk I/O' in _headers(app)
     assert not [c for c in app.server.calls if c[0] != 'GET' and '/api/clusters/' in c[1]]
     assert not app.errors, app.errors
 
@@ -358,11 +346,17 @@ def _check(*volumes, count=3, replicated=()):
             'replicated_to': list(replicated)}
 
 
-def _migrate(app, layout='modern'):
+def _row_menu(app, name='web01'):
+    _row(app, name).locator('.cloud-td-actions button').first.click()
+    app.page.locator('.cloud-menu-fixed').first.wait_for(timeout=3000)
+
+
+def _migrate(app, nav='Virtual Machines', item='Migrate'):
     page = app.page
-    _resources(app, layout, table=False)
-    page.locator('button[title="Migrate"]').first.click()
-    modal = page.locator('div.fixed', has=page.get_by_text('Target Node', exact=False)).last
+    _resources(app, nav)
+    _row_menu(app)
+    _cloud_menu_item(page, item)
+    modal = page.locator('div.fixed', has=page.locator('[data-mig-snap], select')).last
     modal.wait_for(timeout=5000)
     return modal
 
@@ -451,27 +445,23 @@ def test_runtime_a_failed_check_leaves_the_dialog_as_it_was(open_app):
     assert not [e for e in app.errors if '502' not in e], app.errors
 
 
-def test_runtime_the_warning_in_corporate_and_german(open_app):
-    app = open_app(layout='corporate', language='de', check=_check(LVM, count=2))
-    page = app.page
-    page.locator('.corp-tree-item', has_text='Testi').first.click()
-    page.locator('button', has_text='Ressourcen').first.click()
-    page.get_by_text('web01').first.wait_for(timeout=8000)
-    page.wait_for_timeout(300)
-    page.locator('button[title="Migrieren"]').first.click()
-    box = page.locator('[data-mig-snap]')
-    box.wait_for(timeout=5000)
+def test_runtime_the_warning_in_russian(open_app):
+    app = open_app(language='ru', check=_check(LVM, count=2))
+    modal = _migrate(app, nav='Виртуальные машины', item='Мигрировать')
+    box = _box(modal)
     text = box.inner_text()
-    assert 'Snapshots auf lokalen Disks' in text and 'Dieser Gast hat 2 Snapshots' in text
-    assert 'nicht im laufenden Betrieb' in box.locator('[data-mig-snap-live]').inner_text()
-    _shot(app, 'mig_snap_corporate_de')
+    assert 'Снапшоты на локальных дисках' in text and 'У этого гостя 2 снапшотов' in text
+    assert 'пока VM работает' in box.locator('[data-mig-snap-live]').inner_text()
+    _shot(app, 'mig_snap_ru')
     assert not app.errors, app.errors
 
 
 def test_runtime_a_standby_opens_no_migrate_dialog(open_app):
     app = open_app(role='standby', check=_check(LVM))
-    _resources(app, table=False)
-    assert app.page.locator('button[title="Migrate"]').count() == 0
+    _resources(app)
+    _row_menu(app)
+    items = app.page.locator('.cloud-menu-fixed .cloud-menu-item').all_inner_texts()
+    assert not [i for i in items if i.strip() == 'Migrate'], items
     assert not [c for c in app.server.calls if c[1].endswith('/migrate-check')]
     assert not app.errors, app.errors
 
