@@ -196,7 +196,7 @@
                 doc.text(`Page ${i} / ${totalPages}`, pageW - margin, pageH - 4, { align: 'right' });
             }
 
-            doc.save(filename || 'pegaprox-report.pdf');
+            doc.save(filename || 'portal-proxmox-report.pdf');
         }
 
         // ═══════════════════════════════════════════════
@@ -2151,7 +2151,7 @@
                             </div>
                             <div className="flex items-center gap-2">
                                 {doc && (
-                                    <button type="button" onClick={() => downloadJson(`pegaprox-openapi-${version || 'current'}.json`, doc)}
+                                    <button type="button" onClick={() => downloadJson(`portal-proxmox-openapi-${version || 'current'}.json`, doc)}
                                         className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm bg-proxmox-dark border border-proxmox-border hover:border-proxmox-orange/50 transition-colors">
                                         <Icons.Download />
                                         <span className="hidden sm:inline">{t('apiRefDownload')}</span>
@@ -2358,7 +2358,7 @@
                     const missing = (data.clusters || []).filter(c => c.state !== 'ok').map(clusterLabel);
                     if (missing.length) addToast?.(t('inventoryCsvMissing').replace('{clusters}', missing.join(', ')), 'warning');
                     if (!rows.length) { addToast?.(t('inventoryCsvEmpty'), 'info'); return; }
-                    const fname = fileName || `pegaprox-inventory-${new Date().toISOString().slice(0, 10)}.csv`;
+                    const fname = fileName || `portal-proxmox-inventory-${new Date().toISOString().slice(0, 10)}.csv`;
                     downloadCsv(fname, rows, inventoryCsvColumns(clusterLabel));
                     addToast?.(t('inventoryCsvExported').replace('{n}', rows.length), 'success');
                 } catch (e) {

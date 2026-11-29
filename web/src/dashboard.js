@@ -6317,7 +6317,7 @@
                                             description: p.description, controls: p.controls, params: p.params });
             const exportOne = (p) => {
                 const slug = p.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || p.id;
-                downloadJson(`pegaprox-hardening-profile-${slug}.json`, {
+                downloadJson(`portal-proxmox-hardening-profile-${slug}.json`, {
                     format: data.format, version: data.format_version, name: p.name,
                     description: p.description, controls: p.controls, params: p.params,
                 });
@@ -7226,7 +7226,7 @@
                     title:     `${fw.name} ${t('complianceReport') || 'Compliance Report'}`,
                     subtitle:  c.name || 'Portal Proxmox UI',
                     clusterName: c.name,
-                    filename:  `pegaprox-compliance-${fw.id}-${(c.id || 'cluster')}-${dt}.pdf`,
+                    filename:  `portal-proxmox-compliance-${fw.id}-${(c.id || 'cluster')}-${dt}.pdf`,
                     content:   blocks,
                 });
                 addToast(t('reportReady') || 'Report ready', 'success');
@@ -14781,7 +14781,7 @@
                                         if (!el) return;
                                         const run = () => window.html2canvas(el, {backgroundColor: '#111a21', scale: 2, useCORS: true}).then(c => {
                                             const a = document.createElement('a');
-                                            a.download = `pegaprox-pbs-${selectedPBS.name}-${pbsReportSubTab}-${new Date().toISOString().slice(0,10)}.png`;
+                                            a.download = `portal-proxmox-pbs-${selectedPBS.name}-${pbsReportSubTab}-${new Date().toISOString().slice(0,10)}.png`;
                                             a.href = c.toDataURL('image/png'); a.click();
                                         });
                                         if (window.html2canvas) { run(); return; }
@@ -14870,7 +14870,7 @@
                                             clusterName: pbsReportSubTab === 'gap' && pbsReportGapCluster
                                                 ? (clusters.find(c => c.id === pbsReportGapCluster)?.name || '')
                                                 : '',
-                                            filename: `pegaprox-pbs-${selectedPBS?.name}-${pbsReportSubTab}-${new Date().toISOString().slice(0,10)}.pdf`,
+                                            filename: `portal-proxmox-pbs-${selectedPBS?.name}-${pbsReportSubTab}-${new Date().toISOString().slice(0,10)}.pdf`,
                                             content: blocks,
                                             orientation: pbsReportSubTab === 'inventory' ? 'landscape' : 'portrait',
                                         });
@@ -16028,7 +16028,7 @@
                                 const doCapture = () => {
                                     window.html2canvas(el, {backgroundColor: '#111a21', scale: 2, useCORS: true}).then(canvas => {
                                         const a = document.createElement('a');
-                                        a.download = `pegaprox-hardening-${hardenNode || 'node'}-${new Date().toISOString().slice(0,10)}.png`;
+                                        a.download = `portal-proxmox-hardening-${hardenNode || 'node'}-${new Date().toISOString().slice(0,10)}.png`;
                                         a.href = canvas.toDataURL('image/png');
                                         a.click();
                                     });
@@ -16102,7 +16102,7 @@
                                     title: t('hardenReportTitle') || 'Node Hardening Report',
                                     subtitle: hardenNode,
                                     clusterName: selectedCluster?.name,
-                                    filename: `pegaprox-hardening-${hardenNode || 'node'}-${new Date().toISOString().slice(0,10)}.pdf`,
+                                    filename: `portal-proxmox-hardening-${hardenNode || 'node'}-${new Date().toISOString().slice(0,10)}.pdf`,
                                     content: blocks
                                 });
                             };
@@ -16777,7 +16777,7 @@
                                     const doCapture = () => {
                                         window.html2canvas(el, {backgroundColor: '#111a21', scale: 2, useCORS: true}).then(canvas => {
                                             const a = document.createElement('a');
-                                            a.download = `pegaprox-report-${selectedCluster?.name || 'cluster'}-${new Date().toISOString().slice(0,10)}.png`;
+                                            a.download = `portal-proxmox-report-${selectedCluster?.name || 'cluster'}-${new Date().toISOString().slice(0,10)}.png`;
                                             a.href = canvas.toDataURL('image/png');
                                             a.click();
                                         });
@@ -16813,7 +16813,7 @@
                                         title: 'Cluster Report',
                                         subtitle: period,
                                         clusterName: selectedCluster?.name,
-                                        filename: `pegaprox-report-${selectedCluster?.name || 'cluster'}.pdf`,
+                                        filename: `portal-proxmox-report-${selectedCluster?.name || 'cluster'}.pdf`,
                                         content: [
                                             { type: 'stats', data: [
                                                 { label: 'CPU', value: said(reportNow?.cpu, '%'), color: '#3b82f6' },

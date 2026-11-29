@@ -18,7 +18,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from cloud_views import _cloud_nav, open_host
+from cloud_views import _cloud_nav, _exact, open_host
 from test_ha_ui import (CLUSTER, LANGS, NODE_METRICS, SSE_TOKEN, VM, _App, _FakeServer, _blocks,  # noqa: F401
                         _classes, browser)
 
@@ -297,9 +297,10 @@ def test_runtime_the_cluster_timeline_with_what_happened_shortly_before(open_app
     assert 'The balancer would have moved web01 (100) from pve1 to pve2 (dry run)' in \
         _row(page, 'balancer:9').inner_text()
     assert 'start failed: no space' in _row(page, 'task:u1').inner_text()
-    # Cloud has no page of its own for a node or a guest to open from here: the row names them
+    # the row names its node and its guest as links (the tests below follow them)
     assert 'pve1' in _row(page, 'node:3').inner_text()
-    assert page.locator('[data-tl-open-node], [data-tl-open-guest]').count() == 0
+    assert _row(page, 'node:3').locator('[data-tl-open-node="pve1"]').count() == 1
+    assert _row(page, 'task:u1').locator('[data-tl-open-guest="100"]').count() == 1
     # what the account may not read is named, not silently missing
     assert page.locator('[data-tl-hidden]').inner_text().strip() == 'Not shown for your account: Backup, Rolling update'
     # the links open on demand and say what they are
@@ -377,8 +378,40 @@ def test_runtime_nothing_happened(open_app):
     assert not app.errors, app.errors
 
 
-# (a row opened the node's and the guest's views in Modern and Corporate; Cloud has no node page to
-# open, so those tests went with the two layouts, and Cloud's guest panel opens its timeline as a tab)
+def test_runtime_a_row_of_the_cluster_timeline_opens_its_host(open_app):
+    # a row names its node as a link: the host dialog of that node, here on its own timeline
+    app = open_app()
+    page = _open_cluster_timeline(app)
+    page.locator('[data-tl-row="node:3"] [data-tl-open-node="pve1"]').click()
+    page.locator('button', has_text=_exact('Timeline')).last.click()
+    page.locator('[data-timeline="node"]').wait_for(timeout=5000)
+    page.locator('[data-timeline="node"] [data-tl-row]').first.wait_for(timeout=5000)
+    assert [r.get('node') for r in _reads(app) if r.get('node')][-1] == ['pve1']
+    assert not app.errors, app.errors
+
+
+def test_runtime_a_row_of_the_cluster_timeline_opens_its_guest(open_app):
+    # and its guest as a link: the guest's page, whose tabs include its own timeline
+    app = open_app()
+    page = _open_cluster_timeline(app)
+    page.locator('[data-tl-row="task:u1"] [data-tl-open-guest="100"]').click()
+    page.locator('.cloud-tab', has_text='Timeline').first.wait_for(timeout=5000)
+    page.locator('.cloud-tab', has_text='Timeline').first.click()
+    page.locator('[data-vm-timeline] [data-tl-row]').first.wait_for(timeout=5000)
+    assert [r.get('vmid') for r in _reads(app) if r.get('vmid')][-1] == ['100']
+    assert not app.errors, app.errors
+
+
+def test_runtime_a_guest_that_left_the_list_says_so(open_app):
+    # a guest the cluster no longer lists: a note, the page stays where it is
+    app = open_app(events=[_ev('audit:7', 'audit', 60, title='vm.delete', guest=555, guest_name='gone01',
+                               params={'action': 'vm.delete'})])
+    page = _open_cluster_timeline(app)
+    page.locator('[data-tl-open-guest="555"]').click()
+    page.get_by_text('Guest 555 is not in the list of this cluster').first.wait_for(timeout=5000)
+    assert page.locator('[data-timeline="cluster"]').count() == 1
+    assert not app.errors, app.errors
+
 
 def test_runtime_the_host_dialog_has_the_nodes_timeline(open_app):
     app = open_app()

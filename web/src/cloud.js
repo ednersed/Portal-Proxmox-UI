@@ -2431,7 +2431,21 @@
             );
         }
 
-        function CloudCVE({ clusterId, t }) {
+        // the order of the CVE table and of its PDF: the worst first. A level the table does not
+        // know ("not yet assigned") stays beside medium, as the scanner of the classic layouts kept it;
+        // what Debian calls unimportant comes last
+        const CLOUD_CVE_ORDER = { critical: 0, high: 1, medium: 2, low: 3, negligible: 4, unimportant: 4 };
+        function cloudCveRank(p) {
+            const level = String((p && (p.severity || p.urgency)) || '').toLowerCase();
+            return level in CLOUD_CVE_ORDER ? CLOUD_CVE_ORDER[level] : CLOUD_CVE_ORDER.medium;
+        }
+        function cloudCveSorted(list) {
+            // a stable sort over a copy: the scan's own order stays within a level
+            return (Array.isArray(list) ? list : []).map((p, i) => [p, i])
+                .sort((a, b) => (cloudCveRank(a[0]) - cloudCveRank(b[0])) || (a[1] - b[1])).map(x => x[0]);
+        }
+
+        function CloudCVE({ clusterId, clusterName, t }) {
             const { haReadOnly } = useAuth();
             const [res, setRes] = React.useState(null);
             const [busy, setBusy] = React.useState(false);
@@ -2452,13 +2466,42 @@
             }, [res]);
             // JB Nov 2026 - packages is always there and holds pending updates, so an empty one hid the CVEs behind it and a
             // node with CVEs read as clean. Without debsecan the security updates are the closest there is
-            const nodeVulns = (n) => (n.cves && n.cves.length ? n.cves
+            const nodeVulns = (n) => cloudCveSorted(n.cves && n.cves.length ? n.cves
                 : (n.vulnerabilities && n.vulnerabilities.length ? n.vulnerabilities
                 : (n.debsecan_available ? [] : (n.packages || []).filter(p => p.security))));
             const totalVulns = nodes.reduce((a, n) => a + (nodeVulns(n).length || Number(n.count) || 0), 0);
+            // the report as a PDF: a table per node that has findings, the worst first
+            const exportPdf = () => {
+                const blocks = [
+                    { type: 'stats', data: [
+                        { label: t('cloud.cveVulns') || 'Vulnerabilities', value: String(totalVulns), color: '#dc3232' },
+                        { label: t('cloud.colNodes') || 'Nodes', value: String(nodes.length), color: '#3c82c8' },
+                    ] },
+                    { type: 'spacer', height: 4 },
+                ];
+                nodes.forEach(n => {
+                    const pkgs = nodeVulns(n);
+                    if (!pkgs.length) return;
+                    blocks.push({
+                        type: 'table',
+                        title: `${n.node || ''}: ${pkgs.length}`,
+                        columns: [t('cloud.colPackage') || 'Package', t('cloud.colInstalled') || 'Installed', 'CVE', t('cloud.colSeverity') || 'Severity'],
+                        rows: pkgs.map(p => [p.package || p.pkg || p.name || '-', p.installed || p.version || p.current || '-',
+                            p.cve || p.id || '-', p.severity || p.urgency || '-']),
+                    });
+                });
+                generatePegaProxPDF({
+                    title: t('cveScanner') || 'CVE Scanner',
+                    subtitle: t('cloud.cveSub') || 'Package vulnerability scan (debsecan)',
+                    clusterName,
+                    filename: `portal-proxmox-cve-${clusterName || 'cluster'}-${new Date().toISOString().slice(0, 10)}.pdf`,
+                    content: blocks,
+                });
+            };
             return (
                 <div className="cloud-body">
                     <CloudPageHeader title={t('cveScanner') || 'CVE Scanner'} sub={t('cloud.cveSub') || 'Package vulnerability scan (debsecan)'}>
+                        {res && !busy && <button type="button" className="cloud-btn" onClick={exportPdf} data-cve-pdf><Icons.Download /> PDF</button>}
                         {!haReadOnly && <button type="button" className="cloud-btn-primary" onClick={scan} disabled={busy}>{busy ? (t('cloud.scanning') || 'Scanning…') : (t('cloud.runScan') || 'Run scan')}</button>}
                     </CloudPageHeader>
                     {err && <div className="cloud-card"><CloudEmpty icon="AlertTriangle" title={t('cloud.scanFailed') || 'Scan failed'} text={err} /></div>}
@@ -2482,7 +2525,9 @@
                                             <tbody>{pkgs.slice(0, 200).map((p, j) => { const level = p.severity || p.urgency; const sev = String(level || '').toLowerCase(); return (<tr className="cloud-table-row cloud-table-row-static" key={j}>
                                                 <td className="cloud-table-mono">{p.package || p.pkg || p.name || '—'}</td>
                                                 <td className="cloud-cell-muted">{p.installed || p.version || p.current || '—'}</td>
-                                                <td className="cloud-table-mono">{p.cve || p.id || '—'}</td>
+                                                <td className="cloud-table-mono">{/^CVE-\d{4}-\d+$/.test(p.cve || p.id || '')
+                                                    ? <a href={`https://nvd.nist.gov/vuln/detail/${p.cve || p.id}`} target="_blank" rel="noopener noreferrer" data-cve-link>{p.cve || p.id}</a>
+                                                    : (p.cve || p.id || '—')}</td>
                                                 <td>{level ? <span className={'cloud-chip ' + (sev.indexOf('high') >= 0 || sev.indexOf('crit') >= 0 ? 'cloud-chip-err' : 'cloud-chip-soft')}>{level}</span> : <span className="cloud-cell-muted">—</span>}</td>
                                             </tr>); })}</tbody>
                                         </table></div> : <div className="cloud-empty" style={{ padding: 14 }}>{t('cloud.cveClean') || 'No known vulnerabilities.'}</div>)}
@@ -2790,7 +2835,7 @@
                             userName={currentUser && currentUser.username} backupStatus={backupStatus} t={T}
                             // LW Nov 2026 - quick CSV export of the current VM list, with the inventory of each guest (ui.js), as Modern had it
                             exportCsv={cid ? <InventoryCsvButton clusterId={cid} clusters={safeClusters} addToast={addToast} className="cloud-btn"
-                                fileName={`pegaprox-${(selectedCluster && selectedCluster.name) || 'cluster'}-vms-${new Date().toISOString().slice(0, 10)}.csv`}
+                                fileName={`portal-proxmox-${(selectedCluster && selectedCluster.name) || 'cluster'}-vms-${new Date().toISOString().slice(0, 10)}.csv`}
                                 label={T('exportCsv') || 'Export CSV'} /> : null} />;
                         break;
                     case 'datastores':
@@ -2920,7 +2965,14 @@
                         body = <div className="cloud-mounted"><ApiLatencyDashboard clusterId={cid} authFetch={authFetch} apiUrl={API_URL} t={T} /></div>;
                         break;
                     case 'timeline':
-                        body = <div className="cloud-mounted"><TimelineView key={cid} clusterId={cid} authFetch={authFetch} t={t} /></div>;
+                        // a row leads to its host (the host dialog) and its guest (the guest page), as the
+                        // timeline of the classic layouts did
+                        body = <div className="cloud-mounted"><TimelineView key={cid} clusterId={cid} authFetch={authFetch} t={t}
+                            onOpenNode={actions?.configNode ? (n) => actions.configNode(n) : undefined}
+                            onOpenGuest={(vmid) => {
+                                const known = safeResources.find(r => r && r.vmid === vmid);
+                                bpNav.openGuest(cid, { vmid, type: (known && known.type) || 'qemu' });
+                            }} /></div>;
                         break;
                     case 'changes':
                         body = canChanges
@@ -2943,7 +2995,7 @@
                         body = <CloudSchedules clusterId={cid} t={T} />;
                         break;
                     case 'cve':
-                        body = <CloudCVE clusterId={cid} t={T} />;
+                        body = <CloudCVE clusterId={cid} clusterName={selectedCluster && (selectedCluster.display_name || selectedCluster.name)} t={T} />;
                         break;
                     case 'tasks':
                         body = <CloudTasks tasks={tasks} t={T} />;

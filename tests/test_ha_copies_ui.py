@@ -120,7 +120,7 @@ def test_download_asks_for_the_password_and_saves_the_file(panel, copies_ui):
     assert 'setCopyError({ text: res.error, code });' in save
     # saved as a file under the server's name, never opened in the page
     assert 'const blob = await r.blob();' in save
-    assert "a.download = named ? named[1] : `pegaprox-ha-${name}.json.gz`;" in save
+    assert "a.download = named ? named[1] : `portal-proxmox-ha-${name}.json.gz`;" in save
     assert 'window.open' not in save and 'location' not in save
     assert "const askCopy = (name) => sso ? saveCopy(name) : openCopy('download', name);" in panel
     # the password goes with the request, whatever the answer: a 409, a 500 or no answer at all
@@ -407,7 +407,7 @@ class _CopiesServer(_FakeServer):
                 return answer({'error': NOT_OPENED}, 409)
             return route.fulfill(status=200, body=self.payload(name), headers={
                 'Content-Type': 'application/gzip', 'Cache-Control': 'no-store',
-                'Content-Disposition': f'attachment; filename="pegaprox-ha-{name}.json.gz"'})
+                'Content-Disposition': f'attachment; filename="portal-proxmox-ha-{name}.json.gz"'})
         if body.get('confirm') is not True:
             return answer({'error': 'Dismissing deletes the copy for good - confirm it to go ahead'}, 400)
         if not known:
@@ -580,7 +580,7 @@ def test_runtime_download_sends_the_password_and_saves_the_file(open_app, tmp_pa
     with page.expect_download(timeout=5000) as info:
         confirm.click()
     download = info.value
-    assert download.suggested_filename == f'pegaprox-ha-{NAME_A}.json.gz'
+    assert download.suggested_filename == f'portal-proxmox-ha-{NAME_A}.json.gz'
     target = tmp_path / download.suggested_filename
     download.save_as(str(target))
     assert json.loads(gzip.decompress(target.read_bytes()))['name'] == NAME_A
@@ -648,7 +648,7 @@ def test_runtime_an_sso_account_downloads_without_a_password(open_app, stale):
     if not stale:
         with page.expect_download(timeout=5000) as info:
             _row_button(card, NAME_A, 'Download').click()
-        assert info.value.suggested_filename == f'pegaprox-ha-{NAME_A}.json.gz'
+        assert info.value.suggested_filename == f'portal-proxmox-ha-{NAME_A}.json.gz'
         assert app.server.bodies[path] == [{}]
         assert card.locator('[data-ha-copy-box]').count() == 0
     else:

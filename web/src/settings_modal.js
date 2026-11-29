@@ -2485,7 +2485,7 @@
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a');
                 a.href = url;
-                a.download = `pegaprox-audit-${new Date().toISOString().split('T')[0]}.csv`;
+                a.download = `portal-proxmox-audit-${new Date().toISOString().split('T')[0]}.csv`;
                 a.click();
                 URL.revokeObjectURL(url);
             };
@@ -7166,7 +7166,7 @@
                                                             const disposition = response.headers.get('Content-Disposition');
                                                             const filename = disposition 
                                                                 ? disposition.split('filename=')[1]?.replace(/"/g, '') 
-                                                                : `pegaprox_support_${new Date().toISOString().slice(0,10)}.zip`;
+                                                                : `portal-proxmox-support-${new Date().toISOString().slice(0,10)}.zip`;
                                                             a.href = url;
                                                             a.download = filename;
                                                             document.body.appendChild(a);
@@ -7785,7 +7785,7 @@
                 const href = URL.createObjectURL(blob);
                 const a = document.createElement('a');
                 a.href = href;
-                a.download = named ? named[1] : `pegaprox-ha-${name}.json.gz`;
+                a.download = named ? named[1] : `portal-proxmox-ha-${name}.json.gz`;
                 a.style.display = 'none';
                 document.body.appendChild(a);
                 a.click();

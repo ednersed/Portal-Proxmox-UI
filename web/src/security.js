@@ -1537,7 +1537,7 @@
                         const url = window.URL.createObjectURL(blob);
                         const a = document.createElement('a');
                         a.href = url;
-                        a.download = `pegaprox-backup-${new Date().toISOString().split('T')[0]}.pegabackup`;
+                        a.download = `portal-proxmox-backup-${new Date().toISOString().split('T')[0]}.pegabackup`;
                         a.style.display = 'none';
                         document.body.appendChild(a);
                         a.click();
