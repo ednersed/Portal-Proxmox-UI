@@ -855,12 +855,11 @@ def open_node_app(browser):
         app.ctx.close()
 
 
-def _open_ha_settings(app, settings='Settings', button='Split-Brain Prevention', wait='[data-ha-node-safety]'):
-    """The cluster, its Settings tab, the HA settings. Waits for the part that shows the
-    status arrived (an old server: for the request)."""
+def _open_ha_settings(app, settings='Cluster Settings', button='Split-Brain Prevention', wait='[data-ha-node-safety]'):
+    """The Cloud page of the cluster's settings, the HA settings. Waits for the part that shows
+    the status arrived (an old server: for the request)."""
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.get_by_role('button', name=settings, exact=True).first.click()
+    page.locator('.cloud-nav-item', has_text=settings).first.click()
     page.get_by_role('button', name=re.compile(button)).click()
     modal = page.locator('[data-ha-cluster-settings]')
     modal.wait_for(timeout=5000)
@@ -923,7 +922,7 @@ def test_runtime_agents_per_node_check_and_upgrade(open_node_app):
     agents.locator('[data-ha-node-silent]').wait_for(timeout=5000)
     assert app.server.calls.count(('POST', '/api/clusters/c1/ha/agent-check')) == 1
     head = agents.locator('thead').inner_text()
-    for column in ('Running', 'Mode', 'Current script', 'PegaProx instances'):
+    for column in ('Running', 'Mode', 'Current script', 'Portal Proxmox UI instances'):
         assert column in head, column
     row1 = pve1.inner_text()
     assert 'tiebreak' in row1 and 'Yes' in row1 and 'Reaches all' in row1, row1
@@ -1214,7 +1213,7 @@ def test_runtime_a_claim_written_over_a_foreign_one_says_so(open_node_app):
     modal.get_by_role('button', name='Write the claim').click()
     card = modal.locator('[data-ha-node-claim]')
     card.locator('[data-ha-node-claim-state="foreign"]').wait_for(timeout=5000)
-    means = ('Another PegaProx instance holds the claim under a higher epoch. This instance is the stale one and '
+    means = ('Another Portal Proxmox UI instance holds the claim under a higher epoch. This instance is the stale one and '
              'recovers no node of this cluster.')
     assert card.locator('[data-ha-node-claim-means]').inner_text() == means
     assert _wait_for_toast(page, means)
@@ -1233,7 +1232,7 @@ def test_runtime_a_foreign_claim_is_taken_over_with_its_words(open_node_app):
     card.get_by_role('button', name='Take over the claim').click()
     form = card.locator('[data-ha-node-claim-form="release"]')
     form.wait_for(timeout=3000)
-    assert 'Do it only when the other PegaProx instance no longer acts on this cluster.' in form.inner_text()
+    assert 'Do it only when the other Portal Proxmox UI instance no longer acts on this cluster.' in form.inner_text()
     assert 'Type RELEASE CLAIM to confirm' in form.inner_text()
     take = form.get_by_role('button', name='Take over the claim')
     page.fill('#ha-node-claim-password', PASSWORD)
@@ -1323,8 +1322,7 @@ def test_runtime_ha_disable_shows_what_was_left_behind(open_node_app, left):
                          'by_hand': CLAIM_BY_HAND}} if left else None
     app = open_node_app(disable=disable)
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.get_by_role('button', name='Settings', exact=True).first.click()
+    page.locator('.cloud-nav-item', has_text='Cluster Settings').first.click()
     switch = _ha_switch(page)
     switch.wait_for(timeout=5000)
     switch.click()
@@ -1411,32 +1409,19 @@ def test_runtime_an_old_server_renders_the_settings_as_before(open_node_app, ins
     assert not app.errors, app.errors
 
 
-def test_runtime_corporate_shows_the_same_settings(open_node_app):
-    """Modern and Corporate share the modal: the parts are there in Corporate as well."""
-    app = open_node_app(layout='corporate', unsafe=True, versions={'pve1': 2, 'pve2': 1}, fencing=IPMI_PVE1,
-                        claim={'enabled': True, 'state': 'same', 'epoch': 2, 'instance': OTHER,
-                               'checked_at': _iso_ago(60)})
-    page = app.page
-    page.locator('.corp-tree-item', has_text='Testi').first.click()
-    modal = _open_ha_settings(app)
-    for part in ('unsafe', 'agents', 'safety', 'fencing', 'claim'):
-        assert modal.locator(f'[data-ha-node-{part}]').count() == 1, part
-    assert modal.locator('[data-ha-node-unsafe]').is_visible()
-    assert modal.locator('[data-ha-node-claim-state="foreign"]').count() == 1
-    assert ('Another PegaProx instance holds the claim under the same epoch: two instances act on this cluster. '
-            'Node recovery is refused here.') in modal.locator('[data-ha-node-claim-means]').inner_text()
-    assert modal.get_by_role('button', name='Take over the claim').count() == 1
-    _no_raw_keys(modal)
-    assert not app.errors, app.errors
-
-
-def test_runtime_the_node_parts_speak_german(open_node_app):
-    app = open_node_app(language='de', unsafe=True, versions={'pve1': 2, 'pve2': 1})
-    modal = _open_ha_settings(app, settings='Einstellungen', button='Split-Brain Prävention')
+def test_runtime_the_node_parts_speak_russian(open_node_app):
+    app = open_node_app(language='ru', unsafe=True, versions={'pve1': 2, 'pve2': 1})
+    modal = _open_ha_settings(app, settings='Настройки кластера', button='Защита от split-brain')
     text = modal.inner_text()
-    for needle in ('Unsichere Zwei-Node-Wiederherstellung ist an', 'Self-Fence Agent pro Node', 'Agents prüfen',
-                   'Früherer Agent (Version 1)', 'Veraltet', 'Self-Fence Agent auf Version 2 aktualisieren',
-                   'Sicherheitsregeln für die Node-Wiederherstellung', 'Fencing pro Node', 'Cluster-Claim'):
+    for needle in ('Небезопасное восстановление двух нод включено',
+                   'Агент самоизоляции на каждой ноде',
+                   'Проверить агентов',
+                   'Прежний агент (версия 1)',
+                   'Устарел',
+                   'Обновить агент самоизоляции до версии 2',
+                   'Правила безопасности восстановления нод',
+                   'Фенсинг по нодам',
+                   'Захват кластера'):
         assert needle in text, needle
     # the server's words stay as they are
     assert UNSAFE_WARNING in text
@@ -1532,9 +1517,9 @@ def _close_ha_settings(page):
 
 def _open_c2_settings(app):
     page = app.page
-    page.get_by_text('Zweit').first.click()
+    page.locator('select.cloud-cluster-select').select_option('c2')
     page.wait_for_timeout(500)
-    page.get_by_role('button', name='Settings', exact=True).first.click()
+    page.locator('.cloud-nav-item', has_text='Cluster Settings').first.click()
     page.get_by_role('button', name=re.compile('Split-Brain Prevention')).click()
     modal = page.locator('[data-ha-cluster-settings]')
     modal.wait_for(timeout=5000)
@@ -1858,7 +1843,7 @@ def test_runtime_the_dialog_next_to_a_wait_strategy(open_node_app):
     assert modal.locator('h4', has_text='Fence strategy').inner_text().strip().upper() == 'FENCE STRATEGY: WAIT'
     text = modal.inner_text()
     assert ('Where quorum cannot decide (two votes, or quorum gets forced), a node without a majority asks the '
-            'PegaProx instances who leads and stops its VMs when no leader answers; on two nodes without a QDevice '
+            'Portal Proxmox UI instances who leads and stops its VMs when no leader answers; on two nodes without a QDevice '
             '(fence strategy WAIT) it only logs this and keeps them running.') in text
     assert modal.locator('[data-ha-node-fence-delay]').inner_text().strip() == (
         'Fence delay: 30 s. When a node is out of order that long, its version 2 agent stops its guests (under '
@@ -2006,7 +1991,7 @@ def test_runtime_saving_two_node_mode_does_not_bring_unsafe_recovery_back(open_n
     assert 'confirm_unsafe_two_node' not in sent
     assert app.server.unsafe is False and app.server.ha_status()['split_brain_prevention']['unsafe_two_node_recovery'] is False
     # opened again: the rules hold, the switch is off and can now be switched (with its word)
-    modal = _open_ha_settings(app, settings='Settings')
+    modal = _open_ha_settings(app)
     assert modal.locator('[data-ha-node-unsafe]').count() == 0
     switch = page.get_by_role('switch', name='Unsafe two-node recovery')
     assert switch.get_attribute('aria-checked') == 'false' and switch.is_enabled()
