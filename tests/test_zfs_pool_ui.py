@@ -1,12 +1,11 @@
 """ZFS pools in the web UI: the pool view next to the node's ZFS list, and the alert rule.
 
-Modern opens a pool from its card in the Disks tab of the node dialog, Corporate from
-its row under Configure > ZFS, as a panel below the table. The answers of the fake
+A pool opens from its card in the Disks tab of the host dialog (Manage host on a Cloud host
+card). The answers of the fake
 server are what the route builds (pegaprox/utils/zpool.py) from what Proxmox answers
 (tests/test_zfs_pool_health.py). Source checks read web/src and the bundle; the runtime
 tests drive the built bundle in headless Chromium against the fake server of
-tests/test_ha_ui.py, in both layouts, as an active instance and as a standby, in English
-and German. They skip where Playwright is not installed.
+tests/test_ha_ui.py, as an active instance and as a standby, in English and Russian. They skip where Playwright is not installed.
 LW Oct 2026
 """
 import os
@@ -189,25 +188,16 @@ def _shot(page, name):
         page.screenshot(path=os.path.join(SHOTS, name), full_page=False)
 
 
-def _modern_pool(app, disks='Disks'):
+def _pool(app, disks='Disks', nav='Hosts', manage='Manage host'):
+    """The pool view of tank: its card in the Disks tab of the host dialog of pve1 (Manage host on its
+    Cloud card); nav, manage and disks in the language shown."""
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button[title="Node Configuration"]').first.wait_for(timeout=5000)
-    page.locator('button[title="Node Configuration"]').first.click()
+    page.locator('.cloud-nav-item', has_text=re.compile(rf'^\s*{re.escape(nav)}\s*$')).first.click()
+    card = page.locator('.cloud-node-card', has_text='pve1').first
+    card.wait_for(timeout=8000)
+    card.locator('button').last.click()
+    page.locator('.cloud-menu-item', has_text=re.compile(rf'^\s*{re.escape(manage)}\s*$')).first.dispatch_event('click')
     page.locator('button', has_text=disks).last.click()
-    page.locator('[data-zfs-open="tank"]').wait_for(timeout=8000)
-    page.locator('[data-zfs-open="tank"]').click()
-    page.locator('[data-zfs-panel]').wait_for(timeout=5000)
-    page.wait_for_timeout(300)
-    return page
-
-
-def _corporate_pool(app):
-    page = app.page
-    page.locator('.corp-tree-item', has_text='Testi').first.click()
-    page.locator('.corp-tree-child', has_text='pve1').first.click()
-    page.locator('.corp-tab-strip').last.get_by_text('Configure').click()
-    page.locator('.corp-subnav-item', has_text=re.compile(r'^\s*ZFS\s*$')).first.click()
     page.locator('[data-zfs-open="tank"]').wait_for(timeout=8000)
     page.locator('[data-zfs-open="tank"]').click()
     page.locator('[data-zfs-panel]').wait_for(timeout=5000)
@@ -219,10 +209,9 @@ def _vdevs(page):
     return page.eval_on_selector_all('[data-zfs-vdev]', 'rows => rows.map(r => r.getAttribute("data-zfs-vdev"))')
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_degraded_pool_shows_its_devices_and_its_scrub(open_app, layout):
-    app = open_app(layout=layout)
-    page = _modern_pool(app) if layout == 'modern' else _corporate_pool(app)
+def test_runtime_a_degraded_pool_shows_its_devices_and_its_scrub(open_app):
+    app = open_app(layout='cloud')
+    page = _pool(app)
     panel = page.locator('[data-zfs-panel]')
     assert _vdevs(page) == ['tank', 'mirror-0', '/dev/sdb1', '10485834897452934531']
     gone = page.locator('[data-zfs-vdev="10485834897452934531"]')
@@ -238,7 +227,7 @@ def test_runtime_a_degraded_pool_shows_its_devices_and_its_scrub(open_app, layou
     assert '0B repaired, 0 errors, took 00:00:02' in scan
     assert 'No known data errors' in page.locator('[data-zfs-data-errors]').inner_text()
     assert app.server.calls.count(('GET', POOL)) == 1
-    _shot(page, f'{layout}_zfs_pool.png')
+    _shot(page, 'zfs_pool.png')
 
     page.locator('[data-zfs-panel] button[title="Refresh"]').click()
     assert _wait_for_call(app, ('GET', POOL)) and app.server.calls.count(('GET', POOL)) >= 1
@@ -247,25 +236,18 @@ def test_runtime_a_degraded_pool_shows_its_devices_and_its_scrub(open_app, layou
         page.wait_for_timeout(100)
         deadline -= 1
     assert app.server.calls.count(('GET', POOL)) == 2
-    if layout == 'corporate':
-        row = page.locator('.corp-datagrid tr', has=page.locator('[data-zfs-open="tank"]'))
-        assert 'corp-row-selected' in (row.get_attribute('class') or '')
-        assert row.locator('.corp-badge-maintenance').inner_text() == 'DEGRADED'
-        page.locator('[data-zfs-panel] button[title="Close"]').click()
-    else:
-        # the backdrop closes it; low on the left, clear of the banner a few seconds in
-        page.mouse.click(5, 600)
+    # the backdrop closes it; low on the left, clear of the banner a few seconds in
+    page.mouse.click(5, 600)
     page.locator('[data-zfs-panel]').wait_for(state='hidden', timeout=3000)
     assert not [c for c in app.server.calls if c[0] != 'GET' and c[1].startswith(NODE)]
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_error_counts_a_running_scrub_and_data_errors(open_app, layout):
+def test_runtime_error_counts_a_running_scrub_and_data_errors(open_app):
     detail = _answer(CKSUM)
     detail['data_errors'] = detail['errors'] = "3 data errors, use '-v' for a list"
-    app = open_app(layout=layout, extra=_reads(detail, pools=(('tank', 'ONLINE'),)))
-    page = _modern_pool(app) if layout == 'modern' else _corporate_pool(app)
+    app = open_app(layout='cloud', extra=_reads(detail, pools=(('tank', 'ONLINE'),)))
+    page = _pool(app)
     cells = page.locator('[data-zfs-vdev="/dev/sdb1"] td')
     assert [cells.nth(i).inner_text().strip() for i in range(2, 5)] == ['0', '0', '12']
     red = cells.nth(4).locator('span').evaluate('e => getComputedStyle(e).color')
@@ -275,15 +257,14 @@ def test_runtime_error_counts_a_running_scrub_and_data_errors(open_app, layout):
     assert 'Scrub in progress since Sun Oct 5 00:24:01 2026' in scan and '22.8%' in scan
     assert "3 data errors, use '-v' for a list" in page.locator('[data-zfs-data-errors]').inner_text()
     assert '1 device(s) need attention' in page.locator('[data-zfs-problems]').inner_text()
-    _shot(page, f'{layout}_zfs_errors.png')
+    _shot(page, 'zfs_errors.png')
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_pool_that_cannot_be_read_says_why(open_app, layout):
+def test_runtime_a_pool_that_cannot_be_read_says_why(open_app):
     refused = _reads({'error': 'Pool tank could not be read on node pve1 (HTTP 500)'}, code=502)
-    app = open_app(layout=layout, extra=refused)
-    page = _modern_pool(app) if layout == 'modern' else _corporate_pool(app)
+    app = open_app(layout='cloud', extra=refused)
+    page = _pool(app)
     err = page.locator('[data-zfs-error]')
     err.wait_for(timeout=3000)
     assert err.inner_text().strip() == 'The pool could not be read: Pool tank could not be read on node pve1 (HTTP 500)'
@@ -291,45 +272,33 @@ def test_runtime_a_pool_that_cannot_be_read_says_why(open_app, layout):
     assert not [e for e in app.errors if 'status of 502' not in e], app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_standby_shows_the_pool_and_changes_nothing(open_app, layout):
-    app = open_app(layout=layout, role='standby')
-    page = _modern_pool(app) if layout == 'modern' else _corporate_pool(app)
+def test_runtime_a_standby_shows_the_pool_and_changes_nothing(open_app):
+    app = open_app(layout='cloud', role='standby')
+    page = _pool(app)
     assert '10485834897452934531' in _vdevs(page)
     assert page.locator('[data-zfs-panel] button[title="Refresh"]').is_enabled()
-    if layout == 'modern':
-        # what creates storage stays locked next to it
-        page.mouse.click(5, 600)
-        page.locator('[data-zfs-panel]').wait_for(state='hidden', timeout=3000)
-        assert page.locator('button', has_text='Create ZFS').first.is_disabled()
-        assert page.locator('button', has_text='Create LVM').first.is_disabled()
-    else:
-        page.locator('[data-zfs-panel] button[title="Close"]').click()
-        page.locator('[data-zfs-panel]').wait_for(state='hidden', timeout=3000)
+    # what creates storage stays locked next to it
+    page.mouse.click(5, 600)
+    page.locator('[data-zfs-panel]').wait_for(state='hidden', timeout=3000)
+    assert page.locator('button', has_text='Create ZFS').first.is_disabled()
+    assert page.locator('button', has_text='Create LVM').first.is_disabled()
     assert not [c for c in app.server.calls if c[0] != 'GET' and c[1].startswith('/api/clusters')]
     assert not app.errors, app.errors
 
 
-def test_runtime_it_speaks_german(open_app):
-    app = open_app(layout='modern', language='de')
+def test_runtime_it_speaks_russian(open_app):
+    app = open_app(layout='cloud', language='ru')
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button[title="Node Konfiguration"]').first.click()
-    # the tabs of the Modern node dialog speak the user's language too
-    page.locator('button', has_text='Festplatten').last.click()
-    opener = page.locator('[data-zfs-open="tank"]')
-    opener.wait_for(timeout=8000)
-    assert opener.inner_text().strip() == 'Pool-Details'
-    opener.click()
-    page.locator('[data-zfs-panel]').wait_for(timeout=5000)
-    page.wait_for_timeout(300)
+    # the tabs of the host dialog speak the user's language too
+    page = _pool(app, disks='Диски', nav='Хосты', manage='Управление хостом')
+    assert page.locator('[data-zfs-open="tank"]').inner_text().strip() == 'Сведения о пуле'
     scan = page.locator('[data-zfs-scan]').inner_text()
-    assert 'Letzter Scrub' in scan and 'Scrub beendet am Sun Oct 5 00:24:03 2026' in scan
-    assert '0B repariert, 0 Fehler, Dauer 00:00:02' in scan
-    assert 'Keine bekannten Datenfehler' in page.locator('[data-zfs-data-errors]').inner_text()
+    assert 'Последний scrub' in scan and 'Scrub завершён Sun Oct 5 00:24:03 2026' in scan
+    assert 'Исправлено: 0B, ошибок: 0, длительность 00:00:02' in scan
+    assert 'Известных ошибок данных нет' in page.locator('[data-zfs-data-errors]').inner_text()
     heads = page.locator('[data-zfs-panel] thead th').all_inner_texts()
-    assert [h.strip() for h in heads][1:] == ['Zustand', 'Lesen', 'Schreiben', 'Prüfsumme', 'Hinweis']
-    _shot(page, 'modern_zfs_pool_de.png')
+    assert [h.strip() for h in heads][1:] == ['Состояние', 'Чтение', 'Запись', 'Контр. сумма', 'Примечание']
+    _shot(page, 'zfs_pool_ru.png')
     assert not app.errors, app.errors
 
 
@@ -355,14 +324,9 @@ ALERT_READS = {
 }
 
 
-def _to_alerts(app, layout='modern'):
+def _to_alerts(app):
     page = app.page
-    if layout == 'corporate':
-        page.locator('.corp-tree-item', has_text='Testi').first.click()
-    else:
-        page.get_by_text('Testi').first.click()
-    page.locator('button', has_text=re.compile(r'^\s*(Automation|Automatisierung)\s*$')).first.click()
-    page.get_by_role('button', name=re.compile(r'^\s*(Alerts|Alarme)\s*$')).first.click()
+    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Alert rules\s*$')).first.click()
     page.locator('[data-alert-rule="z1"]').wait_for(timeout=8000)
     page.wait_for_timeout(300)
     return page
@@ -374,10 +338,9 @@ def _alert_app(open_app, **kw):
     return open_app(extra=extra, **kw)
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_rule_and_its_incident_in_the_list(open_app, layout):
-    app = _alert_app(open_app, layout=layout, role='standalone')
-    page = _to_alerts(app, layout)
+def test_runtime_the_rule_and_its_incident_in_the_list(open_app):
+    app = _alert_app(open_app, layout='cloud', role='standalone')
+    page = _to_alerts(app)
     assert 'ZFS pools: Not ONLINE only' in page.locator('[data-alert-rule="z1"]').inner_text()
     assert 'is DEGRADED' in page.locator('[data-active-alert="i9"]').inner_text()
     # a mute of the incident offers the whole node
@@ -387,7 +350,7 @@ def test_runtime_the_rule_and_its_incident_in_the_list(open_app, layout):
 
 
 def test_runtime_the_dialog_asks_for_what_a_zfs_rule_needs(open_app):
-    app = _alert_app(open_app, layout='modern', role='standalone')
+    app = _alert_app(open_app, layout='cloud', role='standalone')
     page = _to_alerts(app)
     page.locator('button', has_text='New Alert').first.click()
     metric = page.locator('select[name="metric"]')
@@ -419,7 +382,7 @@ def test_runtime_the_dialog_asks_for_what_a_zfs_rule_needs(open_app):
 
 
 def test_runtime_editing_a_zfs_rule_keeps_its_level(open_app):
-    app = _alert_app(open_app, layout='modern', role='standalone')
+    app = _alert_app(open_app, layout='cloud', role='standalone')
     page = _to_alerts(app)
     page.locator('[data-alert-rule="z1"] button[title="Edit Alert"]').click()
     page.locator('[data-event-fields="zfs_health"]').wait_for(timeout=3000)
