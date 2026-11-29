@@ -3,8 +3,7 @@
 One list from GET /api/timeline, newest first, filtered by kind, severity and time range on
 the server, a page at a time, worded in the reader's language from what the server stored.
 What happened shortly before an alert, a failed task, a node going offline or a failed
-backup opens under it and says it is correlation, not cause. A guest or node in a row opens
-its own view. A page of the Cloud layout, a tab of the host dialog and of the guest in Cloud
+backup opens under it and says it is correlation, not cause. A page of the Cloud layout, a tab of the host dialog and of the guest in Cloud
 (Modern's cluster tab and guest panel went with Modern); a standby shows it as well (it only
 reads), and says so when the leader that keeps the rows does not answer.
 Runtime tests drive the built bundle in headless Chromium against the fake server of
@@ -19,6 +18,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
+from cloud_views import _cloud_nav, open_host
 from test_ha_ui import (CLUSTER, LANGS, NODE_METRICS, SSE_TOKEN, VM, _App, _FakeServer, _blocks,  # noqa: F401
                         _classes, browser)
 
@@ -227,6 +227,7 @@ def open_app(browser):
         extra = dict(SSE_TOKEN)
         extra.update(kw.pop('extra', {}))
         kw.setdefault('role', 'standalone')
+        kw.setdefault('layout', 'cloud')
         kw.setdefault('metrics', NODE_METRICS)
         server = _TimelineServer(clusters=[CLUSTER], resources=[VM], extra=extra, **kw)
         server.fixed = set(extra)
@@ -255,15 +256,23 @@ def _reads(app):
     return [parse_qs(urlparse(u).query) for u in app.server.urls if urlparse(u).path == ROUTE]
 
 
-def _open_cluster_timeline(app, name='Timeline'):
+def _open_cluster_timeline(app, name='Timeline', rows=True):
+    """The Timeline page of the Cloud navigation, for the selected cluster."""
     page = app.page
-    if app.server.layout == 'corporate':
-        page.locator('.corp-tree-item', has_text='Testi').first.click()
-    else:
-        page.get_by_text('Testi').first.click()
-    page.get_by_role('button', name=name, exact=True).first.click()
+    _cloud_nav(page, name)
     page.locator('[data-timeline="cluster"]').wait_for(timeout=5000)
-    page.locator('[data-tl-row]').first.wait_for(timeout=5000)
+    if rows:
+        page.locator('[data-tl-row]').first.wait_for(timeout=5000)
+    return page
+
+
+def _open_guest_timeline(app, name='web01', tab='Timeline'):
+    """The Timeline tab of a guest's Cloud page."""
+    page = app.page
+    _cloud_nav(page, 'Virtual Machines')
+    page.locator('.cloud-table-row', has_text=name).first.click()
+    page.locator('.cloud-tab', has_text=tab).click()
+    page.locator('[data-timeline="guest"]').wait_for(timeout=5000)
     return page
 
 
@@ -271,9 +280,8 @@ def _row(page, eid):
     return page.locator(f'[data-tl-row="{eid}"]')
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_cluster_timeline_with_what_happened_shortly_before(open_app, layout):
-    app = open_app(layout=layout, hidden=('backup', 'rolling_update'))
+def test_runtime_the_cluster_timeline_with_what_happened_shortly_before(open_app):
+    app = open_app(hidden=('backup', 'rolling_update'))
     page = _open_cluster_timeline(app)
     assert page.locator('[data-timeline] h3').inner_text().strip() == 'Timeline'
     assert page.locator('[data-tl-row]').count() == 50
@@ -289,6 +297,9 @@ def test_runtime_the_cluster_timeline_with_what_happened_shortly_before(open_app
     assert 'The balancer would have moved web01 (100) from pve1 to pve2 (dry run)' in \
         _row(page, 'balancer:9').inner_text()
     assert 'start failed: no space' in _row(page, 'task:u1').inner_text()
+    # Cloud has no page of its own for a node or a guest to open from here: the row names them
+    assert 'pve1' in _row(page, 'node:3').inner_text()
+    assert page.locator('[data-tl-open-node], [data-tl-open-guest]').count() == 0
     # what the account may not read is named, not silently missing
     assert page.locator('[data-tl-hidden]').inner_text().strip() == 'Not shown for your account: Backup, Rolling update'
     # the links open on demand and say what they are
@@ -309,7 +320,7 @@ def test_runtime_the_cluster_timeline_with_what_happened_shortly_before(open_app
 
 
 def test_runtime_filters_range_and_older_pages_ask_the_server(open_app):
-    app = open_app(layout='modern')
+    app = open_app()
     page = _open_cluster_timeline(app)
     page.locator('[data-tl-more]').click()
     assert _wait_for(page, lambda: 'before' in _reads(app)[-1])
@@ -337,7 +348,7 @@ def test_runtime_filters_range_and_older_pages_ask_the_server(open_app):
 def test_runtime_a_page_the_filters_emptied_goes_on_by_itself(open_app):
     """The newest rows the server read were all dropped by the filter, and more wait below:
     the list asks for the next page itself instead of saying nothing matches."""
-    app = open_app(layout='modern', emptied=2)
+    app = open_app(emptied=2)
     page = _open_cluster_timeline(app)
     _wait_for(page, lambda: page.locator('[data-tl-row]').count() == 50)
     assert page.locator('[data-tl-row]').count() == 50 and page.locator('[data-tl-empty]').count() == 0
@@ -348,10 +359,8 @@ def test_runtime_a_page_the_filters_emptied_goes_on_by_itself(open_app):
 
 
 def test_runtime_it_follows_a_few_empty_pages_then_lets_the_reader_go_on(open_app):
-    app = open_app(layout='modern', emptied=20)
-    page = app.page
-    page.get_by_text('Testi').first.click()
-    page.get_by_role('button', name='Timeline', exact=True).first.click()
+    app = open_app(emptied=20)
+    page = _open_cluster_timeline(app, rows=False)
     page.locator('[data-tl-more]').wait_for(timeout=5000)
     page.wait_for_timeout(1000)
     assert len(_reads(app)) == 5 and page.locator('[data-tl-row]').count() == 0
@@ -361,59 +370,20 @@ def test_runtime_it_follows_a_few_empty_pages_then_lets_the_reader_go_on(open_ap
 
 
 def test_runtime_nothing_happened(open_app):
-    app = open_app(layout='modern', events=[])
-    page = app.page
-    page.get_by_text('Testi').first.click()
-    page.get_by_role('button', name='Timeline', exact=True).first.click()
+    app = open_app(events=[])
+    page = _open_cluster_timeline(app, rows=False)
     page.locator('[data-tl-empty]').wait_for(timeout=5000)
     assert page.locator('[data-tl-empty]').inner_text().strip() == 'Nothing happened in this time range.'
     assert not app.errors, app.errors
 
 
-def test_runtime_a_guest_and_a_node_open_their_views_in_modern(open_app):
-    app = open_app(layout='modern')
-    page = _open_cluster_timeline(app)
-    _row(page, 'node:3').locator('[data-tl-open-node="pve1"]').click()
-    page.get_by_text('Proxmox Node').first.wait_for(timeout=5000)
-    # the node modal's own close button
-    page.locator('h2', has_text='pve1').locator('xpath=ancestor::div[contains(@class, "justify-between")][1]') \
-        .locator('button').last.click()
-    page.get_by_text('Proxmox Node').first.wait_for(state='hidden', timeout=5000)
-    _row(page, 'alert:a1').locator('[data-tl-open-guest="100"]').click()
-    page.locator('[data-timeline]').wait_for(state='detached', timeout=5000)
-    page.get_by_text('web01').first.wait_for(timeout=5000)
-    assert 'bg-proxmox-orange' in page.get_by_role('button', name='Resources', exact=True).first.get_attribute('class')
-    assert not app.errors, app.errors
+# (a row opened the node's and the guest's views in Modern and Corporate; Cloud has no node page to
+# open, so those tests went with the two layouts, and Cloud's guest panel opens its timeline as a tab)
 
-
-def test_runtime_a_node_opens_its_detail_view_in_corporate(open_app):
-    app = open_app(layout='corporate')
-    page = _open_cluster_timeline(app)
-    _row(page, 'node:3').locator('[data-tl-open-node="pve1"]').click()
-    strip = page.locator('.corp-tab-strip').last
-    strip.get_by_text('Configure').wait_for(timeout=5000)
-    assert page.locator('[data-timeline]').count() == 0
-    assert not app.errors, app.errors
-
-
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_node_modal_has_the_nodes_timeline(open_app, layout):
-    app = open_app(layout=layout)
+def test_runtime_the_host_dialog_has_the_nodes_timeline(open_app):
+    app = open_app()
     page = app.page
-    if layout == 'corporate':
-        page.locator('.corp-tree-item', has_text='Testi').first.click()
-        child = page.locator('.corp-tree-child', has_text='pve1').first
-        child.wait_for(timeout=5000)
-        child.click()
-        page.locator('.corp-toolbar button', has_text='Actions').last.click()
-        page.locator('.corp-dropdown').last.get_by_text('Node Settings').click()
-        page.locator('.corp-vm-modal').wait_for(timeout=5000)
-        page.locator('.corp-vm-modal-tab', has_text='Timeline').click()
-    else:
-        page.get_by_text('Testi').first.click()
-        page.locator('button[title="Node Configuration"]').first.click()
-        page.get_by_text('Proxmox Node').first.wait_for(timeout=5000)
-        page.locator('button', has_text='Timeline').last.click()
+    open_host(page, 'pve1', 'Timeline')
     page.locator('[data-timeline="node"]').wait_for(timeout=5000)
     page.locator('[data-tl-row="node:3"]').wait_for(timeout=5000)
     assert _reads(app)[-1]['node'] == ['pve1']
@@ -423,63 +393,26 @@ def test_runtime_the_node_modal_has_the_nodes_timeline(open_app, layout):
     assert not app.errors, app.errors
 
 
-def test_runtime_the_corporate_node_view_has_it_under_monitor(open_app):
-    app = open_app(layout='corporate')
+def test_runtime_the_guest_page_has_a_timeline_tab_read_on_demand(open_app):
+    app = open_app()
     page = app.page
-    page.locator('.corp-tree-item', has_text='Testi').first.click()
-    child = page.locator('.corp-tree-child', has_text='pve1').first
-    child.wait_for(timeout=5000)
-    child.click()
-    page.locator('.corp-tab-strip').last.get_by_text('Monitor').click()
-    page.locator('[data-corp-node-timeline]').click()
-    page.locator('[data-timeline="node"] [data-tl-row="task:u1"]').wait_for(timeout=5000)
-    assert _reads(app)[-1]['node'] == ['pve1']
-    # a guest in a row opens the guest's view
-    page.locator('[data-timeline="node"] [data-tl-row="task:u1"] [data-tl-open-guest="100"]').click()
-    page.get_by_text('Snapshots').first.wait_for(timeout=5000)
-    assert not app.errors, app.errors
-
-
-def test_runtime_the_corporate_guest_view_has_a_timeline_tab(open_app):
-    app = open_app(layout='corporate')
-    page = app.page
-    page.locator('.corp-tree-item', has_text='Testi').first.click()
-    page.locator('button', has_text='Resources').first.click()
-    page.get_by_text('web01').first.wait_for(timeout=5000)
-    page.locator('span', has_text='web01').first.click()
-    page.locator('[data-corp-vm-timeline]').click()
+    _cloud_nav(page, 'Virtual Machines')
+    page.locator('.cloud-table-row', has_text='web01').first.click()
+    page.locator('.cloud-tab', has_text='Timeline').wait_for(timeout=5000)
+    assert not [r for r in _reads(app) if 'vmid' in r]
+    page = _open_guest_timeline(app)
     page.locator('[data-timeline="guest"] [data-tl-row="alert:a1"]').wait_for(timeout=5000)
     assert _reads(app)[-1]['vmid'] == ['100']
     text = page.locator('[data-timeline="guest"]').inner_text()
     assert 'Everything that happened to this guest and its host, newest first.' in text
-    # the guest is the page: no chip back to itself, the node still shows
+    # the guest is the page: no chip back to itself
     assert page.locator('[data-timeline="guest"] [data-tl-open-guest]').count() == 0
     assert not app.errors, app.errors
 
 
-def test_runtime_the_modern_guest_panel_opens_its_timeline_on_demand(open_app):
-    app = open_app(layout='modern')
-    page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Resources').first.click()
-    page.get_by_text('web01').first.wait_for(timeout=5000)
-    page.locator('button[title="Compact View"]').first.click()
-    page.locator('div.cursor-pointer', has_text='web01').first.click()
-    page.get_by_text('Quick Actions').wait_for(timeout=3000)
-    toggle = page.locator('[data-vm-timeline-toggle]')
-    toggle.scroll_into_view_if_needed()
-    assert toggle.inner_text().strip() == 'Timeline'
-    assert not _reads(app)
-    toggle.click()
-    page.locator('[data-timeline="guest"] [data-tl-row="alert:a1"]').wait_for(timeout=5000)
-    assert _reads(app)[-1]['vmid'] == ['100']
-    assert not app.errors, app.errors
-
-
-def test_runtime_the_cloud_layout_lists_it_under_activity(open_app):
-    app = open_app(layout='cloud')
-    page = app.page
-    page.locator('.cloud-nav').get_by_text('Timeline', exact=True).click()
+def test_runtime_the_cluster_page_reads_the_selected_cluster(open_app):
+    app = open_app()
+    page = _open_cluster_timeline(app)
     page.locator('[data-timeline="cluster"] [data-tl-row="alert:a1"]').wait_for(timeout=5000)
     assert _reads(app)[-1]['cluster'] == ['c1']
     assert not app.errors, app.errors
@@ -487,10 +420,8 @@ def test_runtime_the_cloud_layout_lists_it_under_activity(open_app):
 
 def test_runtime_a_standby_shows_it_and_names_a_leader_that_does_not_answer(open_app):
     away = {'error': 'The active instance does not answer', 'code': 'HA_ACTIVE_UNREACHABLE'}
-    app = open_app(layout='modern', role='standby', extra={('GET', ROUTE): (503, away)})
-    page = app.page
-    page.get_by_text('Testi').first.click()
-    page.get_by_role('button', name='Timeline', exact=True).first.click()
+    app = open_app(role='standby', extra={('GET', ROUTE): (503, away)})
+    page = _open_cluster_timeline(app, rows=False)
     page.locator('[data-tl-leader-away]').wait_for(timeout=5000)
     assert 'Only the leader' in page.locator('[data-tl-leader-away]').inner_text()
     assert page.locator('[data-tl-error]').count() == 0
@@ -498,26 +429,24 @@ def test_runtime_a_standby_shows_it_and_names_a_leader_that_does_not_answer(open
 
 
 def test_runtime_a_standby_reads_it_through_its_active(open_app):
-    app = open_app(layout='corporate', role='standby')
+    app = open_app(role='standby')
     page = _open_cluster_timeline(app)
     assert page.locator('[data-tl-row]').count() == 50
     assert not app.errors, app.errors
 
 
 def test_runtime_a_failed_read_says_so(open_app):
-    app = open_app(layout='modern', extra={('GET', ROUTE): (500, {'error': 'boom'})})
-    page = app.page
-    page.get_by_text('Testi').first.click()
-    page.get_by_role('button', name='Timeline', exact=True).first.click()
+    app = open_app(extra={('GET', ROUTE): (500, {'error': 'boom'})})
+    page = _open_cluster_timeline(app, rows=False)
     page.locator('[data-tl-error]').wait_for(timeout=5000)
     assert page.locator('[data-tl-error]').inner_text().strip() == 'The timeline could not be loaded.'
 
 
-def test_runtime_it_speaks_german(open_app):
-    app = open_app(layout='modern', language='de')
-    page = _open_cluster_timeline(app, name='Zeitachse')
-    assert 'Node pve1 ist offline gegangen' in _row(page, 'node:3').inner_text()
+def test_runtime_it_speaks_russian(open_app):
+    app = open_app(language='ru')
+    page = _open_cluster_timeline(app, name='Хронология')
+    assert 'Нода pve1 ушла из сети' in _row(page, 'node:3').inner_text()
     _row(page, 'alert:a1').locator('[data-tl-links-toggle]').click()
     note = _row(page, 'alert:a1').locator('[data-tl-links-note]').inner_text()
-    assert 'keine Ursache' in note
+    assert 'корреляция, а не причина' in note
     assert not app.errors, app.errors
