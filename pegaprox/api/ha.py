@@ -55,7 +55,6 @@ from flask import Blueprint, current_app, jsonify, request, Response
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from pegaprox import witness_boot
-from pegaprox.constants import GITHUB_RAW_URL, MIRROR_RAW_URL  # noqa: F401 (kept for upstream merges)
 from pegaprox.core import ha, ha_vote
 from pegaprox.models.permissions import ROLE_ADMIN
 from pegaprox.utils.auth import require_auth, build_authz_user, lift_body_deadline

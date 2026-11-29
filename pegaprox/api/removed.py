@@ -42,12 +42,6 @@ DROPPED_BLUEPRINTS = {
 
 # exact rule strings (as Flask prints them) answered with 404
 REMOVED_RULES = frozenset({
-    # self-updater: it pulls PegaProx code from upstream servers and would overwrite
-    # this fork. Portal Proxmox UI is updated by replacing the container image.
-    '/api/pegaprox/check-update',
-    '/api/pegaprox/update',
-    '/api/pegaprox/update/rollback',
-    '/api/pegaprox/changelog',
     # containers (LXC)
     '/api/clusters/<cluster_id>/vms/<node>/lxc/<int:vmid>/features',
     '/api/clusters/<cluster_id>/nodes/<node>/lxc',
@@ -74,6 +68,12 @@ def _lxc_guard():
 # the forwarded reads) may still name these routes, and the tests use this list to tell
 # those apart from a typo.
 DROPPED_ROUTES = frozenset({
+    # the self-updater (settings.py): it pulled PegaProx code from upstream servers and would
+    # have overwritten this fork. Portal Proxmox UI is updated by replacing the container image
+    '/api/pegaprox/check-update',
+    '/api/pegaprox/update',
+    '/api/pegaprox/update/rollback',
+    '/api/pegaprox/changelog',
     # the syslog receiver and its viewer (reports.py), gone from the fork
     '/api/syslog/events',
     '/api/auto-install/answer',

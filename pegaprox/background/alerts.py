@@ -14,17 +14,14 @@ import uuid
 import html as html_lib  # MK May 2026 - aliased so we don't shadow local `html` vars
 from datetime import datetime
 
-from pegaprox.constants import (
-    ALERTS_CONFIG_FILE, GITHUB_REPO_URL, GITHUB_VERSION_URL, MIRROR_VERSION_URL,
-    PEGAPROX_VERSION,
-)
+from pegaprox.constants import ALERTS_CONFIG_FILE
 from pegaprox.globals import (
     cluster_managers, _alert_running, _alert_last_sent, _alert_thread,
     _notification_handlers,
 )
 from pegaprox.core.db import get_db
 from pegaprox.core import ha
-from pegaprox.api.helpers import load_server_settings, save_server_settings
+from pegaprox.api.helpers import load_server_settings
 from pegaprox.utils.email import send_email
 from pegaprox.utils.concurrent import run_concurrent  # H5: parallel backup-store scan
 from pegaprox.background.alert_events import EVENT_METRICS, active_mutes, mute_for
@@ -602,128 +599,6 @@ This is an automated alert from PegaProx.
 _alert_thread = None
 _alert_running = False
 
-# NS Apr 2026 (#331) — throttle the version poll. The main alert loop ticks every 60s
-# but hitting GitHub that often would be silly. Keep a module-level timestamp and
-# skip until `UPDATE_CHECK_INTERVAL` has passed.
-# NS 2026-04-24: bumped to 24h after user feedback — once a day is plenty and keeps
-# us well clear of any rate-limit suspicion from upstream mirrors.
-UPDATE_CHECK_INTERVAL = 24 * 60 * 60  # 24 hours
-_FIRST_CHECK_DELAY = 15 * 60  # wait 15min after process start before the first poll
-_last_update_check_at = 0.0
-_process_started_at = time.time()
-
-
-def _parse_ver(v):
-    try:
-        parts = str(v).replace('Alpha ', '').replace('Beta ', '').split('.')
-        return tuple(int(p) for p in parts if p.isdigit())
-    except Exception:
-        return (0, 0)
-
-
-def check_update_available_alert():
-    """Poll version.json and send an email when a new release appears.
-
-    Fires at most once per *new* version (dedup via server_settings.alert_last_notified_version).
-    No-op when `alert_update_available` is False or there are no recipients.
-
-    Portal Proxmox UI: always a no-op. Upstream releases are not this fork's releases,
-    and the instance makes no calls to upstream servers.
-    """
-    return
-    global _last_update_check_at
-    now = time.time()
-    # don't hammer the mirror right on startup (server restarts shouldn't refire the poll)
-    if _last_update_check_at == 0.0 and (now - _process_started_at) < _FIRST_CHECK_DELAY:
-        return
-    if now - _last_update_check_at < UPDATE_CHECK_INTERVAL:
-        return
-    _last_update_check_at = now
-
-    try:
-        settings = load_server_settings()
-    except Exception as e:
-        logging.debug(f"[update-alert] cannot load settings: {e}")
-        return
-
-    if not settings.get('alert_update_available'):
-        return
-    recipients = settings.get('alert_email_recipients') or []
-    if not recipients:
-        return
-
-    remote = None
-    try:
-        import requests  # local import — background threads shouldn't block module load
-        for url in (GITHUB_VERSION_URL, MIRROR_VERSION_URL):
-            try:
-                # MK Sep 2026 - version.json is a few hundred bytes. Without stream=True
-                # requests buffers whatever the far end sends before .json() ever runs,
-                # so a hostile mirror (or anyone on the path) sizes our memory for us.
-                r = requests.get(url, timeout=10, stream=True)
-                if r.status_code == 200:
-                    _body = r.raw.read(256 * 1024, decode_content=True)
-                    remote = json.loads(_body.decode('utf-8', errors='replace'))
-                    break
-            except Exception:
-                continue
-    except Exception as e:
-        logging.debug(f"[update-alert] fetch failed: {e}")
-        return
-    if not remote:
-        return
-
-    latest = remote.get('version', '')
-    if not latest:
-        return
-    if _parse_ver(latest) <= _parse_ver(PEGAPROX_VERSION):
-        return  # already on latest
-
-    last_notified = settings.get('alert_last_notified_version') or ''
-    if last_notified == latest:
-        return  # already told the user about this one
-
-    # compose + send
-    release_date = remote.get('release_date') or ''
-    changelog = remote.get('changelog', []) or []
-    subject = f"[Portal Proxmox UI] Update available — {latest}"
-    body_lines = [
-        f"A new Portal Proxmox UI release is available: {latest}",
-        f"Current version: {PEGAPROX_VERSION}",
-        f"Released: {release_date}" if release_date else '',
-        '',
-        'Changelog:',
-    ]
-    # MK Nov 2026 - the link of the mail is an https page or the repo, never another scheme
-    download_url = ha.valid_https_url(remote.get('download_url')) or GITHUB_REPO_URL
-    body_lines += [f"  - {line}" for line in changelog[:10]]
-    body_lines += ['', f"Download: {download_url}"]
-    body = '\n'.join([ln for ln in body_lines if ln is not None])
-    # MK May 2026 - changelog + version come from remote update server (version.json).
-    # If GitHub-mirror is ever compromised an attacker could ship `<script>` inside
-    # the release notes; escape them all before they hit the email's HTML body.
-    html_items = ''.join(f"<li>{html_lib.escape(str(c))}</li>" for c in changelog[:10])
-    html_body = (
-        f"<h2>Portal Proxmox UI update available</h2>"
-        f"<p>A new release <b>{html_lib.escape(str(latest))}</b> is available.</p>"
-        f"<p>Current: <code>{html_lib.escape(PEGAPROX_VERSION)}</code>"
-        + (f" · Released: {html_lib.escape(str(release_date))}" if release_date else '') + "</p>"
-        f"<ul>{html_items}</ul>"
-        f"<p><a href=\"{html_lib.escape(str(download_url), quote=True)}\">Release page</a></p>"
-    )
-
-    ok, err = send_email(recipients, subject, body, html_body)
-    if ok:
-        settings['alert_last_notified_version'] = latest
-        try:
-            save_server_settings(settings)
-        except Exception as e:
-            # non-fatal — we'll just re-notify next cycle
-            logging.debug(f"[update-alert] could not persist last_notified_version: {e}")
-        logging.info(f"[update-alert] sent notification for {latest}")
-    elif err:
-        logging.warning(f"[update-alert] email failed: {err}")
-
 
 # NS 2026-04-24 (#213) — node up/down watcher. Background thread compares
 # the current node status per cluster to the previous tick and fires an alert
@@ -1154,10 +1029,6 @@ def alert_check_loop():
                 check_node_status_transitions()
             except Exception as e:
                 logging.debug(f"Node status watcher error: {e}")
-            try:
-                check_update_available_alert()
-            except Exception as e:
-                logging.debug(f"Update alert check error: {e}")
         try:
             _periodic_session_cleanup()
         except Exception as e:

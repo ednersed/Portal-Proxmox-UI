@@ -25,11 +25,11 @@ NC='\033[0m'
 INSTALL_DIR="/opt/PegaProx"
 SERVICE_USER="pegaprox"
 SERVICE_GROUP="pegaprox"
-GITHUB_REPO="https://github.com/PegaProx/project-pegaprox.git"
-# MK May 2026 (#417 follow-up, elektronen): allow installing from a specific
-# branch via `PEGAPROX_BRANCH=Testing curl ... | sudo bash`. Default still main
-# so existing curl-pipe invocations don't change behaviour.
-GITHUB_BRANCH="${PEGAPROX_BRANCH:-main}"
+# Portal Proxmox UI installs a release of its own repository, never upstream PegaProx: the
+# newest one by default, or the tag in PORTAL_RELEASE (`PORTAL_RELEASE=v1.5.1 ... | sudo bash`)
+GITHUB_REPO_NAME="ednersed/Portal-Proxmox-UI"
+GITHUB_REPO="https://github.com/${GITHUB_REPO_NAME}.git"
+RELEASE_TAG="${PORTAL_RELEASE:-}"
 PYTHON_FILE="pegaprox_multi_cluster.py"
 
 # Default options
@@ -187,10 +187,24 @@ main() {
     else
         # Download from GitHub
         TEMP_DIR=$(mktemp -d)
-        print_info "Cloning repository..."
+        if [ -z "$RELEASE_TAG" ]; then
+            RELEASE_TAG=$(curl -sf "https://api.github.com/repos/${GITHUB_REPO_NAME}/releases/latest" 2>/dev/null | python3 -c "
+import sys, json
+try:
+    print(json.load(sys.stdin).get('tag_name') or '')
+except Exception:
+    pass
+" 2>/dev/null)
+        fi
+        if ! printf '%s' "$RELEASE_TAG" | grep -qE '^v?[0-9]+(\.[0-9]+){1,3}$'; then
+            print_error "Could not find a release of ${GITHUB_REPO_NAME}"
+            rm -rf "$TEMP_DIR"
+            exit 1
+        fi
+        print_info "Cloning release $RELEASE_TAG..."
 
-        if git clone --depth 1 --branch "$GITHUB_BRANCH" --quiet "$GITHUB_REPO" "$TEMP_DIR/pegaprox" 2>/dev/null; then
-            print_success "Repository cloned (branch: $GITHUB_BRANCH)"
+        if git clone --depth 1 --branch "$RELEASE_TAG" --quiet "$GITHUB_REPO" "$TEMP_DIR/pegaprox" 2>/dev/null; then
+            print_success "Repository cloned (release: $RELEASE_TAG)"
 
             # the plugins first, through the sync: on a re-run the copy below put each
             # plugin's config.json back to the defaults (#1134)
@@ -210,13 +224,9 @@ main() {
             # Remove git folder
             rm -rf "$INSTALL_DIR/.git" 2>/dev/null || true
 
-            # NS Oct 2026 (#625): the branch this install follows, for what the app says
-            # about itself ("Add witness" names the Docker image of that branch)
-            if [ "$GITHUB_BRANCH" = main ]; then
-                rm -f "$INSTALL_DIR/.pegaprox-branch"
-            else
-                printf '%s\n' "$GITHUB_BRANCH" > "$INSTALL_DIR/.pegaprox-branch"
-            fi
+            # NS Oct 2026 (#625): a release follows no branch ("Add witness" names the
+            # Docker image of the version)
+            rm -f "$INSTALL_DIR/.pegaprox-branch"
 
             print_success "All files copied to $INSTALL_DIR"
         else

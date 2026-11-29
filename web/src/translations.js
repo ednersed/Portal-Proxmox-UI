@@ -4457,8 +4457,6 @@
                 smtpTls: 'Use TLS',
                 smtpSsl: 'Use SSL',
                 alertCooldown: 'Alert Cooldown (seconds)',
-                alertUpdateAvailable: 'Email me when a Portal Proxmox UI update is available',
-                alertUpdateAvailableDesc: 'Polled once a day. Notifies once per new version to the recipients listed above.',
 
 
                 // LW: Password expiry settings
@@ -10319,8 +10317,6 @@
                 smtpTls: 'Использовать TLS',
                 smtpSsl: 'Использовать SSL',
                 alertCooldown: 'Пауза между оповещениями (секунд)',
-                alertUpdateAvailable: 'Писать мне, когда доступно обновление Portal Proxmox UI',
-                alertUpdateAvailableDesc: 'Проверяется раз в день. Уведомляет получателей выше один раз о каждой новой версии.',
 
 
                 passwordExpiry: 'Срок действия пароля',

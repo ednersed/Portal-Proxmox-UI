@@ -9,6 +9,7 @@
     decides where it may point, not what comes back.
   * The update check. version.json is a few hundred bytes, and a hostile mirror - or
     anyone on the path - got to choose how many we buffer before .json() ever runs.
+    Portal Proxmox UI removed that check with the self-updater.
 
 Aikido ai_pentest 700489378 / 700487653 / 700488091. MK
 """
@@ -111,22 +112,3 @@ def test_the_filename_is_still_sanitised(api, pbs_mgr, monkeypatch):
     assert 'Content-Disposition' in inspect.getsource(fn)
     assert '\\r\\n' in inspect.getsource(fn) or 'x00-\\x1f' in inspect.getsource(fn)
 
-
-# --- the two background callers ----------------------------------------------------
-
-def test_the_update_check_reads_a_bounded_body():
-    import inspect
-    import pegaprox.background.alerts as al
-
-    # anchor on the USE, not the import (src.index finds the import first), and stop
-    # at the `break` - the same function parses other, unrelated JSON further down
-    src = inspect.getsource(al)
-    i = src.index('for url in (GITHUB_VERSION_URL')
-    window = src[i:src.index('break', i)]
-    # drop comment lines: the comment explaining this fix mentions .json() and would
-    # trip the assertion below, which is the trap test_node_tmp_path_hardening warns about
-    window = '\n'.join(l for l in window.splitlines() if not l.strip().startswith('#'))
-
-    assert 'stream=True' in window
-    assert '.json()' not in window, 'still parsing whatever arrived'
-    assert 'raw.read(' in window

@@ -1,5 +1,5 @@
-"""The update, the rollback and the restart button hand the restart to systemctl only
-when this process runs in pegaprox.service.
+"""The restart button hands the restart to systemctl only when this process runs in
+pegaprox.service.
 
 They asked `systemctl is-active pegaprox` and restarted that unit whenever it was up. On
 a host with a second PegaProx (a test instance started by hand, one in a unit of another
@@ -106,12 +106,11 @@ def _restart_functions():
     return out
 
 
-def test_the_update_and_the_rollback_ask_the_same_way():
-    """The three ways a restart is asked for from the UI: each goes through the one check
-    and none runs systemctl itself."""
+def test_the_restart_button_asks_the_one_way():
+    """The way a restart is asked for from the UI (the updater and its rollback went with the
+    self-updater): it goes through the one check and runs no systemctl itself."""
     found = _restart_functions()
-    assert set(found) == {'perform_pegaprox_update.restart_server',
-                          'rollback_pegaprox_update.restart_server', 'restart_server.do_restart'}
+    assert set(found) == {'restart_server.do_restart'}
     for name, fn in found.items():
         calls = [ast.unparse(c.func) for c in ast.walk(fn) if isinstance(c, ast.Call)]
         assert '_restart_through_systemd' in calls, name
