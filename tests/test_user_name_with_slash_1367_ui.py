@@ -21,7 +21,7 @@ def _seed(db, **slashed):
     from pegaprox.utils.auth import hash_password
     salt, pw_hash = hash_password('C0rrect!horse9')
     base = {'password_salt': salt, 'password_hash': pw_hash, 'enabled': True, 'language': 'en',
-            'layout_chosen': True, 'tenant_id': 'default', 'ui_layout': 'modern'}
+            'layout_chosen': True, 'tenant_id': 'default', 'ui_layout': 'cloud'}
     db.save_user('root', dict(base, role='admin', auth_source='local'))
     db.save_user(SLASHED, dict(dict(base, role='admin', auth_source='entra', oidc_sub='50g1L/K/o9+R-rest',
                                     password_salt='', password_hash=''), **slashed))
@@ -44,7 +44,7 @@ def users_tab(api, db, browser, request):  # noqa: F811
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.route('**/*', backend.handle)
     page.goto(BASE + '/', wait_until='load')
-    page.wait_for_function('() => document.querySelector("header")', timeout=30000)
+    page.locator('.cloud-shell').first.wait_for(timeout=30000)
     page.wait_for_timeout(500)
     page.locator('body').click(position={'x': 5, 'y': 400})
     page.keyboard.press('g')

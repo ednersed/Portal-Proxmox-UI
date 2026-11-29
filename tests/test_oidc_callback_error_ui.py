@@ -23,7 +23,7 @@ from test_ha_ui import BASE, LANGS, ROOT, _read, browser  # noqa: F401 - browser
 
 REFUSAL = 'Authentication failed - Failed to validate identity token'
 BUTTON = 'Sign in with Corp IdP'
-LOGIN_FAILED = {'en': 'Login failed', 'de': 'Anmeldung fehlgeschlagen'}
+LOGIN_FAILED = {'en': 'Login failed', 'ru': 'Не удалось войти'}
 
 
 def _function_body(src, start):
@@ -131,7 +131,7 @@ def _open(browser, server, lang='en'):
     return ctx, page, errors
 
 
-@pytest.mark.parametrize('lang', ['en', 'de'])
+@pytest.mark.parametrize('lang', ['en', 'ru'])
 def test_runtime_a_refused_callback_shows_its_reason_and_the_sso_button(browser, lang):
     server = _Server()
     ctx, page, errors = _open(browser, server, lang)
