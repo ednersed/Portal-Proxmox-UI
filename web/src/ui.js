@@ -2243,9 +2243,13 @@
             if (!visible) return null;
             return (
                 <div
-                    className="w-full text-sm px-4 py-2 flex items-center justify-center gap-3"
+                    data-connection-lost
+                    className="text-sm px-4 py-2 flex items-center justify-center gap-3"
                     style={{
-                        position: 'sticky', top: 0, zIndex: 100,
+                        // a pill in the middle of the top edge that takes no clicks: it has nothing to
+                        // click, and the full-width bar it was covered the menus of the Cloud top bar
+                        position: 'sticky', top: 0, zIndex: 100, margin: '0 auto', width: 'fit-content',
+                        borderRadius: '0 0 10px 10px', pointerEvents: 'none',
                         background: 'linear-gradient(180deg, #b94a3a 0%, #9c3e2f 100%)',
                         color: '#fff',
                         boxShadow: '0 2px 4px rgba(0,0,0,0.2)',
