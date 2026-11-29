@@ -45,7 +45,7 @@ def _toast(page, text, timeout=4):
 # -- the Backups tab of a guest ----------------------------------------------------------------
 
 def _restore_dialog(browser):  # noqa: F811
-    app = _App(browser, _FakeServer(role='standalone', layout='modern', clusters=[CLUSTER], resources=[VM], extra={
+    app = _App(browser, _FakeServer(role='standalone', layout='cloud', clusters=[CLUSTER], resources=[VM], extra={
         **SSE_TOKEN, ('GET', f'{Q100}/config'): (200, dict(VM_CONFIG, status={'status': 'running'})),
         ('GET', f'{Q100}/backups'): (200, [BACKUP]), ('POST', RESTORE): (500, {'error': REFUSAL})}))
     page = app.page
@@ -117,8 +117,8 @@ def _overwrite(browser, ticked, rows=None):  # noqa: F811
     run = _batch(state='done', counts={'failed': 1}, rows=rows or [REFUSED_ROW], may_cancel=False, mode='overwrite')
     reads[('POST', '/api/clusters/c1/backup-restore/batch')] = (202, {'run': run})
     reads[('GET', f'/api/batch-restores/{RUN_ID}')] = (200, {'run': run})
-    app = _App(browser, _FakeServer(role='standalone', layout='modern', clusters=[CLUSTER], resources=[VM], extra=reads))
-    page = _open_storage(app, 'modern')
+    app = _App(browser, _FakeServer(role='standalone', layout='cloud', clusters=[CLUSTER], resources=[VM], extra=reads))
+    page = _open_storage(app)
     page.locator('[data-br-open]').click()
     page.locator('[data-br-check="101"]').check()
     page.locator('[data-br-next]').click()

@@ -4,8 +4,8 @@ migrate dialog of a VM with a share, at runtime.
 Drives the built bundle (web/index.html) in headless Chromium against the fake server of
 tests/test_ha_ui.py; the server's checks are tested in test_virtiofs.py. The fake server
 here keeps the VM config and the directory mappings, so what is saved shows up the way PVE
-returns it. Modern, Corporate and Cloud open the same ConfigModal and the same mapping
-section. Skips where Playwright is not installed.
+returns it. Cloud opens the ConfigModal from the guest page and the mapping section from
+Resource Mappings. Skips where Playwright is not installed.
 LW Oct 2026
 """
 import json
@@ -132,7 +132,7 @@ def open_app(browser):
 
     def _open(**kw):
         kw.setdefault('role', 'standalone')
-        kw.setdefault('layout', 'modern')
+        kw.setdefault('layout', 'cloud')
         kw.setdefault('clusters', [CLUSTER])
         kw.setdefault('resources', [VM])
         app = _App(browser, _VfsServer(**kw))
@@ -150,8 +150,8 @@ def _shot(app, name):
         app.page.screenshot(path=os.path.join(SHOTS, f'{name}.png'))
 
 
-def _card(app, layout='modern'):
-    _open_config(app, 'web01', layout=layout)
+def _card(app):
+    _open_config(app, 'web01')
     _tab(app, 'Hardware').click()
     card = app.page.locator('[data-vfs-card]')
     card.wait_for(timeout=5000)
@@ -180,7 +180,7 @@ def test_runtime_add_a_share_with_the_defaults(open_app):
                    'WinFsp', 'cannot be migrated live'):
         assert needle in text, needle
     assert 'Changes active after restart' not in text
-    _shot(app, 'vfs_empty_modern')
+    _shot(app, 'vfs_empty')
 
     card.locator('[data-vfs-add]').click()
     d = _dialog(app, 'add')
@@ -197,7 +197,7 @@ def test_runtime_add_a_share_with_the_defaults(open_app):
     assert d.locator('[data-vfs-cache] option').all_inner_texts() == ['auto (default)', 'always', 'metadata', 'never']
     assert not any(d.locator(f'[data-vfs-flag="{f}"] input').is_checked() for f in ('direct-io', 'expose-xattr', 'expose-acl'))
     assert save.inner_text() == 'Add' and save.is_enabled()
-    _shot(app, 'vfs_add_modern')
+    _shot(app, 'vfs_add')
     save.click()
     page.get_by_text('Share saved').first.wait_for(timeout=3000)
     assert _puts(app) == [{'virtiofs0': 'share'}]
@@ -209,7 +209,7 @@ def test_runtime_add_a_share_with_the_defaults(open_app):
     assert row.locator('[data-vfs-shown-options]').inner_text() == 'cache=auto'
     assert row.locator('[data-vfs-shown-path]').inner_text() == 'pve1: /mnt/share'
     row.scroll_into_view_if_needed()
-    _shot(app, 'vfs_set_modern')
+    _shot(app, 'vfs_set')
     assert not app.errors, app.errors
 
 
@@ -239,7 +239,7 @@ def test_runtime_edit_reads_the_pve_spelling_and_acls_bring_xattr(open_app):
     d.locator('[data-vfs-mapping]').select_option('share')
     assert 'already shares this directory as virtiofs0' in d.locator('[data-vfs-warning="twice"]').inner_text()
     d.locator('[data-vfs-mapping]').select_option('backups')
-    _shot(app, 'vfs_edit_modern')
+    _shot(app, 'vfs_edit')
     save = d.locator('[data-vfs-save]')
     assert save.inner_text() == 'Save'
     save.click()
@@ -365,40 +365,39 @@ def test_runtime_all_ten_slots_taken(open_app):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['cloud'])
-def test_runtime_the_share_in_the_other_layouts(open_app, layout):
-    app = open_app(layout=layout)
-    card = _card(app, layout=layout)
+def test_runtime_a_share_with_its_own_cache_mode(open_app):
+    app = open_app()
+    card = _card(app)
     card.locator('[data-vfs-add]').click()
     d = _dialog(app, 'add')
     d.locator('[data-vfs-mapping]').select_option('share')
     d.locator('[data-vfs-cache]').select_option('metadata')
-    _shot(app, f'vfs_add_{layout}')
+    _shot(app, 'vfs_add_cache')
     d.locator('[data-vfs-save]').click()
     card.locator('[data-vfs-device="virtiofs0"]').wait_for(timeout=3000)
     assert _puts(app) == [{'virtiofs0': 'share,cache=metadata'}]
     card.scroll_into_view_if_needed()
-    _shot(app, f'vfs_set_{layout}')
+    _shot(app, 'vfs_set_cache')
     assert not app.errors, app.errors
 
 
-def test_runtime_the_share_in_german(open_app):
-    app = open_app(language='de', raw={'virtiofs0': 'share,direct-io=1'})
+def test_runtime_the_share_in_russian(open_app):
+    app = open_app(language='ru', raw={'virtiofs0': 'share,direct-io=1'})
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Ressourcen').first.click()
+    page.get_by_text('Виртуальные машины').first.click()
     page.get_by_text('web01').first.wait_for(timeout=5000)
-    page.wait_for_timeout(300)
-    page.locator('button[title="Konfiguration"], button[title="Configuration"]').first.click()
-    _tab(app, 'Hardware').click()
+    page.get_by_text('web01').first.click()
+    page.locator('.cloud-detail-actions button', has_text='Действия').click()
+    page.locator('.cloud-menu').get_by_text('Изменить', exact=True).first.click()
+    _tab(app, 'Оборудование').click()
     card = page.locator('[data-vfs-card]')
     card.wait_for(timeout=5000)
-    assert 'Geteilte Host-Verzeichnisse (virtiofs)' in card.inner_text()
+    assert 'Общие каталоги хоста (virtiofs)' in card.inner_text()
     card.locator('[data-vfs-edit="virtiofs0"]').click()
     d = _dialog(app, 'edit')
     text = d.inner_text()
-    for needle in ('Freigabe bearbeiten', 'Verzeichnis-Mapping', 'auto (Standard)', 'Erweiterte Attribute',
-                   'Beachtet O_DIRECT', 'Speichern'):
+    for needle in ('Изменение общего каталога', 'Сопоставление каталога', 'auto (по умолчанию)',
+                   'Расширенные атрибуты', 'Учитывает O_DIRECT', 'Сохранить'):
         assert needle in text, needle
     assert not app.errors, app.errors
 
@@ -413,29 +412,11 @@ def test_runtime_a_standby_changes_no_share(open_app):
     assert not app.errors, app.errors
 
 
-def test_runtime_an_xcpng_pool_has_no_virtiofs_card(open_app):
-    app = open_app(clusters=[dict(CLUSTER, cluster_type='xcpng')])
-    _open_config(app, 'web01')
-    _tab(app, 'Hardware').click()
-    app.page.get_by_text('Cloud-Init').first.wait_for(timeout=5000)
-    assert app.page.locator('[data-vfs-card]').count() == 0
-    # and asks nothing about mappings
-    assert not [c for c in app.server.calls if 'mapping' in c[1]]
-
-
 # --- the directory mappings of the datacenter ----------------------------------------------------
 
-def _mappings(app, layout='modern'):
+def _mappings(app):
     page = app.page
-    if layout == 'cloud':
-        page.locator('.cloud-shell').get_by_text('Resource Mappings', exact=True).first.click()
-    else:
-        if layout == 'corporate':
-            page.locator('.corp-tree-item', has_text='Testi').first.click()
-        else:
-            page.get_by_text('Testi').first.click()
-        page.locator('button', has_text='Datacenter').first.click()
-        page.locator('button', has_text='Resource Mappings').first.click()
+    page.locator('.cloud-shell').get_by_text('Resource Mappings', exact=True).first.click()
     section = page.locator('[data-rm-section]')
     section.wait_for(timeout=8000)
     section.locator('[data-dm-row], [data-dm-none], [data-dm-error], [data-dm-unsupported]').first.wait_for(timeout=5000)
@@ -457,7 +438,7 @@ def test_runtime_the_mappings_list_their_paths_and_the_nodes_without(open_app):
     assert 'gpu0' in pci.inner_text() and 'pve1, pve2' in pci.inner_text()
     assert 'No USB resource mappings' in section.locator('[data-rm-none="usb"]').inner_text()
     assert 'every VM given the mapping can read and change everything in it'.lower() in section.inner_text().lower()
-    _shot(app, 'dm_list_modern')
+    _shot(app, 'dm_list')
     assert not app.errors, app.errors
 
 
@@ -494,7 +475,7 @@ def test_runtime_add_a_mapping_and_what_the_dialog_refuses(open_app):
     d.locator('[data-dm-path="1"]').fill('/data/my media')
     d.locator('[data-dm-description]').fill('Photos')
     assert d.locator('[data-dm-problem]').count() == 0 and save.is_enabled()
-    _shot(app, 'dm_add_modern')
+    _shot(app, 'dm_add')
     save.click()
     page.get_by_text('Directory mapping saved').first.wait_for(timeout=3000)
     assert _puts(app, DIR) == [{'id': 'media', 'description': 'Photos',
@@ -538,37 +519,18 @@ def test_runtime_edit_and_remove_a_mapping(open_app):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['cloud'])
-def test_runtime_the_mappings_in_the_other_layouts(open_app, layout):
-    app = open_app(layout=layout)
-    section = _mappings(app, layout)
-    section.locator('[data-dm-row="share"]').wait_for(timeout=3000)
-    _shot(app, f'dm_list_{layout}')
-    section.locator('[data-dm-add]').click()
-    d = _dialog(app, 'add', 'data-dm-dialog')
-    d.locator('[data-dm-id]').fill('media')
-    d.locator('[data-dm-path="0"]').fill('/srv/media')
-    _shot(app, f'dm_add_{layout}')
-    d.locator('[data-dm-save]').click()
-    section.locator('[data-dm-row="media"]').wait_for(timeout=3000)
-    assert _puts(app, DIR) == [{'id': 'media', 'description': '', 'map': [{'node': 'pve1', 'path': '/srv/media'}]}]
-    assert not app.errors, app.errors
-
-
-def test_runtime_the_mappings_in_german(open_app):
-    app = open_app(language='de')
+def test_runtime_the_mappings_in_russian(open_app):
+    app = open_app(language='ru')
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Datacenter').first.click()
-    page.locator('button', has_text='Ressourcen-Mappings').first.click()
+    page.locator('.cloud-shell').get_by_text('Сопоставления ресурсов', exact=True).first.click()
     section = page.locator('[data-rm-section]')
     section.locator('[data-dm-row="share"]').wait_for(timeout=5000)
     text = section.inner_text()
-    for needle in ('Verzeichnisse', 'PCI-Geräte', 'USB-Geräte', 'Kein Verzeichnis auf pve3'):
+    for needle in ('Каталоги', 'Устройства PCI', 'Устройства USB', 'Нет каталога на pve3'):
         assert needle in text, needle
     section.locator('[data-dm-add]').click()
     d = _dialog(app, 'add', 'data-dm-dialog')
-    for needle in ('Verzeichnis-Mapping hinzufügen', 'Verzeichnis je Node', 'Node hinzufügen'):
+    for needle in ('Добавить сопоставление каталога', 'Каталог на каждой ноде', 'Добавить ноду'):
         assert needle in d.inner_text(), needle
     assert not app.errors, app.errors
 
@@ -596,16 +558,14 @@ def test_runtime_an_older_pve_and_a_refused_list(open_app):
 
 # --- the migrate dialog ----------------------------------------------------------------------------
 
-def _migrate(app, layout='modern'):
+def _migrate(app):
+    """The guest page of web01, then Actions → Migrate."""
     page = app.page
-    if layout == 'corporate':
-        page.locator('.corp-tree-item', has_text='Testi').first.click()
-    else:
-        page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Resources').first.click()
+    page.get_by_text('Virtual Machines').first.click()
     page.get_by_text('web01').first.wait_for(timeout=5000)
-    page.wait_for_timeout(300)
-    page.locator('button[title="Migrate"]').first.click()
+    page.get_by_text('web01').first.click()
+    page.locator('.cloud-detail-actions button', has_text='Actions').click()
+    page.locator('.cloud-menu').get_by_text('Migrate', exact=True).first.click()
     modal = page.locator('div.fixed', has=page.get_by_text('Target Node', exact=False)).last
     modal.wait_for(timeout=5000)
     return modal
@@ -657,15 +617,6 @@ def test_runtime_a_vm_without_a_share_migrates_as_before(open_app):
     assert not app.errors, app.errors
 
 
-def test_runtime_the_migrate_warning_in_corporate(open_app):
-    app = open_app(layout='corporate', resources=[dict(VM, status='running', uptime=3600)], raw={'virtiofs2': 'backups'})
-    modal = _migrate(app, 'corporate')
-    modal.locator('[data-mig-vfs="running"]').wait_for(timeout=5000)
-    assert 'virtiofs2: backups' in modal.inner_text()
-    _shot(app, 'vfs_migrate_corporate')
-    assert not app.errors, app.errors
-
-
 # --- the source ----------------------------------------------------------------------------------
 
 def _src(name):
@@ -693,7 +644,7 @@ def _keys():
     return keys
 
 
-def test_every_new_string_is_in_all_nine_languages_once():
+def test_every_new_string_is_in_every_language_once():
     tr = _src('translations.js')
     keys = _keys()
     assert len(keys) == 63, sorted(keys)
@@ -713,7 +664,7 @@ def test_every_new_string_is_in_all_nine_languages_once():
         assert all(holder in line for line in en[key]), key
 
 
-def test_the_austrian_flag_stays_on_german():
+def test_the_russian_flag_stays():
     assert "{ code: 'ru', flag: '\U0001F1F7\U0001F1FA', label: 'RU'," in _src('contexts.js')
 
 

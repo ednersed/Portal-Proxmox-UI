@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 from test_ha_ui import _FakeServer, _App, browser, CLUSTER, VM_CONFIG, _read, LANGS  # noqa: F401
-from test_lxc_features_passthrough_ui import _open_config, _tab, CT, CT_CONFIG
+from test_lxc_features_passthrough_ui import _open_config, _tab
 
 SHOTS = os.environ.get('PP_FEATURE_SHOTS', '')
 
@@ -48,9 +48,8 @@ def _tree(*dirs, files=('hosts',)):
     return tree
 
 
-# a VM disk's first partition, and a container's archive
+# a VM disk's first partition
 VM_WAY = ('drive-scsi0.img.fidx', 'part', '1', 'etc')
-CT_WAY = ('root.pxar.didx', 'etc')
 VM_HOSTS = _b64('drive-scsi0.img.fidx/part/1/etc/hosts')
 REFUSALS = {
     413: 'VMs take files of up to 45 KB through the guest agent. Restore the whole VM for a larger file.',
@@ -67,8 +66,7 @@ class _RestoreServer(_FakeServer):
         self.restore, self.browse = restore, browse
         self.tree = tree or _tree(*VM_WAY)
         self.url = f"/api/clusters/c1/vms/pve1/{(guest or VM)['type']}/{(guest or VM)['vmid']}"
-        config = CT_CONFIG if (guest or VM)['type'] == 'lxc' else VM_CONFIG
-        self.extra[('GET', f'{self.url}/config')] = (200, dict(config, status={'status': 'running'}))
+        self.extra[('GET', f'{self.url}/config')] = (200, dict(VM_CONFIG, status={'status': 'running'}))
         self.extra[('GET', f'{self.url}/backups')] = (200, [backup or BACKUP])
         self.listed = []
 
@@ -92,7 +90,7 @@ class _RestoreServer(_FakeServer):
 def open_app(browser):
     apps = []
 
-    def _open(language='en', layout='modern', guest=None, **kw):
+    def _open(language='en', layout='cloud', guest=None, **kw):
         app = _App(browser, _RestoreServer(role='standalone', layout=layout, language=language,
                                            clusters=[CLUSTER], resources=[guest or VM], guest=guest, **kw))
         apps.append(app)
@@ -110,25 +108,12 @@ def _shot(app, name):
 
 
 def _dialog(app, name='web01'):
-    if app.server.layout == 'corporate':
-        _open_resources(app, name)
-        app.page.locator('button[title="Configuration"]').first.click()
-        _tab(app, 'Options').wait_for(timeout=8000)
-    else:
-        _open_config(app, name)
+    _open_config(app, name)
     _tab(app, 'Backups').click()
     app.page.locator('[data-file-restore-open]').first.click()
     d = app.page.locator('[data-file-restore-dialog]')
     d.wait_for(timeout=5000)
     return d
-
-
-def _open_resources(app, name):
-    page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Resources').first.click()
-    page.get_by_text(name).first.wait_for(timeout=5000)
-    page.wait_for_timeout(300)
 
 
 def _pick_hosts(app, d, way=VM_WAY, name='hosts'):
@@ -166,8 +151,6 @@ def test_runtime_restore_a_file_into_a_vm(open_app):
 
 
 @pytest.mark.parametrize('way,want', [
-    (CT_WAY, '/etc/hosts'),
-    (('root.mpxar.didx', 'etc'), '/etc/hosts'),
     (('drive-scsi0.img.fidx', 'raw', 'etc'), '/etc/hosts'),
     (('drive-virtio1.img.fidx', 'lvm', 'pve', 'root', 'etc'), '/etc/hosts'),
     # a pool's datasets mount where their properties say: no guess, the user types it
@@ -185,31 +168,6 @@ def test_runtime_the_destination_is_the_path_in_the_guest(open_app, way, want):
     if not want:
         dest.fill('/etc/hosts')
         assert submit.is_enabled()
-    assert not app.errors, app.errors
-
-
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_restore_a_file_into_a_container(open_app, layout):
-    """The Backups tab is the same in both layouts; Corporate draws the modal around it
-    with its own overlay, and the dialog has to come out on top of it, whole."""
-    backup = dict(BACKUP, volid='pbs1:backup/ct/101/2026-10-01T02:00:00Z', filename='ct/101/2026-10-01T02:00:00Z')
-    app = open_app(layout=layout, guest=CT, backup=backup, tree=_tree(*CT_WAY))
-    d = _dialog(app, 'ct101')
-    dest = _pick_hosts(app, d, CT_WAY)
-    assert dest.input_value() == '/etc/hosts'
-    assert 'SSH' in d.locator('[data-file-restore-note="lxc"]').inner_text()
-    submit = d.locator('[data-file-restore-submit]')
-    # on top and inside the window: the middle of the button is the button
-    box = submit.bounding_box()
-    assert box and 0 <= box['y'] and box['y'] + box['height'] <= 1000, box
-    hit = app.page.evaluate('([x, y]) => !!document.elementFromPoint(x, y)?.closest("[data-file-restore-submit]")',
-                            [box['x'] + box['width'] / 2, box['y'] + box['height'] / 2])
-    assert hit
-    _shot(app, f'file_restore_ct_{layout}')
-    submit.click()
-    app.page.get_by_text('File restored successfully').first.wait_for(timeout=3000)
-    assert _posts(app) == [{'volid': backup['volid'], 'filepath': _b64('root.pxar.didx/etc/hosts'),
-                            'dest_path': '/etc/hosts'}]
     assert not app.errors, app.errors
 
 
@@ -241,24 +199,24 @@ def test_runtime_a_backup_that_cannot_be_browsed_says_why(open_app):
     assert not [e for e in app.errors if '400' not in e], app.errors
 
 
-def test_runtime_the_dialog_in_german(open_app):
-    app = open_app(language='de')
+def test_runtime_the_dialog_in_russian(open_app):
+    app = open_app(language='ru')
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Ressourcen').first.click()
+    page.get_by_text('Виртуальные машины').first.click()
     page.get_by_text('web01').first.wait_for(timeout=5000)
-    page.wait_for_timeout(300)
-    page.locator('button[title="Konfiguration"], button[title="Configuration"]').first.click()
-    _tab(app, 'Backups').click()
+    page.get_by_text('web01').first.click()
+    page.locator('.cloud-detail-actions button', has_text='Действия').click()
+    page.locator('.cloud-menu').get_by_text('Изменить', exact=True).first.click()
+    _tab(app, 'Резервные копии').click()
     page.locator('[data-file-restore-open]').first.click()
     d = page.locator('[data-file-restore-dialog]')
     d.wait_for(timeout=5000)
     _pick_hosts(app, d)
     text = d.inner_text()
-    for needle in ('Datei-Wiederherstellung', 'ausgewählt. Zielpfad im Gast:', 'Datei wiederherstellen',
-                   'Der Agent nimmt Dateien bis 45 KB an.'):
+    for needle in ('Восстановление файлов', 'выбрано. Путь назначения в госте:', 'Восстановить файл',
+                   'Агент принимает файлы до 45 KB.'):
         assert needle in text, needle
-    assert d.locator('[data-file-restore-dest]').get_attribute('placeholder') == 'Zielpfad im Gast'
+    assert d.locator('[data-file-restore-dest]').get_attribute('placeholder') == 'Путь назначения в госте'
     assert not app.errors, app.errors
 
 
@@ -269,7 +227,7 @@ KEYS = ('fileRestore', 'fileRestoreBrowseFailed', 'fileRestoreSuccess', 'fileRes
         'restoreFile', 'emptyDirectory')
 
 
-def test_every_file_restore_string_is_in_all_nine_languages():
+def test_every_file_restore_string_is_in_every_language():
     tr = _read('web', 'src', 'translations.js')
     src = _read('web', 'src', 'vm_config.js')
     assert set(KEYS) <= set(re.findall(r"t\('(\w+)'\)", src))

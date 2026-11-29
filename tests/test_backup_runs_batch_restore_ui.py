@@ -1,8 +1,8 @@
 """The run history of a backup job and the batch restore, as the browser shows them.
 
 The source checks read web/src and the bundle; the runtime tests drive the built bundle in
-headless Chromium against the fake server of tests/test_ha_ui.py, in Modern, Corporate and
-Cloud, as an active instance and as a standby, in English and German. They skip where
+headless Chromium against the fake server of tests/test_ha_ui.py, in Cloud, as an active
+instance and as a standby, in English and Russian. They skip where
 Playwright is not installed. The routes behind them are tested in tests/test_backup_job_runs.py
 and tests/test_batch_restore.py.
 LW Oct 2026
@@ -209,20 +209,11 @@ def _shot(page, name):
         page.screenshot(path=os.path.join(SHOTS, name), full_page=False)
 
 
-def _open_history(app, layout):
+def _open_history(app):
     page = app.page
-    if layout == 'cloud':
-        page.locator('.cloud-shell').get_by_text('Backups', exact=True).first.click()
-        page.locator('.cloud-table-row', has_text='21:00').first.wait_for(timeout=5000)
-        page.locator('.cloud-table-row button[title="Run history"]').first.click()
-    else:
-        if layout == 'corporate':
-            page.locator('.corp-tree-item', has_text='Testi').first.click()
-        else:
-            page.get_by_text('Testi').first.click()
-        page.locator('button', has_text='Datacenter').first.click()
-        page.locator('button', has_text=re.compile(r'^\s*Backup\s*$')).first.click()
-        page.locator('[data-bkp-history="backup-all"]').first.click()
+    page.locator('.cloud-shell').get_by_text('Backups', exact=True).first.click()
+    page.locator('.cloud-table-row', has_text='21:00').first.wait_for(timeout=5000)
+    page.locator('.cloud-table-row button[title="Run history"]').first.click()
     page.locator('[data-bkp-runs="backup-all"]').wait_for(timeout=8000)
     page.locator('[data-bkp-run]').first.wait_for(timeout=5000)
     return page
@@ -232,10 +223,9 @@ def _urls(app, part):
     return [u for u in app.server.urls if part in u]
 
 
-@pytest.mark.parametrize('layout', ['cloud'])
-def test_runtime_the_runs_of_a_job_their_guests_and_a_log(open_app, layout):
-    app = open_app(_history_reads(), layout=layout)
-    page = _open_history(app, layout)
+def test_runtime_the_runs_of_a_job_their_guests_and_a_log(open_app):
+    app = open_app(_history_reads())
+    page = _open_history(app)
     modal = page.locator('[data-testid="bkp-runs-modal"]')
     text = modal.inner_text()
     assert 'Runs of backup-all' in text and '21:00 - pbs - All' in text
@@ -265,7 +255,7 @@ def test_runtime_the_runs_of_a_job_their_guests_and_a_log(open_app, layout):
     assert 'ERROR: Backup of VM 101 failed' in page.locator('[data-bkp-logbox] pre').inner_text()
     (log,) = _urls(app, '/runs/log')
     assert 'vmid=101' in log and 'UPID%3Apve1' in log
-    _shot(page, f'bkp_runs_{layout}.png')
+    _shot(page, 'bkp_runs.png')
     # another period asks again
     page.locator('[data-bkp-days]').select_option('30')
     deadline = time.time() + 4
@@ -283,8 +273,8 @@ def test_runtime_a_run_of_many_nodes_is_read_a_few_tasks_at_a_time(open_app):
     job = dict(JOB, all=0, vmid='100,101,102')
     extra = _history_reads(runs, {'guests': [_guest(100, 'ok')], 'tasks': [], 'missing': [101, 102]})
     extra[('GET', '/api/clusters/c1/datacenter/backup')] = (200, [job])
-    app = open_app(extra, layout='modern')
-    page = _open_history(app, 'modern')
+    app = open_app(extra)
+    page = _open_history(app)
     page.locator('[data-bkp-run]').first.click()
     page.locator('[data-bkp-missing]').wait_for(timeout=5000)
     reads = _urls(app, '/runs/guests')
@@ -296,7 +286,7 @@ def test_runtime_a_run_of_many_nodes_is_read_a_few_tasks_at_a_time(open_app):
 
 def test_runtime_cloud_counts_the_jobs_whose_last_run_failed(open_app):
     """Proxmox hands no last-run status with a job: the column and the count read the job history"""
-    app = open_app(_history_reads(), layout='cloud')
+    app = open_app(_history_reads())
     page = app.page
     page.locator('.cloud-shell').get_by_text('Backups', exact=True).first.click()
     page.locator('[data-last-run="failed"]').wait_for(timeout=8000)
@@ -313,10 +303,9 @@ def test_runtime_cloud_counts_the_jobs_whose_last_run_failed(open_app):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['cloud'])
-def test_runtime_a_standby_shows_the_history_too(open_app, layout):
-    app = open_app(_history_reads(), layout=layout, role='standby')
-    page = _open_history(app, layout)
+def test_runtime_a_standby_shows_the_history_too(open_app):
+    app = open_app(_history_reads(), role='standby')
+    page = _open_history(app)
     assert page.locator('[data-bkp-run]').count() == 2
     page.locator('[data-bkp-run]').first.click()
     page.locator('[data-bkp-guest="100"]').wait_for(timeout=5000)
@@ -324,29 +313,27 @@ def test_runtime_a_standby_shows_the_history_too(open_app, layout):
     assert not app.errors, app.errors
 
 
-def test_runtime_the_history_speaks_german(open_app):
-    app = open_app(_history_reads(), layout='modern', language='de')
+def test_runtime_the_history_speaks_russian(open_app):
+    app = open_app(_history_reads(), language='ru')
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Datacenter').first.click()
-    page.locator('button', has_text=re.compile(r'^\s*Backup\s*$')).first.click()
-    assert page.locator('[data-bkp-history="backup-all"]').get_attribute('title') == 'Verlauf der Läufe'
-    page.locator('[data-bkp-history="backup-all"]').click()
+    page.locator('.cloud-shell').get_by_text('Резервные копии', exact=True).first.click()
+    page.locator('.cloud-table-row', has_text='21:00').first.wait_for(timeout=5000)
+    history = page.locator('.cloud-table-row button[title="История запусков"]').first
+    history.click()
     page.locator('[data-bkp-run]').first.wait_for(timeout=5000)
     text = page.locator('[data-testid="bkp-runs-modal"]').inner_text()
-    assert 'Läufe von backup-all' in text and 'Nicht gelesen: pve3' in text and 'Zeitplan' in text
+    assert 'Запуски backup-all' in text and 'Не прочитано: pve3' in text and 'Расписание' in text
     assert not app.errors, app.errors
 
 
 def test_runtime_a_refused_history_says_why(open_app):
     extra = _history_reads()
     extra[('GET', BASE)] = (404, {'error': 'Backup job not found'})
-    app = open_app(extra, layout='modern')
+    app = open_app(extra)
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Datacenter').first.click()
-    page.locator('button', has_text=re.compile(r'^\s*Backup\s*$')).first.click()
-    page.locator('[data-bkp-history="backup-all"]').click()
+    page.locator('.cloud-shell').get_by_text('Backups', exact=True).first.click()
+    page.locator('.cloud-table-row', has_text='21:00').first.wait_for(timeout=5000)
+    page.locator('.cloud-table-row button[title="Run history"]').first.click()
     page.locator('[data-bkp-error]').wait_for(timeout=5000)
     assert page.locator('[data-bkp-error]').inner_text() == 'Backup job not found'
     assert not app.errors, app.errors
@@ -404,13 +391,10 @@ def _restore_reads(post=None):
     return extra
 
 
-def _open_storage(app, layout):
+def _open_storage(app):
+    """Storage Config, then the PBS storage: its content with the batch restore."""
     page = app.page
-    if layout == 'corporate':
-        page.locator('.corp-tree-item', has_text='Testi').first.click()
-    else:
-        page.get_by_text('Testi').first.click()
-    page.locator('button', has_text=re.compile(r'^\s*Datastore\s*$')).first.click()
+    page.locator('.cloud-shell').get_by_text('Storage Config', exact=True).first.click()
     page.get_by_text('backupsrv').first.click()
     page.get_by_text('Content: backupsrv').first.wait_for(timeout=8000)
     page.wait_for_timeout(400)
@@ -425,8 +409,8 @@ def test_runtime_a_full_tenant_range_suggests_no_id(open_app):
     """The route then answers with an id outside the range, which the restore would refuse."""
     reads = _restore_reads()
     reads[('GET', '/api/clusters/c1/nextid')] = (200, {'vmid': 900, 'range': [100, 110], 'range_exhausted': True})
-    app = open_app(reads, layout='modern')
-    page = _open_storage(app, 'modern')
+    app = open_app(reads)
+    page = _open_storage(app)
     page.locator('[data-br-open]').click()
     page.locator('[data-br-pick]').wait_for(timeout=5000)
     page.locator('[data-br-check="100"]').check()
@@ -438,10 +422,9 @@ def test_runtime_a_full_tenant_range_suggests_no_id(open_app):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_restore_several_into_new_guests(open_app, layout):
-    app = open_app(_restore_reads(), layout=layout)
-    page = _open_storage(app, layout)
+def test_runtime_restore_several_into_new_guests(open_app):
+    app = open_app(_restore_reads())
+    page = _open_storage(app)
     page.locator('[data-br-open]').click()
     page.locator('[data-br-pick]').wait_for(timeout=5000)
     # one row per guest, the newest backup preselected, an older one to choose
@@ -456,7 +439,7 @@ def test_runtime_restore_several_into_new_guests(open_app, layout):
     page.locator('[data-br-filter]').fill('db0')
     assert page.locator('[data-br-row]').evaluate_all('rs => rs.map(r => r.dataset.brRow)') == ['101']
     page.locator('[data-br-filter]').fill('')
-    _shot(page, f'br_pick_{layout}.png')
+    _shot(page, 'br_pick.png')
     page.locator('[data-br-next]').click()
     page.locator('[data-br-options]').wait_for(timeout=5000)
     first = page.locator('[data-br-first]')
@@ -469,7 +452,7 @@ def test_runtime_restore_several_into_new_guests(open_app, layout):
     page.locator('[data-br-storage]').select_option('local-zfs')
     page.locator('[data-br-how]').select_option('3')
     first.fill('950')
-    _shot(page, f'br_options_{layout}.png')
+    _shot(page, 'br_options.png')
     page.locator('[data-br-start]').click()
     page.locator('[data-br-run-row="100"]').wait_for(timeout=5000)
     assert _body(app) == [{'items': [{'volid': CONTENT[1]['volid']}, {'volid': CONTENT[3]['volid']}],
@@ -479,7 +462,7 @@ def test_runtime_restore_several_into_new_guests(open_app, layout):
     assert row.get_attribute('data-state') == 'restoring' and '100 > 900' in row.inner_text()
     assert page.locator('[data-br-run-row="200"]').get_attribute('data-state') == 'wait'
     assert 'closing this window does not stop it' in page.locator('[data-testid="batch-restore-modal"]').inner_text()
-    _shot(page, f'br_run_{layout}.png')
+    _shot(page, 'br_run.png')
     # the rest is cancelled only after asking
     page.locator('[data-br-cancel]').click()
     page.locator('[data-br-cancel-ask]').wait_for(timeout=3000)
@@ -491,24 +474,9 @@ def test_runtime_restore_several_into_new_guests(open_app, layout):
     assert not app.errors, app.errors
 
 
-def test_runtime_cloud_restores_several_from_its_storage_config(open_app):
-    app = open_app(_restore_reads(), layout='cloud')
-    page = app.page
-    page.locator('.cloud-shell').get_by_text('Storage Config', exact=True).first.click()
-    page.get_by_text('backupsrv').first.click()
-    page.locator('[data-br-open]').wait_for(timeout=8000)
-    page.locator('[data-br-open]').click()
-    page.locator('[data-br-check="101"]').check()
-    page.locator('[data-br-next]').click()
-    page.locator('[data-br-start]').click()
-    page.locator('[data-br-run-row="100"]').wait_for(timeout=5000)
-    assert _body(app)[0]['items'] == [{'volid': CONTENT[2]['volid']}]
-    assert not app.errors, app.errors
-
-
 def test_runtime_overwriting_wants_the_box_ticked(open_app):
-    app = open_app(_restore_reads(), layout='modern')
-    page = _open_storage(app, 'modern')
+    app = open_app(_restore_reads())
+    page = _open_storage(app)
     page.locator('[data-br-open]').click()
     page.locator('[data-br-check="101"]').check()
     page.locator('[data-br-next]').click()
@@ -530,8 +498,8 @@ def test_runtime_overwriting_wants_the_box_ticked(open_app):
 def test_runtime_a_refused_batch_names_each_backup(open_app):
     refused = (403, {'error': '1 of these backups cannot be restored by you - nothing was started',
                      'refused': [{'volid': CONTENT[2]['volid'], 'vmid': 101, 'error': 'Permission denied for source backup'}]})
-    app = open_app(_restore_reads(post=refused), layout='modern')
-    page = _open_storage(app, 'modern')
+    app = open_app(_restore_reads(post=refused))
+    page = _open_storage(app)
     page.locator('[data-br-open]').click()
     page.locator('[data-br-check="101"]').check()
     page.locator('[data-br-next]').click()
@@ -545,8 +513,8 @@ def test_runtime_a_refused_batch_names_each_backup(open_app):
 
 
 def test_runtime_the_batches_before_open_from_the_storage(open_app):
-    app = open_app(_restore_reads(), layout='modern')
-    page = _open_storage(app, 'modern')
+    app = open_app(_restore_reads())
+    page = _open_storage(app)
     page.locator('[data-br-recent-open]').click()
     page.locator('[data-br-runs]').wait_for(timeout=5000)
     page.locator('[data-br-recent]').first.wait_for(timeout=5000)
@@ -559,8 +527,8 @@ def test_runtime_the_batches_before_open_from_the_storage(open_app):
 
 
 def test_runtime_a_standby_restores_nothing_and_still_shows_the_batches(open_app):
-    app = open_app(_restore_reads(), layout='modern', role='standby')
-    page = _open_storage(app, 'modern')
+    app = open_app(_restore_reads(), role='standby')
+    page = _open_storage(app)
     assert page.locator('[data-br-open]').count() == 0
     assert page.locator('[data-br-recent-open]').count() == 1
     page.locator('[data-br-recent-open]').click()
@@ -572,23 +540,22 @@ def test_runtime_a_standby_restores_nothing_and_still_shows_the_batches(open_app
 
 
 def test_runtime_a_caller_without_vm_backup_gets_no_restore(open_app):
-    app = open_app(_restore_reads(), layout='modern', admin=False,
+    app = open_app(_restore_reads(), admin=False,
                    permissions=['vm.view', 'cluster.view', 'storage.view', 'backup.view'])
-    page = _open_storage(app, 'modern')
+    page = _open_storage(app)
     assert page.locator('[data-br-open]').count() == 0
     assert page.locator('[data-br-recent-open]').count() == 1
     assert not app.errors, app.errors
 
 
-def test_runtime_the_restore_dialog_speaks_german(open_app):
-    app = open_app(_restore_reads(), layout='modern', language='de')
+def test_runtime_the_restore_dialog_speaks_russian(open_app):
+    app = open_app(_restore_reads(), language='ru')
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text=re.compile(r'^\s*Datenspeicher\s*$|^\s*Datastore\s*$')).first.click()
+    page.locator('.cloud-shell').get_by_text('Настройка хранилищ', exact=True).first.click()
     page.get_by_text('backupsrv').first.click()
     page.locator('[data-br-open]').wait_for(timeout=8000)
-    assert 'Mehrere wiederherstellen' in page.locator('[data-br-open]').inner_text()
+    assert 'Восстановить несколько' in page.locator('[data-br-open]').inner_text()
     page.locator('[data-br-open]').click()
     text = page.locator('[data-testid="batch-restore-modal"]').inner_text()
-    assert 'Mehrere Backups wiederherstellen' in text and '0 gewählt' in text
+    assert 'Восстановление нескольких резервных копий' in text and 'Выбрано 0' in text
     assert not app.errors, app.errors
