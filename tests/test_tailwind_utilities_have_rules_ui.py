@@ -2,7 +2,7 @@
 
 static/css/tailwind.min.css is a static build, made once, and a utility written into web/src
 since then does nothing until the HTML shell spells it out. More than 200 had no rule: among
-them w-80, so the Modern bell popover came out 112 px wide with its heading cut to 'Noti',
+them w-80, so the bell popover of the old Modern layout came out 112 px wide with its heading cut to 'Noti',
 and max-h-72, so its inbox list grew with every entry instead of scrolling. The shell has a
 rule for each of them now, with Tailwind's values and in its order.
 
@@ -114,20 +114,13 @@ def test_the_rules_have_tailwinds_values_and_come_after_the_build():
     assert link < sm < md < lg
 
 
-INBOX = [{'id': i, 'title': f'Node pve{i} is offline', 'severity': 'critical', 'url': '/',
-          'body': 'The node stopped answering its cluster peers and the guests on it were moved elsewhere. '
-                  'Check the network and the power of the host.',
-          'created_at': f'2026-10-30T08:{i:02d}:00', 'read_at': None} for i in range(8)]
-
-
 @pytest.fixture
-def modern(browser):  # noqa: F811
+def cloud(browser):  # noqa: F811
     apps = []
 
     def _open(width=1600, language='en'):
-        server = _GuardServer(layout='modern', language=language,
-                              extra={('GET', '/api/push/inbox'): (200, {'items': INBOX})})
-        app = _GuardApp(browser, server, storage={'pegaprox-language': language}, viewport=(width, 1000))
+        app = _GuardApp(browser, _GuardServer(layout='cloud', language=language),
+                        storage={'pegaprox-language': language}, viewport=(width, 1000))
         apps.append(app)
         return app
     yield _open
@@ -135,57 +128,49 @@ def modern(browser):  # noqa: F811
         app.close()
 
 
-POPOVER = '''() => {
-  const bell = document.querySelector('header button[title="Notifications"]');
-  const pop = bell && bell.parentElement.querySelector(':scope > div.absolute');
-  if (!pop) return null;
-  const list = pop.querySelector('.overflow-y-auto');
-  const head = pop.querySelector('.text-sm.font-semibold');
-  const r = pop.getBoundingClientRect();
-  return {width: r.width, left: r.left, right: r.right, inner: innerWidth,
-          listHeight: list.getBoundingClientRect().height, listMax: getComputedStyle(list).maxHeight,
-          listScroll: list.scrollHeight, rows: list.querySelectorAll('a').length,
-          heading: head.innerText, headingCut: head.scrollWidth > head.clientWidth + 1};
+# an element with these classes, on the loaded page: the rules are what is tested, not a view
+MOUNT = '''([cls, children, text]) => {
+  const el = document.createElement('div');
+  el.className = cls;
+  el.dataset.mounted = '1';
+  for (let i = 0; i < children; i++) {
+    const c = document.createElement('div');
+    c.textContent = text;
+    el.appendChild(c);
+  }
+  document.body.appendChild(el);
 }'''
 
 
-def test_runtime_the_overview_keeps_its_seven_tiles_in_a_row(modern):
-    """grid-cols-2 md:grid-cols-4 lg:grid-cols-7: the md rule written again must not win over the lg one."""
-    app = modern(1600)
+def test_runtime_seven_tiles_in_a_row_and_four_below_lg(cloud):
+    """grid-cols-2 md:grid-cols-4 lg:grid-cols-7 (the stats of the VM and node dialogs): the md rule
+    written again must not win over the lg one."""
+    app = cloud(1600)
     page = app.page
-    page.locator('.lg\\:grid-cols-7').first.wait_for(timeout=8000)
-    cols = page.evaluate("getComputedStyle(document.querySelector('.lg\\\\:grid-cols-7')).gridTemplateColumns.split(' ').length")
-    assert cols == 7, cols
+    page.evaluate(MOUNT, ['grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-4', 7, 'tile'])
+    cols = "getComputedStyle(document.querySelector('[data-mounted]')).gridTemplateColumns.split(' ').length"
+    assert page.evaluate(cols) == 7
     page.set_viewport_size({'width': 900, 'height': 1000})
     page.wait_for_timeout(300)
-    cols = page.evaluate("getComputedStyle(document.querySelector('.lg\\\\:grid-cols-7')).gridTemplateColumns.split(' ').length")
-    assert cols == 4, cols
+    assert page.evaluate(cols) == 4
 
 
 @pytest.mark.parametrize('width', [1600, 1280])
-def test_runtime_the_bell_popover_is_320_wide_and_its_list_scrolls(modern, width):
-    app = modern(width)
+def test_runtime_w_80_is_320_wide_and_max_h_72_scrolls(cloud, width):
+    """w-80 is 20rem, max-h-72 18rem: eight rows taller than that scroll instead of growing (the
+    Modern bell popover came out 112 px wide without them)."""
+    app = cloud(width)
     page = app.page
-    page.locator('header button[title="Notifications"]').first.click()
-    page.wait_for_function(POPOVER.replace('if (!pop) return null;', 'if (!pop || !pop.querySelector("a")) return null;'),
-                           timeout=8000)
-    got = page.evaluate(POPOVER)
-    # w-80 is 20rem
-    assert got['width'] == 320, got
-    assert got['left'] >= 0 and got['right'] <= got['inner'], got
-    assert got['heading'] == 'Notifications' and not got['headingCut'], got
-    # max-h-72 is 18rem: eight entries are taller than that, the list scrolls instead of growing
-    assert got['rows'] == 8 and got['listMax'] == '288px', got
-    assert got['listHeight'] == 288 and got['listScroll'] > 288, got
+    page.evaluate(MOUNT, ['w-80 max-h-72 overflow-y-auto', 8,
+                          'The node stopped answering its cluster peers and the guests on it were moved elsewhere.'])
+    got = page.evaluate('''() => {
+      const el = document.querySelector('[data-mounted]');
+      return {width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height,
+              max: getComputedStyle(el).maxHeight, scroll: el.scrollHeight};
+    }''')
+    assert got['width'] == 320 and got['max'] == '288px', got
+    assert got['height'] == 288 and got['scroll'] > 288, got
     assert not app.errors, app.errors
-
-
-ROW = '''(hovered) => {
-  const bell = document.querySelector('header button[title="Notifications"]');
-  const row = bell.parentElement.querySelector(':scope > div.absolute .overflow-y-auto a');
-  return {bg: getComputedStyle(row).backgroundColor,
-          dark: getComputedStyle(document.documentElement).getPropertyValue('--color-dark-rgb')};
-}'''
 
 
 def _rgba(css):
@@ -197,23 +182,6 @@ def _rgba(css):
 
 def _channels(var):
     return [float(p) for p in var.split(',')]
-
-
-def test_runtime_an_inbox_entry_darkens_under_the_pointer(modern):
-    """hover:bg-proxmox-dark/60 over the bg-proxmox-dark/30 of an unread entry."""
-    app = modern(1600)
-    page = app.page
-    page.locator('header button[title="Notifications"]').first.click()
-    page.wait_for_function(POPOVER.replace('if (!pop) return null;', 'if (!pop || !pop.querySelector("a")) return null;'),
-                           timeout=8000)
-    page.mouse.move(5, 995)
-    rest = page.evaluate(ROW)
-    assert _rgba(rest['bg']) == _channels(rest['dark']) + [0.3], rest
-    page.locator('header button[title="Notifications"]').first.locator('xpath=..').locator(
-        ':scope > div.absolute .overflow-y-auto a').first.hover()
-    page.wait_for_timeout(100)
-    over = page.evaluate(ROW)
-    assert _rgba(over['bg']) == _channels(over['dark']) + [0.6], over
 
 
 # class, state, the element the colour is read from, property, channel variable, opacity
@@ -277,9 +245,9 @@ PROBE_READ = '''([i, read, prop, varName]) => {
 }'''
 
 
-def test_runtime_the_proxmox_colours_with_an_opacity_and_last_border_b_0_apply(modern):
+def test_runtime_the_proxmox_colours_with_an_opacity_and_last_border_b_0_apply(cloud):
     """Each rule the static build lacked, on an element in the loaded page, in its state."""
-    app = modern(1600)
+    app = cloud(1600)
     page = app.page
     page.evaluate(PROBE_MOUNT, [[cls, state, read] for cls, state, read, *_ in PROBES])
     wrong = []
