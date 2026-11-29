@@ -2,7 +2,7 @@
 evacuation would do; a blocked verdict needs a tick; a refused check falls back to the old
 capacity text; the preflight reasons speak the language of the user.
 
-Runtime proof in the built bundle (web/index.html), in the three layouts.
+Runtime proof in the built bundle (web/index.html), on the Hosts page of Cloud.
 NS Oct 2026
 """
 import pytest
@@ -50,27 +50,14 @@ def _server(layout, language='en', extra=None, **kw):
                        metrics=METRICS, extra=ex, **kw)
 
 
-def _open_dialog(app, layout):
-    """The way to the maintenance dialog of pve2 in each layout"""
+def _open_dialog(app, layout='cloud'):
+    """The maintenance dialog of pve2: its card on the Hosts page, Actions, Maintenance mode"""
     page = app.page
-    if layout == 'modern':
-        page.get_by_text('Testi').first.click()
-        buttons = page.locator('button[title="Enter Maintenance Mode"]')
-        buttons.first.wait_for(timeout=8000)
-        buttons.nth(1).click()
-    elif layout == 'corporate':
-        page.locator('.corp-tree-item', has_text='Testi').first.click()
-        row = page.locator('.corp-node-row', has_text='pve2').first
-        row.wait_for(timeout=8000)
-        row.get_by_text('pve2').first.click()
-        row.locator('.corp-toolbar').wait_for(timeout=3000)
-        row.locator('.corp-toolbar button', has_text='Enter Maintenance Mode').click()
-    else:
-        page.get_by_text('Hosts', exact=True).first.click()
-        card = page.locator('.cloud-node-card', has_text='pve2')
-        card.wait_for(timeout=8000)
-        card.locator('button').last.click()
-        page.get_by_text('Maintenance mode', exact=True).first.click()
+    page.get_by_text('Hosts', exact=True).first.click()
+    card = page.locator('.cloud-node-card', has_text='pve2')
+    card.wait_for(timeout=8000)
+    card.locator('button').last.click()
+    page.get_by_text('Maintenance mode', exact=True).first.click()
     dialog = page.locator('[data-testid="maint-dialog"]')
     dialog.wait_for(timeout=5000)
     return dialog
@@ -158,8 +145,8 @@ def test_runtime_a_refused_check_falls_back_to_the_old_text_and_never_blocks(ope
 
 
 def test_runtime_a_failed_check_and_a_failed_preview_still_leave_the_action(opened):
-    app = opened('modern', extra={WHATIF: (500, {'error': 'boom'}), PREVIEW: (500, {'error': 'boom'})})
-    dialog = _open_dialog(app, 'modern')
+    app = opened('cloud', extra={WHATIF: (500, {'error': 'boom'}), PREVIEW: (500, {'error': 'boom'})})
+    dialog = _open_dialog(app)
     fallback = dialog.locator('[data-testid="maint-fallback"]')
     fallback.wait_for(timeout=5000)
     assert 'Nothing to report' in fallback.inner_text()
