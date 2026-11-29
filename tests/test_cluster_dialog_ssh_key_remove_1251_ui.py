@@ -12,7 +12,8 @@ import re
 import pytest
 
 from test_ha_ui import CLUSTER, LANGS, _blocks, _read, browser, open_app  # noqa: F401 (fixtures)
-from test_cluster_dialog_ssh_user_ui import EXPORT, _extra, _modal, _open_reconfigure, _ssh_section, _ssh_toggle, _wait
+from test_cluster_dialog_ssh_user_ui import (EXPORT, _add_cluster, _extra, _modal, _open_reconfigure, _ssh_section,
+                                             _ssh_toggle, _wait)
 
 URL = '/api/clusters/c1/reconfigure'
 KEY = 'sshKeyRemove'
@@ -46,9 +47,9 @@ def test_the_box_sits_in_the_ssh_section_for_a_stored_key_only_and_goes_out_with
 
 # -- runtime -----------------------------------------------------------------------------------
 
-def _dialog(open_app, layout='modern', **export):
-    app = open_app(role='standalone', layout=layout, clusters=[CLUSTER], extra=_extra(dict(EXPORT, **export)))
-    page = _open_reconfigure(app, layout)
+def _dialog(open_app, **export):
+    app = open_app(role='standalone', layout='cloud', clusters=[CLUSTER], extra=_extra(dict(EXPORT, **export)))
+    page = _open_reconfigure(app)
     if not page.locator('[data-ssh-user]').count():
         _ssh_toggle(page).click()
     page.locator('[data-ssh-user]').wait_for(timeout=3000)
@@ -62,9 +63,8 @@ def _save(app, page):
     return app.server.bodies[URL][-1]
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate', 'corporate-redesigned'])
-def test_runtime_a_save_leaves_the_stored_key_alone(open_app, layout):
-    app, page = _dialog(open_app, layout, ssh_user='ops', has_ssh_key=True)
+def test_runtime_a_save_leaves_the_stored_key_alone(open_app):
+    app, page = _dialog(open_app, ssh_user='ops', has_ssh_key=True)
     assert page.locator('[data-ssh-key-remove]').count() == 1
     body = _save(app, page)
     assert body['ssh_key'] == '' and body['ssh_key_remove'] is False and body['ssh_user'] == 'ops'
@@ -98,10 +98,8 @@ def test_runtime_no_stored_key_no_box(open_app):
 
 
 def test_runtime_adding_a_cluster_has_no_such_box(open_app):
-    app = open_app(role='standalone', layout='modern', clusters=[CLUSTER], extra=_extra())
-    page = app.page
-    page.locator('button', has_text='Add Cluster').first.click()
-    page.get_by_role('button', name=re.compile(r'^Proxmox VE')).first.click()
+    app = open_app(role='standalone', layout='cloud', clusters=[CLUSTER], extra=_extra())
+    page = _add_cluster(app)
     _ssh_toggle(page).click()
     page.locator('[data-ssh-user]').wait_for(timeout=3000)
     assert page.locator('[data-ssh-key-remove]').count() == 0

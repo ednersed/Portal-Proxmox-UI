@@ -114,21 +114,25 @@ def _wait(page, cond, timeout=6.0):
     return False
 
 
-def _open_reconfigure(app, layout):
+def _open_reconfigure(app, clusters='Clusters', actions='Actions', reconfigure='Re-configure Cluster'):
+    """Re-configure Cluster in the menu of the cluster card on the Cloud Clusters page."""
     page = app.page
-    if layout == 'corporate':
-        page.locator('.corp-tree-item', has_text='Testi').first.click(button='right')
-        menu = page.locator('.corp-context-menu').first
-        menu.wait_for(timeout=3000)
-        menu.get_by_text('Re-configure Cluster').click()
-    elif layout == 'corporate-redesigned':
-        page.locator('.corp-tree-item', has_text='Testi').first.click()
-        page.locator('[data-cr-objhead="cluster"] button[title="Re-configure Cluster"]').click()
-    else:
-        page.locator('button[title="Re-configure Cluster"]').first.click()
-    page.get_by_placeholder('Your Password').fill('correct horse')
-    page.get_by_placeholder('Your Password').press('Enter')
+    page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*%s\s*$' % clusters)).first.click()
+    card = page.locator('.cloud-card-grid .cloud-card', has_text='Testi').first
+    card.locator(f'button[title="{actions}"]').first.click()
+    page.locator('.cloud-menu').first.get_by_text(reconfigure, exact=True).click()
+    pw = page.locator('input[type="password"]').first
+    pw.fill('correct horse')
+    pw.press('Enter')
     page.locator('[data-node-creds="c1"]').wait_for(timeout=5000)
+    return page
+
+
+def _add_cluster(app):
+    """Add cluster on the Cloud Clusters page: the dialog opens on Proxmox VE."""
+    page = app.page
+    page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*Clusters\s*$')).first.click()
+    page.locator('[data-cloud-add-cluster]').first.click()
     return page
 
 
@@ -136,11 +140,10 @@ def _ssh_toggle(page):
     return page.locator('form button[type="button"]', has_text=re.compile(r'^\s*SSH Key'))
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate', 'corporate-redesigned'])
-def test_runtime_re_configure_shows_and_sends_the_stored_ssh_user(open_app, layout):
-    app = open_app(role='standalone', layout=layout, clusters=[CLUSTER],
+def test_runtime_re_configure_shows_and_sends_the_stored_ssh_user(open_app):
+    app = open_app(role='standalone', layout='cloud', clusters=[CLUSTER],
                    extra=_extra(dict(EXPORT, ssh_user='someuser', has_ssh_key=True)))
-    page = _open_reconfigure(app, layout)
+    page = _open_reconfigure(app)
     field = page.locator('[data-ssh-user]')
     field.wait_for(timeout=3000)          # open without a click: a user is set
     assert field.input_value() == 'someuser'
@@ -161,9 +164,9 @@ def test_runtime_re_configure_shows_and_sends_the_stored_ssh_user(open_app, layo
 def test_runtime_re_configure_without_a_user_or_key_stays_as_before(open_app):
     """No user set: the section stays closed, the field is empty with root as placeholder,
     the key field shows the usual key placeholder, and an empty user goes out as ''."""
-    app = open_app(role='standalone', layout='modern', clusters=[CLUSTER],
+    app = open_app(role='standalone', layout='cloud', clusters=[CLUSTER],
                    extra=_extra(dict(EXPORT, user='root@pam', ssh_user='', has_ssh_key=False)))
-    page = _open_reconfigure(app, 'modern')
+    page = _open_reconfigure(app)
     assert page.locator('[data-ssh-user]').count() == 0
     _ssh_toggle(page).click()
     field = page.locator('[data-ssh-user]')
@@ -179,8 +182,8 @@ def test_runtime_re_configure_without_a_user_or_key_stays_as_before(open_app):
 
 def test_runtime_an_export_without_the_new_fields_leaves_the_field_empty(open_app):
     """An older server sends neither ssh_user nor has_ssh_key."""
-    app = open_app(role='standalone', layout='modern', clusters=[CLUSTER], extra=_extra())
-    page = _open_reconfigure(app, 'modern')
+    app = open_app(role='standalone', layout='cloud', clusters=[CLUSTER], extra=_extra())
+    page = _open_reconfigure(app)
     _ssh_toggle(page).click()
     page.locator('[data-ssh-user]').wait_for(timeout=3000)
     assert page.locator('[data-ssh-user]').input_value() == ''
@@ -189,10 +192,8 @@ def test_runtime_an_export_without_the_new_fields_leaves_the_field_empty(open_ap
 
 
 def test_runtime_adding_a_cluster_sends_the_ssh_user(open_app):
-    app = open_app(role='standalone', layout='modern', clusters=[CLUSTER], extra=_extra())
-    page = app.page
-    page.locator('button', has_text='Add Cluster').first.click()
-    page.get_by_role('button', name=re.compile(r'^Proxmox VE')).first.click()
+    app = open_app(role='standalone', layout='cloud', clusters=[CLUSTER], extra=_extra())
+    page = _add_cluster(app)
     page.get_by_placeholder('Production Cluster').fill('Lab Two')
     page.get_by_placeholder('proxmox.example.com').fill('10.0.9.1')
     page.get_by_placeholder('root@pam or user@pam!tokenid').fill('pegaprox@pve')
@@ -207,17 +208,13 @@ def test_runtime_adding_a_cluster_sends_the_ssh_user(open_app):
     assert not app.errors, app.errors
 
 
-def test_runtime_it_speaks_german(open_app):
-    app = open_app(role='standalone', layout='modern', language='de', clusters=[CLUSTER],
+def test_runtime_it_speaks_russian(open_app):
+    app = open_app(role='standalone', layout='cloud', language='ru', clusters=[CLUSTER],
                    extra=_extra(dict(EXPORT, ssh_user='someuser', has_ssh_key=True)))
-    page = app.page
-    page.locator('button[title="Cluster neu konfigurieren"]').first.click()
-    pw = page.locator('input[type="password"]').first
-    pw.fill('correct horse')
-    pw.press('Enter')
+    page = _open_reconfigure(app, 'Кластеры', 'Действия', 'Перенастроить кластер')
     field = page.locator('[data-ssh-user]')
     field.wait_for(timeout=5000)
     form = page.locator('form').inner_text()
-    assert 'SSH-Benutzer' in form and 'Leer heißt root.' in form
-    assert 'Für diesen Cluster ist ein Key hinterlegt.' in page.locator('form textarea').first.get_attribute('placeholder')
+    assert 'Пользователь SSH' in form and 'Пусто означает root.' in form
+    assert 'Для этого кластера сохранён ключ.' in page.locator('form textarea').first.get_attribute('placeholder')
     assert not app.errors, app.errors
