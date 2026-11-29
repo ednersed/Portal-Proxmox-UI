@@ -4,7 +4,8 @@ Next to the authentication of the connection sits the network remote migrations 
 the cluster dial its nodes in: a CIDR field that checks what is typed, a preview of each
 node's address in a network before it is saved, the datacenter migration network for
 reference, and a test from a node of a source cluster whether the addresses answer on
-8006. A standby that does not hand writes on shows it locked. A cross-cluster migration
+8006. A standby that does not hand writes on shows it locked. It is on the Cluster Settings page of
+Cloud. A cross-cluster migration
 that could not use the target's transfer network says so in a toast.
 Runtime tests drive the built bundle in headless Chromium against the fake server of
 tests/test_ha_ui.py; they skip where Playwright is not installed.
@@ -18,6 +19,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
+from cloud_views import _cloud_menu_item, _cloud_nav
 from test_ha_ui import (CLUSTER, LANGS, SSE_TOKEN, VM, _App, _FakeServer, _blocks, _classes,  # noqa: F401
                         browser)
 
@@ -209,6 +211,7 @@ def open_app(browser):
         extra[('POST', CHECK)] = (200, CHECKED)
         extra.update(kw.pop('extra', {}))
         kw.setdefault('role', 'standalone')
+        kw.setdefault('layout', 'cloud')
         server = _XferServer(clusters=[cluster or dict(XC, transfer_network=saved), FAR], resources=[VM],
                              extra=extra, **kw)
         server.saved = saved
@@ -230,10 +233,10 @@ def _wait_for(page, fn, seconds=6):
     return fn()
 
 
-def _open_settings(app, tab='Settings'):
+def _open_settings(app, nav='Cluster Settings'):
+    """The Cluster Settings page of Cloud for the selected cluster."""
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.get_by_role('button', name=tab, exact=True).first.click()
+    _cloud_nav(page, nav)
     page.locator('[data-transfer-network]').wait_for(timeout=8000)
     page.wait_for_timeout(300)
     return page
@@ -247,9 +250,8 @@ def _state(page, node):
     return page.locator(f'[data-xfer-node="{node}"]').get_attribute('data-xfer-state')
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_nodes_show_their_address(open_app, layout):
-    app = open_app(layout=layout)
+def test_runtime_the_nodes_show_their_address(open_app):
+    app = open_app()
     page = _open_settings(app)
     page.locator('[data-xfer-node="pve1"]').wait_for(timeout=5000)
     sec = page.locator('[data-transfer-network]')
@@ -269,9 +271,8 @@ def test_runtime_the_nodes_show_their_address(open_app, layout):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_network_is_checked_previewed_and_saved(open_app, layout):
-    app = open_app(layout=layout, saved='')
+def test_runtime_a_network_is_checked_previewed_and_saved(open_app):
+    app = open_app(saved='')
     page = _open_settings(app)
     page.locator('[data-xfer-off]').wait_for(timeout=5000)
     assert page.locator('[data-xfer-node]').count() == 0
@@ -299,7 +300,7 @@ def test_runtime_a_network_is_checked_previewed_and_saved(open_app, layout):
 
 
 def test_runtime_nodes_still_read_are_asked_for_again(open_app):
-    app = open_app(layout='modern', pending_first=2)
+    app = open_app(pending_first=2)
     page = _open_settings(app)
     page.locator('[data-xfer-node="pve1"][data-xfer-state="pending"]').wait_for(timeout=5000)
     assert 'reading network config...' in page.locator('[data-xfer-node="pve1"]').inner_text()
@@ -311,9 +312,8 @@ def test_runtime_nodes_still_read_are_asked_for_again(open_app):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_check_runs_from_a_source_node(open_app, layout):
-    app = open_app(layout=layout)
+def test_runtime_the_check_runs_from_a_source_node(open_app):
+    app = open_app()
     page = _open_settings(app)
     box = page.locator('[data-xfer-check]')
     box.wait_for(timeout=5000)
@@ -336,7 +336,7 @@ def test_runtime_the_check_runs_from_a_source_node(open_app, layout):
 
 def test_runtime_a_refused_check_shows_the_servers_words(open_app):
     refused = {'error': 'SSH to this cluster is switched off', 'code': 'SSH_DISABLED'}
-    app = open_app(layout='modern', extra={('POST', CHECK): (409, refused)})
+    app = open_app(extra={('POST', CHECK): (409, refused)})
     page = _open_settings(app)
     page.locator('[data-xfer-src-cluster]').select_option('c2')
     assert _wait_for(page, lambda: page.locator('[data-xfer-src-node] option').count() == 3)
@@ -348,7 +348,7 @@ def test_runtime_a_refused_check_shows_the_servers_words(open_app):
 
 
 def test_runtime_an_unsaved_network_is_not_tested(open_app):
-    app = open_app(layout='modern')
+    app = open_app()
     page = _open_settings(app)
     page.locator('[data-xfer-src-cluster]').select_option('c2')
     assert _wait_for(page, lambda: page.locator('[data-xfer-src-node] option').count() == 3)
@@ -359,9 +359,8 @@ def test_runtime_an_unsaved_network_is_not_tested(open_app):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_standby_shows_it_locked(open_app, layout):
-    app = open_app(layout=layout, role='standby')
+def test_runtime_a_standby_shows_it_locked(open_app):
+    app = open_app(role='standby')
     page = _open_settings(app)
     page.locator('[data-xfer-node="pve1"]').wait_for(timeout=5000)
     assert page.locator('fieldset[data-ha-locked][data-xfer-edit]').count() == 1
@@ -375,7 +374,7 @@ def test_runtime_a_standby_shows_it_locked(open_app, layout):
 
 
 def test_runtime_without_cluster_config_it_only_shows(open_app):
-    app = open_app(layout='modern', admin=False, permissions=['cluster.view'])
+    app = open_app(admin=False, permissions=['cluster.view'])
     page = _open_settings(app)
     page.locator('[data-xfer-node="pve1"]').wait_for(timeout=5000)
     assert not page.locator('#xfer-net-input').is_enabled()
@@ -383,38 +382,30 @@ def test_runtime_without_cluster_config_it_only_shows(open_app):
     assert not app.errors, app.errors
 
 
-def test_runtime_an_xcpng_pool_has_none(open_app):
-    app = open_app(layout='modern', cluster=dict(XC, cluster_type='xcpng'))
-    page = app.page
-    page.get_by_text('Testi').first.click()
-    page.get_by_role('button', name='Settings', exact=True).first.click()
-    page.get_by_text('Automatic Migration').first.wait_for(timeout=8000)
-    page.wait_for_timeout(500)
-    assert page.locator('[data-transfer-network]').count() == 0
-    assert not _views(app)
-    assert not app.errors, app.errors
+# (an XCP-ng pool had none; XCP-ng goes from Portal Proxmox UI, and its test with it)
 
 
-def test_runtime_german(open_app):
-    app = open_app(layout='modern', language='de')
-    page = _open_settings(app, tab='Einstellungen')
+def test_runtime_russian(open_app):
+    app = open_app(language='ru')
+    page = _open_settings(app, nav='Настройки кластера')
     page.locator('[data-xfer-node="pve3"]').wait_for(timeout=5000)
     text = page.locator('[data-transfer-network]').inner_text()
-    assert 'Transfernetz' in text and 'keine Adresse in diesem Netz' in text
-    assert f'Adresse jedes Knotens in {NET}' in text
+    assert 'Сеть переноса' in text and 'нет адреса в этой сети' in text
+    assert f'Адрес каждой ноды в {NET}' in text
     assert 'xferNet' not in text
     assert not app.errors, app.errors
 
 
 def _migrate_across(app):
-    from test_ha_ui import _open_resources, _toasts
+    from test_ha_ui import _toasts
     page = app.page
-    _open_resources(app)
-    page.get_by_text('web01').first.click()
-    page.get_by_role('button', name='More Actions').first.click()
-    page.get_by_role('button', name='Cross-Cluster Migrate').first.click()
+    _cloud_nav(page, 'Virtual Machines')
+    page.locator('.cloud-table-row', has_text='web01').first.click()
+    page.locator('.cloud-detail-actions button[title="Actions"]').click()
+    _cloud_menu_item(page, 'Migrate to cluster…')
     page.get_by_text('Cross-Cluster Migration').first.wait_for(timeout=5000)
-    page.locator('select', has=page.locator('option', has_text='Far')).first.select_option('c2')
+    # the target cluster of the dialog, not the cluster picker of the Cloud top bar
+    page.locator('select', has=page.locator('option', has_text='Select cluster')).select_option('c2')
     go = page.locator('button.bg-cyan-600')
     assert _wait_for(page, lambda: go.count() == 1 and go.is_enabled(), seconds=8)
     go.click()
@@ -439,7 +430,7 @@ STARTED = {'message': 'Cross-cluster migration started: qemu/100 from c1 to c2/p
 def test_runtime_a_migration_that_could_not_use_it_says_so(open_app):
     answer = dict(STARTED, transfer_network={'network': NET, 'node': 'pve3', 'via': 'management',
                                              'host': None, 'reason': 'no_address'})
-    app = open_app(layout='modern', extra=_cross_extra(answer))
+    app = open_app(extra=_cross_extra(answer))
     toasts = _migrate_across(app)
     assert any(f'The transfer network {NET} could not be used for pve3' in x for x in toasts), toasts
     assert not app.errors, app.errors
@@ -449,7 +440,7 @@ def test_runtime_a_migration_that_could_not_use_it_says_so(open_app):
                                          'host': '10.20.0.13', 'reason': None}])
 def test_runtime_a_migration_over_it_or_without_it_says_nothing_more(open_app, xfer):
     answer = dict(STARTED, **({'transfer_network': xfer} if xfer else {}))
-    app = open_app(layout='modern', extra=_cross_extra(answer))
+    app = open_app(extra=_cross_extra(answer))
     toasts = _migrate_across(app)
     assert any('Cross-cluster migration started' in x for x in toasts), toasts
     assert not any('transfer network' in x for x in toasts), toasts
