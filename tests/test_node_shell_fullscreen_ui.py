@@ -10,8 +10,7 @@ The dialog shows the address the server names and takes none; the page sends no 
 Source checks read web/src and the bundle. The runtime tests drive the built bundle in
 headless Chromium against the fake server of tests/test_ha_ui.py, with the page's
 WebSocket swapped for a stand-in that counts the sockets and plays the shell server,
-in the Modern layout and in Corporate, where the node modal opens from the node's
-detail view. They skip where Playwright is not installed.
+in the host dialog of Cloud (Manage host on a host card). They skip where Playwright is not installed.
 LW Oct 2026
 """
 import json
@@ -20,6 +19,7 @@ import re
 
 import pytest
 
+from cloud_views import open_host
 from test_ha_ui import CLUSTER, NODE_METRICS, NODE_READS, SSE_TOKEN, VM, _App, _FakeServer, _classes, browser  # noqa: F401
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -211,30 +211,16 @@ def _resizes(page, i=0):
 
 
 def _tab(app, name):
-    """A tab of the node modal, in either layout's tab bar."""
-    if app.server.layout == 'corporate':
-        app.page.locator('.corp-vm-modal-tab', has_text=name).click()
-    else:
-        app.page.locator('button', has_text=name).last.click()
+    """A tab of the host dialog."""
+    app.page.locator('button', has_text=name).last.click()
 
 
 def _open_shell(app):
     page = app.page
     page.evaluate(STAND_IN)
-    if app.server.layout == 'corporate':
-        # Corporate opens the node modal from the node's detail view: Actions, Node Settings
-        page.locator('.corp-tree-item', has_text='Testi').first.click()
-        child = page.locator('.corp-tree-child', has_text='pve1').first
-        child.wait_for(timeout=5000)
-        child.click()
-        page.locator('.corp-toolbar button', has_text='Actions').last.click()
-        page.locator('.corp-dropdown').last.get_by_text('Node Settings').click()
-        page.locator('.corp-vm-modal').wait_for(timeout=5000)
-    else:
-        page.get_by_text('Testi').first.click()
-        page.locator('button[title="Node Configuration"]').first.wait_for(timeout=5000)
-        page.locator('button[title="Node Configuration"]').first.click()
-        page.get_by_text('Proxmox Node').first.wait_for(timeout=5000)
+    # the host dialog of pve1: Manage host on its Cloud card
+    open_host(page, 'pve1')
+    page.get_by_text('Proxmox Node').first.wait_for(timeout=5000)
     _tab(app, 'Shell')
     page.locator('[data-node-shell="tab"]').wait_for(timeout=5000)
     _until(page, '() => window.__shells().length === 1 && window.__shells()[0].readyState === 1', 10000)
@@ -276,9 +262,8 @@ ON_TOP = '''() => [[800, 500], [5, 990], [1595, 990], [5, 5], [1595, 5]]
     .every(([x, y]) => !!document.elementFromPoint(x, y).closest("[data-node-shell]"))'''
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_fullscreen_keeps_the_one_session(open_app, layout):
-    app = open_app(layout=layout)
+def test_runtime_fullscreen_keeps_the_one_session(open_app):
+    app = open_app(layout='cloud')
     page = _open_shell(app)
     url = _shells(page)[0]['url']
     assert '/api/clusters/c1/nodes/pve1/shellws?token=tok-1' in url and 'ip=' not in url, url
@@ -314,12 +299,11 @@ def test_runtime_fullscreen_keeps_the_one_session(open_app, layout):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_escape_in_fullscreen_is_the_shells(open_app, layout):
+def test_runtime_escape_in_fullscreen_is_the_shells(open_app):
     """vim, less and readline need Escape, and the overlay before passed it on. The browser's
     fullscreen keeps it, and the window fill where the browser refused that took it to
     leave: this stands for a browser that refuses."""
-    app = open_app(layout=layout)
+    app = open_app(layout='cloud')
     page = _open_shell(app)
     _log_in(page)
     page.evaluate('() => { Element.prototype.requestFullscreen = function () {'
@@ -335,11 +319,10 @@ def test_runtime_escape_in_fullscreen_is_the_shells(open_app, layout):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_counter_does_see_a_second_session(open_app, layout):
+def test_runtime_the_counter_does_see_a_second_session(open_app):
     """Counterproof for "one WebSocket": leaving the Shell tab and coming back is a new
     session, and the stand-in counts it and sees the first one closed."""
-    app = open_app(layout=layout)
+    app = open_app(layout='cloud')
     page = _open_shell(app)
     _log_in(page)
     _tab(app, 'Summary')
@@ -355,33 +338,12 @@ def test_runtime_the_counter_does_see_a_second_session(open_app, layout):
     assert not app.errors, app.errors
 
 
-def test_runtime_the_corporate_detail_views_shell_is_one_session(open_app):
-    """Corporate's node detail view has a Shell tab of its own, without fullscreen: one
-    session per visit there as well."""
-    app = open_app(layout='corporate')
-    page = app.page
-    page.evaluate(STAND_IN)
-    page.locator('.corp-tree-item', has_text='Testi').first.click()
-    child = page.locator('.corp-tree-child', has_text='pve1').first
-    child.wait_for(timeout=5000)
-    child.click()
-    strip = page.locator('.corp-tab-strip').last
-    strip.get_by_text('Shell').click()
-    _until(page, '() => window.__shells().length === 1 && window.__shells()[0].readyState === 1', 10000)
-    page.wait_for_timeout(800)
-    assert len(_shells(page)) == 1 and app.server.calls.count(('POST', '/api/ws/token')) == 1
-    assert page.locator('[data-node-shell]').count() == 0
-    # the login dialog lies over the whole window, the tab strip too
-    page.locator('[data-shell-login] button', has_text='Cancel').click()
-    strip.get_by_text('Summary').click()
-    _until(page, '() => window.__shells()[0].closed')
-    assert not app.errors, app.errors
 
 
 def test_runtime_the_dialog_shows_the_servers_address_and_takes_none(open_app):
     """The node IP lookup fell back to the connection host: the dialog shows no address
     until the shell server names the node's own, and the field cannot be typed in."""
-    app = open_app(layout='modern', extra=_reads('cluster_host_fallback'))
+    app = open_app(layout='cloud', extra=_reads('cluster_host_fallback'))
     page = _open_shell(app)
     host = page.locator('[data-shell-host]')
     assert host.input_value() == '' and host.get_attribute('placeholder') == 'Looked up by the server'
@@ -392,17 +354,17 @@ def test_runtime_the_dialog_shows_the_servers_address_and_takes_none(open_app):
     _say(page, {'status': 'need_credentials', 'node': 'pve1', 'ip': '10.0.0.11'})
     _until(page, '() => document.querySelector("[data-shell-host]").value === "10.0.0.11"')
     # an XCP-ng pool's stand-in is said to be one as well
-    app3 = open_app(layout='modern', extra=_reads('xcpng_fallback'))
+    app3 = open_app(layout='cloud', extra=_reads('xcpng_fallback'))
     assert _open_shell(app3).locator('[data-shell-host]').input_value() == ''
     # counterproof: an address of the node's own lookup is shown right away
-    app2 = open_app(layout='modern')
+    app2 = open_app(layout='cloud')
     page2 = _open_shell(app2)
     assert page2.locator('[data-shell-host]').input_value() == '10.0.0.11'
     assert not app.errors and not app2.errors and not app3.errors, (app.errors, app2.errors, app3.errors)
 
 
 def test_runtime_a_refusal_is_readable_at_once(open_app):
-    app = open_app(layout='modern')
+    app = open_app(layout='cloud')
     page = _open_shell(app)
     _say(page, {'status': 'error', 'message': 'Could not find the address of node pve1'})
     page.locator('[data-shell-login]').wait_for(state='hidden', timeout=3000)
@@ -410,15 +372,18 @@ def test_runtime_a_refusal_is_readable_at_once(open_app):
     assert not app.errors, app.errors
 
 
-def test_runtime_it_speaks_german(open_app):
-    app = open_app(layout='modern', language='de', extra=_reads('cluster_host_fallback'))
+def test_runtime_it_speaks_russian(open_app):
+    app = open_app(layout='cloud', language='ru', extra=_reads('cluster_host_fallback'))
     page = app.page
     page.evaluate(STAND_IN)
-    page.get_by_text('Testi').first.click()
-    page.locator('button[title="Node Konfiguration"]').first.click()
+    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Хосты\s*$')).first.click()
+    card = page.locator('.cloud-node-card', has_text='pve1').first
+    card.wait_for(timeout=8000)
+    card.locator('button').last.click()
+    page.locator('.cloud-menu-item', has_text='Управление хостом').first.dispatch_event('click')
     page.get_by_text('Proxmox Node').first.wait_for(timeout=5000)
-    page.locator('button', has_text='Shell').last.click()
+    page.locator('button', has_text=re.compile(r'^\s*Оболочка\s*$')).last.click()
     page.locator('[data-shell-login]').wait_for(timeout=8000)
-    assert page.locator('[data-shell-host]').get_attribute('placeholder') == 'Ermittelt der Server'
-    assert page.locator('[data-node-shell-toggle]').inner_text().strip() == 'Vollbild'
+    assert page.locator('[data-shell-host]').get_attribute('placeholder') == 'Определено сервером'
+    assert page.locator('[data-node-shell-toggle]').inner_text().strip() == 'Полный экран'
     assert not app.errors, app.errors
