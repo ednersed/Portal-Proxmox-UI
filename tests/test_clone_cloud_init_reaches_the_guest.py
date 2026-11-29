@@ -7,7 +7,8 @@ import types
 
 import pytest
 
-from test_ha_ui import CLUSTER, NODE_METRICS, SSE_TOKEN, VM, browser, _App, _FakeServer  # noqa: F401
+from test_ha_ui import (CLUSTER, NODE_METRICS, SSE_TOKEN, VM, browser, _App, _FakeServer,  # noqa: F401
+                        _guest_menu, _open_guest)
 
 PATH = '/api/clusters/c1/vms/pve1/qemu/100/clone'
 
@@ -78,16 +79,13 @@ def test_an_exception_does_not_name_its_host_to_the_caller(api, seed, db):
 
 
 def _dialog(browser, answer):  # noqa: F811
-    app = _App(browser, _FakeServer(role='standalone', layout='modern', clusters=[CLUSTER], resources=[VM], metrics=NODE_METRICS, extra={
+    app = _App(browser, _FakeServer(role='standalone', layout='cloud', clusters=[CLUSTER], resources=[VM], metrics=NODE_METRICS, extra={
         **SSE_TOKEN, ('POST', PATH): answer, ('GET', '/api/clusters/c1/nextid'): (200, {'vmid': 200})}))
     page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Resources').first.click()
-    page.get_by_text('web01').first.wait_for(timeout=5000)
-    page.wait_for_timeout(500)
-    page.locator('button[title="More Actions"]').first.click()
-    page.wait_for_timeout(300)
-    page.locator('button', has_text='Clone').first.click()
+    # the Actions menu of the Cloud page of web01
+    _open_guest(app)
+    menu, _ = _guest_menu(app)
+    menu.get_by_text('Clone', exact=True).first.click()
     modal = page.locator('div.fixed', has_text='Target Node').last
     modal.wait_for(timeout=5000)
     modal.locator('button', has_text='Cloud-Init').first.click()
