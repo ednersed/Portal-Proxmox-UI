@@ -1127,7 +1127,7 @@ class _GuardApp:
         self.page.locator('body').click(position={'x': 5, 'y': 400})
         self.page.keyboard.press('g')
         self.page.keyboard.press(',')
-        self.page.get_by_text('PegaProx Settings').first.wait_for(timeout=5000)
+        self.page.get_by_text('Portal Proxmox UI Settings').first.wait_for(timeout=5000)
 
     def close(self):
         self.ctx.close()
@@ -1398,7 +1398,7 @@ def go(app, layout, view):
     if view == 'settings':
         if layout == 'cloud':
             page.locator('button[title="Settings"]').first.click()
-            page.get_by_text('PegaProx Settings').first.wait_for(timeout=5000)
+            page.get_by_text('Portal Proxmox UI Settings').first.wait_for(timeout=5000)
         else:
             app.open_settings()
         return

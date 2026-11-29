@@ -821,7 +821,7 @@ class _App:
         self.page.locator('body').click(position={'x': 5, 'y': 400})
         self.page.keyboard.press('g')
         self.page.keyboard.press(',')
-        self.page.get_by_text('PegaProx Settings').first.wait_for(timeout=5000)
+        self.page.get_by_text('Portal Proxmox UI Settings').first.wait_for(timeout=5000)
 
     def see(self, text, timeout=5000):
         self.page.get_by_text(text).first.wait_for(timeout=timeout)
@@ -3040,14 +3040,14 @@ def _open_ha_in(app, layout):
         return _open_ha(app, 'active')
     page = app.page
     page.locator('button[title="Settings"]').first.click()
-    page.get_by_text('PegaProx Settings').first.wait_for(timeout=5000)
+    page.get_by_text('Portal Proxmox UI Settings').first.wait_for(timeout=5000)
     page.locator('div.fixed.inset-0 button', has_text='High Availability').first.click()
     panel = page.locator('[data-ha-role="active"]')
     panel.wait_for(timeout=5000)
     return panel
 
 
-@pytest.mark.parametrize('layout', ['cloud', 'modern', 'corporate'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_every_layout_shows_the_toasts(open_app, layout):
     """verify:robust:3 - Cloud returned before the toast portal, so a refused removal left the
     box open without a word and a successful one said nothing either."""
@@ -3346,8 +3346,8 @@ def test_runtime_cloud_forwarding_standby_acts_but_opens_consoles_there(open_app
     standby = role == 'standby'
     if standby:
         assert page.locator('[data-ha-banner="cloud"]').get_attribute('data-ha-forwarding') == 'on'
-    # automated installs stay off every standby, forwarding or not
-    assert (page.get_by_text('Automated Installs').count() == 0) == standby
+    # automated installs are not in Portal Proxmox UI: on no instance
+    assert page.get_by_text('Automated Installs').count() == 0
     page.get_by_text('Virtual Machines').first.click()
     page.get_by_text('web01').first.wait_for(timeout=5000)
     assert 'New VM' in _labels(page)

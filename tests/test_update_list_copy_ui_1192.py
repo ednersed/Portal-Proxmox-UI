@@ -250,7 +250,7 @@ def _rows(section):
     return [re.split(r'\s{2,}', line.strip()) for line in section[1:]]
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_the_list_goes_out_as_text_over_plain_http(ui, layout):
     app = ui(layout=layout)
     button = _copy_button(app, layout)

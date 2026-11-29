@@ -318,22 +318,23 @@ def test_runtime_an_admin_is_held_when_the_lock_says_so(open_page):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_a_pinned_language_says_so_in_every_layout(open_page, layout):
     """Modern and Cloud have their switcher in the top bar, not in My Profile. With the
     language pinned the top bar has none, so the profile says who set it."""
+    # Portal Proxmox UI speaks English and Russian, so the pin is Russian
     app = open_page(admin=False, layout=layout, theme='cloud' if layout == 'cloud' else 'proxmoxDark',
-                    lock={'language': 'fr'})
+                    lock={'language': 'ru'})
     assert app.layout() == layout
     assert app.switchers() == 0
     if layout == 'cloud':
         app.page.locator('.cloud-user-btn').first.click()
-        app.page.get_by_text(re.compile(r'Profil')).first.click()
+        app.page.get_by_text(re.compile(r'Профиль')).first.click()
     else:
         app.profile()
     hint = app.page.locator('[data-ui-lock="language"]')
     hint.wait_for(timeout=5000)
-    assert hint.inner_text() == 'Défini par votre administrateur'
+    assert hint.inner_text() == 'Задано вашим администратором'
     # the layout is not pinned, its cards are there
     assert app.page.locator('[data-ui-lock="layout"]').count() == 0
     assert not app.errors, app.errors

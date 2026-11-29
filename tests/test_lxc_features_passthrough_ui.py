@@ -1,12 +1,11 @@
-"""Container features and mapped passthrough in the configuration modal, at runtime.
+"""Mapped passthrough in the VM configuration modal, at runtime.
 
 Drives the built bundle (web/index.html) in headless Chromium against the fake server of
 tests/test_ha_ui.py; the routes behind it are tested in test_lxc_features_passthrough.py.
-Modern, Corporate and Cloud all open the same ConfigModal, so each layout gets the card
-once, and Modern takes the scenarios. Skips where Playwright is not installed.
+Portal Proxmox UI manages VMs only and has the Cloud layout only, so the container-features
+cards are gone and Cloud takes the scenarios. Skips where Playwright is not installed.
 LW Oct 2026
 """
-import json
 import os
 
 import pytest
@@ -15,34 +14,11 @@ from test_ha_ui import _FakeServer, _App, browser, CLUSTER, VM_CONFIG, _read, LA
 
 SHOTS = os.environ.get('PP_FEATURE_SHOTS', '')
 
-CT = {'vmid': 101, 'name': 'ct101', 'type': 'lxc', 'status': 'running', 'node': 'pve1',
-      'cpu': 0.01, 'cpu_percent': 1, 'maxcpu': 2, 'mem': 268435456, 'maxmem': 1073741824,
-      'mem_percent': 25, 'disk': 0, 'maxdisk': 8589934592, 'uptime': 3600}
 VM = {'vmid': 100, 'name': 'web01', 'type': 'qemu', 'status': 'stopped', 'node': 'pve1',
       'cpu': 0, 'cpu_percent': 0, 'maxcpu': 2, 'mem': 0, 'maxmem': 4294967296,
       'mem_percent': 0, 'disk': 0, 'maxdisk': 34359738368, 'uptime': 0}
-CT_CONFIG = {'general': {'hostname': 'ct101', 'description': '', 'tags': '', 'ostype': 'debian', 'arch': 'amd64'},
-             'hardware': {'cores': 2, 'cpulimit': 0, 'cpuunits': 1024, 'memory': 1024, 'swap': 512},
-             'options': {'onboot': 0, 'protection': 0, 'unprivileged': 1, 'features': 'nesting=1',
-                         'startup': '', 'nameserver': '', 'searchdomain': ''},
-             'disks': [{'id': 'rootfs', 'value': 'local-lvm:vm-101-disk-0,size=8G', 'storage': 'local-lvm', 'size': '8G'}],
-             'networks': [], 'unused_disks': [], 'raw': {'hostname': 'ct101', 'digest': 'x'},
-             'status': {'status': 'running'}, 'vmid': 101, 'node': 'pve1', 'type': 'lxc', 'lock': {'locked': False}}
-FEATURES_URL = '/api/clusters/c1/vms/pve1/lxc/101/features'
 TOKEN = {'via': 'token', 'root': False, 'fresh_ticket': False, 'reason': 'token'}
 MINTED = {'via': 'token', 'root': True, 'fresh_ticket': True, 'reason': None}
-
-
-def _features(access, unprivileged=True, pending=False, kept=()):
-    flags = {'nesting': True, 'keyctl': False, 'fuse': False, 'mknod': False, 'mount': {'nfs': False, 'cifs': False}}
-    return {'features': flags, 'current': flags, 'kept': list(kept), 'raw': 'nesting=1', 'pending': pending,
-            'unprivileged': unprivileged, 'access': access}
-
-
-def _ct_extra(access, **kw):
-    return {('GET', '/api/clusters/c1/vms/pve1/lxc/101/config'): (200, CT_CONFIG),
-            ('GET', FEATURES_URL): (200, _features(access, **kw)),
-            ('PUT', FEATURES_URL): (200, {'success': True, 'changed': True, 'pending': True, 'root_login': False})}
 
 
 MAPPINGS = [
@@ -111,114 +87,9 @@ def _tab(app, label):
     return app.page.get_by_role('button', name=label, exact=True).last
 
 
-def _options(app, label='Options'):
-    _tab(app, label).click()
-    card = app.page.locator('[data-ct-features]')
-    card.locator('[data-ct-feature="nesting"]').wait_for(timeout=5000)
-    return card
-
-
 # --- container features -----------------------------------------------------------------
-
-def test_runtime_a_token_cluster_changes_nesting_and_explains_the_rest(open_app):
-    app = open_app(role='standalone', layout='modern', clusters=[CLUSTER], resources=[CT], extra=_ct_extra(TOKEN))
-    page = app.page
-    _open_config(app, 'ct101')
-    card = _options(app)
-    text = card.inner_text()
-    for needle in ('Features', 'Nesting', 'keyctl', 'FUSE', 'Create device nodes', 'NFS mounts', 'SMB/CIFS mounts',
-                   'NEEDS RESTART'):
-        assert needle in text, needle
-    # the flags only root@pam may change are locked, with the reason beside them
-    assert card.locator('[data-ct-feature="nesting"] input').is_enabled()
-    for key in ('keyctl', 'fuse', 'mknod', 'nfs', 'cifs'):
-        assert card.locator(f'[data-ct-feature="{key}"] input').is_disabled(), key
-        assert 'root@pam' in card.locator(f'[data-ct-feature="{key}"]').inner_text(), key
-    note = card.locator('[data-ct-features-root="token"]')
-    assert 'connected with an API token' in note.inner_text()
-    assert 'nesting is the one exception' in note.inner_text()
-    apply = card.locator('[data-ct-features-apply]')
-    assert apply.is_disabled()
-    _shot(app, 'ct_features_token_modern')
-
-    card.locator('[data-ct-feature="nesting"] input').uncheck()
-    assert apply.is_enabled()
-    apply.click()
-    page.get_by_text('Features saved - they take effect when the container starts again').first.wait_for(timeout=3000)
-    assert [b for b in app.server.bodies[FEATURES_URL] if b][-1] == {'nesting': False}
-    # its own save, not the modal's
-    assert ('PUT', '/api/clusters/c1/vms/pve1/lxc/101/config') not in app.server.calls
-    assert not app.errors, app.errors
-
-
-def test_runtime_a_minted_token_cluster_says_it_logs_in_as_root(open_app):
-    app = open_app(role='standalone', layout='modern', clusters=[CLUSTER], resources=[CT],
-                   extra=_ct_extra(MINTED, pending=True, kept=['force_rw_sys=1']))
-    _open_config(app, 'ct101')
-    card = _options(app)
-    assert card.locator('[data-ct-features-root]').count() == 0
-    assert 'A change waits for the next start of the container.' in card.inner_text()
-    assert 'force_rw_sys=1' in card.inner_text()
-    for key in ('keyctl', 'nfs'):
-        card.locator(f'[data-ct-feature="{key}"] input').check()
-    assert 'Done through a root@pam login of its own' in card.inner_text()
-    _shot(app, 'ct_features_root_login_modern')
-    card.locator('[data-ct-features-apply]').click()
-    app.page.wait_for_timeout(600)
-    assert [b for b in app.server.bodies[FEATURES_URL] if b][-1] == {'keyctl': True, 'mount': {'nfs': True}}
-    assert not app.errors, app.errors
-
-
-def test_runtime_a_privileged_container_names_why(open_app):
-    app = open_app(role='standalone', layout='modern', clusters=[CLUSTER], resources=[CT],
-                   extra=_ct_extra(TOKEN, unprivileged=False))
-    _open_config(app, 'ct101')
-    card = _options(app)
-    assert card.locator('[data-ct-feature="nesting"] input').is_disabled()
-    assert 'This is a privileged container' in card.locator('[data-ct-features-root]').inner_text()
-    assert not app.errors, app.errors
-
-
-def test_runtime_the_features_card_in_german(open_app):
-    app = open_app(role='standalone', layout='modern', language='de', clusters=[CLUSTER], resources=[CT],
-                   extra=_ct_extra(TOKEN))
-    page = app.page
-    page.get_by_text('Testi').first.click()
-    page.locator('button', has_text='Ressourcen').first.click()
-    page.get_by_text('ct101').first.wait_for(timeout=5000)
-    page.wait_for_timeout(300)
-    page.locator('button[title="Konfiguration"], button[title="Configuration"]').first.click()
-    _tab(app, 'Optionen').wait_for(timeout=8000)
-    card = _options(app, 'Optionen')
-    text = card.inner_text()
-    assert 'Geräteknoten anlegen' in text and 'Features übernehmen' in text
-    assert 'API-Token' in card.locator('[data-ct-features-root]').inner_text()
-    assert not app.errors, app.errors
-
-
-@pytest.mark.parametrize('layout', ['corporate', 'cloud'])
-def test_runtime_the_features_card_in_the_other_layouts(open_app, layout):
-    app = open_app(role='standalone', layout=layout, clusters=[CLUSTER], resources=[CT], extra=_ct_extra(MINTED))
-    _open_config(app, 'ct101', layout=layout)
-    card = _options(app)
-    card.locator('[data-ct-feature="fuse"] input').check()
-    assert card.locator('[data-ct-features-apply]').is_enabled()
-    _shot(app, f'ct_features_{layout}')
-    card.locator('[data-ct-features-apply]').click()
-    app.page.wait_for_timeout(600)
-    assert [b for b in app.server.bodies[FEATURES_URL] if b][-1] == {'fuse': True}
-    assert not app.errors, app.errors
-
-
-def test_runtime_a_standby_shows_the_features_and_changes_none(open_app):
-    app = open_app(role='standby', layout='modern', clusters=[CLUSTER], resources=[CT], extra=_ct_extra(MINTED))
-    _open_config(app, 'ct101')
-    card = _options(app)
-    assert app.page.locator('fieldset[data-ha-locked]').count() == 1
-    assert card.locator('[data-ct-feature="fuse"] input').is_disabled()
-    assert card.locator('[data-ct-features-apply]').count() == 0
-    assert not [c for c in app.server.calls if c[0] != 'GET' and '/lxc/101/' in c[1]]
-    assert not app.errors, app.errors
+# Portal Proxmox UI manages virtual machines only: the container features card is not reached
+# (pegaprox/api/removed.py refuses the container calls), so its runtime scenarios went.
 
 
 # --- passthrough ------------------------------------------------------------------------------

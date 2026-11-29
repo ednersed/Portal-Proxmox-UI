@@ -33,7 +33,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # the sub tab: its name in Modern, and the one classic Corporate (and the older bundles) keep
 TAB = re.compile(r'^\s*(Blueprints & Templates|Cloud-Init Template Library)\s*$')
 LIB = 'Cloud-Init Template Library'
-LAYOUTS = ['modern', 'cloud']
+LAYOUTS = ['cloud']
 # the page in the Cloud nav (Templates before)
 CLOUD_PAGE = re.compile(r'^\s*(Blueprints & Templates|Templates)\s*$')
 # a deploy of the second cluster for All clusters

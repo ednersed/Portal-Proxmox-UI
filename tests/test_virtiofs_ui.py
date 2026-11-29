@@ -365,7 +365,7 @@ def test_runtime_all_ten_slots_taken(open_app):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['corporate', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_the_share_in_the_other_layouts(open_app, layout):
     app = open_app(layout=layout)
     card = _card(app, layout=layout)
@@ -538,7 +538,7 @@ def test_runtime_edit_and_remove_a_mapping(open_app):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['corporate', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_the_mappings_in_the_other_layouts(open_app, layout):
     app = open_app(layout=layout)
     section = _mappings(app, layout)

@@ -72,7 +72,7 @@ def test_the_bundle_carries_it():
 
 # -- runtime ------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_export_downloads_the_bundle_for_the_window_on_screen(open_app, layout):
     app = open_app(layout=layout, extra={('GET', EXPORT): (200, BUNDLE)})
     page = _open(app, layout)
@@ -97,7 +97,7 @@ def test_runtime_export_downloads_the_bundle_for_the_window_on_screen(open_app, 
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_verify_says_valid_and_invalid_with_the_reason(open_app, layout):
     app = open_app(layout=layout, extra={('POST', VERIFY): (200, {'valid': True, 'reason': 'ok'})})
     page = _open(app, layout)

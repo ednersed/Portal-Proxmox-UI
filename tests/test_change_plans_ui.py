@@ -172,7 +172,7 @@ PLANS = [_plan('p-bob', 'Patch the web tier', 'bob'),
          _plan('p-ok', 'Done last week', 'bob', status='done')]
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_buttons_follow_what_the_server_allows(open_app, layout):
     app = open_app(plans=PLANS, layout=layout)
     page = _open_changes(app)
@@ -199,7 +199,7 @@ def test_runtime_buttons_follow_what_the_server_allows(open_app, layout):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_create_submit_and_approve_by_another_admin(open_app, layout):
     app = open_app(plans=[PLANS[0]], layout=layout)
     page = _open_changes(app)

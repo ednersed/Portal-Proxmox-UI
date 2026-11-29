@@ -234,7 +234,7 @@ def test_runtime_a_running_vm_says_the_change_waits(open_app):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['corporate', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_the_rng_in_the_other_layouts(open_app, layout):
     app = open_app(layout=layout)
     card = _card(app, layout=layout)

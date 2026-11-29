@@ -287,7 +287,7 @@ def test_runtime_a_cluster_without_rules_shows_no_note(open_app):
 # --- Escape on PegaProx Settings and My Profile ---
 
 def _settings_open(page):
-    return page.get_by_text('PegaProx Settings').count() > 0
+    return page.get_by_text('Portal Proxmox UI Settings').count() > 0
 
 
 def _open_profile(app):

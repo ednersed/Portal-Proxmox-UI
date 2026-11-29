@@ -232,7 +232,7 @@ def _urls(app, part):
     return [u for u in app.server.urls if part in u]
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_the_runs_of_a_job_their_guests_and_a_log(open_app, layout):
     app = open_app(_history_reads(), layout=layout)
     page = _open_history(app, layout)
@@ -313,7 +313,7 @@ def test_runtime_cloud_counts_the_jobs_whose_last_run_failed(open_app):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_a_standby_shows_the_history_too(open_app, layout):
     app = open_app(_history_reads(), layout=layout, role='standby')
     page = _open_history(app, layout)

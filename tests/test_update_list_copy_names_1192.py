@@ -7,7 +7,7 @@ from test_update_list_copy_ui_1192 import (  # noqa: F401 - ui is a fixture
 )
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 @pytest.mark.parametrize('name', ['finance-$&', 'finance-$$', "finance-$'", 'finance-$`'])
 def test_runtime_cluster_names_are_copied_literally(ui, layout, name):
     other = dict(CLUSTER, id='cluster_other', name='Other', display_name='Other')

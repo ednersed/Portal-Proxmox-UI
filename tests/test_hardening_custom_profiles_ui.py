@@ -687,7 +687,7 @@ def _cluster_compliance(page, layout):
     page.get_by_text('pve1', exact=True).first.wait_for(timeout=8000)
 
 
-@pytest.mark.parametrize('layout', ['modern', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_the_compliance_dashboard_drops_a_deleted_custom_profile(open_app, layout):
     """Deleted elsewhere while selected here: the next refresh goes back to CIS Level 1
     instead of asking every node for a profile that is gone. The select shows its first
@@ -711,7 +711,7 @@ def test_runtime_the_compliance_dashboard_drops_a_deleted_custom_profile(open_ap
     assert select.locator(f'option[value="custom:{P1["id"]}"]').count() == 0
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_the_compliance_dashboard_scores_a_custom_profile(open_app, layout):
     app = open_app(layout)
     page = app.page

@@ -1373,7 +1373,7 @@ VIEWER_PERMS = ['cluster.view', 'node.view', 'vm.view', 'ha.view']
 
 
 @pytest.mark.parametrize('who', ['admin', 'viewer', 'ha.view'])
-@pytest.mark.parametrize('layout', ['modern', 'corporate', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_no_leader_reaches_every_user_in_every_layout(open_app, who, layout):
     kw = {'admin': who == 'admin', 'permissions': VIEWER_PERMS if who == 'ha.view' else []}
     app = open_app(layout=layout, lease_banner={'automatic': True, 'no_leader': True}, **kw)

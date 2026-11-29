@@ -362,7 +362,7 @@ def test_runtime_a_failed_poll_keeps_the_last_reading_on_all_clusters(open_app, 
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_a_status_never_read_is_nowhere_a_standalone_node(open_app, answers, layout):
     app = open_app({'c1': answers['refused']}, layout=layout, metrics=NODE_ROWS)
     page = app.page

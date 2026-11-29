@@ -300,7 +300,7 @@ def test_runtime_each_severity_has_its_tone_in_the_order_given(open_app):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout,kind', [('corporate', 'classic'), ('cloud', 'cloud')])
+@pytest.mark.parametrize('layout,kind', [('cloud', 'cloud')])
 def test_runtime_corporate_and_cloud_show_it(open_app, layout, kind):
     app = open_app(layout=layout, banners=[_banner(1, 'Disk array degraded', 'critical')])
     page = app.page
@@ -336,7 +336,7 @@ def _open_banners(app, layout):
     page = app.page
     if layout == 'cloud':
         page.locator('button[title="Settings"]').first.click()
-        page.get_by_text('PegaProx Settings').first.wait_for(timeout=5000)
+        page.get_by_text('Portal Proxmox UI Settings').first.wait_for(timeout=5000)
     else:
         app.open_settings()
     page.get_by_role('button', name='Banners', exact=True).first.click()
@@ -344,7 +344,7 @@ def _open_banners(app, layout):
     return page.locator('[data-banner-settings]')
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate', 'cloud'])
+@pytest.mark.parametrize('layout', ['cloud'])
 def test_runtime_an_admin_writes_edits_and_deletes_one(open_app, layout):
     app = open_app(layout=layout)
     page = app.page
