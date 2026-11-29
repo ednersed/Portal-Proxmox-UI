@@ -194,19 +194,18 @@ def _task(cid):
 
 
 def test_runtime_a_late_initial_task_list_of_the_previous_cluster_never_merges(open_slow):
-    app = open_slow(layout='modern', clusters=[CLUSTER, C2], resources=[VM],
+    app = open_slow(layout='cloud', clusters=[CLUSTER, C2], resources=[VM],
                     hold={'/api/clusters/c1/tasks'},
                     answers={'/api/clusters/c2/tasks': (200, _task('c2'))})
     page = app.page
-    page.get_by_text('Testi').first.click()
     _held(app, '/api/clusters/c1/tasks')
-    page.get_by_text('Other').first.click()
+    page.locator('.cloud-cluster-select').select_option('c2')
     _until(app, lambda: ('GET', '/api/clusters/c2/tasks') in app.server.calls, what='the tasks of c2')
     page.wait_for_timeout(300)
 
     app.server.let_go('/api/clusters/c1/tasks', 200, _task('c1'))
     _settle(app)
-    page.get_by_text('Tasks', exact=True).last.click()
+    page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*Tasks\s*$')).first.click()
     _see(app, 'node-of-c2')
     assert _count(app, 'node-of-c1') == 0, "the previous cluster's task merged into this list"
     assert not _errors(app), _errors(app)
