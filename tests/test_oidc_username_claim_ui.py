@@ -21,7 +21,7 @@ def app(browser):
     extra = dict(SSE_TOKEN)
     extra.update({('GET', '/api/settings/server'): (200, SETTINGS),
                   ('POST', '/api/settings/server'): (200, {'success': True})})
-    a = _App(browser, _FakeServer(extra=extra, role='standalone', layout='modern'))
+    a = _App(browser, _FakeServer(extra=extra, role='standalone', layout='cloud'))
     yield a
     a.ctx.close()
 

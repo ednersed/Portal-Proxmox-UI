@@ -103,7 +103,7 @@ class _SettingsServer(_FakeServer):
                  SAVE_CALL: save_answer or (200, {'success': True}),
                  TEST_CALL: (200, test_answer or {'success': True, 'steps': []}),
                  **SSE_TOKEN}
-        super().__init__(role='standalone', layout='modern', extra=extra)
+        super().__init__(role='standalone', layout='cloud', extra=extra)
 
     def handle(self, route):
         req = route.request
