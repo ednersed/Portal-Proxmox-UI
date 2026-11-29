@@ -393,7 +393,9 @@ def test_runtime_pages_of_a_large_list(real_app):
     assert _pages(app)[-1] == '?limit=50&offset=50&sort=name&dir=asc'
     page.locator('[data-all-guests-next]').click()
     page.wait_for_function('() => document.querySelector("[data-all-guests-range]").innerText === "101-124 of 124"', timeout=5000)
-    assert page.locator('[data-all-guests-next]').is_disabled() and len(_rows(page)) == 24
+    # the rows of the page come with its read, the range with the click
+    page.wait_for_function('() => document.querySelectorAll("[data-all-guests-row]").length === 24', timeout=5000)
+    assert page.locator('[data-all-guests-next]').is_disabled()
     # a pick stays picked on another page
     page.locator('[data-all-guests-pick="c2:1119"]').check()
     page.locator('[data-all-guests-prev]').click()
@@ -544,6 +546,20 @@ def test_runtime_a_standby_lists_the_guests_and_offers_nothing_to_do(real_app):
     _shot(app, 'all-guests-standby')
     assert not [c for c in app.server.calls if c[0] != 'GET' and c[1] not in ('/api/sse/token', '/api/sse/subscribe')]
     assert app.pve.calls == []
+    assert not app.errors, app.errors
+
+
+def test_runtime_the_overview_of_all_clusters_links_to_it(real_app):
+    app = real_app(resources=[dict(g) for g in GUESTS_C1])
+    page = app.page
+    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*All clusters\s*$')).first.click()
+    link = page.locator('[data-all-guests-link]')
+    link.wait_for(timeout=10000)
+    assert 'All Guests' in link.inner_text()
+    _shot(app, 'all-guests-overview-link')
+    link.click()
+    page.locator('[data-all-guests-row]').first.wait_for(timeout=10000)
+    assert _rows(page) == BY_NAME
     assert not app.errors, app.errors
 
 

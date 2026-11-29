@@ -2993,7 +2993,9 @@
             const { t } = useTranslation();
             // snapshot: {volid, vmid, type, backup_time}
             const [mode, setMode] = React.useState('new');
-            const [targetNode, setTargetNode] = React.useState(nodes?.[0] || '');
+            // by name: the nodes handed in come in the order the cluster's metrics have them
+            const byName = (list) => [...(list || [])].sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true }));
+            const [targetNode, setTargetNode] = React.useState(byName(nodes)[0] || '');
             const [targetVmid, setTargetVmid] = React.useState(snapshot?.vmid ? snapshot.vmid + 1000 : 999);
             // once the user typed an id, a suggestion (late, or after a mode switch) must not replace it
             const vmidTyped = React.useRef(false);
@@ -3006,7 +3008,7 @@
             // no target node could be picked, so the restore never started. Then the wizard reads
             // the nodes of its cluster itself.
             const [ownNodes, setOwnNodes] = React.useState([]);
-            const nodeList = (nodes && nodes.length) ? nodes : ownNodes;
+            const nodeList = byName((nodes && nodes.length) ? nodes : ownNodes);
             React.useEffect(() => {
                 if ((nodes && nodes.length) || !clusterId) return;
                 (async () => {

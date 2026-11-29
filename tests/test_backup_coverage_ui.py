@@ -1,8 +1,8 @@
 """Guests without a backup job in the All Clusters overview, and the alert rule for them.
 
 The source checks read web/src and the bundle; the runtime tests drive the built bundle
-in headless Chromium against the fake server of tests/test_ha_ui.py, in Modern and
-Corporate, as an active instance and as a standby, in English and German. They skip
+in headless Chromium against the fake server of tests/test_ha_ui.py, in Cloud, as an
+active instance and as a standby, in English and Russian. They skip
 where Playwright is not installed. The route and the alert source behind the page are
 tested in tests/test_backup_coverage.py.
 LW Oct 2026
@@ -169,7 +169,13 @@ def _shot(page, name):
         page.screenshot(path=os.path.join(SHOTS, name), full_page=False)
 
 
-def _panel_on(app):
+def _to_overview(app, label='All clusters'):
+    """The overview of all clusters: All clusters in the Cloud navigation."""
+    app.page.locator('.cloud-nav-item', has_text=re.compile(rf'^\s*{label}\s*$')).first.click()
+
+
+def _panel_on(app, label='All clusters'):
+    _to_overview(app, label)
     panel = app.page.locator('[data-backup-coverage]')
     panel.wait_for(timeout=10000)
     app.page.locator('[data-backup-coverage-row]').first.wait_for(timeout=5000)
@@ -182,9 +188,8 @@ def _rows(page):
     return page.locator('[data-backup-coverage-row]').evaluate_all('rs => rs.map(r => r.dataset.backupCoverageRow)')
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_overview_lists_the_guests_without_a_job(open_app, layout):
-    app = open_app(layout=layout)
+def test_runtime_the_overview_lists_the_guests_without_a_job(open_app):
+    app = open_app()
     page = app.page
     panel = _panel_on(app)
     text = panel.inner_text()
@@ -200,7 +205,7 @@ def test_runtime_the_overview_lists_the_guests_without_a_job(open_app, layout):
     assert 'template' in tpl and 'stopped' in tpl
     assert page.locator('[data-backup-coverage-unchecked]').inner_text() == \
         'Not checked: Locked (the API user lacks Sys.Audit)'
-    _shot(page, f'{layout}_overview.png')
+    _shot(page, 'overview.png')
 
     # another tag to hide, then none: every guest shows with its tags
     page.locator('[data-backup-coverage-hide]').fill('')
@@ -223,9 +228,8 @@ def test_runtime_the_overview_lists_the_guests_without_a_job(open_app, layout):
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_row_opens_the_guest(open_app, layout):
-    app = open_app(layout=layout)
+def test_runtime_a_row_opens_the_guest(open_app):
+    app = open_app()
     page = app.page
     _panel_on(app)
     page.locator('[data-backup-coverage-row="c1:100"]').click()
@@ -236,13 +240,14 @@ def test_runtime_a_row_opens_the_guest(open_app, layout):
 
 
 def test_runtime_the_fold_is_remembered(open_app):
-    app = open_app(layout='modern')
+    app = open_app()
     page = app.page
     panel = _panel_on(app)
     panel.locator('button[title="Collapse"]').click()
     assert page.locator('[data-backup-coverage-row]').count() == 0
     page.reload(wait_until='load')
     app.wait_for_app()
+    _to_overview(app)
     page.locator('[data-backup-coverage]').wait_for(timeout=10000)
     page.wait_for_timeout(500)
     assert page.locator('[data-backup-coverage-row]').count() == 0
@@ -252,16 +257,16 @@ def test_runtime_the_fold_is_remembered(open_app):
 
 
 def test_runtime_all_covered(open_app):
-    app = open_app(layout='modern', coverage=(200, {'guests': [], 'clusters': [COVERAGE['clusters'][0]]}))
+    app = open_app(coverage=(200, {'guests': [], 'clusters': [COVERAGE['clusters'][0]]}))
+    _to_overview(app)
     app.page.locator('[data-backup-coverage-empty]').wait_for(timeout=10000)
     assert app.page.locator('[data-backup-coverage-empty]').inner_text().strip() == 'Every guest is in a backup job.'
     assert app.page.locator('[data-backup-coverage-unchecked]').count() == 0
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_a_standby_shows_it_and_sends_nothing(open_app, layout):
-    app = open_app(layout=layout, role='standby')
+def test_runtime_a_standby_shows_it_and_sends_nothing(open_app):
+    app = open_app(role='standby')
     page = app.page
     panel = _panel_on(app)
     assert _rows(page) == ['c1:100', 'c1:900']
@@ -271,13 +276,14 @@ def test_runtime_a_standby_shows_it_and_sends_nothing(open_app, layout):
     assert set(buttons) <= {'Refresh', 'Collapse', 'fold'}, buttons
     panel.locator('button[title="Refresh"]').click()
     page.wait_for_timeout(300)
-    _shot(page, f'{layout}_overview_standby.png')
+    _shot(page, 'overview_standby.png')
     assert not [c for c in app.server.calls if c[0] != 'GET' and c[1] not in ('/api/sse/token', '/api/sse/subscribe')]
     assert not app.errors, app.errors
 
 
 def test_runtime_without_backup_view_there_is_no_panel_and_no_read(open_app):
-    app = open_app(layout='modern', admin=False, permissions=['vm.view', 'cluster.view'])
+    app = open_app(admin=False, permissions=['vm.view', 'cluster.view'])
+    _to_overview(app)
     app.page.wait_for_timeout(1500)
     assert app.page.locator('[data-backup-coverage]').count() == 0
     assert COV not in app.server.calls
@@ -285,33 +291,29 @@ def test_runtime_without_backup_view_there_is_no_panel_and_no_read(open_app):
 
 
 def test_runtime_a_refusal_hides_the_panel(open_app):
-    app = open_app(layout='modern', admin=False, permissions=['vm.view', 'backup.view'],
+    app = open_app(admin=False, permissions=['vm.view', 'backup.view'],
                    coverage=(403, {'error': 'Permission denied'}))
+    _to_overview(app)
     assert _wait_for_call(app, COV)
     app.page.wait_for_timeout(500)
     assert app.page.locator('[data-backup-coverage]').count() == 0
 
 
-def test_runtime_it_speaks_german(open_app):
-    app = open_app(layout='modern', language='de')
-    panel = _panel_on(app)
+def test_runtime_it_speaks_russian(open_app):
+    app = open_app(language='ru')
+    panel = _panel_on(app, 'Все кластеры')
     text = panel.inner_text()
-    assert 'Gäste ohne Backup-Job' in text and '1 per Tag ausgeblendet' in text
-    assert 'Nicht geprüft: Locked (dem API-Benutzer fehlt Sys.Audit)' in text
-    _shot(app.page, 'modern_overview_de.png')
+    assert 'Гости без задания резервного копирования' in text and 'Скрыто по тегу: 1' in text
+    assert 'Не проверено: Locked (у пользователя API нет Sys.Audit)' in text
+    _shot(app.page, 'overview_ru.png')
     assert not app.errors, app.errors
 
 
 # --- the alert rule ------------------------------------------------------------------------
 
-def _to_alerts(app, layout='modern'):
+def _to_alerts(app, label='Alert rules'):
     page = app.page
-    if layout == 'corporate':
-        page.locator('.corp-tree-item', has_text='Testi').first.click()
-    else:
-        page.get_by_text('Testi').first.click()
-    page.locator('button', has_text=re.compile(r'^\s*(Automation|Automatisierung)\s*$')).first.click()
-    page.get_by_role('button', name=re.compile(r'^\s*(Alerts|Alarme)\s*$')).first.click()
+    page.locator('.cloud-nav-item', has_text=re.compile(rf'^\s*{label}\s*$')).first.click()
     page.locator('[data-alert-rule="r5"]').wait_for(timeout=8000)
     page.wait_for_timeout(300)
     return page
@@ -329,18 +331,17 @@ def _sent(app, method, path):
     return out
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_the_rule_says_what_it_watches(open_app, layout):
-    app = open_app(layout=layout, extra=ALERT_READS)
-    page = _to_alerts(app, layout)
+def test_runtime_the_rule_says_what_it_watches(open_app):
+    app = open_app(extra=ALERT_READS)
+    page = _to_alerts(app)
     assert 'Guests without a backup job (after 2 h) - except tagged no-backup, scratch' in \
         page.locator('[data-alert-rule="r5"]').inner_text()
-    _shot(page, f'{layout}_alert_rule.png')
+    _shot(page, 'alert_rule.png')
     assert not app.errors, app.errors
 
 
 def test_runtime_the_dialog_asks_for_the_grace_and_the_tags(open_app):
-    app = open_app(layout='modern', extra=ALERT_READS)
+    app = open_app(extra=ALERT_READS)
     page = _to_alerts(app)
     page.locator('button', has_text='New Alert').first.click()
     metric = page.locator('select[name="metric"]')
@@ -357,7 +358,7 @@ def test_runtime_the_dialog_asks_for_the_grace_and_the_tags(open_app):
     page.locator('input[name="name"]').fill('Unprotected guests')
     fields.locator('input[name="threshold"]').fill('0')
     fields.locator('input[name="backup_exclude_tags"]').fill('no-backup, scratch')
-    _shot(page, 'modern_alert_dialog.png')
+    _shot(page, 'alert_dialog.png')
     page.locator('form button[type="submit"]').click()
     assert _wait_for_call(app, ('POST', '/api/clusters/c1/alerts'))
     body = _sent(app, 'POST', '/api/clusters/c1/alerts')[-1]
@@ -369,7 +370,7 @@ def test_runtime_the_dialog_asks_for_the_grace_and_the_tags(open_app):
 
 
 def test_runtime_editing_keeps_the_tags(open_app):
-    app = open_app(layout='modern', extra=ALERT_READS)
+    app = open_app(extra=ALERT_READS)
     page = _to_alerts(app)
     page.locator('[data-alert-rule="r5"] button[title="Edit Alert"]').click()
     fields = page.locator('[data-event-fields="backup_coverage"]')
@@ -385,7 +386,7 @@ def test_runtime_editing_keeps_the_tags(open_app):
 
 
 def test_runtime_a_standby_offers_no_new_rule(open_app):
-    app = open_app(layout='modern', role='standby', extra=ALERT_READS)
+    app = open_app(role='standby', extra=ALERT_READS)
     page = _to_alerts(app)
     assert page.locator('button', has_text='New Alert').count() == 0
     assert page.locator('[data-alert-rule="r5"] button[title="Edit Alert"]').count() == 0
