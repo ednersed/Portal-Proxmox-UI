@@ -2,14 +2,13 @@
 
 The existing PBS reads return datastore GC schedules and server-wide sync,
 verify and prune jobs. This browser test checks that selecting one datastore
-shows only its jobs, in both layouts, using the built frontend bundle.
+shows only its jobs, on the Cloud Backup Servers page, using the built frontend bundle.
 """
 
 import re
 
-import pytest
-
 from test_ha_ui import PBS, _App, _FakeServer, browser  # noqa: F401
+from test_pbs_gc_view_ui import _open_server
 
 
 STORES = [
@@ -48,14 +47,13 @@ def _jobs_after_run():
     return jobs
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_selected_datastore_shows_only_its_schedules(browser, layout):
+def test_selected_datastore_shows_only_its_schedules(browser):
     """Changing stores changes the GC schedule and filters each kind of PBS job."""
-    app = _App(browser, _FakeServer(role='standalone', layout=layout, extra=READS))
+    app = _App(browser, _FakeServer(role='standalone', extra=READS))
     try:
         page = app.page
-        page.get_by_text('backup01').first.click()
-        page.get_by_role('button', name='Datastores').first.click()
+        _open_server(page)
+        page.locator('.cloud-content').get_by_role('button', name='Datastores').first.click()
 
         page.get_by_role('button', name=re.compile(r'^alpha\b')).click()
         table = page.locator('[data-pbs-datastore-schedules="alpha"]')
@@ -92,8 +90,8 @@ def test_scheduled_run_refreshes_datastore_last_run_on_poll(browser):
     app = _App(browser, _FakeServer(role='standalone', extra=READS), clock=True)
     try:
         page = app.page
-        page.get_by_text('backup01').first.click()
-        page.get_by_role('button', name='Datastores').first.click()
+        _open_server(page)
+        page.locator('.cloud-content').get_by_role('button', name='Datastores').first.click()
         page.get_by_role('button', name=re.compile(r'^alpha\b')).click()
         cell = page.locator('[data-pbs-datastore-schedules="alpha"] [data-pbs-schedule-kind="sync"] td').nth(3)
         previous = cell.inner_text()
@@ -122,8 +120,8 @@ def test_manual_run_refreshes_jobs_last_run(browser):
     app = _App(browser, _FakeServer(role='standalone', extra=reads), clock=True)
     try:
         page = app.page
-        page.get_by_text('backup01').first.click()
-        page.get_by_role('button', name='Jobs').first.click()
+        _open_server(page)
+        page.locator('.cloud-content').get_by_role('button', name='Jobs').first.click()
         row = page.locator('tr').filter(has_text='sync-alpha').first
         previous = row.locator('td').nth(4).inner_text()
         assert previous != '-'
@@ -153,8 +151,8 @@ def test_gc_schedule_remains_visible_without_configured_jobs(browser):
     app = _App(browser, _FakeServer(role='standalone', extra=reads))
     try:
         page = app.page
-        page.get_by_text('backup01').first.click()
-        page.get_by_role('button', name='Datastores').first.click()
+        _open_server(page)
+        page.locator('.cloud-content').get_by_role('button', name='Datastores').first.click()
         page.get_by_role('button', name=re.compile(r'^alpha\b')).click()
         table = page.locator('[data-pbs-datastore-schedules="alpha"]')
         table.wait_for(timeout=5000)
@@ -174,8 +172,8 @@ def test_job_read_refusal_is_visible_beside_datastore_schedules(browser):
     app = _App(browser, _FakeServer(role='standalone', extra=reads))
     try:
         page = app.page
-        page.get_by_text('backup01').first.click()
-        page.get_by_role('button', name='Datastores').first.click()
+        _open_server(page)
+        page.locator('.cloud-content').get_by_role('button', name='Datastores').first.click()
         page.get_by_role('button', name=re.compile(r'^alpha\b')).click()
         table = page.locator('[data-pbs-datastore-schedules="alpha"]')
         table.wait_for(timeout=5000)
@@ -184,24 +182,23 @@ def test_job_read_refusal_is_visible_beside_datastore_schedules(browser):
         assert table.locator('[data-pbs-schedule-kind="gc"]').count() == 1
         assert table.locator('[data-pbs-schedule-kind="sync"]').count() == 0
 
-        page.get_by_role('button', name='Jobs').first.click()
+        page.locator('.cloud-content').get_by_role('button', name='Jobs').first.click()
         assert page.get_by_role('alert').filter(has_text='Jobs').count() > 0
         assert not app.errors, app.errors
     finally:
         app.ctx.close()
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_failed_prune_read_keeps_sync_and_verify_visible(browser, layout):
+def test_failed_prune_read_keeps_sync_and_verify_visible(browser):
     reads = dict(READS)
     reads[('GET', '/api/pbs/p1/jobs')] = (200, {
         **JOBS, 'prune': [], 'errors': {'prune': 'PBS_FORBIDDEN'},
     })
-    app = _App(browser, _FakeServer(role='standalone', layout=layout, extra=reads))
+    app = _App(browser, _FakeServer(role='standalone', extra=reads))
     try:
         page = app.page
-        page.get_by_text('backup01').first.click()
-        page.get_by_role('button', name='Datastores').first.click()
+        _open_server(page)
+        page.locator('.cloud-content').get_by_role('button', name='Datastores').first.click()
         page.get_by_role('button', name=re.compile(r'^alpha\b')).click()
         table = page.locator('[data-pbs-datastore-schedules="alpha"]')
         table.wait_for(timeout=5000)
@@ -211,7 +208,7 @@ def test_failed_prune_read_keeps_sync_and_verify_visible(browser, layout):
         assert table.locator('[data-pbs-schedule-kind="verify"]').count() == 1
         assert table.locator('[data-pbs-schedule-kind="prune"]').count() == 0
 
-        page.get_by_role('button', name='Jobs').first.click()
+        page.locator('.cloud-content').get_by_role('button', name='Jobs').first.click()
         assert page.get_by_role('alert').count() == 1
         assert 'Prune Jobs' in page.get_by_role('alert').inner_text()
         assert page.locator('tr').filter(has_text='sync-alpha').count() == 1

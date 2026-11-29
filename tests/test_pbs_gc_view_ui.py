@@ -6,8 +6,6 @@ when it ran. PBS has no dedup factor field: it is the index size over the bytes 
 
 import re
 
-import pytest
-
 from test_ha_ui import PBS, _App, _FakeServer, browser  # noqa: F401
 
 
@@ -31,9 +29,16 @@ READS = {
 }
 
 
-def _open_store(page, name):
+def _open_server(page):
+    """backup01 on the Backup Servers page of Cloud."""
+    page.locator('.cloud-nav-item', has_text='Backup Servers').first.click()
+    page.get_by_text('backup01').first.wait_for(timeout=8000)
     page.get_by_text('backup01').first.click()
-    page.get_by_role('button', name='Datastores').first.click()
+
+
+def _open_store(page, name):
+    _open_server(page)
+    page.locator('.cloud-content').get_by_role('button', name='Datastores').first.click()
     page.get_by_role('button', name=re.compile(rf'^{name}\b')).click()
 
 
@@ -43,9 +48,8 @@ def _gc_card(page):
     return card.inner_text()
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_the_gc_card_shows_the_last_run_and_the_dedup_factor(browser, layout):
-    app = _App(browser, _FakeServer(role='standalone', layout=layout, extra=READS))
+def test_the_gc_card_shows_the_last_run_and_the_dedup_factor(browser):
+    app = _App(browser, _FakeServer(role='standalone', extra=READS))
     try:
         page = app.page
         _open_store(page, 'alpha')
@@ -93,7 +97,7 @@ def test_the_datastore_cards_show_the_dedup_factor(browser):
     app = _App(browser, _FakeServer(role='standalone', extra=READS))
     try:
         page = app.page
-        page.get_by_text('backup01').first.click()
+        _open_server(page)
         page.get_by_text('3.50x').first.wait_for(timeout=5000)
         assert page.get_by_text('1.00x').count() == 0
         assert not app.errors, app.errors
