@@ -17,7 +17,8 @@ import pytest
 
 from pegaprox.core import pve_access
 from test_ha_ui import BASE, CLUSTER, LANGS, _App, _blocks, _classes, _read, browser, open_app  # noqa: F401
-from test_connection_check_ui import PATH as CHECK, REPORT, _open_from_corporate_menu
+from test_cluster_dialog_ssh_user_ui import _add_cluster
+from test_connection_check_ui import PATH as CHECK, REPORT, _open_check
 from test_node_credentials_ui import _extra as _reconfigure_extra, _open_reconfigure
 from test_rolling_runs_ui import INTERRUPTED, RESUME, _paused_banner, _Server as _RollServer
 
@@ -170,15 +171,10 @@ def _gets(app, path):
     return [u for u in app.server.urls if u.split('?')[0].endswith(path)]
 
 
-@pytest.mark.parametrize('layout', ['corporate', 'modern'])
-def test_runtime_the_check_lists_what_works_and_offers_the_role(open_app, layout):
-    app = open_app(role='standalone', layout=layout, clusters=[CLUSTER], extra=_extra())
+def test_runtime_the_check_lists_what_works_and_offers_the_role(open_app):
+    app = open_app(role='standalone', layout='cloud', clusters=[CLUSTER], extra=_extra())
     page = app.page
-    if layout == 'corporate':
-        _open_from_corporate_menu(app)
-    else:
-        page.locator('button[title="Check connection"]').first.click()
-        page.locator('[data-conn-check="c1"]').wait_for(timeout=3000)
+    _open_check(app)
     box = page.locator('[data-capabilities="c1"]')
     page.locator('[data-cap="backups"]').wait_for(timeout=5000)
     # shown from what is kept: the check itself was not started
@@ -210,10 +206,11 @@ def test_runtime_the_check_lists_what_works_and_offers_the_role(open_app, layout
     page.locator('[data-check-toggle="role"]').click()
     pre = page.locator('[data-pve-commands="token"]')
     pre.wait_for(timeout=5000)
-    assert "pveum aclmod / --tokens 'pegaprox@pve!pegaprox' --roles PegaProx" in pre.inner_text()
-    assert 'Then add the cluster with pegaprox@pve!pegaprox as user name' in page.locator('[data-pve-role]').inner_text()
+    assert "pveum aclmod / --tokens 'portal-proxmox@pve!portal' --roles PortalProxmoxUI" in pre.inner_text()
+    assert ('Then add the cluster with portal-proxmox@pve!portal as user name'
+            in page.locator('[data-pve-role]').inner_text())
     page.locator('[data-pve-via="account"]').click()
-    assert 'pveum passwd pegaprox@pve' in page.locator('[data-pve-commands="account"]').inner_text()
+    assert 'pveum passwd portal-proxmox@pve' in page.locator('[data-pve-commands="account"]').inner_text()
     page.locator('[data-pve-feature="sdn"]').uncheck()
     page.locator('[data-pve-release="8"]').click()
     page.wait_for_timeout(600)
@@ -227,8 +224,8 @@ def test_runtime_the_check_lists_what_works_and_offers_the_role(open_app, layout
 def test_runtime_a_cluster_nobody_checked_says_so(open_app):
     priv = {'state': 'not_checked', 'source': 'not_checked', 'checked_at': None, 'missing': []}
     feats = [{'id': 'consoles', 'status': 'unknown', 'via': 'api', 'needs': [{'code': 'not_checked'}]}]
-    app = open_app(role='standalone', layout='corporate', clusters=[CLUSTER], extra=_extra(privileges=priv, features=feats))
-    _open_from_corporate_menu(app)
+    app = open_app(role='standalone', layout='cloud', clusters=[CLUSTER], extra=_extra(privileges=priv, features=feats))
+    _open_check(app)
     row = app.page.locator('[data-cap="consoles"]')
     row.wait_for(timeout=5000)
     assert row.get_attribute('data-cap-status') == 'unknown'
@@ -237,31 +234,24 @@ def test_runtime_a_cluster_nobody_checked_says_so(open_app):
     assert not app.errors, app.errors
 
 
-def test_runtime_it_speaks_german(open_app):
-    app = open_app(role='standalone', layout='corporate', language='de', clusters=[CLUSTER], extra=_extra())
+def test_runtime_it_speaks_russian(open_app):
+    app = open_app(role='standalone', layout='cloud', language='ru', clusters=[CLUSTER], extra=_extra())
     page = app.page
-    page.locator('.corp-tree-item', has_text='Testi').first.click(button='right')
-    page.locator('.corp-context-menu').first.get_by_text('Verbindung prüfen').click()
+    _open_check(app, clusters='Кластеры', actions='Действия', label='Проверка подключения')
     page.locator('[data-cap="backups"]').wait_for(timeout=5000)
     text = page.locator('[data-capabilities="c1"]').inner_text()
-    assert 'Meldet sich an als ops@pve!pegaprox' in text and 'Proxmox erlaubt das nur root@pam, nie einem API-Token' in text
+    assert 'Входит как ops@pve!pegaprox' in text and 'Proxmox разрешает это только root@pam и никогда API-токену' in text
     page.locator('[data-check-toggle="role"]').click()
     page.locator('[data-pve-commands="token"]').wait_for(timeout=5000)
-    assert 'Das kann keine Rolle geben' in page.locator('[data-pve-role]').inner_text()
+    assert 'Этого не даёт ни одна роль' in page.locator('[data-pve-role]').inner_text()
     assert not app.errors, app.errors
 
 
 # -- runtime: Add Cluster and Re-configure ------------------------------------------------------
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_adding_a_cluster_offers_the_least_privilege_setup(open_app, layout):
-    app = open_app(role='standalone', layout=layout, clusters=[CLUSTER], extra=_extra())
-    page = app.page
-    if layout == 'corporate':
-        page.locator('button[title="Add Cluster"]').first.click()
-    else:
-        page.locator('button', has_text='Add Cluster').first.click()
-        page.get_by_role('button', name=re.compile(r'^Proxmox VE')).first.click()
+def test_runtime_adding_a_cluster_offers_the_least_privilege_setup(open_app):
+    app = open_app(role='standalone', layout='cloud', clusters=[CLUSTER], extra=_extra())
+    page = _add_cluster(app)
     toggle = page.locator('[data-pve-role-toggle]')
     toggle.wait_for(timeout=5000)
     # the role narrows the API only; the toggle says so instead of promising more
@@ -270,7 +260,7 @@ def test_runtime_adding_a_cluster_offers_the_least_privilege_setup(open_app, lay
     toggle.click()
     pre = page.locator('[data-pve-commands="token"]')
     pre.wait_for(timeout=5000)
-    assert 'pveum user token add pegaprox@pve pegaprox --privsep 1' in pre.inner_text()
+    assert 'pveum user token add portal-proxmox@pve portal --privsep 1' in pre.inner_text()
     # nothing in the recipe submits the form
     page.locator('[data-pve-via="account"]').click()
     page.locator('[data-pve-feature="haConfig"]').uncheck()
@@ -279,12 +269,11 @@ def test_runtime_adding_a_cluster_offers_the_least_privilege_setup(open_app, lay
     assert not app.errors, app.errors
 
 
-@pytest.mark.parametrize('layout', ['modern', 'corporate'])
-def test_runtime_re_configure_shows_what_works(open_app, layout):
+def test_runtime_re_configure_shows_what_works(open_app):
     extra = {**_reconfigure_extra(), **_extra()}
-    app = open_app(role='standalone', layout=layout, clusters=[CLUSTER], extra=extra)
+    app = open_app(role='standalone', layout='cloud', clusters=[CLUSTER], extra=extra)
     page = app.page
-    _open_reconfigure(app, layout)
+    _open_reconfigure(app)
     assert not _gets(app, CAPS), 'read before anyone opened it'
     page.locator('[data-capabilities-toggle]').click()
     page.locator('[data-cap="rawDevices"]').wait_for(timeout=5000)
@@ -316,9 +305,9 @@ class _Server(_RollServer):
 def ui(browser):  # noqa: F811
     apps = []
 
-    def _open(layout='modern', **kw):
+    def _open(**kw):
         kw.setdefault('run', QUORUM)
-        app = _App(browser, _Server(layout=layout, **kw))
+        app = _App(browser, _Server(layout='cloud', **kw))
         apps.append(app)
         return app
     yield _open
@@ -326,10 +315,9 @@ def ui(browser):  # noqa: F811
         app.ctx.close()
 
 
-@pytest.mark.parametrize('layout', ['cloud'])
-def test_runtime_a_run_held_for_its_quorum_says_why_and_continues(ui, layout):
-    app = ui(layout=layout)
-    banner = _paused_banner(app, layout)
+def test_runtime_a_run_held_for_its_quorum_says_why_and_continues(ui):
+    app = ui()
+    banner = _paused_banner(app)
     assert banner.get_attribute('data-reason') == 'quorum'
     text = banner.locator('[data-testid="rolling-quorum"]').inner_text()
     assert ('pve1 is not taken down: it would leave 1 of 3 votes, and the cluster needs 2 for its quorum.'
@@ -343,9 +331,9 @@ def test_runtime_a_run_held_for_its_quorum_says_why_and_continues(ui, layout):
 
 
 def test_runtime_continue_anyway_asks_first(ui):
-    app = ui(layout='modern', run=dict(QUORUM, paused_details=dict(
+    app = ui(run=dict(QUORUM, paused_details=dict(
         QUORUM['paused_details'], qdevice={'present': True, 'connected': False}, offline=[])))
-    banner = _paused_banner(app, 'modern')
+    banner = _paused_banner(app)
     assert 'The QDevice is not connected.' in banner.inner_text()
     asked = []
 
@@ -365,44 +353,39 @@ def test_runtime_continue_anyway_asks_first(ui):
 
 
 def test_runtime_a_hold_names_the_nodes_without_the_qdevice_vote_and_an_incomplete_status(ui):
-    app = ui(layout='modern', run=dict(QUORUM, paused_details=dict(
+    app = ui(run=dict(QUORUM, paused_details=dict(
         QUORUM['paused_details'], qdevice={'present': True, 'connected': False, 'not_connected': ['pve2']},
         offline=[])))
-    line = _paused_banner(app, 'modern').locator('[data-testid="rolling-quorum-qdevice"]').inner_text()
+    line = _paused_banner(app).locator('[data-testid="rolling-quorum-qdevice"]').inner_text()
     assert 'The QDevice vote does not count for pve2: the corosync-qdevice daemon there' in line, line
     assert 'The QDevice is not connected.' not in line
     assert not app.errors, app.errors
     # what quorum_hold sends for a /cluster/status with several nodes and no cluster entry
     held = {k: None for k in ('expected', 'needed', 'have', 'after', 'offline', 'qdevice')}
     held.update(node='pve1', reason='status_incomplete', phase='maintenance', message='Not going on before pve1 ...')
-    app = ui(layout='modern', run=dict(QUORUM, paused_details=held))
-    text = _paused_banner(app, 'modern').locator('[data-testid="rolling-quorum"]').inner_text()
+    app = ui(run=dict(QUORUM, paused_details=held))
+    text = _paused_banner(app).locator('[data-testid="rolling-quorum"]').inner_text()
     assert '/cluster/status names several nodes but not the cluster and its quorum, so pve1 is not taken down.' in text
     assert 'votes' not in text and not app.errors, app.errors
 
 
 def test_runtime_only_a_quorum_hold_offers_continue_anyway_and_a_standby_none(ui):
-    app = ui(layout='modern', run=INTERRUPTED)
-    banner = _paused_banner(app, 'modern')
+    app = ui(run=INTERRUPTED)
+    banner = _paused_banner(app)
     assert banner.locator('[data-testid="rolling-continue"]').count() == 1
     assert banner.locator('[data-testid="rolling-continue-anyway"]').count() == 0
-    app = ui(layout='modern', role='standby')
-    banner = _paused_banner(app, 'modern')
+    app = ui(role='standby')
+    banner = _paused_banner(app)
     assert 'pve1 is not taken down' in banner.inner_text()
     assert banner.locator('[data-testid="rolling-continue-anyway"]').count() == 0
     assert banner.locator('[data-testid="rolling-continue"]').count() == 0
     assert not app.errors, app.errors
 
 
-def test_runtime_the_quorum_hold_speaks_german(ui):
-    app = ui(layout='modern', language='de')
-    page = app.page
-    page.get_by_text('Testi').first.click()
-    page.wait_for_timeout(500)
-    page.locator('button', has_text=re.compile(r'^\s*Einstellungen\s*$')).last.click()
-    banner = page.locator('[data-testid="rolling-paused"]')
-    banner.wait_for(timeout=8000)
+def test_runtime_the_quorum_hold_speaks_russian(ui):
+    app = ui(language='ru')
+    banner = _paused_banner(app, nav='Менеджер обновлений')
     text = banner.inner_text()
-    assert 'pve1 wird nicht aus dem Betrieb genommen: es blieben 1 von 3 Stimmen' in text
-    assert banner.locator('[data-testid="rolling-continue-anyway"]').inner_text().strip() == 'Trotzdem fortsetzen'
+    assert 'pve1 не выводится: останется 1 из 3 голосов' in text
+    assert banner.locator('[data-testid="rolling-continue-anyway"]').inner_text().strip() == 'Всё равно продолжить'
     assert not app.errors, app.errors
