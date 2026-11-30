@@ -23,7 +23,7 @@ def test_the_dashboard_hands_over_both():
 def test_cloud_has_a_page_for_each():
     cloud = _read('web', 'src', 'cloud.js')
     nav = cloud[cloud.index('function CloudSideNav('):cloud.index('function CloudTopbar(')]
-    assert nav.index("{ id: 'datacenter',") < nav.index("{ id: 'worldmap', label: t('worldMap'), icon: 'Globe' }") < nav.index("{ id: 'nodes',")
+    assert nav.index("{ id: 'datacenter',") < nav.index("{ id: 'worldmap', label: t('worldMap'), icon: 'Globe' }")
     assert nav.index("{ id: 'topology',") < nav.index("{ id: 'resourcemap', label: t('cloudNavResourceMap'), icon: 'Layers' }")
     shell = cloud[cloud.index('function CloudShell('):]
     assert "worldmap: () => actions.pages.worldMap((c) => { setSelectedCluster(c); selectSection('overview'); })," in shell

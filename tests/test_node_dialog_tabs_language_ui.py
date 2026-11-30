@@ -14,6 +14,7 @@ import re
 import pytest
 
 from cloud_views import _GuardApp, _GuardServer, browser  # noqa: F401
+from cloud_nav import cloud_nav
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENGLISH = ['Summary', 'Performance', 'Shell', 'Network', 'System', 'Hardware', 'Disks', 'Repositories', 'Tasks',
@@ -62,7 +63,7 @@ TAB_LABELS = '''([first, last]) => {
 def test_runtime_the_node_dialog_tabs_speak_the_language(cloud, language):
     app, words = cloud(language), _words(language)
     page = app.page
-    page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*%s\s*$' % words['cloud.hosts'])).first.click()
+    cloud_nav(page, re.compile(r'^\s*%s\s*$' % words['cloud.hosts']))
     card = page.locator('.cloud-node-card').first
     card.wait_for(timeout=8000)
     card.locator('button[title="Actions"]').first.click()

@@ -17,6 +17,7 @@ from pegaprox.utils import zpool
 from test_ha_ui import (CLUSTER, NODE_METRICS, NODE_READS, SSE_TOKEN, VM, _App, _FakeServer, _classes,  # noqa: F401
                         _wait_for_call, browser)
 from test_zfs_pool_health import CKSUM, DEGRADED, _listed, _status
+from cloud_nav import cloud_nav
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOTS = os.environ.get('PEGAPROX_SHOTS', '')
@@ -192,7 +193,7 @@ def _pool(app, disks='Disks', nav='Hosts', manage='Manage host'):
     """The pool view of tank: its card in the Disks tab of the host dialog of pve1 (Manage host on its
     Cloud card); nav, manage and disks in the language shown."""
     page = app.page
-    page.locator('.cloud-nav-item', has_text=re.compile(rf'^\s*{re.escape(nav)}\s*$')).first.click()
+    cloud_nav(page, re.compile(rf'^\s*{re.escape(nav)}\s*$'))
     card = page.locator('.cloud-node-card', has_text='pve1').first
     card.wait_for(timeout=8000)
     card.locator('button').last.click()
@@ -326,7 +327,7 @@ ALERT_READS = {
 
 def _to_alerts(app):
     page = app.page
-    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Alert rules\s*$')).first.click()
+    cloud_nav(page, re.compile(r'^\s*Alert rules\s*$'))
     page.locator('[data-alert-rule="z1"]').wait_for(timeout=8000)
     page.wait_for_timeout(300)
     return page

@@ -14,6 +14,7 @@ import re
 import pytest
 
 from test_ha_ui import CLUSTER, VM, SSE_TOKEN, NODE_METRICS, _App, _FakeServer, _classes, browser  # noqa: F401
+from cloud_nav import cloud_nav
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LANGS = ['en', 'ru']
@@ -247,7 +248,7 @@ def test_runtime_a_chain_started_over_and_a_missing_copy(open_app):
 
 def _cluster_compliance(app):
     page = app.page
-    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Compliance\s*$')).first.click()
+    cloud_nav(page, re.compile(r'^\s*Compliance\s*$'))
     page.get_by_text('pve1', exact=True).first.wait_for(timeout=8000)
     return page
 
@@ -265,7 +266,7 @@ def test_runtime_dashboard_keeps_unread_controls_out_of_the_score(open_app):
 def test_runtime_harden_node_marks_the_unread_control(open_app):
     app = open_app()
     page = app.page
-    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Harden PVE Node\s*$')).first.click()
+    cloud_nav(page, re.compile(r'^\s*Harden PVE Node\s*$'))
     page.locator('select', has=page.locator('option', has_text='pve1')).first.select_option('pve1')
     page.get_by_role('button', name=re.compile('Check Status')).first.click()
     page.get_by_text('1/2 controls active').first.wait_for(timeout=8000)

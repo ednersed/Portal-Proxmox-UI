@@ -123,8 +123,8 @@ def _columns(app, *keys):
     menu.wait_for(timeout=3000)
     for k in keys:
         menu.locator(f'[data-col-toggle="{k}"] input').click()
-    # a click beside the menu closes it
-    page.mouse.click(5, 990)
+    # a click beside the menu closes it (on the empty end of the tab strip, not on the side menu)
+    page.mouse.click(900, 110)
     menu.wait_for(state='detached', timeout=3000)
 
 
@@ -317,7 +317,7 @@ def test_runtime_the_columns_in_russian(open_app):
     for needle in ('Гостевой агент', 'Отвечает ли QEMU guest agent работающей VM', 'Дисковый I/O'):
         assert needle in text, needle
     menu.locator('[data-col-toggle="agent"] input').click()
-    page.mouse.click(5, 990)
+    page.mouse.click(900, 110)
     assert 'Гостевой агент' in _headers(app)
     assert _row(app, 'web01').locator('[data-agent="up"]').inner_text().strip() == 'Да'
     _shot(app, 'list_columns_ru')

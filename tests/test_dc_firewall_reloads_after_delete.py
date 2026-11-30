@@ -9,6 +9,7 @@ import re
 import pytest
 
 from test_ha_ui import CLUSTER, NODE_METRICS, SSE_TOKEN, VM, browser, _App, _FakeServer  # noqa: F401
+from cloud_nav import cloud_nav
 
 RULES = '/api/clusters/c1/datacenter/firewall/rules'
 LIST = [{'pos': 0, 'type': 'in', 'action': 'ACCEPT', 'enable': 1, 'comment': 'first'},
@@ -19,7 +20,7 @@ def _rules(browser, answer):  # noqa: F811
     app = _App(browser, _FakeServer(role='standalone', layout='cloud', clusters=[CLUSTER], resources=[VM], metrics=NODE_METRICS, extra={
         **SSE_TOKEN, ('GET', RULES): (200, LIST), ('DELETE', RULES + '/0'): answer}))
     page = app.page
-    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Datacenter\s*$')).first.click()
+    cloud_nav(page, re.compile(r'^\s*Datacenter\s*$'))
     page.locator('.cloud-content button', has_text='Firewall').first.click()
 
     page.get_by_text('first').first.wait_for(timeout=6000)

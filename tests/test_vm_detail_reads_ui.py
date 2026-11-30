@@ -20,6 +20,7 @@ import pytest
 
 from test_ha_ui import CLUSTER, NODE_METRICS, VM, _App, _FakeServer, _read
 from test_ha_node_ui import _NodeHaServer
+from cloud_nav import cloud_nav
 
 HA = '/api/clusters/c1/proxmox-ha/resources'
 
@@ -138,7 +139,7 @@ def open_dc_ha(engines):
         app = _App(engines('chromium'), server)
         apps.append(app)
         page = app.page
-        page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Datacenter\s*$')).first.click()
+        cloud_nav(page, re.compile(r'^\s*Datacenter\s*$'))
         page.locator('.cloud-content').get_by_text('Proxmox Native HA').first.click()
         table = page.locator('table', has=page.locator('th', has_text='Max Relocate')).first
         table.wait_for(timeout=8000)

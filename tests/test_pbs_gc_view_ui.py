@@ -7,6 +7,7 @@ when it ran. PBS has no dedup factor field: it is the index size over the bytes 
 import re
 
 from test_ha_ui import PBS, _App, _FakeServer, browser  # noqa: F401
+from cloud_nav import cloud_nav
 
 
 END = 1780000000
@@ -31,7 +32,7 @@ READS = {
 
 def _open_server(page, nav='Backup Servers'):
     """backup01 on the Backup Servers page of Cloud (nav: the name of that page in the language shown)."""
-    page.locator('.cloud-nav-item', has_text=nav).first.click()
+    cloud_nav(page, nav)
     page.get_by_text('backup01').first.wait_for(timeout=8000)
     page.get_by_text('backup01').first.click()
 

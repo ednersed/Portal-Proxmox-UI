@@ -12,6 +12,7 @@ skips where Playwright is not installed.
 import pytest
 
 from test_ha_ui import CLUSTER, NODE_METRICS, VM, VM_CONFIG, browser, open_app  # noqa: F401
+from cloud_nav import cloud_nav
 
 GUESTS = [dict(VM, vmid=100 + i, name=f'web{i:02d}', id=f'qemu/{100 + i}') for i in range(8)]
 
@@ -21,12 +22,14 @@ def _list(open_app, height=1000):
                    extra={('GET', '/api/clusters/c1/vms/pve1/qemu/100/config'): (200, VM_CONFIG)})
     page = app.page
     page.set_viewport_size({'width': 1600, 'height': height})
-    page.locator('.cloud-nav-item', has_text='Virtual Machines').first.click()
+    cloud_nav(page, 'Virtual Machines')
     page.locator('.cloud-table-row', has_text='web00').first.wait_for(timeout=5000)
     return app, page
 
 
 def _open_menu(page, name):
+    # a short window has the row under the fold, below the tasks bar: scroll to it as a user would
+    page.locator('.cloud-table-row', has_text=name).first.scroll_into_view_if_needed()
     box = page.locator('.cloud-table-row', has_text=name).first.locator('button').last.bounding_box()
     page.mouse.click(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
     page.locator('.cloud-menu').wait_for(timeout=5000)
@@ -100,7 +103,7 @@ def test_runtime_the_menu_of_a_host_opens_beside_its_three_dots(open_app):
     app = open_app(role='standalone', layout='cloud', clusters=[CLUSTER], resources=GUESTS, metrics=NODE_METRICS)
     page = app.page
     page.set_viewport_size({'width': 1600, 'height': 1000})
-    page.locator('.cloud-nav-item', has_text='Hosts').first.click()
+    cloud_nav(page, 'Hosts')
     dots = page.locator('.cloud-node-card').first.locator('.cloud-icon-btn').last
     dots.wait_for(timeout=5000)
     box = dots.bounding_box()

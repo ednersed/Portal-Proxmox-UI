@@ -16,6 +16,7 @@ import pytest
 
 from test_ha_ui import (CLUSTER, NODE_METRICS, SSE_TOKEN, VM, _App, _FakeServer, _classes,  # noqa: F401
                         _wait_for_call, browser)
+from cloud_nav import cloud_nav
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOTS = os.environ.get('PEGAPROX_SHOTS', '')
@@ -175,7 +176,7 @@ def _shot(page, name):
 
 def _to_alerts(app, label='Alert rules'):
     page = app.page
-    page.locator('.cloud-nav-item', has_text=re.compile(rf'^\s*{label}\s*$')).first.click()
+    cloud_nav(page, re.compile(rf'^\s*{label}\s*$'))
     page.locator('[data-alert-rule="p1"]').wait_for(timeout=8000)
     page.wait_for_timeout(300)
     return page

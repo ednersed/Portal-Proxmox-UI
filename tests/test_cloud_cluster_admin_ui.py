@@ -78,7 +78,8 @@ def test_the_actions_go_with_their_gates_and_not_to_a_standby():
 def test_the_clusters_page_and_the_settings_page():
     cloud = _cloud()
     nav = cloud[cloud.index('function CloudSideNav('):cloud.index('function CloudTopbar(')]
-    assert nav.index("{ id: 'clusters',") < nav.index("{ id: 'clustersettings', label: t('clusterSettings')") < nav.index("{ id: 'nodes',")
+    # since the redesign the settings are a tab of the Clusters entry, Hosts sits under Compute
+    assert nav.index("{ id: 'clusters',") < nav.index("{ id: 'clustersettings', label: t('clusterSettings')")
     page = cloud[cloud.index('function CloudClusters('):cloud.index('function CloudNodes(')]
     for item in ("t('clusterSettings')", "t('renameCluster')", "t('reconfigureCluster')", "t('connCheckTitle')",
                  "t('assignToGroup')", "t('delete')"):

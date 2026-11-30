@@ -12,6 +12,7 @@ import re
 import pytest
 
 from test_ha_ui import CLUSTER, NODE_METRICS, SSE_TOKEN, _App, _FakeServer, _classes, browser  # noqa: F401
+from cloud_nav import cloud_nav
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -87,7 +88,7 @@ def open_app(browser):  # noqa: F811
         apps.append(app)
         page = app.page
         # the Summary report of Cloud
-        page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*Summary\s*$')).first.click()
+        cloud_nav(page, re.compile(r'^\s*Summary\s*$'))
         page.wait_for_function('() => !!' + GRID_JS, timeout=10000)
         page.wait_for_timeout(300)
         return app

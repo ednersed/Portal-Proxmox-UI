@@ -16,6 +16,7 @@ import pytest
 
 from test_ha_ui import (CLUSTER, NODE_METRICS, SSE_TOKEN, VM, _App, _FakeServer, _toasts,  # noqa: F401
                         _wait_for_call, browser)
+from cloud_nav import cloud_nav
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -313,7 +314,7 @@ def open_app(browser):
 
 
 def _harden_tab(page):
-    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Harden PVE Node\s*$')).first.click()
+    cloud_nav(page, re.compile(r'^\s*Harden PVE Node\s*$'))
     page.locator('select', has=page.locator('option', has_text='pve1')).first.select_option('pve1')
 
 
@@ -652,7 +653,7 @@ def test_runtime_a_standby_runs_profiles_but_changes_none(open_app):
 def test_runtime_the_dialog_speaks_russian(open_app):
     app = open_app(language='ru')
     page = app.page
-    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Усиление ноды PVE\s*$')).first.click()
+    cloud_nav(page, re.compile(r'^\s*Усиление ноды PVE\s*$'))
     dialog = _open_manage(page)
     assert dialog.locator('[data-hp-total]').inner_text() == 'Профилей: 2 из 100'
     assert dialog.get_by_text('Свои профили усиления').count() == 1
@@ -665,7 +666,7 @@ def test_runtime_the_dialog_speaks_russian(open_app):
 # --- runtime: the compliance dashboard -------------------------------------------------------
 
 def _cluster_compliance(page):
-    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Compliance\s*$')).first.click()
+    cloud_nav(page, re.compile(r'^\s*Compliance\s*$'))
     page.get_by_text('pve1', exact=True).first.wait_for(timeout=8000)
 
 

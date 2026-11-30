@@ -16,6 +16,7 @@ import time
 import pytest
 
 from test_ha_ui import CLUSTER, LANGS, _blocks, _classes, _read, browser, open_app  # noqa: F401 (fixtures)
+from cloud_nav import cloud_nav
 
 KEYS = ('sshUser', 'sshUserHint', 'sshKeyStoredKeep', 'sshKeyExplanation')
 EXPORT = {'name': 'Testi', 'host': '10.0.0.1', 'user': 'someuser@pve!pegaprox', 'ssl_verification': False,
@@ -117,7 +118,7 @@ def _wait(page, cond, timeout=6.0):
 def _open_reconfigure(app, clusters='Clusters', actions='Actions', reconfigure='Re-configure Cluster'):
     """Re-configure Cluster in the menu of the cluster card on the Cloud Clusters page."""
     page = app.page
-    page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*%s\s*$' % clusters)).first.click()
+    cloud_nav(page, re.compile(r'^\s*%s\s*$' % clusters))
     card = page.locator('.cloud-card-grid .cloud-card', has_text='Testi').first
     card.locator(f'button[title="{actions}"]').first.click()
     page.locator('.cloud-menu').first.get_by_text(reconfigure, exact=True).click()
@@ -131,7 +132,7 @@ def _open_reconfigure(app, clusters='Clusters', actions='Actions', reconfigure='
 def _add_cluster(app):
     """Add cluster on the Cloud Clusters page: the dialog opens on Proxmox VE."""
     page = app.page
-    page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*Clusters\s*$')).first.click()
+    cloud_nav(page, re.compile(r'^\s*Clusters\s*$'))
     page.locator('[data-cloud-add-cluster]').first.click()
     return page
 

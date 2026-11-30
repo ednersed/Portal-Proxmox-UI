@@ -26,6 +26,7 @@ from test_blueprints_editor_deploy_ui import (  # noqa: F401 (browser is a fixtu
     _no_errors, _wait, browser)
 from cloud_views import RESOURCES, _GuardApp
 from test_ha_ui import BASE, CLUSTER, VM
+from cloud_nav import cloud_nav
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIB = 'Cloud-Init Template Library'
@@ -76,7 +77,7 @@ def _templates(app):
     page of that name (Templates before) of the cluster it picked, Testi."""
     page = app.page
     app.mark = len(app.server.calls)
-    page.locator('.cloud-nav-item', has_text=CLOUD_PAGE).first.click()
+    cloud_nav(page, CLOUD_PAGE)
     return page
 
 
@@ -588,7 +589,7 @@ def test_runtime_recent_deploys_say_when_there_are_none_and_follow_a_new_one(ope
 def test_runtime_ctrl_k_leads_there(open_app):
     app = open_app()
     page = app.page
-    page.locator('body').click(position={'x': 5, 'y': 400})
+    page.evaluate('document.activeElement && document.activeElement.blur()')
     page.keyboard.press('Control+k')
     page.get_by_placeholder(re.compile('Type to search')).fill('blueprint')
     hit = page.locator('[data-cmdpal-idx]', has_text='Deploy VM from blueprint')
@@ -606,7 +607,7 @@ def test_runtime_ctrl_k_leads_there(open_app):
 # --- Cloud ---------------------------------------------------------------------------------------
 
 def _cloud_nav(page, label):
-    page.locator('.cloud-nav-item', has_text=re.compile(rf'^\s*{re.escape(label)}\s*$')).first.click()
+    cloud_nav(page, re.compile(rf'^\s*{re.escape(label)}\s*$'))
 
 
 def _classes(page, selector):

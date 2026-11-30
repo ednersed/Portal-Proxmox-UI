@@ -1202,7 +1202,7 @@ def _shown(page, within):
 def test_runtime_everything_speaks_russian(open_app):
     app = open_app(language='ru', auto=_running(), shipped=True, zone_local='America/New_York')
     page = app.page
-    page.locator('body').click(position={'x': 5, 'y': 400})
+    page.evaluate('document.activeElement && document.activeElement.blur()')
     page.keyboard.press('g')
     page.keyboard.press(',')
     page.locator('div.fixed.inset-0 button', has_text='Высокая доступность').first.click()
@@ -1231,7 +1231,7 @@ def test_runtime_everything_speaks_russian(open_app):
 def test_runtime_no_key_shows_raw_in_any_language(open_app, lang):
     app = open_app(language=lang, auto=_running(), shipped=True, zone_local='America/New_York')
     page = app.page
-    page.locator('body').click(position={'x': 5, 'y': 400})
+    page.evaluate('document.activeElement && document.activeElement.blur()')
     page.keyboard.press('g')
     page.keyboard.press(',')
     tab = _value(_blocks()[lang], 'pgHaTab')

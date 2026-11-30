@@ -199,7 +199,7 @@ def real_app(browser, api, seed):  # noqa: F811
 
 def _palette(app, text):
     page = app.page
-    page.locator('body').click(position={'x': 5, 'y': 400})
+    page.evaluate('document.activeElement && document.activeElement.blur()')
     page.keyboard.press('Control+k')
     box = page.get_by_placeholder('Type to search clusters, VMs, actions…')
     box.wait_for(timeout=5000)
@@ -307,7 +307,7 @@ def test_runtime_a_pool_user_sees_no_foreign_mac(real_app, seed):
 def test_runtime_russian_labels(real_app):
     app = real_app(language='ru')
     page = app.page
-    page.locator('body').click(position={'x': 5, 'y': 400})
+    page.evaluate('document.activeElement && document.activeElement.blur()')
     page.keyboard.press('Control+k')
     box = page.get_by_placeholder('Поиск кластеров, VM, действий…')
     box.wait_for(timeout=5000)

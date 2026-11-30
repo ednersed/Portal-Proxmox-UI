@@ -11,6 +11,7 @@ import re
 import pytest
 
 from test_ha_ui import CLUSTER, NODE_METRICS, SSE_TOKEN, VM, browser, _App, _FakeServer  # noqa: F401
+from cloud_nav import cloud_nav
 
 CVE = {'cve': 'CVE-2026-1001', 'package': 'openssl', 'urgency': 'high', 'status': 'fixed', 'fixed': True}
 PLAIN = {'name': 'curl', 'current': '8.14', 'available': '8.15', 'security': False, 'severity': 'low'}
@@ -21,7 +22,7 @@ def _page(browser, node):  # noqa: F811
     app = _App(browser, _FakeServer(role='standalone', layout='cloud', clusters=[CLUSTER], resources=[VM], metrics=NODE_METRICS, extra={
         **SSE_TOKEN, ('POST', '/api/clusters/c1/reports/cve-scan'): (200, {'results': [dict({'node': 'pve1'}, **node)]})}))
     page = app.page
-    page.locator('.cloud-nav-item', has_text='CVE Scanner').first.click()
+    cloud_nav(page, 'CVE Scanner')
     page.locator('.cloud-btn-primary').first.click()
     page.locator('.cloud-kpi-grid').first.wait_for(timeout=5000)
     return app, page
@@ -90,7 +91,7 @@ def test_runtime_no_pdf_before_a_scan(browser):  # noqa: F811
     app = _App(browser, _FakeServer(role='standalone', layout='cloud', clusters=[CLUSTER], resources=[VM],
                                     metrics=NODE_METRICS, extra=dict(SSE_TOKEN)))
     try:
-        app.page.locator('.cloud-nav-item', has_text='CVE Scanner').first.click()
+        cloud_nav(app.page, 'CVE Scanner')
         app.page.get_by_text('No scan yet').first.wait_for(timeout=5000)
         assert app.page.locator('[data-cve-pdf]').count() == 0
     finally:

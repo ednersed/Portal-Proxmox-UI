@@ -18,6 +18,7 @@ import pytest
 
 from test_ha_ui import (_read, _function, _labels, _settings_tab, _toasts, browser, open_app,  # noqa: F401
                         CLUSTER, VM, NODE_METRICS, SSE_TOKEN, SETTINGS_READS)
+from cloud_nav import cloud_nav
 
 FIELDS = ['maintenance_mode', 'maintenance_task', 'maintenance_acknowledged', 'is_updating', 'update_task']
 
@@ -139,7 +140,7 @@ def _progress_calls(app):
 
 def _open_nodes(app):
     """The Cloud hosts page."""
-    app.page.locator('.cloud-nav-item', has_text='Hosts').first.click()
+    cloud_nav(app.page, 'Hosts')
     app.page.locator('.cloud-node-card').first.wait_for(timeout=8000)
     app.page.wait_for_timeout(400)
 

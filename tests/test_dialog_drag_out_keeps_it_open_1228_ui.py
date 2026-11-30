@@ -14,6 +14,7 @@ import re
 import pytest
 
 from test_ha_ui import CLUSTER, _App, _FakeServer, browser  # noqa: F401  (browser is a fixture)
+from cloud_nav import cloud_nav
 
 
 @pytest.fixture
@@ -34,7 +35,7 @@ def open_app(browser):
 def _add_cluster(app):
     """Add cluster on the Clusters page of Cloud, Proxmox VE: the form of the dialog."""
     page = app.page
-    page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*Clusters\s*$')).first.click()
+    cloud_nav(page, re.compile(r'^\s*Clusters\s*$'))
     # the dialog opens on Proxmox VE
     page.locator('[data-cloud-add-cluster]').first.click()
     form = page.locator('form').filter(has=page.locator('[data-pve-role-toggle]')).first

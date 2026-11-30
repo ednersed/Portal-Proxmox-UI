@@ -21,6 +21,7 @@ import pytest
 
 from test_ha_ui import CLUSTER, VM_CONFIG, _App, _FakeServer, _read, browser  # noqa: F401
 from test_lxc_features_passthrough_ui import _open_config, _tab
+from cloud_nav import cloud_nav
 
 VM = {'vmid': 100, 'name': 'web01', 'type': 'qemu', 'status': 'stopped', 'node': 'pve1',
       'cpu': 0, 'cpu_percent': 0, 'maxcpu': 2, 'mem': 0, 'maxmem': 4294967296,
@@ -149,7 +150,7 @@ def _sent(app, path):
 
 def _open_create(app):
     page = app.page
-    page.locator('.cloud-nav-item', has_text='Virtual Machines').first.click()
+    cloud_nav(page, 'Virtual Machines')
     page.locator('button.cloud-btn-primary', has_text='New VM').first.click()
     page.locator('input[placeholder="my-virtual-machine"]').wait_for(timeout=8000)
     page.locator('input[placeholder="my-virtual-machine"]').fill('vm-new')

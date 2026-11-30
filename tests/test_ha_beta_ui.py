@@ -236,7 +236,7 @@ def test_runtime_the_badge_and_the_line_in_every_language(open_app, lang):
     block = _blocks()[lang]
     app = open_app(language=lang, auto=_auto(), shipped=True)
     page = app.page
-    page.locator('body').click(position={'x': 5, 'y': 400})
+    page.evaluate('document.activeElement && document.activeElement.blur()')
     page.keyboard.press('g')
     page.keyboard.press(',')
     page.locator('div.fixed.inset-0 button', has_text=_value(block, 'pgHaTab')).first.click()

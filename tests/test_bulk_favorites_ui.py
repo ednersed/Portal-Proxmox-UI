@@ -22,6 +22,7 @@ import pytest
 
 from test_ha_ui import (BASE, LANGS, _App, _FakeServer, _blocks, _classes,  # noqa: F401 (browser is a fixture)
                         browser)
+from cloud_nav import cloud_nav
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -295,7 +296,7 @@ def _shot(app, name):
 def _open_resources(app, first='web01'):
     """The Cloud list of the virtual machines, with its boxes to tick."""
     page = app.page
-    page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*Virtual Machines\s*$')).first.click()
+    cloud_nav(page, re.compile(r'^\s*Virtual Machines\s*$'))
     page.get_by_text(first).first.wait_for(timeout=5000)
     page.locator('table thead input[type="checkbox"]').first.wait_for(timeout=5000)
     page.wait_for_timeout(200)
@@ -535,7 +536,7 @@ def test_runtime_cloud_runs_its_bulk_bar_through_the_dialog(real_app):
 def _host_menu(app, node):
     """The Actions menu of a host card on the Cloud hosts page, open; its entries."""
     page = app.page
-    page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*Hosts\s*$')).first.click()
+    cloud_nav(page, re.compile(r'^\s*Hosts\s*$'))
     card = page.locator('.cloud-node-card', has_text=node).first
     card.wait_for(timeout=5000)
     card.locator('button[title="Actions"]').first.click()
@@ -662,7 +663,7 @@ def _fav_rows():
 
 
 def _overview(app):
-    app.page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*Overview\s*$')).first.click()
+    cloud_nav(app.page, re.compile(r'^\s*Overview\s*$'))
     app.page.wait_for_timeout(300)
 
 
@@ -706,7 +707,7 @@ def test_runtime_stars_of_a_guest_a_host_and_a_cluster_fill_the_card_and_stay(re
     _entry(menu, 'Add to favorites')
     page.wait_for_timeout(300)
     # the menu of a cluster card
-    page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*Clusters\s*$')).first.click()
+    cloud_nav(page, re.compile(r'^\s*Clusters\s*$'))
     card = page.locator('.cloud-card-grid .cloud-card', has_text='Testi').first
     card.locator('button[title="Actions"]').first.click()
     _entry(page.locator('.cloud-menu').first, 'Add to favorites')

@@ -20,6 +20,7 @@ import pytest
 
 from test_ha_ui import (CLUSTER, LANGS, SSE_TOKEN, VM, _App, _FakeServer, _blocks, _classes,  # noqa: F401
                         browser)
+from cloud_nav import cloud_nav
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -214,7 +215,7 @@ def _wait_for(page, fn, seconds=5):
 def _open_settings(app, label='Cluster Settings'):
     """The Cluster Settings page of Cloud, which has the balancer and its history."""
     page = app.page
-    page.locator('.cloud-nav-item', has_text=label).first.click()
+    cloud_nav(page, label)
     page.locator('[data-cloud-cluster-settings]').wait_for(timeout=5000)
     page.wait_for_timeout(300)
     return page

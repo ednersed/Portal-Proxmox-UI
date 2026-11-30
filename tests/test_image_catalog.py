@@ -22,6 +22,7 @@ import pytest
 
 import pegaprox.api.templates_lib as tpl
 from test_ha_ui import CLUSTER, VM, _App, _FakeServer, browser  # noqa: F401  (browser is a fixture)
+from cloud_nav import cloud_nav
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -340,7 +341,7 @@ def _library(browser, role):
                                     extra=reads))
     page = app.page
     # the page is called after the blueprints above the cards as well (#1220)
-    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*(Templates|Blueprints & Templates)\s*$')).first.click()
+    cloud_nav(page, re.compile(r'^\s*(Templates|Blueprints & Templates)\s*$'))
     page.get_by_text('Ubuntu 26.04 LTS (Resolute)').first.wait_for(timeout=8000)
     page.wait_for_timeout(300)
     return app

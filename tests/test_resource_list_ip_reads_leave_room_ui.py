@@ -13,6 +13,7 @@ import re
 import pytest
 
 from cloud_views import VM, _exact, _GuardApp, _GuardServer, browser  # noqa: F401
+from cloud_nav import cloud_nav
 
 WAITING = [dict(VM, vmid=200 + i, name=f'app{i:02d}') for i in range(12)]
 KNOWN = dict(VM, vmid=300, name='known01', ip='10.9.8.7', ip_addresses=['10.9.8.7', '10.9.8.8'])
@@ -42,7 +43,7 @@ def opened(browser):  # noqa: F811
     def _open():
         app = _GuardApp(browser, _CountingServer(layout='cloud', resources=GUESTS))
         apps.append(app)
-        app.page.locator('.cloud-nav-item', has_text=_exact('Virtual Machines')).first.click()
+        cloud_nav(app.page, _exact('Virtual Machines'))
         app.page.get_by_text('known01').first.wait_for(timeout=8000)
         return app
     yield _open

@@ -34,6 +34,7 @@ import pytest
 from test_ha_ui import (CLUSTER, LANGS, NODE_METRICS, SSE_TOKEN, TOASTS_JS, VM, VM_CONFIG, _App, _FakeServer,  # noqa: F401
                         browser)
 from test_lxc_features_passthrough_ui import _open_config, _tab
+from cloud_nav import cloud_nav
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DC = '/api/clusters/c1/datacenter/firewall/rules'
@@ -104,7 +105,7 @@ def _deleted(app, path):
 def _dc(browser, extra=None):  # noqa: F811
     app = _app(browser, extra={('GET', DC): (200, RULES), **(extra or {})})
     page = app.page
-    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Datacenter\s*$')).first.click()
+    cloud_nav(page, re.compile(r'^\s*Datacenter\s*$'))
     page.locator('.cloud-content button', has_text='Firewall').first.click()
     page.get_by_text('old ping').first.wait_for(timeout=6000)
     return app, page
@@ -265,7 +266,7 @@ def test_runtime_cloud_marks_the_rule_and_says_why_a_switch_failed(browser):  # 
         d.accept()
     page.on('dialog', dialog)
     try:
-        page.locator('.cloud-nav-item', has_text='Firewall').first.click()
+        cloud_nav(page, 'Firewall')
         page.get_by_text('old ping').first.wait_for(timeout=6000)
         bad = _marked(page, '.cloud-shell')
         bad.locator('button[title="Disable"]').click()
