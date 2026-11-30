@@ -132,23 +132,6 @@
                 : <CloudPill color="#e0686c" bg="rgba(248,113,113,0.14)" border="rgba(248,113,113,0.36)" dot>{(t && t('cloud.offline')) || 'Offline'}</CloudPill>;
         }
 
-        // circular conic gauge
-        function CloudGauge({ pct, label, color, sub }) {
-            const safePct = Math.min(100, Math.max(0, Number(pct) || 0));
-            const c = color || 'var(--cloud-accent)';
-            return (
-                <div className="cloud-gauge-wrap">
-                    <div className="cloud-gauge" style={{ background: `conic-gradient(${c} ${safePct * 3.6}deg, var(--cloud-gauge-track) 0)` }}>
-                        <div className="cloud-gauge-inner">
-                            <span className="cloud-gauge-num">{Math.round(safePct)}%</span>
-                        </div>
-                    </div>
-                    <div className="cloud-gauge-label">{label}</div>
-                    {sub && <div className="cloud-gauge-sub">{sub}</div>}
-                </div>
-            );
-        }
-
         // inline meter used in table cells
         function CloudMiniMeter({ pct, color }) {
             const p = Math.min(100, Math.max(0, Number(pct) || 0));
@@ -742,7 +725,87 @@
         }
 
         // ── overview / dashboard ───────────────────────────────────
-        function CloudDashboard({ clusters, resources, metrics, dcStatus, tasks, onNav, extras, favorites, t }) {
+        // redesign: what needs a look first, from what the page has already: hosts offline, in
+        // maintenance or full, failed tasks of the last day, clusters not connected, no quorum,
+        // degraded hardware. Each item goes to the page that shows it. Errors come first.
+        function cloudAttention({ clusters, metrics, dcStatus, tasks, now, t }) {
+            const say = (key, n) => String(t(key)).replace('{count}', n);
+            const map = (metrics && typeof metrics === 'object') ? metrics : {};
+            const nodes = Object.keys(map).filter(k => map[k] && typeof map[k] === 'object' && k !== 'error' && k !== 'offline').map(k => map[k]);
+            const offline = nodes.filter(m => m.status === 'offline' || m.offline === true).length;
+            const maint = nodes.filter(m => m.maintenance_mode).length;
+            const full = nodes.filter(m => m.status !== 'offline' && (Number(m.cpu_percent) >= 90 || Number(m.mem_percent) >= 90)).length;
+            const away = (Array.isArray(clusters) ? clusters : []).filter(c => c && c.enabled !== false && !c.connected).length;
+            const cl = dcStatus && dcStatus.cluster;
+            const noQuorum = !!(cl && cl.standalone === false && cl.quorate === false);
+            const hw = Number(dcStatus && dcStatus.hardware && dcStatus.hardware.degraded) || 0;
+            const since = (now || Date.now() / 1000) - 86400;
+            // a task that ended with an error message; OK, running and WARNINGS are no failure
+            const failed = (Array.isArray(tasks) ? tasks : []).filter(tk => tk && tk.status && tk.status !== 'OK' && tk.status !== 'running'
+                && !/^WARNINGS/.test(String(tk.status)) && (Number(tk.starttime) || 0) >= since).length;
+            return [
+                noQuorum && { id: 'quorum', level: 'error', icon: 'AlertTriangle', text: t('cloudAttnNoQuorum'), nav: 'ha' },
+                away > 0 && { id: 'clusters', level: 'error', icon: 'Cloud', text: say('cloudAttnClustersAway', away), nav: 'clusters' },
+                offline > 0 && { id: 'offline', level: 'error', icon: 'Server', text: say('cloudAttnHostsOffline', offline), nav: 'nodes' },
+                failed > 0 && { id: 'tasks', level: 'warn', icon: 'XCircle', text: say('cloudAttnTasksFailed', failed), nav: 'tasks' },
+                full > 0 && { id: 'full', level: 'warn', icon: 'Activity', text: say('cloudAttnHostsFull', full), nav: 'nodes' },
+                hw > 0 && { id: 'hardware', level: 'warn', icon: 'Cpu', text: say('cloudAttnHardware', hw), nav: 'nodes' },
+                maint > 0 && { id: 'maintenance', level: 'info', icon: 'Wrench', text: say('cloudAttnMaintenance', maint), nav: 'nodes' },
+            ].filter(Boolean);
+        }
+
+        // redesign: CPU and memory of the cluster over the last day, two lines on one chart, from the
+        // samples PegaProx stores every 5 minutes (reports/summary?period=day). A pointer shows the values.
+        function CloudCapacityChart({ data, t }) {
+            const [hover, setHover] = React.useState(null);
+            const stamps = Array.isArray(data && data.timestamps) ? data.timestamps : [];
+            const pick = (k) => (data && data[k] && Array.isArray(data[k].samples) ? data[k].samples : []);
+            const series = [
+                { key: 'cpu', label: t('cloud.colCpu') || 'CPU', color: 'var(--cloud-accent)', values: pick('cpu') },
+                { key: 'memory', label: t('cloud.ram') || 'Memory', color: '#a855f7', values: pick('memory') },
+            ];
+            const n = Math.max(0, ...series.map(s => s.values.length));
+            if (n < 2) return <div className="cloud-capacity-empty" data-overview-chart-empty>{t('cloudCapacityNoHistory')}</div>;
+            const W = 600, H = 120;
+            // a series with fewer samples lines up with the newest end
+            const xAt = (i, len) => (i + (n - len)) / (n - 1) * W;
+            const yAt = (v) => H - Math.min(100, Math.max(0, Number(v) || 0)) / 100 * H;
+            const line = (vals) => vals.map((v, i) => `${i ? 'L' : 'M'}${xAt(i, vals.length).toFixed(1)},${yAt(v).toFixed(1)}`).join(' ');
+            const stampAt = (i) => stamps.length ? stamps[Math.min(stamps.length - 1, Math.max(0, i - (n - stamps.length)))] : null;
+            const hhmm = (s) => { const d = s ? new Date(s) : null; return d && !isNaN(d) ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : ''; };
+            const valueAt = (s, i) => { const k = i - (n - s.values.length); return k >= 0 && k < s.values.length ? s.values[k] : null; };
+            const onMove = (e) => {
+                const box = e.currentTarget.getBoundingClientRect();
+                if (!box.width) return;
+                setHover(Math.round(Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)) * (n - 1)));
+            };
+            return (
+                <div className="cloud-capacity-chart" data-overview-chart>
+                    <div className="cloud-capacity-legend">
+                        {series.map(s => (
+                            <span key={s.key}><i style={{ background: s.color }} />{s.label}
+                                <b>{(hover != null ? valueAt(s, hover) : s.values[s.values.length - 1]) != null ? Math.round(hover != null ? valueAt(s, hover) : s.values[s.values.length - 1]) + '%' : '—'}</b></span>
+                        ))}
+                        <span className="cloud-capacity-when">{hover != null ? hhmm(stampAt(hover)) : t('cloudCapacityLastDay')}</span>
+                    </div>
+                    <div className="cloud-capacity-plot">
+                        <div className="cloud-capacity-axis"><span>100%</span><span>50%</span><span>0%</span></div>
+                        <div className="cloud-capacity-svgwrap" onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
+                            <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={t('cloudCapacityLastDay')}>
+                                {[0, 0.5, 1].map(f => <line key={f} x1="0" x2={W} y1={H * f} y2={H * f} className="cloud-capacity-grid" vectorEffect="non-scaling-stroke" />)}
+                                {series.map(s => s.values.length > 1 && <path key={s.key} d={line(s.values)} fill="none" stroke={s.color} strokeWidth="1.6" vectorEffect="non-scaling-stroke" />)}
+                                {hover != null && <line x1={xAt(hover, n)} x2={xAt(hover, n)} y1="0" y2={H} className="cloud-capacity-cursor" vectorEffect="non-scaling-stroke" />}
+                            </svg>
+                            <div className="cloud-capacity-times"><span>{hhmm(stampAt(0))}</span><span>{hhmm(stampAt(Math.floor((n - 1) / 2)))}</span><span>{hhmm(stampAt(n - 1))}</span></div>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        // redesign: the overview reads top down: what needs a look, the totals, the capacity of the
+        // cluster with its last day, then the top consumers and what happened. One accent, no gradients.
+        function CloudDashboard({ clusters, resources, metrics, dcStatus, tasks, onNav, extras, favorites, loadCapacity, t }) {
             const safeClusters = Array.isArray(clusters) ? clusters : [];
             const safeRes = Array.isArray(resources) ? resources : [];
             const vms = safeRes.filter(r => r && r.type === 'qemu');
@@ -751,19 +814,42 @@
             const nodeMap = (metrics && typeof metrics === 'object') ? metrics : {};
             const nodeNames = Object.keys(nodeMap);
 
+            // the stored last day of the cluster, read again every 5 minutes as it is written
+            const [history, setHistory] = React.useState(null);
+            React.useEffect(() => {
+                let gone = false;
+                setHistory(null);
+                if (!loadCapacity) return undefined;
+                // a read that fails (no permission, the cluster away) leaves the chart out; the last good one stays
+                const read = () => Promise.resolve(loadCapacity()).then(d => { if (!gone) setHistory(h => d || (h && !h.failed ? h : { failed: true })); })
+                    .catch(() => { if (!gone) setHistory(h => (h && !h.failed ? h : { failed: true })); });
+                read();
+                const timer = setInterval(read, 300000);
+                return () => { gone = true; clearInterval(timer); };
+            }, [loadCapacity]);
+
             // aggregates
             const vcpu = safeRes.reduce((a, r) => a + (Number(r && r.maxcpu) || 0), 0);
             const ramAllocB = safeRes.reduce((a, r) => a + (Number(r && r.maxmem) || 0), 0);
 
-            // node-level utilisation (avg across nodes)
+            // node-level utilisation (avg across nodes), where the datacenter status has none
             let cpuAvg = 0, memAvg = 0, n = 0;
             nodeNames.forEach(k => {
-                const m = nodeMap[k]; if (!m) return;
+                const m = nodeMap[k]; if (!m || typeof m !== 'object') return;
                 cpuAvg += Number(m.cpu_percent) || 0;
                 memAvg += Number(m.mem_percent) || 0;
                 n++;
             });
             if (n) { cpuAvg /= n; memAvg /= n; }
+            const res = (dcStatus && dcStatus.resources) || {};
+            const capacity = [
+                { key: 'cpu', label: t('cloud.colCpu') || 'CPU', pct: res.cpu ? res.cpu.percent : cpuAvg,
+                  right: res.cpu && res.cpu.total ? `${Math.round(res.cpu.percent || 0)}% · ${res.cpu.total} ${t('cloudCapacityCores')}` : `${Math.round(cpuAvg)}%` },
+                { key: 'memory', label: t('cloud.ram') || 'Memory', pct: res.memory ? res.memory.percent : memAvg,
+                  right: res.memory && res.memory.total ? `${cloudFmtBytes(res.memory.used)} / ${cloudFmtBytes(res.memory.total)}` : `${Math.round(memAvg)}%` },
+                res.storage && res.storage.total ? { key: 'storage', label: t('cloud.storage') || 'Storage', pct: res.storage.percent,
+                  right: `${cloudFmtBytes(res.storage.used)} / ${cloudFmtBytes(res.storage.total)}` } : null,
+            ].filter(Boolean);
 
             // top RAM consumers among running guests
             const topMem = running
@@ -772,12 +858,13 @@
                 .map(r => ({ ...r, display: cloudFmtBytes(r.value) }));
 
             const recentTasks = (Array.isArray(tasks) ? tasks : []).slice(0, 6);
+            const attention = cloudAttention({ clusters: safeClusters, metrics: nodeMap, dcStatus, tasks, t });
 
             const kpis = [
-                { icon: 'Server', value: vms.length, label: t('cloud.vms') || 'Virtual Machines', accent: '#6366f1', sub: `${vms.filter(v => v.status === 'running').length} ${t('cloud.runningUnit') || 'running'}`, nav: 'vms' },
-                { icon: 'Cpu', value: nodeNames.length, label: t('cloud.hosts') || 'Hosts', accent: '#a855f7', sub: `${connected}/${safeClusters.length} ${t('cloud.clustersUnit') || 'clusters'}`, nav: 'nodes' },
-                { icon: 'Cpu', value: vcpu, label: t('cloud.vcpuAllocated') || 'vCPU allocated', accent: '#0ea5e9', sub: `${t('cloud.avgCpu') || 'Avg CPU'} ${Math.round(cpuAvg)}%`, nav: null },
-                { icon: 'MemoryStick', value: cloudBytesToGiB(ramAllocB).toFixed(1) + ' GiB', label: t('cloud.ramAllocated') || 'RAM allocated', accent: '#f59e0b', sub: `${t('cloud.avgRam') || 'Avg RAM'} ${Math.round(memAvg)}%`, nav: null },
+                { icon: 'Server', value: vms.length, label: t('cloud.vms') || 'Virtual Machines', sub: `${vms.filter(v => v.status === 'running').length} ${t('cloud.runningUnit') || 'running'}`, nav: 'vms' },
+                { icon: 'Cpu', value: nodeNames.length, label: t('cloud.hosts') || 'Hosts', sub: `${connected}/${safeClusters.length} ${t('cloud.clustersUnit') || 'clusters'}`, nav: 'nodes' },
+                { icon: 'Cpu', value: vcpu, label: t('cloud.vcpuAllocated') || 'vCPU allocated', sub: `${t('cloud.avgCpu') || 'Avg CPU'} ${Math.round(cpuAvg)}%`, nav: null },
+                { icon: 'MemoryStick', value: cloudBytesToGiB(ramAllocB).toFixed(1) + ' GiB', label: t('cloud.ramAllocated') || 'RAM allocated', sub: `${t('cloud.avgRam') || 'Avg RAM'} ${Math.round(memAvg)}%`, nav: null },
             ];
 
             return (
@@ -786,9 +873,27 @@
                         title={t('cloud.overview') || 'Overview'}
                         sub={`${connected} / ${safeClusters.length} ${t('cloud.clustersConnected') || 'clusters connected'} · ${safeRes.length} ${t('cloud.guestsUnit') || 'guests'}`}
                     />
+                    <div className={'cloud-attention' + (attention.length ? '' : ' is-calm')} data-overview-attention={attention.length}>
+                        {attention.length === 0 ? (
+                            <span className="cloud-attention-calm"><Icons.CheckCircle /> {t('cloudAttnNone')}</span>
+                        ) : (
+                            <>
+                                <span className="cloud-attention-title">{t('cloudAttnTitle')}</span>
+                                {attention.map(a => {
+                                    const Ico = Icons[a.icon] || Icons.AlertTriangle;
+                                    return (
+                                        <button type="button" key={a.id} className={'cloud-attention-item is-' + a.level} data-attention={a.id} onClick={() => onNav(a.nav)}>
+                                            <Ico /> <span>{a.text}</span> <Icons.ChevronRight />
+                                        </button>
+                                    );
+                                })}
+                            </>
+                        )}
+                    </div>
+
                     <div className="cloud-kpi-grid">
                         {kpis.map((k, i) => (
-                            <CloudKpiCard key={i} icon={k.icon} value={k.value} label={k.label} accent={k.accent} sub={k.sub}
+                            <CloudKpiCard key={i} icon={k.icon} value={k.value} label={k.label} sub={k.sub}
                                 onClick={k.nav ? () => onNav(k.nav) : undefined} />
                         ))}
                     </div>
@@ -796,49 +901,41 @@
                     {favorites && favorites.rows.length > 0 && <CloudFavorites {...favorites} t={t} />}
 
                     <div className="cloud-dash-grid">
-                        <div className="cloud-card cloud-util-card">
-                            <CloudSectionTitle>{t('cloud.utilization') || 'Cluster utilization'}</CloudSectionTitle>
-                            <div className="cloud-util-body">
-                                <div className="cloud-util-gauges">
-                                    <CloudGauge pct={cpuAvg} color="var(--cloud-accent)" label={t('cloud.avgCpu') || 'Avg CPU'} sub={`${nodeNames.length} ${t('cloud.hostsUnit') || 'hosts'}`} />
-                                    <CloudGauge pct={memAvg} color="#a855f7" label={t('cloud.avgRam') || 'Avg RAM'} sub={dcStatus?.resources?.memory ? cloudFmtBytes(dcStatus.resources.memory.used) : null} />
-                                </div>
-                                <div className="cloud-util-breakdown">
-                                    <div className="cloud-util-row"><span>{t('cloud.running') || 'Running'}</span><span>{running.length} / {safeRes.length}</span></div>
-                                    <div className="cloud-util-row"><span>{t('cloud.vcpuAllocated') || 'vCPU allocated'}</span><span>{vcpu}</span></div>
-                                    <div className="cloud-util-row"><span>{t('cloud.ramAllocated') || 'RAM allocated'}</span><span>{cloudBytesToGiB(ramAllocB).toFixed(1)} GiB</span></div>
-                                    {dcStatus?.resources?.storage && (
-                                        <div className="cloud-util-row"><span>{t('cloud.storageUsed') || 'Storage used'}</span><span>{cloudFmtBytes(dcStatus.resources.storage.used)} / {cloudFmtBytes(dcStatus.resources.storage.total)}</span></div>
-                                    )}
-                                </div>
+                        <div className="cloud-card cloud-util-card" data-overview-capacity>
+                            <CloudSectionTitle>{t('cloudCapacity')}</CloudSectionTitle>
+                            <div className="cloud-capacity-bars">
+                                {capacity.map(c => <CloudUsageBar key={c.key} pct={c.pct} leftLabel={c.label} rightLabel={c.right} />)}
                             </div>
+                            {loadCapacity && (!history ? <div className="cloud-capacity-empty">{t('loading')}</div> : history.failed ? null : <CloudCapacityChart data={history} t={t} />)}
                         </div>
 
-                        <div className="cloud-card">
-                            <CloudSectionTitle>{t('cloud.topMem') || 'Top memory consumers'}</CloudSectionTitle>
-                            <CloudBarChart rows={topMem} color="#6366f1" t={t} />
-                        </div>
-                    </div>
+                        <div className="cloud-dash-col">
+                            <div className="cloud-card">
+                                <CloudSectionTitle>{t('cloud.topMem') || 'Top memory consumers'}</CloudSectionTitle>
+                                <CloudBarChart rows={topMem} t={t} />
+                            </div>
 
-                    <div className="cloud-card">
-                        <CloudSectionTitle right={<button type="button" className="cloud-link-btn" onClick={() => onNav('tasks')}>{t('cloud.viewAll') || 'View all'}</button>}>
-                            {t('cloud.recentTasks') || 'Recent activity'}
-                        </CloudSectionTitle>
-                        {recentTasks.length === 0 ? (
-                            <div className="cloud-empty">{t('cloud.noRecentTasks') || 'No recent tasks.'}</div>
-                        ) : (
-                            <div className="cloud-tasklist">
-                                {recentTasks.map((tk, i) => (
-                                    <div className="cloud-task-row" key={tk.upid || i}>
-                                        <span className={'cloud-task-dot ' + (tk.status === 'running' ? 'is-run' : tk.status === 'OK' ? 'is-ok' : 'is-err')} />
-                                        <span className="cloud-task-type" title={tk.type || undefined}>{taskTypeLabel(tk.type, t)}</span>
-                                        <span className="cloud-task-target">{tk.id || ''}</span>
-                                        <span className="cloud-task-node">{tk.node || ''}</span>
-                                        <span className="cloud-task-time">{cloudRelTime(tk.starttime)}</span>
+                            <div className="cloud-card">
+                                <CloudSectionTitle right={<button type="button" className="cloud-link-btn" onClick={() => onNav('tasks')}>{t('cloud.viewAll') || 'View all'}</button>}>
+                                    {t('cloud.recentTasks') || 'Recent activity'}
+                                </CloudSectionTitle>
+                                {recentTasks.length === 0 ? (
+                                    <div className="cloud-empty">{t('cloud.noRecentTasks') || 'No recent tasks.'}</div>
+                                ) : (
+                                    <div className="cloud-tasklist">
+                                        {recentTasks.map((tk, i) => (
+                                            <div className="cloud-task-row" key={tk.upid || i}>
+                                                <span className={'cloud-task-dot ' + (tk.status === 'running' ? 'is-run' : tk.status === 'OK' ? 'is-ok' : 'is-err')} />
+                                                <span className="cloud-task-type" title={tk.type || undefined}>{taskTypeLabel(tk.type, t)}</span>
+                                                <span className="cloud-task-target">{tk.id || ''}</span>
+                                                <span className="cloud-task-node">{tk.node || ''}</span>
+                                                <span className="cloud-task-time">{cloudRelTime(tk.starttime)}</span>
+                                            </div>
+                                        ))}
                                     </div>
-                                ))}
+                                )}
                             </div>
-                        )}
+                        </div>
                     </div>
                     {extras && <div className="cloud-mounted" data-cloud-overview-extras>{extras}</div>}
                 </div>
@@ -2861,6 +2958,10 @@
 
             const vms = safeResources.filter(r => r && r.type === 'qemu');
             const dcStatus = (allClusterMetrics && cid != null && allClusterMetrics[cid]) ? allClusterMetrics[cid].data : null;
+            // the last day of the cluster for the capacity chart of the overview, one function per cluster
+            const loadCapacity = React.useCallback(() => (cid && authFetch
+                ? authFetch(`${API_URL}/clusters/${cid}/reports/summary?period=day`).then(r => (r && r.ok ? r.json() : null))
+                : Promise.resolve(null)), [cid]);
 
             // keep the open detail row fresh from live polling (status/cpu/mem/uptime/ip).
             // match by vmid+type; keep the last-known object if the guest vanishes. -- NS
@@ -3028,7 +3129,7 @@
                 switch (section) {
                     case 'overview':
                         body = <CloudDashboard clusters={safeClusters} resources={safeResources} metrics={clusterMetrics} dcStatus={dcStatus} tasks={tasks} onNav={selectSection}
-                            extras={actions?.pages?.overviewExtras ? actions.pages.overviewExtras() : null} favorites={favCard} t={T} />;
+                            extras={actions?.pages?.overviewExtras ? actions.pages.overviewExtras() : null} favorites={favCard} loadCapacity={loadCapacity} t={T} />;
                         break;
                     case 'allclusters': {
                         const groups = (actions?.pages?.groups || []).filter(g => g && g.id);
