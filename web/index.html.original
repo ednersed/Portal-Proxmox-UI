@@ -1812,7 +1812,6 @@
         .cloud-tab-active { color:var(--cloud-accent); border-bottom-color:var(--cloud-accent); font-weight:600; }
 
         /* key-value panels */
-        .cloud-kv-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:var(--space-lg); }
         .cloud-kv-panel { background:var(--cloud-surface-3); border:1px solid var(--cloud-border-medium); border-radius:var(--radius-lg); padding:var(--space-lg); box-shadow:var(--cloud-shadow-sm); }
         .cloud-kv-title { font-size:0.78rem; font-weight:600; text-transform:uppercase; letter-spacing:0.05em; color:var(--cloud-text-muted); margin-bottom:var(--space-sm); }
         .cloud-kv-row { display:flex; align-items:center; justify-content:space-between; gap:var(--space-md); padding:7px 0; border-bottom:1px solid var(--cloud-border-subtle); font-size:0.86rem; }
@@ -1821,11 +1820,16 @@
         .cloud-kv-val { color:var(--color-text); text-align:right; word-break:break-word; font-weight:500; }
         .cloud-tag-wrap { display:flex; flex-wrap:wrap; gap:6px; }
 
-        /* large meter blocks (capacity tab) */
-        .cloud-meter-block { margin-bottom:var(--space-lg); }
-        .cloud-meter-block:last-child { margin-bottom:0; }
-        .cloud-meter-label { font-size:0.86rem; color:var(--color-text); margin-bottom:6px; font-weight:500; }
-        .cloud-meter-sub { font-size:0.78rem; color:var(--cloud-text-muted); margin-top:6px; }
+        /* redesign: the guest page. Three figures, then the charts beside what the guest is */
+        .cloud-guest-meters { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:var(--space-md); margin-bottom:var(--space-md); }
+        .cloud-guest-meter { background:var(--cloud-surface-3); border:1px solid var(--cloud-border-medium); border-radius:var(--radius-lg); padding:var(--space-md) var(--space-lg); }
+        .cloud-guest-meter-head { display:flex; justify-content:space-between; align-items:baseline; font-size:0.8rem; color:var(--cloud-text-muted); margin-bottom:var(--space-sm); }
+        .cloud-guest-meter-pct { font-size:1.35rem; font-weight:600; color:var(--color-text); font-variant-numeric:tabular-nums; }
+        .cloud-guest-meter-sub { font-size:0.76rem; color:var(--cloud-text-muted); margin-top:6px; font-variant-numeric:tabular-nums; }
+        .cloud-guest-overview { display:grid; grid-template-columns:minmax(0, 1fr) 340px; gap:var(--space-md); align-items:start; }
+        .cloud-guest-charts { min-width:0; }
+        .cloud-guest-side { display:flex; flex-direction:column; gap:var(--space-md); }
+        @media (max-width: 1180px) { .cloud-guest-overview { grid-template-columns:minmax(0, 1fr); } }
 
         /* soft / warn chips */
         .cloud-chip-soft { color:var(--cloud-text-secondary); background:var(--cloud-surface-2); border:1px solid var(--cloud-border-medium); }

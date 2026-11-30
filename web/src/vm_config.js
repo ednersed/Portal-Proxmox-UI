@@ -846,7 +846,8 @@
             );
         }
 
-        function ConfigModal({ vm, clusterId, allClusters = [], dashboardAuthFetch, onClose, addToast, initialTab = 'general' }) {
+        // redesign: `embedded` draws the tabs as pages of the guest page, which picks the tab (`tab`)
+        function ConfigModal({ vm, clusterId, allClusters = [], dashboardAuthFetch, onClose, addToast, initialTab = 'general', embedded = false, tab = null }) {
             const { t } = useTranslation();
             const { getAuthHeaders, haReadOnly, haStandby } = useAuth();
             // LW Nov 2026 - the guest view reads its config again once this dialog is gone
@@ -860,7 +861,8 @@
             const [loading, setLoading] = useState(true);
             const [saving, setSaving] = useState(false);
             // LW Oct 2026 - Corporate Redesigned opens it on the tab of the part that was clicked
-            const [activeTab, setActiveTab] = useState(initialTab);
+            const [activeTab, setActiveTab] = useState(embedded && tab ? tab : initialTab);
+            useEffect(() => { if (embedded && tab) setActiveTab(tab); }, [embedded, tab]);
             const [changes, setChanges] = useState({});
             const [hasChanges, setHasChanges] = useState(false);
             const [descEditMode, setDescEditMode] = useState(false);
@@ -2912,9 +2914,10 @@
 
             return(
                 <>
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop bg-black/80">
-                    <div className="w-full max-w-4xl max-h-[90vh] bg-proxmox-card border border-proxmox-border rounded-2xl shadow-2xl animate-scale-in overflow-hidden flex flex-col">
-                        {/* Header */}
+                <div className={embedded ? 'cloud-mounted' : 'fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop bg-black/80'} data-config-embedded={embedded ? '' : undefined}>
+                    <div className={embedded ? 'w-full bg-proxmox-card border border-proxmox-border rounded-xl overflow-hidden flex flex-col' : 'w-full max-w-4xl max-h-[90vh] bg-proxmox-card border border-proxmox-border rounded-2xl shadow-2xl animate-scale-in overflow-hidden flex flex-col'}>
+                        {/* Header: the guest page has its own */}
+                        {!embedded && (
                         <div className="flex items-center justify-between px-6 py-4 border-b border-proxmox-border bg-proxmox-dark">
                                 <div className="flex items-center gap-3">
                                     <div className={`p-2 rounded-lg ${isQemu ? 'bg-blue-500/10' : 'bg-purple-500/10'}`}>
@@ -2941,8 +2944,10 @@
                                     </button>
                                 </div>
                             </div>
+                        )}
 
-                        {/* Tabs */}
+                        {/* Tabs: on the guest page they are its tabs */}
+                        {!embedded && (
                         <div className="flex flex-wrap items-center gap-1 px-6 py-3 border-b border-proxmox-border bg-proxmox-dark/50">
                                 {tabs.map(tab => (
                                     <button
@@ -2959,9 +2964,10 @@
                                     </button>
                                 ))}
                             </div>
+                        )}
 
                         {/* Content */}
-                        <div className="flex-1 overflow-y-auto p-6">
+                        <div className={embedded ? 'p-6' : 'flex-1 overflow-y-auto p-6'}>
                             {loading ? (
                                 (<div className="flex items-center justify-center h-64">
                                         <div className="animate-spin w-8 h-8 border-2 border-proxmox-orange border-t-transparent rounded-full"></div>
@@ -6275,7 +6281,9 @@
                             )}
                         </div>
 
-                        {/* Footer - the redesign has its pending changes panel there */}
+                        {/* Footer - the redesign has its pending changes panel there. On the guest page it
+                            shows while there is something to save, and Cancel drops the changes */}
+                        {(!embedded || hasChanges) && (
                         <div className="flex items-center justify-between px-6 py-4 border-t border-proxmox-border bg-proxmox-dark">
                             <div className="text-xs text-gray-500">
                                 {vm.status === 'running' && (
@@ -6286,10 +6294,10 @@
                             </div>
                             <div className="flex items-center gap-3">
                                 <button
-                                    onClick={onClose}
+                                    onClick={embedded ? () => { setChanges({}); setHasChanges(false); } : onClose}
                                     className="px-4 py-2 bg-proxmox-dark border border-proxmox-border rounded-lg text-gray-300 font-medium hover:bg-proxmox-hover transition-colors"
                                 >
-                                    {t('cancel')}
+                                    {embedded ? t('discard') : t('cancel')}
                                 </button>
                                 {!haReadOnly && <button
                                     onClick={handleSave}
@@ -6305,6 +6313,7 @@
                                 </button>}
                             </div>
                         </div>
+                        )}
                     </div>
 
                     {/* Sub-Modals */}

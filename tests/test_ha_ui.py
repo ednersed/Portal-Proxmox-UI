@@ -2212,8 +2212,8 @@ def test_runtime_the_vm_configuration_changes_nothing_on_a_standby(open_app, rol
     assert name.is_disabled() == standby
     assert (page.locator('fieldset[data-ha-locked]').count() == 1) == standby
     assert (page.locator('button', has_text='Save').count() == 0) == standby
-    # History only reads, it stays usable
-    page.locator('button', has_text='History').first.click()
+    # History only reads, it stays usable (the tab of the window: the guest page has one of that name too)
+    page.locator('div.fixed.inset-0 button', has_text='History').first.click()
     page.wait_for_timeout(300)
     assert page.locator('fieldset[data-ha-locked]').count() == 0
     assert not [c for c in app.server.calls if c[0] != 'GET' and '/qemu/100/' in c[1]]

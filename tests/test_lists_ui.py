@@ -179,10 +179,9 @@ def test_runtime_the_metrics_dialog_draws_gaps(open_app):
     app = open_app()
     page = app.page
     _resources(app)
-    # the detailed metrics of a guest open from the Capacity tab of its page
+    # the charts of a guest are on the overview of its page
     _row(app, 'web01').click()
-    page.locator('.cloud-tab', has_text=_exact('Capacity')).first.click()
-    page.locator('button', has_text='Open detailed metrics').first.click()
+    page.locator('[data-vm-metrics]').wait_for(timeout=8000)
     charts = _charts(app, 7)
     _check_gaps(charts, [2.0, 2.0, 2.4, 2.4])
     psi = next(c for c in charts if c['labels'] == ['Some', 'Full'])
