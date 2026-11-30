@@ -1236,14 +1236,14 @@
             width: 20px;
             height: 20px;
             border-radius: 50%;
-            background: #E57000;
+            background: var(--color-primary, #E57000);
             cursor: grab;
-            box-shadow: 0 2px 10px rgba(229, 112, 0, 0.5);
+            box-shadow: 0 2px 10px rgba(var(--color-primary-rgb, 229, 112, 0), 0.5);
             transition: all 0.2s;
         }
         .custom-slider::-webkit-slider-thumb:hover {
             transform: scale(1.1);
-            box-shadow: 0 4px 20px rgba(229, 112, 0, 0.7);
+            box-shadow: 0 4px 20px rgba(var(--color-primary-rgb, 229, 112, 0), 0.7);
         }
         .custom-slider::-webkit-slider-thumb:active {
             cursor: grabbing;
@@ -1252,10 +1252,10 @@
             width: 20px;
             height: 20px;
             border-radius: 50%;
-            background: #E57000;
+            background: var(--color-primary, #E57000);
             cursor: grab;
             border: none;
-            box-shadow: 0 2px 10px rgba(229, 112, 0, 0.5);
+            box-shadow: 0 2px 10px rgba(var(--color-primary-rgb, 229, 112, 0), 0.5);
         }
 
         /* Status indicator pulse */
@@ -1275,7 +1275,7 @@
             top: 40px;
             bottom: 0;
             width: 2px;
-            background: linear-gradient(to bottom, #E57000, transparent);
+            background: linear-gradient(to bottom, var(--color-primary, #E57000), transparent);
         }
 
         /* Toggle switch */
@@ -1289,7 +1289,7 @@
             transition: all 0.3s;
         }
         .toggle-switch.active {
-            background: #E57000;
+            background: var(--color-primary, #E57000);
         }
         .toggle-switch::after {
             content: '';
@@ -1396,6 +1396,10 @@
             --color-border: #232a32;
             --color-hover:  #181d24;
             --color-primary:#22d3ee;
+            /* the channels of the accent for the opacity classes (bg-proxmox-orange/20 and the like) */
+            --color-primary-rgb: 34, 211, 238;
+            --color-dark-rgb: 15, 19, 24; --color-darker-rgb: 11, 14, 18; --color-card-rgb: 18, 22, 28;
+            --color-border-rgb: 35, 42, 50; --color-hover-rgb: 24, 29, 36; --color-secondary-rgb: 18, 22, 28;
             --color-text:   #e6eaef;
             --color-text-muted: #8b95a1;
             --color-success:#2dd4a7;
@@ -1547,6 +1551,7 @@
         .cloud-cell-meter-num { font-size:0.75rem; color:var(--cloud-text-secondary); width:34px; text-align:right; }
 
         /* ── Cloud console pass-2 polish: page header / utilization / toolbar / search / filled chips / select ── */
+        .cloud-shell-head { margin-bottom:var(--space-lg); }
         .cloud-page-header { display:flex; align-items:flex-end; justify-content:space-between; gap:var(--space-md); margin-bottom:var(--space-xs); }
         .cloud-page-title { font-size:1.6rem; font-weight:700; color:var(--color-text); margin:0; letter-spacing:-0.01em; }
         .cloud-page-sub { font-size:0.85rem; color:var(--cloud-text-muted); margin-top:4px; }
@@ -1741,7 +1746,7 @@
         .cloud-task-row { display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid var(--cloud-border-subtle); font-size:0.84rem; }
         .cloud-task-row:last-child { border-bottom:none; }
         .cloud-task-dot { width:8px; height:8px; border-radius:50%; flex:0 0 auto; }
-        .cloud-task-dot.is-run { background:#38bdf8; } .cloud-task-dot.is-ok { background:#2dd4a7; } .cloud-task-dot.is-err { background:#f87171; }
+        .cloud-task-dot.is-run { background:#38bdf8; } .cloud-task-dot.is-ok { background:#2dd4a7; } .cloud-task-dot.is-err { background:#f87171; } .cloud-task-dot.is-warn { background:#f5b945; }
         .cloud-task-type { font-weight:600; color:var(--color-text); min-width:96px; }
         .cloud-task-target { color:var(--cloud-text-secondary); font-family:var(--font-mono); }
         .cloud-task-node { color:var(--cloud-text-muted); }
@@ -1910,6 +1915,11 @@
             --cloud-divider:#e4e9ef; --cloud-border-subtle:#edf1f5; --cloud-border-medium:#dde3ea; --cloud-border-strong:#c6d0da;
             --cloud-selection:#e1f3f8;
             --cloud-accent:#0098c3; --cloud-accent-hover:#007ba0;
+            --color-primary:#0098c3; --color-primary-rgb: 0, 152, 195;
+            --color-border:#dde3ea; --color-hover:#eef2f6; --color-secondary:#f3f6fa;
+            --color-dark-rgb: 255, 255, 255; --color-darker-rgb: 238, 241, 246; --color-card-rgb: 255, 255, 255;
+            --color-border-rgb: 221, 227, 234; --color-hover-rgb: 238, 242, 246; --color-secondary-rgb: 243, 246, 250;
+            --color-success:#15803d; --color-warning:#a16207; --color-error:#b91c1c; --color-info:#1d4ed8;
             --cloud-shadow-sm:0 1px 2px rgba(20,40,70,0.06);
             --cloud-shadow-md:0 4px 12px rgba(20,40,70,0.08), 0 1px 3px rgba(20,40,70,0.05);
             --cloud-shadow-lg:0 10px 28px rgba(20,40,70,0.13), 0 2px 6px rgba(20,40,70,0.06);
@@ -1922,6 +1932,38 @@
         body[data-layout="cloud"][data-cloud-theme="light"] .cloud-btn-primary { color:#ffffff; }
         body[data-layout="cloud"][data-cloud-theme="light"] .cloud-detail-icon,
         body[data-layout="cloud"][data-cloud-theme="light"] .cloud-stat-icon { background:rgba(0,152,195,0.12); }
+
+        /* redesign (stage 6): the light theme reaches the pages and windows of the other layouts. They write
+           their text white or in the -300/-400 greys and their states in the -400 shades, made for a dark
+           ground: on the light one the text takes the colours of the palette and the states the -700 shades.
+           White stays white on the coloured buttons and badges. */
+        body[data-layout="cloud"][data-cloud-theme="light"] .text-white,
+        body[data-layout="cloud"][data-cloud-theme="light"] .hover\:text-white:hover,
+        body[data-layout="cloud"][data-cloud-theme="light"] .group:hover .group-hover\:text-white { color: var(--color-text); }
+        body[data-layout="cloud"][data-cloud-theme="light"] .text-white:is(.bg-proxmox-orange, .bg-blue-500, .bg-blue-600, .bg-red-500, .bg-red-600, .bg-green-500, .bg-green-600,
+            .bg-orange-500, .bg-orange-600, .bg-purple-500, .bg-purple-600, .bg-yellow-500, .bg-yellow-600, .bg-emerald-500,
+            .bg-emerald-600, .bg-cyan-500, .bg-cyan-600, .bg-indigo-500, .bg-indigo-600, .bg-amber-500, .bg-amber-600,
+            .bg-teal-500, .bg-teal-600, .bg-black, [class*="bg-gradient-to"]),
+        body[data-layout="cloud"][data-cloud-theme="light"] :is(.bg-proxmox-orange, .bg-blue-600, .bg-red-600, .bg-green-600, .bg-purple-600) .text-white { color: #ffffff; }
+        body[data-layout="cloud"][data-cloud-theme="light"] .text-gray-100, body[data-layout="cloud"][data-cloud-theme="light"] .text-gray-200, body[data-layout="cloud"][data-cloud-theme="light"] .text-gray-300 { color: var(--cloud-text-secondary); }
+        body[data-layout="cloud"][data-cloud-theme="light"] .text-gray-400, body[data-layout="cloud"][data-cloud-theme="light"] .text-gray-500, body[data-layout="cloud"][data-cloud-theme="light"] .text-gray-600 { color: var(--cloud-text-muted); }
+        body[data-layout="cloud"][data-cloud-theme="light"] .hover\:text-gray-200:hover, body[data-layout="cloud"][data-cloud-theme="light"] .hover\:text-gray-300:hover { color: var(--color-text); }
+        body[data-layout="cloud"][data-cloud-theme="light"] .text-red-400, body[data-layout="cloud"][data-cloud-theme="light"] .text-red-300 { color: #b91c1c; }
+        body[data-layout="cloud"][data-cloud-theme="light"] .text-yellow-400, body[data-layout="cloud"][data-cloud-theme="light"] .text-yellow-300 { color: #a16207; }
+        body[data-layout="cloud"][data-cloud-theme="light"] .text-amber-400 { color: #b45309; }
+        body[data-layout="cloud"][data-cloud-theme="light"] .text-orange-400 { color: #c2410c; }
+        body[data-layout="cloud"][data-cloud-theme="light"] .text-green-400, body[data-layout="cloud"][data-cloud-theme="light"] .text-green-300 { color: #15803d; }
+        body[data-layout="cloud"][data-cloud-theme="light"] .text-emerald-400 { color: #047857; }
+        body[data-layout="cloud"][data-cloud-theme="light"] .text-teal-400 { color: #0f766e; }
+        body[data-layout="cloud"][data-cloud-theme="light"] .text-blue-400, body[data-layout="cloud"][data-cloud-theme="light"] .text-blue-300 { color: #1d4ed8; }
+        body[data-layout="cloud"][data-cloud-theme="light"] .text-cyan-400 { color: #0e7490; }
+        body[data-layout="cloud"][data-cloud-theme="light"] .text-purple-400 { color: #7e22ce; }
+        /* the neutral greys the dark layouts used as raised surfaces */
+        body[data-layout="cloud"][data-cloud-theme="light"] .bg-gray-700, body[data-layout="cloud"][data-cloud-theme="light"] .bg-gray-800, body[data-layout="cloud"][data-cloud-theme="light"] .bg-gray-900 { background-color: var(--cloud-surface-2); }
+        body[data-layout="cloud"][data-cloud-theme="light"] .bg-gray-700\/50, body[data-layout="cloud"][data-cloud-theme="light"] .bg-gray-800\/50, body[data-layout="cloud"][data-cloud-theme="light"] .bg-gray-700\/30, body[data-layout="cloud"][data-cloud-theme="light"] .bg-gray-700\/40 { background-color: rgba(20, 40, 70, 0.05); }
+        body[data-layout="cloud"][data-cloud-theme="light"] .bg-gray-600 { background-color: #d5dce4; }
+        body[data-layout="cloud"][data-cloud-theme="light"] .toggle-switch { background: #cdd5de; }
+        body[data-layout="cloud"][data-cloud-theme="light"] .toggle-switch.active { background: var(--color-primary); }
 
         /* ── masthead user menu + labelled Actions trigger + language ── */
         .cloud-menu-trigger-plain { background:transparent; border:none; padding:0; cursor:pointer; display:inline-flex; }
