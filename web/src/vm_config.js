@@ -862,7 +862,9 @@
             const [saving, setSaving] = useState(false);
             // LW Oct 2026 - Corporate Redesigned opens it on the tab of the part that was clicked
             const [activeTab, setActiveTab] = useState(embedded && tab ? tab : initialTab);
-            useEffect(() => { if (embedded && tab) setActiveTab(tab); }, [embedded, tab]);
+            // a layout effect: the tab the page picked is drawn in the same commit as the click, with no
+            // frame of the tab before it (and nothing reads the old tab in between)
+            React.useLayoutEffect(() => { if (embedded && tab) setActiveTab(tab); }, [embedded, tab]);
             const [changes, setChanges] = useState({});
             const [hasChanges, setHasChanges] = useState(false);
             const [descEditMode, setDescEditMode] = useState(false);
