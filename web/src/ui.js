@@ -995,7 +995,8 @@
             );
         });
 
-        function VmMetricsModal({ vm, clusterId, onClose }) {
+        // redesign: `embedded` draws the same charts on the page of the guest, without the window around them
+        function VmMetricsModal({ vm, clusterId, onClose, embedded }) {
             const { t } = useTranslation();
             const { getAuthHeaders } = useAuth();
             const [timeframe, setTimeframe] = useState('day');
@@ -1046,14 +1047,14 @@
             const psiIo = zoom.source('pressureiosome', 'pressureiofull');
 
             return(
-                <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={onClose}>
-                    <div className="bg-proxmox-card border border-proxmox-border rounded-xl w-full max-w-4xl max-h-[90vh] overflow-hidden" onClick={e => e.stopPropagation()}>
+                <div className={embedded ? 'cloud-mounted' : 'fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4'} onClick={embedded ? undefined : onClose} data-vm-metrics={embedded ? '' : undefined}>
+                    <div className={embedded ? 'bg-proxmox-card border border-proxmox-border rounded-xl w-full' : 'bg-proxmox-card border border-proxmox-border rounded-xl w-full max-w-4xl max-h-[90vh] overflow-hidden'} onClick={e => e.stopPropagation()}>
                         <div className="flex justify-between items-center p-4 border-b border-proxmox-border">
                             <div>
                                 <h2 className="text-lg font-semibold text-white">
-                                    {vm.name || `${vm.type === 'qemu' ? 'VM' : 'CT'} ${vm.vmid}`} - {t('performanceMetrics') || 'Performance Metrics'}
+                                    {embedded ? (t('performanceMetrics') || 'Performance Metrics') : <>{vm.name || `${vm.type === 'qemu' ? 'VM' : 'CT'} ${vm.vmid}`} - {t('performanceMetrics') || 'Performance Metrics'}</>}
                                 </h2>
-                                <p className="text-sm text-gray-500">Node: {vm.node}</p>
+                                {!embedded && <p className="text-sm text-gray-500">Node: {vm.node}</p>}
                             </div>
                             <div className="flex items-center gap-4">
                                 <ChartZoomBar zoom={zoom} />
@@ -1068,13 +1069,13 @@
                                     <option value="month">1 {t('month') || 'Month'}</option>
                                     <option value="year">1 {t('year') || 'Year'}</option>
                                 </select>
-                                <button onClick={onClose} className="p-1 hover:bg-proxmox-border rounded">
+                                {!embedded && <button onClick={onClose} className="p-1 hover:bg-proxmox-border rounded">
                                     <Icons.X />
-                                </button>
+                                </button>}
                             </div>
                         </div>
                         
-                        <div className="p-4 overflow-y-auto max-h-[70vh]">
+                        <div className={embedded ? 'p-4' : 'p-4 overflow-y-auto max-h-[70vh]'}>
                             {loading ? (
                                 <div className="flex items-center justify-center py-12">
                                     <Icons.RotateCw />

@@ -60,7 +60,7 @@ def _mounts():
         _between(nodes, "{ id: 'timeline', label: t('tlTab')", '\n'),
         _between(nodes, "{activeTab === 'timeline' && (", "{activeTab === 'subscription' && ("),
         _between(cloud, "renderTimeline && { id: 'timeline', label: t('tlTab') },", '\n'),
-        _between(cloud, "{tab === 'timeline' && renderTimeline && (", "{tab === 'network' && ("),
+        _between(cloud, "{tab === 'timeline' && renderTimeline && (", "// a figure of the guest page"),
         _between(cloud, "// LW Oct 2026 - the flight recorder of the selected cluster", '] },'),
         _between(cloud, "case 'timeline':", 'break;'),
     ]

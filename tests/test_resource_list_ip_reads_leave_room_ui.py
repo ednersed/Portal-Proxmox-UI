@@ -69,8 +69,7 @@ def test_runtime_the_page_of_a_guest_shows_the_addresses_of_the_sweep(opened):
     page.get_by_text('known01').first.click()
     page.locator('.cloud-detail-actions').wait_for(timeout=5000)
     assert '10.9.8.7' in page.inner_text('.cloud-content')
-    # every address on its Network tab
-    page.locator('.cloud-content button', has_text=_exact('Network')).first.click()
+    # every address on its overview
     page.get_by_text('10.9.8.7, 10.9.8.8').first.wait_for(timeout=3000)
     page.wait_for_timeout(1000)
     assert app.server.asked == []

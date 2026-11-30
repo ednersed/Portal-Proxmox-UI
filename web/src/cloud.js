@@ -1252,9 +1252,14 @@
         }
 
         // ── instance detail (full view with tabs) ──────────────────
-        function CloudInstanceDetail({ resource, act, onBack, renderTimeline, backup, t }) {
-            const [tab, setTab] = React.useState('info');
-            React.useEffect(() => { setTab('info'); }, [resource && resource.vmid, resource && resource._clusterId]);
+        // redesign: the page of a guest. Overview (what it is, what it uses, its charts), then the tabs of its
+        // configuration on the page itself (the config window, embedded: one instance, so changes survive a
+        // change of tab), then its timeline
+        function CloudInstanceDetail({ resource, act, onBack, renderTimeline, renderConfig, renderMetrics, backup, t }) {
+            const [tab, setTab] = React.useState('overview');
+            // the configuration is loaded the first time one of its tabs opens, and stays while the guest does
+            const [cfgTab, setCfgTab] = React.useState(null);
+            React.useEffect(() => { setTab('overview'); setCfgTab(null); }, [resource && resource.vmid, resource && resource._clusterId]);
             if (!resource) return null;
             const r = resource;
             const isCt = r.type === 'lxc';
@@ -1263,15 +1268,31 @@
             const memP = cloudMemPct(r);
             const memMax = Number(r.maxmem) || 0, memUse = Number(r.mem) || 0;
             const diskMax = Number(r.maxdisk) || 0, diskUse = Number(r.disk) || 0;
+            const diskP = diskMax > 0 ? Math.round(diskUse / diskMax * 100) : 0;
             const tags = cloudTagList(r.tags);
+            const ip = r.ip || (Array.isArray(r.ip_addresses) ? r.ip_addresses[0] : null);
 
+            // the tabs of the config window, in its order (ConfigModal in vm_config.js)
+            const cfgTabs = !renderConfig || !act.has('openConfig') ? [] : [
+                { id: 'general', label: t('generalTab') },
+                { id: isCt ? 'resources' : 'hardware', label: isCt ? t('resourcesTab') : t('hardware') },
+                { id: 'disks', label: isCt ? t('storageTab') : t('disks') },
+                { id: 'network', label: t('networkTab') },
+                { id: 'snapshots', label: t('snapshotsTab') },
+                { id: 'backups', label: t('backupsTab') },
+                { id: 'replication', label: t('replicationTab') },
+                { id: 'history', label: t('historyTab') },
+                { id: 'firewall', label: t('firewall') },
+                { id: 'options', label: t('optionsTab') },
+            ];
             const tabs = [
-                { id: 'info', label: t('cloud.tabInfo') || 'Info' },
-                { id: 'capacity', label: t('cloud.tabCapacity') || 'Capacity' },
-                { id: 'network', label: t('cloud.tabNetwork') || 'Network' },
+                { id: 'overview', label: t('overview') },
+                ...cfgTabs.map(c => ({ ...c, cfg: true })),
                 // LW Nov 2026 - the timeline of this guest and its host, as Modern's guest panel had it
                 renderTimeline && { id: 'timeline', label: t('tlTab') },
             ].filter(Boolean);
+            const pick = (tb) => { setTab(tb.id); if (tb.cfg) setCfgTab(tb.id); };
+            const onCfg = cfgTabs.some(c => c.id === tab);
 
             // primary action buttons in the bar (contextual) + full kebab
             const primary = !act.has('vmAction') ? [] : running
@@ -1290,7 +1311,7 @@
                             <h1 className="cloud-detail-title">{r.name || ('guest-' + (r.vmid != null ? r.vmid : ''))}</h1>
                             <div className="cloud-detail-meta">
                                 <CloudStatusChip status={r.status} />
-                                <span className="cloud-detail-id">#{r.vmid} · {isCt ? 'Container' : 'VM'} · {r.node || '—'}</span>
+                                <span className="cloud-detail-id">#{r.vmid} · {isCt ? 'Container' : 'VM'} · {r.node || '—'}{ip ? ' · ' + ip : ''}{running && r.uptime ? ' · ' + cloudFmtUptime(r.uptime) : ''}</span>
                             </div>
                         </div>
                         <div className="cloud-detail-actions">
@@ -1314,85 +1335,72 @@
                         </div>
                     </div>
 
-                    <div className="cloud-tabs">
+                    <div className="cloud-tabs" role="tablist" data-guest-tabs>
                         {tabs.map(tb => (
-                            <button type="button" key={tb.id} className={'cloud-tab' + (tab === tb.id ? ' cloud-tab-active' : '')} onClick={() => setTab(tb.id)}>{tb.label}</button>
+                            <button type="button" role="tab" key={tb.id} aria-selected={tab === tb.id} data-guest-tab={tb.id}
+                                className={'cloud-tab' + (tab === tb.id ? ' cloud-tab-active' : '')} onClick={() => pick(tb)}>{tb.label}</button>
                         ))}
                     </div>
 
-                    {tab === 'info' && (
-                        <div className="cloud-kv-grid">
-                            <CloudKVPanel title={t('cloud.information') || 'Information'}>
-                                <CloudKVRow label={t('cloud.colId') || 'ID'} value={r.vmid} />
-                                <CloudKVRow label={t('cloud.colName') || 'Name'} value={r.name} />
-                                <CloudKVRow label={t('cloud.type') || 'Type'} value={isCt ? 'Container (LXC)' : 'Virtual Machine'} />
-                                <CloudKVRow label={t('cloud.colStatus') || 'Status'} value={<CloudStatusChip status={r.status} />} />
-                                <CloudKVRow label={t('cloud.colNode') || 'Host'} value={r.node} />
-                                <CloudKVRow label={t('cloud.uptime') || 'Uptime'} value={cloudFmtUptime(r.uptime)} />
-                                {backup && <CloudKVRow label={t('backup') || 'Backup'} value={<CloudBackupPill status={backup} />} />}
-                                {r.pool && <CloudKVRow label={t('cloud.pool') || 'Pool'} value={r.pool} />}
-                                {r.template ? <CloudKVRow label={t('cloud.template') || 'Template'} value="Yes" /> : null}
-                            </CloudKVPanel>
-                            <CloudKVPanel title={t('cloud.tabCapacity') || 'Capacity'}>
-                                <CloudKVRow label={t('cloud.vcpu') || 'vCPU'} value={Number(r.maxcpu) || '—'} />
-                                <CloudKVRow label={t('cloud.cpuUsage') || 'CPU usage'} value={cpuP + '%'} />
-                                <CloudKVRow label={t('cloud.ram') || 'Memory'} value={memMax ? cloudFmtBytes(memMax) : '—'} />
-                                <CloudKVRow label={t('cloud.ramInUse') || 'Memory used'} value={`${cloudFmtBytes(memUse)} (${memP}%)`} />
-                                {diskMax > 0 && <CloudKVRow label={t('cloud.disk') || 'Disk'} value={`${cloudFmtBytes(diskUse)} / ${cloudFmtBytes(diskMax)}`} />}
-                            </CloudKVPanel>
-                            <CloudKVPanel title={t('cloud.tabNetwork') || 'Network'}>
-                                <CloudKVRow label={t('cloud.ip') || 'IP address'} value={r.ip || (Array.isArray(r.ip_addresses) ? r.ip_addresses[0] : null)} />
-                                <CloudKVRow label={t('cloud.colNode') || 'Host'} value={r.node} />
-                            </CloudKVPanel>
-                            {tags.length > 0 && (
-                                <CloudKVPanel title={t('cloud.tags') || 'Tags'}>
-                                    <div className="cloud-tag-wrap">
-                                        {tags.map((tg, i) => <span className="cloud-chip cloud-chip-tag" key={i}><Icons.Tag /> {tg}</span>)}
-                                    </div>
-                                </CloudKVPanel>
-                            )}
-                        </div>
+                    {tab === 'overview' && (
+                        <>
+                            <div className="cloud-guest-meters" data-guest-meters>
+                                <CloudGuestMeter label={t('cloud.colCpu') || 'CPU'} pct={running ? cpuP : 0} sub={`${Number(r.maxcpu) || 0} ${t('cloud.cores') || 'vCPU'}`} color="var(--cloud-accent)" />
+                                <CloudGuestMeter label={t('cloud.ram') || 'Memory'} pct={running ? memP : 0} sub={memMax ? `${cloudFmtBytes(memUse)} / ${cloudFmtBytes(memMax)}` : '—'} color="#a855f7" />
+                                {diskMax > 0 && <CloudGuestMeter label={t('cloud.disk') || 'Disk'} pct={diskP} sub={`${cloudFmtBytes(diskUse)} / ${cloudFmtBytes(diskMax)}`} color="#0ea5e9" />}
+                            </div>
+                            <div className="cloud-guest-overview">
+                                <div className="cloud-guest-charts">
+                                    {renderMetrics ? renderMetrics(r) : (
+                                        <button type="button" className="cloud-btn" onClick={() => act.openMetrics(r)}><Icons.BarChart /> {t('cloud.openMetrics') || 'Open detailed metrics'}</button>
+                                    )}
+                                </div>
+                                <div className="cloud-guest-side">
+                                    <CloudKVPanel title={t('cloud.information') || 'Information'}>
+                                        <CloudKVRow label={t('cloud.colId') || 'ID'} value={r.vmid} />
+                                        <CloudKVRow label={t('cloud.type') || 'Type'} value={isCt ? 'Container (LXC)' : 'Virtual Machine'} />
+                                        <CloudKVRow label={t('cloud.colStatus') || 'Status'} value={<CloudStatusChip status={r.status} />} />
+                                        <CloudKVRow label={t('cloud.colNode') || 'Host'} value={r.node} />
+                                        <CloudKVRow label={t('cloud.uptime') || 'Uptime'} value={cloudFmtUptime(r.uptime)} />
+                                        <CloudKVRow label={t('cloud.ip') || 'IP address'} value={ip || (t('cloud.noIp') || 'Not reported (guest agent required)')} />
+                                        {Array.isArray(r.ip_addresses) && r.ip_addresses.length > 1 && (
+                                            <CloudKVRow label={t('cloud.allIps') || 'All IPs'} value={r.ip_addresses.join(', ')} />
+                                        )}
+                                        {backup && <CloudKVRow label={t('backup') || 'Backup'} value={<CloudBackupPill status={backup} />} />}
+                                        {r.pool && <CloudKVRow label={t('cloud.pool') || 'Pool'} value={r.pool} />}
+                                        {r.template ? <CloudKVRow label={t('cloud.template') || 'Template'} value="Yes" /> : null}
+                                    </CloudKVPanel>
+                                    {tags.length > 0 && (
+                                        <CloudKVPanel title={t('cloud.tags') || 'Tags'}>
+                                            <div className="cloud-tag-wrap">
+                                                {tags.map((tg, i) => <span className="cloud-chip cloud-chip-tag" key={i}><Icons.Tag /> {tg}</span>)}
+                                            </div>
+                                        </CloudKVPanel>
+                                    )}
+                                </div>
+                            </div>
+                        </>
                     )}
 
-                    {tab === 'capacity' && (
-                        <div className="cloud-card">
-                            <div className="cloud-meter-block">
-                                <div className="cloud-meter-label">{t('cloud.colCpu') || 'CPU'} · {cpuP}%</div>
-                                <div className="cloud-meter cloud-meter-lg"><div style={{ width: cpuP + '%', background: 'var(--cloud-accent)' }} /></div>
-                                <div className="cloud-meter-sub">{Number(r.maxcpu) || 0} {t('cloud.cores') || 'vCPU'}</div>
-                            </div>
-                            <div className="cloud-meter-block">
-                                <div className="cloud-meter-label">{t('cloud.ram') || 'Memory'} · {memP}%</div>
-                                <div className="cloud-meter cloud-meter-lg"><div style={{ width: memP + '%', background: '#a855f7' }} /></div>
-                                <div className="cloud-meter-sub">{cloudFmtBytes(memUse)} / {cloudFmtBytes(memMax)}</div>
-                            </div>
-                            {diskMax > 0 && (
-                                <div className="cloud-meter-block">
-                                    <div className="cloud-meter-label">{t('cloud.disk') || 'Disk'} · {Math.round(diskUse / diskMax * 100)}%</div>
-                                    <div className="cloud-meter cloud-meter-lg"><div style={{ width: Math.round(diskUse / diskMax * 100) + '%', background: '#0ea5e9' }} /></div>
-                                    <div className="cloud-meter-sub">{cloudFmtBytes(diskUse)} / {cloudFmtBytes(diskMax)}</div>
-                                </div>
-                            )}
-                            <button type="button" className="cloud-btn" onClick={() => act.openMetrics(r)} style={{ marginTop: 'var(--space-md)' }}><Icons.BarChart /> {t('cloud.openMetrics') || 'Open detailed metrics'}</button>
-                        </div>
+                    {cfgTab && (
+                        <div style={onCfg ? undefined : { display: 'none' }} data-guest-config>{renderConfig(r, cfgTab)}</div>
                     )}
 
                     {tab === 'timeline' && renderTimeline && (
                         <div className="cloud-card cloud-mounted" data-vm-timeline>{renderTimeline(r)}</div>
                     )}
+                </div>
+            );
+        }
 
-                    {tab === 'network' && (
-                        <div className="cloud-card">
-                            <div className="cloud-kv-panel">
-                                <CloudKVRow label={t('cloud.ip') || 'IP address'} value={r.ip || (t('cloud.noIp') || 'Not reported (guest agent required)')} />
-                                {Array.isArray(r.ip_addresses) && r.ip_addresses.length > 1 && (
-                                    <CloudKVRow label={t('cloud.allIps') || 'All IPs'} value={r.ip_addresses.join(', ')} />
-                                )}
-                                <CloudKVRow label={t('cloud.colNode') || 'Host'} value={r.node} />
-                            </div>
-                            <button type="button" className="cloud-btn" onClick={() => act.openConfig(r)} style={{ marginTop: 'var(--space-md)' }}><Icons.Cog /> {t('cloud.editHardware') || 'Edit network hardware'}</button>
-                        </div>
-                    )}
+        // a figure of the guest page: the share used, a bar and what it is of
+        function CloudGuestMeter({ label, pct, sub, color }) {
+            const p = Math.max(0, Math.min(100, Number(pct) || 0));
+            return (
+                <div className="cloud-guest-meter">
+                    <div className="cloud-guest-meter-head"><span>{label}</span><span className="cloud-guest-meter-pct">{p}%</span></div>
+                    <div className="cloud-meter"><div style={{ width: p + '%', background: color }} /></div>
+                    <div className="cloud-guest-meter-sub">{sub}</div>
                 </div>
             );
         }
@@ -2910,7 +2918,10 @@
             if (detailRes && section === 'vms') {
                 body = <CloudInstanceDetail resource={stamp(detailRes)} act={act} onBack={() => setDetailRes(null)} t={T}
                     backup={backupStatus && (!detailRes._clusterId || detailRes._clusterId === cid) ? backupStatus[detailRes.vmid] : null}
-                    renderTimeline={(r) => <TimelineView key={`${r._clusterId}:${r.vmid}`} clusterId={r._clusterId} vmid={r.vmid} authFetch={authFetch} t={t} compact />} />;
+                    renderTimeline={(r) => <TimelineView key={`${r._clusterId}:${r.vmid}`} clusterId={r._clusterId} vmid={r.vmid} authFetch={authFetch} t={t} compact />}
+                    renderMetrics={(r) => <VmMetricsModal key={`${r._clusterId}:${r.vmid}`} vm={r} clusterId={r._clusterId} embedded />}
+                    renderConfig={(r, tab) => <ConfigModal key={`${r._clusterId}:${r.vmid}`} vm={r} clusterId={r._clusterId} allClusters={safeClusters}
+                        dashboardAuthFetch={authFetch} addToast={addToast} onClose={() => {}} embedded tab={tab} />} />;
             } else {
                 switch (section) {
                     case 'overview':

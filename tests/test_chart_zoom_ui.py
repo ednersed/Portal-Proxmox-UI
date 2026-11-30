@@ -362,13 +362,12 @@ def _nav(app, label):
 
 
 def _open_vm_metrics(app):
-    """The metrics dialog of web01, from the Actions menu of its Cloud page."""
+    """The charts of web01: since the redesign they are on the overview of its Cloud page."""
     page = app.page
     _nav(app, 'Virtual Machines')
     page.get_by_text('web01').first.wait_for(timeout=8000)
     page.get_by_text('web01').first.click()
-    page.locator('.cloud-detail-actions button', has_text='Actions').click()
-    page.locator('.cloud-menu').first.get_by_text('Metrics', exact=True).click()
+    page.locator('[data-vm-metrics]').wait_for(timeout=8000)
     return _charts(app, 6)
 
 
