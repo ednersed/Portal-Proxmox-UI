@@ -653,7 +653,7 @@ def test_runtime_cloud_draws_them_with_the_controls_of_its_shell(open_app):
 
 # the surface of a card and of a dialog, the text, the muted text and the text of a primary button of the
 # two Cloud themes
-CLOUD_THEME = {'dark': ('rgb(22, 48, 74)', 'rgb(230, 241, 248)', 'rgb(138, 164, 184)', 'rgb(4, 20, 28)'),
+CLOUD_THEME = {'dark': ('rgb(18, 22, 28)', 'rgb(230, 234, 239)', 'rgb(139, 149, 161)', 'rgb(4, 20, 28)'),
                'light': ('rgb(255, 255, 255)', 'rgb(22, 34, 46)', 'rgb(106, 122, 137)', 'rgb(255, 255, 255)')}
 
 
