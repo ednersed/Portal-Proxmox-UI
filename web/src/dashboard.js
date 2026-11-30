@@ -5139,7 +5139,7 @@
                             </select>
                             {canRequest && writable && (
                                 <button data-change-new onClick={() => setForm(Object.assign({}, CHG_EMPTY_FORM))} disabled={!clusterId}
-                                    className="px-3 py-1.5 bg-orange-500 hover:bg-orange-600 rounded-lg text-sm text-white flex items-center gap-1.5 disabled:opacity-50">
+                                    className="px-3 py-1.5 bg-proxmox-orange hover:bg-orange-600 rounded-lg text-sm text-white flex items-center gap-1.5 disabled:opacity-50">
                                     <Icons.Plus className="w-3.5 h-3.5" />
                                     {t('chgNew')}
                                 </button>
@@ -5209,7 +5209,7 @@
                                     {t('chgSaveDraft')}
                                 </button>
                                 <button data-change-save-submit onClick={() => save(true)} disabled={!form.title.trim()}
-                                    className="px-3 py-1.5 bg-orange-500 hover:bg-orange-600 rounded-lg text-sm text-white disabled:opacity-50">
+                                    className="px-3 py-1.5 bg-proxmox-orange hover:bg-orange-600 rounded-lg text-sm text-white disabled:opacity-50">
                                     {t('chgSaveSubmit')}
                                 </button>
                             </div>

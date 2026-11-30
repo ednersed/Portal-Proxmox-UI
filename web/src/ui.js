@@ -1264,7 +1264,7 @@
                     <div className="relative">
                         <div className="absolute inset-0 h-2 rounded-full bg-proxmox-border top-1/2 -translate-y-1/2" />
                         <div 
-                            className="absolute h-2 rounded-full bg-gradient-to-r from-proxmox-orange to-orange-400 top-1/2 -translate-y-1/2 transition-all"
+                            className="absolute h-2 rounded-full bg-proxmox-orange top-1/2 -translate-y-1/2 transition-all"
                             style={{ width: `${percentage}%` }}
                         />
                         <input

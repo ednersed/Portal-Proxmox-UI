@@ -320,6 +320,11 @@
             );
         }
 
+        // redesign: the pages of the other layouts that bring no title of their own get the page header
+        // of Cloud from the shell, as the pages of Cloud have it
+        const CLOUD_SHELL_TITLED = new Set(['networks', 'storage', 'clustersettings', 'datacenter', 'ha', 'mappings',
+            'alertrules', 'tags', 'affinity', 'hardening', 'clusterreport', 'apihealth']);
+
         function CloudPageHeader({ title, sub, children }) {
             return (
                 <div className="cloud-page-header">
@@ -725,6 +730,16 @@
         }
 
         // ── overview / dashboard ───────────────────────────────────
+        // the outcome of a task: /cluster/tasks puts 'running', 'OK', 'WARNINGS: n' or the error in status;
+        // the task list of a node has status 'stopped' and the outcome in exitstatus
+        function cloudTaskOutcome(tk) {
+            if (!tk) return 'error';
+            if (tk.status === 'running') return 'running';
+            const s = String(tk.exitstatus || tk.status || '');
+            if (s === 'OK') return 'ok';
+            return /^WARNINGS/.test(s) ? 'warn' : 'error';
+        }
+
         // redesign: what needs a look first, from what the page has already: hosts offline, in
         // maintenance or full, failed tasks of the last day, clusters not connected, no quorum,
         // degraded hardware. Each item goes to the page that shows it. Errors come first.
@@ -741,8 +756,8 @@
             const hw = Number(dcStatus && dcStatus.hardware && dcStatus.hardware.degraded) || 0;
             const since = (now || Date.now() / 1000) - 86400;
             // a task that ended with an error message; OK, running and WARNINGS are no failure
-            const failed = (Array.isArray(tasks) ? tasks : []).filter(tk => tk && tk.status && tk.status !== 'OK' && tk.status !== 'running'
-                && !/^WARNINGS/.test(String(tk.status)) && (Number(tk.starttime) || 0) >= since).length;
+            const failed = (Array.isArray(tasks) ? tasks : []).filter(tk => tk && (tk.status || tk.exitstatus)
+                && cloudTaskOutcome(tk) === 'error' && (Number(tk.starttime) || 0) >= since).length;
             return [
                 noQuorum && { id: 'quorum', level: 'error', icon: 'AlertTriangle', text: t('cloudAttnNoQuorum'), nav: 'ha' },
                 away > 0 && { id: 'clusters', level: 'error', icon: 'Cloud', text: say('cloudAttnClustersAway', away), nav: 'clusters' },
@@ -925,7 +940,7 @@
                                     <div className="cloud-tasklist">
                                         {recentTasks.map((tk, i) => (
                                             <div className="cloud-task-row" key={tk.upid || i}>
-                                                <span className={'cloud-task-dot ' + (tk.status === 'running' ? 'is-run' : tk.status === 'OK' ? 'is-ok' : 'is-err')} />
+                                                <span className={'cloud-task-dot is-' + ({ running: 'run', ok: 'ok', warn: 'warn', error: 'err' })[cloudTaskOutcome(tk)]} />
                                                 <span className="cloud-task-type" title={tk.type || undefined}>{taskTypeLabel(tk.type, t)}</span>
                                                 <span className="cloud-task-target">{tk.id || ''}</span>
                                                 <span className="cloud-task-node">{tk.node || ''}</span>
@@ -1853,12 +1868,14 @@
                                     </tr></thead>
                                     <tbody>
                                         {view.map((tk, i) => {
-                                            const ok = tk.status === 'OK';
-                                            const run = tk.status === 'running';
+                                            const outcome = cloudTaskOutcome(tk);
+                                            const ok = outcome === 'ok';
+                                            const run = outcome === 'running';
                                             return (
                                                 <tr className="cloud-table-row cloud-table-row-static" key={tk.upid || i}>
                                                     <td>{run ? <CloudPill color="#2f9fe0" bg="rgba(56,189,248,0.14)" border="rgba(56,189,248,0.36)" dot>{t('cloud.taskRunning') || 'Running'}</CloudPill>
                                                         : ok ? <CloudPill color="#1bbf8a" bg="rgba(45,212,167,0.16)" border="rgba(45,212,167,0.42)" dot>OK</CloudPill>
+                                                        : outcome === 'warn' ? <CloudPill color="#d99a1e" bg="rgba(245,185,69,0.14)" border="rgba(245,185,69,0.4)" dot>{tk.exitstatus || tk.status}</CloudPill>
                                                         : <CloudPill color="#e0686c" bg="rgba(248,113,113,0.14)" border="rgba(248,113,113,0.36)" dot>{tk.exitstatus || tk.status || t('cloud.taskError') || 'Error'}</CloudPill>}</td>
                                                     <td title={tk.type || undefined}>{tk.type ? taskTypeLabel(tk.type, t) : '-'}</td>
                                                     <td className="cloud-table-mono">{tk.id || '—'}</td>
@@ -2268,7 +2285,7 @@
                             <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>{children}</div>
                             <div className="cloud-modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, padding: '12px 16px', borderTop: '1px solid var(--cloud-divider)' }}>
                                 <button type="button" className="cloud-link-btn" onClick={onClose}>{t('cancel') || 'Cancel'}</button>
-                                <button type="submit" className="cloud-btn-primary">{submitLabel || (t('create') || 'Create')}</button>
+                                <button type="submit" className="cloud-btn cloud-btn-primary">{submitLabel || (t('create') || 'Create')}</button>
                             </div>
                         </form>
                     </div>
@@ -2330,7 +2347,7 @@
                             <div className="cloud-card" style={{ padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 10, borderLeft: '3px solid #eab308' }}>
                                 <Icons.AlertTriangle />
                                 <span style={{ flex: 1 }}>{t('cloud.sdnPending') || 'You have unapplied SDN changes.'}</span>
-                                <button type="button" className="cloud-btn-primary" onClick={() => mut.run('apply', 'POST', `${base}/apply`)}>{t('cloud.applySDN') || 'Apply'}</button>
+                                <button type="button" className="cloud-btn cloud-btn-primary" onClick={() => mut.run('apply', 'POST', `${base}/apply`)}>{t('cloud.applySDN') || 'Apply'}</button>
                             </div>
                         ) : null}
                         <div className="cloud-kpi-grid">{kpis.map((k, i) => <CloudKpiCard key={i} icon={k.icon} value={k.value} label={k.label} accent={k.accent} />)}</div>
@@ -2806,7 +2823,7 @@
                 <div className="cloud-body">
                     <CloudPageHeader title={t('cveScanner') || 'CVE Scanner'} sub={t('cloud.cveSub') || 'Package vulnerability scan (debsecan)'}>
                         {res && !busy && <button type="button" className="cloud-btn" onClick={exportPdf} data-cve-pdf><Icons.Download /> PDF</button>}
-                        {!haReadOnly && <button type="button" className="cloud-btn-primary" onClick={scan} disabled={busy}>{busy ? (t('cloud.scanning') || 'Scanning…') : (t('cloud.runScan') || 'Run scan')}</button>}
+                        {!haReadOnly && <button type="button" className="cloud-btn cloud-btn-primary" onClick={scan} disabled={busy}>{busy ? (t('cloud.scanning') || 'Scanning…') : (t('cloud.runScan') || 'Run scan')}</button>}
                     </CloudPageHeader>
                     {err && <div className="cloud-card"><CloudEmpty icon="AlertTriangle" title={t('cloud.scanFailed') || 'Scan failed'} text={err} /></div>}
                     {!res && !busy && !err && <div className="cloud-card"><CloudEmpty icon="Shield" title={t('cloud.cveIdle') || 'No scan yet'} text={t('cloud.cveHint') || 'Run a scan to check node packages for known CVEs (needs debsecan on the nodes).'} /></div>}
@@ -3368,6 +3385,9 @@
                         {renderBanners && renderBanners()}
                         <div className="cloud-content-scroll">
                             {!(detailRes && section === 'vms') && <CloudSectionTabs entry={navEntry} active={section} onSelect={selectSection} />}
+                            {!(detailRes && section === 'vms') && CLOUD_SHELL_TITLED.has(section) && (
+                                <div className="cloud-shell-head" data-cloud-page-title={section}><CloudPageHeader title={sectionLabels[section]} /></div>
+                            )}
                             {body}
                             <CloudSponsorFooter t={T} />
                         </div>

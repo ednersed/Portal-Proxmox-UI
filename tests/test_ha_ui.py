@@ -1961,7 +1961,7 @@ def test_the_cloud_pages_change_nothing_from_a_standby(cloud):
     # (the plugin page, unreachable since plugins were removed, went with the dead Cloud parts)
     cve = _function(cloud, 'CloudCVE')
     assert 'const { haReadOnly } = useAuth();' in cve
-    assert '{!haReadOnly && <button type="button" className="cloud-btn-primary" onClick={scan}' in cve
+    assert '{!haReadOnly && <button type="button" className="cloud-btn cloud-btn-primary" onClick={scan}' in cve
 
 
 # -- runtime -----------------------------------------------------------------------------------
