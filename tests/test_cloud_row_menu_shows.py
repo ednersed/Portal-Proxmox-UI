@@ -28,8 +28,11 @@ def _list(open_app, height=1000):
 
 
 def _open_menu(page, name):
-    # a short window has the row under the fold, below the tasks bar: scroll to it as a user would
+    # a short window has the row under the fold, below the tasks bar: scroll to it as a user would.
+    # The scroll event of that comes a frame later, and an open menu closes on a scroll, so the
+    # click waits until the page has settled, as a user's would
     page.locator('.cloud-table-row', has_text=name).first.scroll_into_view_if_needed()
+    page.evaluate('() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 100))))')
     box = page.locator('.cloud-table-row', has_text=name).first.locator('button').last.bounding_box()
     page.mouse.click(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
     page.locator('.cloud-menu').wait_for(timeout=5000)
