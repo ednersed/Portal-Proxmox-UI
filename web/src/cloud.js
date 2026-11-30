@@ -285,6 +285,7 @@
                                     key={i}
                                     className={'cloud-menu-item' + (it.danger ? ' cloud-menu-item-danger' : '')}
                                     disabled={it.disabled}
+                                    title={it.title}
                                     onClick={() => { setOpen(false); it.onClick && it.onClick(); }}
                                 >
                                     {it.icon && <span className="cloud-menu-icon">{React.createElement(Icons[it.icon] || Icons.Box)}</span>}
@@ -606,6 +607,16 @@
         }
 
         // the entry of the menu a page belongs to: itself, or the entry it is a tab of
+        // every page of the menu, a tab too, with the group it is under: [id, label, icon, group] for the palette.
+        // Settings is an action of the palette already.
+        function cloudNavPages(groups) {
+            const out = [];
+            groups.forEach(g => g.items.forEach(e => [e, ...(e.tabs || [])].forEach(p => {
+                if (p.id !== 'settings') out.push([p.id, p.label, p.icon, g.label]);
+            })));
+            return out;
+        }
+
         function cloudNavEntry(groups, section) {
             for (const g of groups) {
                 for (const it of g.items) {
@@ -656,12 +667,22 @@
             };
             const uname = (currentUser && (currentUser.username || currentUser.name)) || 'User';
             const initial = (uname[0] || 'U').toUpperCase();
-            // the switcher draws nothing while the language is pinned, and an empty box would still take a gap
-            const { languageLocked } = useTranslation();
+            // redesign: what is set once in a while (language, theme, settings, a forced reload) sits in the
+            // profile menu; the bar keeps search, the cluster and the task bar. A pinned language offers no pick.
+            const { language, changeLanguage, languageLocked } = useTranslation();
+            const langItems = languageLocked ? [] : languageChoices(t).map(l => ({
+                label: l.title, title: l.title, icon: l.code === language ? 'Check' : 'Globe',
+                onClick: () => { if (l.code !== language) changeLanguage(l.code); },
+            }));
+            const themeLabel = theme === 'light' ? t('cloudThemeDark') : t('cloudThemeLight');
             const userMenu = [
                 { label: t('cloud.profile') || 'Profile & preferences', icon: 'User', onClick: () => onOpenProfile && onOpenProfile() },
-                isAdmin && { label: t('cloud.settings') || 'Settings', icon: 'Settings', onClick: () => onOpenSettings && onOpenSettings() },
+                isAdmin && { label: t('cloud.settings'), title: t('cloud.settings'), icon: 'Settings', onClick: () => onOpenSettings && onOpenSettings() },
                 (typeof onOpenApiReference === 'function') && { label: t('apiRefTitle'), icon: 'Book', onClick: onOpenApiReference },
+                { divider: true },
+                ...langItems,
+                { label: themeLabel, title: themeLabel, icon: theme === 'light' ? 'Moon' : 'Sun', onClick: onToggleTheme },
+                { label: t('cloud.refresh'), title: t('cloud.refresh'), icon: 'RefreshCw', onClick: onRefresh },
                 { divider: true },
                 (typeof onLogout === 'function') && { label: t('logout') || 'Sign out', icon: 'LogOut', danger: true, onClick: onLogout },
             ].filter(Boolean);
@@ -697,9 +718,6 @@
                                 </select>
                             </div>
                         )}
-                        {!languageLocked && <div className="cloud-lang"><LanguageSwitcher /></div>}
-                        <CloudIconBtn icon={theme === 'light' ? 'Moon' : 'Sun'} title={theme === 'light' ? 'Dark theme' : 'Light theme'} onClick={onToggleTheme} />
-                        <CloudIconBtn icon="RefreshCw" title={t('cloud.refresh') || 'Refresh'} onClick={onRefresh} />
                         {/* a closed task bar comes back from here, with what is running */}
                         {taskBar && !taskBar.shown && (
                             <button type="button" className="cloud-icon-btn cloud-taskbar-btn" title={t('cloudShowTaskBar')} onClick={taskBar.show} data-cloud-show-taskbar>
@@ -707,7 +725,6 @@
                                 {taskBar.running > 0 && <span className="cloud-taskbar-count">{taskBar.running}</span>}
                             </button>
                         )}
-                        {isAdmin && <CloudIconBtn icon="Settings" title={t('cloud.settings') || 'Settings'} onClick={() => onOpenSettings && onOpenSettings()} />}
                         <CloudActionMenu
                             items={userMenu}
                             label={uname}
@@ -2845,10 +2862,12 @@
                     setBpWant({ cid: id, vmid: guest.vmid, type: guest.type });
                 },
             };
+            // the groups of the side menu: the tabs of this page and the pages the palette finds
+            const navGroups = cloudNavGroups(T, { isAdmin: !!isAdmin, canChanges, clusterCount: safeClusters.length });
             // LW Nov 2026 - the command palette and the keys of the dashboard lead to the pages here
             React.useEffect(() => {
                 if (!navRef) return;
-                navRef.current = { go: selectSection, openGuest: bpNav.openGuest, toggleTheme: () => setTheme(th => th === 'light' ? 'dark' : 'light') };
+                navRef.current = { go: selectSection, openGuest: bpNav.openGuest, toggleTheme: () => setTheme(th => th === 'light' ? 'dark' : 'light'), pages: cloudNavPages(navGroups) };
             });
             React.useEffect(() => () => { if (navRef) navRef.current = null; }, []);
             // the rows of the favorites card: what this user may still see, the live state where this cluster has it
@@ -2886,7 +2905,7 @@
             if (detailRes && section === 'vms') crumbs.push(detailRes.name || ('#' + detailRes.vmid));
 
             // the menu entry of this page, for the tabs of an entry that holds several
-            const navEntry = cloudNavEntry(cloudNavGroups(T, { isAdmin: !!isAdmin, canChanges, clusterCount: safeClusters.length }), section);
+            const navEntry = cloudNavEntry(navGroups, section);
             let body;
             if (detailRes && section === 'vms') {
                 body = <CloudInstanceDetail resource={stamp(detailRes)} act={act} onBack={() => setDetailRes(null)} t={T}

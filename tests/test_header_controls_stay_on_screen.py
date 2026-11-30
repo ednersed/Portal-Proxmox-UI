@@ -149,8 +149,11 @@ def test_runtime_the_sign_out_can_be_reached_with_the_mouse(open_at, engine, wid
 
 @pytest.mark.parametrize('engine', ENGINES)
 @pytest.mark.parametrize('layout', ['cloud'])
-def test_runtime_the_page_starts_below_a_header_of_two_lines(open_at, engine, layout):
-    app = open_at(engine, layout, width=1024)
+@pytest.mark.parametrize('width', [1024, 700])
+def test_runtime_the_page_starts_below_a_header_of_two_lines(open_at, engine, layout, width):
+    # since the language, the theme and the settings moved into the profile menu the bar is one
+    # line down to the phone widths; 700 still wraps it
+    app = open_at(engine, layout, width=width)
     page = app.page
     page.wait_for_timeout(500)
     found = page.evaluate('''() => {
@@ -159,8 +162,9 @@ def test_runtime_the_page_starts_below_a_header_of_two_lines(open_at, engine, la
       return {header: h.bottom, main: main.getBoundingClientRect().top};
     }''')
     assert found['main'] >= found['header'] - 1, found
-    # one line is 71 high, so this is the second line
-    assert found['header'] > 100, found
+    if width == 700:
+        # one line is 65 high, so this is the second line
+        assert found['header'] > 90, found
 
 
 @pytest.mark.parametrize('engine', ENGINES)

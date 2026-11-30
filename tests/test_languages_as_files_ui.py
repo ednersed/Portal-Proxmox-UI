@@ -23,6 +23,7 @@ import time
 
 import pytest
 
+from cloud_nav import cloud_user_menu
 from test_ha_ui import BASE, _FakeServer, browser  # noqa: F401 (browser is a fixture)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -396,8 +397,9 @@ def test_runtime_the_language_of_the_account_and_a_switch_after_sign_in_load_the
     p.see(NAV['ru'])
     assert p.files == [_url('ru')], p.files
     assert p.page.evaluate("() => localStorage.getItem('pegaprox-language')") == 'ru'
-    # a switch of a signed-in user goes to the server as well; English is in the bundle
-    p.page.locator('button[title="English"]').click()
+    # a switch of a signed-in user (in the profile menu of the top bar) goes to the server as
+    # well; English is in the bundle
+    cloud_user_menu(p.page, 'English')
     p.see(NAV['en'])
     assert p.files == [_url('ru')], p.files
     assert ('PUT', '/api/user/preferences') in p.server.calls

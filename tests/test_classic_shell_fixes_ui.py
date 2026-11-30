@@ -20,6 +20,7 @@ import re
 
 import pytest
 
+from cloud_nav import cloud_user_menu
 from cloud_views import _cloud_menu_item, _cloud_nav
 from test_ha_ui import CLUSTER, LANGS, NODE_METRICS, SSE_TOKEN, VM, _App, _blocks, _FakeServer, _read
 
@@ -193,16 +194,16 @@ def test_runtime_the_cloud_task_list_keeps_the_words_of_a_failed_task(open_app, 
     assert not app.errors, app.errors
 
 
-# --- Refresh in the top bar ---
+# --- Refresh in the profile menu of the top bar ---
 
 def test_runtime_the_top_bar_refresh_reads_the_cluster_again(open_app):
     app = open_app()
     page = _select(app)
-    button = page.locator('.cloud-topbar-actions button[title="Refresh"]')
-    button.wait_for(timeout=8000)
+    # since the redesign Refresh is an item of the profile menu of the top bar
+    page.locator('.cloud-topbar-actions .cloud-user-btn').wait_for(timeout=8000)
     page.wait_for_timeout(500)
     before = len(app.server.calls)
-    button.click()
+    cloud_user_menu(page, 'Refresh')
     page.wait_for_timeout(800)
     asked = set(_paths_since(app, before))
     for path in ('/api/clusters/c1/metrics', '/api/clusters/c1/resources', '/api/clusters/c1/datastores',

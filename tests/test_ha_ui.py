@@ -19,7 +19,7 @@ import re
 import time
 
 import pytest
-from cloud_nav import cloud_nav
+from cloud_nav import cloud_nav, cloud_user_menu
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'web', 'src')
@@ -2881,7 +2881,7 @@ def _open_ha_in(app, layout):
     if layout != 'cloud':
         return _open_ha(app, 'active')
     page = app.page
-    page.locator('button[title="Settings"]').first.click()
+    cloud_user_menu(page, 'Settings')
     page.get_by_text('Portal Proxmox UI Settings').first.wait_for(timeout=5000)
     page.locator('div.fixed.inset-0 button', has_text='High Availability').first.click()
     panel = page.locator('[data-ha-role="active"]')

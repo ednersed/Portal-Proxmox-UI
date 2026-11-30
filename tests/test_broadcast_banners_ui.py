@@ -17,6 +17,7 @@ import time
 
 import pytest
 
+from cloud_nav import cloud_user_menu
 from test_ha_ui import (  # noqa: F401  (browser is a fixture)
     LANGS, SRC, _App, _FakeServer, _block, _blocks, _classes, _function, _read, _toasts,
     _wait_for_toast, browser)
@@ -332,7 +333,7 @@ def test_runtime_it_goes_when_it_runs_out(open_app):
 
 def _open_settings(app, title='Settings', heading='Portal Proxmox UI Settings'):
     page = app.page
-    page.locator(f'button[title="{title}"]').first.click()
+    cloud_user_menu(page, title)
     page.get_by_text(heading).first.wait_for(timeout=5000)
     return page
 
@@ -430,8 +431,10 @@ def test_runtime_a_confined_admin_reads_the_refusal(open_app):
 def test_runtime_a_viewer_gets_the_bar_and_no_tab(open_app):
     app = open_app(layout='cloud', admin=False, banners=[_banner(1)])
     assert _bars(app.page).count() == 1
-    # the Cloud top bar offers the settings to admins only
-    assert app.page.locator('button[title="Settings"]').count() == 0
+    # the profile menu of the Cloud top bar offers the settings to admins only
+    app.page.locator('.cloud-topbar-actions .cloud-user-btn').first.click()
+    app.page.locator('.cloud-menu').wait_for(timeout=5000)
+    assert app.page.locator('.cloud-menu button[title="Settings"]').count() == 0
     assert app.page.get_by_role('button', name='Banners', exact=True).count() == 0
     assert ('GET', '/api/settings/banners') not in app.server.calls
     assert not app.errors, app.errors

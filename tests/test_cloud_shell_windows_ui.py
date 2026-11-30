@@ -31,22 +31,25 @@ def test_the_palette_leads_to_the_pages_of_the_shell():
     assert 'if (!showCommandPalette || !cloud) return null;' in body
     for marker in ("cloud.openGuest(vm._clusterId, vm)", "cloud.go('overview')",
                    "else if (id.startsWith('cloud:')) cloud.go(id.slice(6));", "cloud.go('templates')",
-                   "navActions={CLOUD_PALETTE_PAGES.map("):
+                   "navActions={(cloud.pages || []).map("):
         assert marker in body, marker
     assert 'setActiveTab' not in body
     assert _cloud_block(dash).count('{renderCommandPalette()}') == 1
 
 
-def test_the_pages_the_palette_offers_are_pages_of_the_shell():
+def test_the_pages_the_palette_offers_are_the_pages_of_the_menu():
+    """Every entry of the side menu and every tab of one, with the group it is under; Settings is
+    an action of the palette of its own."""
     dash = _dash()
-    pages = dash[dash.index('const CLOUD_PALETTE_PAGES = ['):]
-    pages = pages[:pages.index('];')]
+    assert 'CLOUD_PALETTE_PAGES' not in dash
+    assert "navActions={(cloud.pages || []).map(([id, label, icon, group]) => ['cloud:' + id, label, icon, group])}" in dash
+    assert 'nav.forEach(([id, title, icon, where]) => {' in dash and "subtitle: where || t('action')" in dash
     cloud = _read('web', 'src', 'cloud.js')
-    nav = cloud[cloud.index('function CloudSideNav('):cloud.index('function CloudTopbar(')]
-    ids = [line.split("'")[1] for line in pages.splitlines()[1:] if line.strip().startswith("['")]
-    assert ids and 'overview' in ids and 'vms' in ids
-    for sid in ids:
-        assert "{ id: '%s'," % sid in nav, sid
+    pages = cloud[cloud.index('function cloudNavPages(groups) {'):]
+    pages = pages[:pages.index('\n        }\n')]
+    assert "[e, ...(e.tabs || [])]" in pages and "if (p.id !== 'settings') out.push([p.id, p.label, p.icon, g.label]);" in pages
+    shell = cloud[cloud.index('function CloudShell('):]
+    assert 'pages: cloudNavPages(navGroups) };' in shell
     assert 'navActions }) {' in dash and '...(navActions || [' in dash
 
 

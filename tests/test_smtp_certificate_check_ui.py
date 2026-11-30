@@ -17,6 +17,7 @@ import re
 
 import pytest
 
+from cloud_nav import cloud_user_menu
 from test_ha_ui import (  # noqa: F401  (browser is a fixture)
     LANGS, SSE_TOKEN, _App, _FakeServer, _blocks, _classes, _read, browser)
 
@@ -131,7 +132,7 @@ def open_app(browser):
 def _to_smtp(app, lang='en'):
     page = app.page
     button, title, tab = OPEN[lang]
-    page.locator(f'button[title="{button}"]').first.click()
+    cloud_user_menu(page, button)
     page.get_by_text(title).first.wait_for(timeout=5000)
     page.get_by_role('button', name=tab, exact=True).first.click()
     page.get_by_role('button', name=SAVE[lang]).first.wait_for(timeout=5000)
