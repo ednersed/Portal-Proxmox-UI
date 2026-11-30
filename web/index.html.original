@@ -1489,6 +1489,25 @@
         .cloud-nav-item-icon { display:inline-flex; }
         .cloud-nav-item-icon svg { width:18px; height:18px; }
         .cloud-nav-item-active { background:var(--cloud-surface-2); color:var(--cloud-accent); border-left-color:var(--cloud-accent); font-weight:600; }
+        /* redesign: sections fold, entries pin, pages of one entry are tabs */
+        .cloud-nav-row { position:relative; display:flex; align-items:center; }
+        .cloud-nav-row .cloud-nav-item { padding-top:6px; padding-bottom:6px; }
+        .cloud-nav-pin { position:absolute; right:8px; top:50%; transform:translateY(-50%); display:inline-flex; padding:4px; border:none; border-radius:var(--radius-sm, 4px); background:var(--cloud-surface-2); color:var(--cloud-text-muted); cursor:pointer; opacity:0; transition:opacity .12s; }
+        .cloud-nav-pin svg { width:13px; height:13px; }
+        .cloud-nav-row:hover .cloud-nav-pin, .cloud-nav-pin:focus-visible { opacity:1; }
+        .cloud-nav-pin:hover { color:var(--color-text); }
+        .cloud-nav-pin.is-on { color:#f5b301; }
+        .cloud-nav-pin.is-on svg { fill:currentColor; }
+        .cloud-nav-group-toggle { display:flex; align-items:center; justify-content:space-between; width:100%; border:none; background:transparent; cursor:pointer; text-align:left; }
+        .cloud-nav-group-toggle:hover { color:var(--cloud-text-secondary); }
+        .cloud-nav-group-caret { display:inline-flex; transition:transform .12s; }
+        .cloud-nav-group-caret svg { width:12px; height:12px; }
+        .cloud-nav-group-caret.is-open { transform:rotate(90deg); }
+        .cloud-nav-pinned { border-bottom:1px solid var(--cloud-divider); padding-bottom:var(--space-sm); }
+        .cloud-subtabs { display:flex; gap:2px; border-bottom:1px solid var(--cloud-border-subtle); padding:0; margin:calc(-1 * var(--space-sm)) 0 var(--space-sm); overflow-x:auto; }
+        .cloud-subtab { border:none; background:transparent; color:var(--cloud-text-secondary); font-size:0.85rem; padding:7px 12px 6px; border-bottom:2px solid transparent; margin-bottom:-1px; cursor:pointer; white-space:nowrap; }
+        .cloud-subtab:hover { color:var(--color-text); }
+        .cloud-subtab-active { color:var(--cloud-accent); border-bottom-color:var(--cloud-accent); font-weight:600; }
         .cloud-topbar { display:flex; align-items:center; justify-content:space-between; padding:var(--space-md) var(--space-lg); border-bottom:1px solid var(--cloud-border-subtle); background:var(--cloud-surface-1); flex:0 0 auto; flex-wrap:wrap; row-gap:var(--space-sm); }
         .cloud-breadcrumb { display:flex; align-items:center; gap:var(--space-xs); font-size:0.85rem; color:var(--cloud-text-secondary); }
         .cloud-breadcrumb svg { width:16px; height:16px; }

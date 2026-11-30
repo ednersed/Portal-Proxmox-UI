@@ -11,7 +11,8 @@ from test_ha_ui import _read
 def test_the_page_mounts_the_datacenter_of_the_selected_cluster():
     cloud = _read('web', 'src', 'cloud.js')
     nav = cloud[cloud.index('function CloudSideNav('):cloud.index('function CloudTopbar(')]
-    assert nav.index("{ id: 'clustersettings',") < nav.index("{ id: 'datacenter', label: t('datacenter'), icon: 'Building' }") < nav.index("{ id: 'nodes',")
+    # a tab of the Clusters entry, after its settings
+    assert nav.index("{ id: 'clustersettings',") < nav.index("{ id: 'datacenter', label: t('datacenter'), icon: 'Building' }")
     shell = cloud[cloud.index('function CloudShell('):]
     case = shell[shell.index("case 'datacenter':"):]
     case = case[:case.index('break;')]

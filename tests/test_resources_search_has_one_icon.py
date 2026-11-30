@@ -10,6 +10,7 @@ skips where Playwright or the browser is not installed.
 import pytest
 
 from test_ha_ui import CLUSTER, NODE_METRICS, SSE_TOKEN, VM, _App, _FakeServer
+from cloud_nav import cloud_nav
 
 
 @pytest.mark.parametrize('engine', ['chromium', 'firefox'])
@@ -24,7 +25,7 @@ def test_runtime_one_icon_in_the_middle_of_the_field(engine):
             app = _App(br, _FakeServer(role='standalone', layout='cloud', clusters=[CLUSTER], resources=[VM],
                                        metrics=NODE_METRICS, extra=dict(SSE_TOKEN)))
             page = app.page
-            page.locator('.cloud-nav-item', has_text='Virtual Machines').first.click()
+            cloud_nav(page, 'Virtual Machines')
             field = page.locator('input[placeholder^="Search name, ID"]').first
             field.wait_for(timeout=6000)
             page.wait_for_timeout(200)

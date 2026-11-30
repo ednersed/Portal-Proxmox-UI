@@ -46,7 +46,7 @@ def users_tab(api, db, browser, request):  # noqa: F811
     page.goto(BASE + '/', wait_until='load')
     page.locator('.cloud-shell').first.wait_for(timeout=30000)
     page.wait_for_timeout(500)
-    page.locator('body').click(position={'x': 5, 'y': 400})
+    page.evaluate('document.activeElement && document.activeElement.blur()')
     page.keyboard.press('g')
     page.keyboard.press(',')
     page.get_by_text('Portal Proxmox UI Settings').first.wait_for(timeout=5000)

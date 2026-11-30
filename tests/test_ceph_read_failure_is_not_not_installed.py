@@ -6,6 +6,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from test_ha_ui import CLUSTER, NODE_METRICS, SSE_TOKEN, VM, browser, _App, _FakeServer  # noqa: F401
+from cloud_nav import cloud_nav
 
 CID = 'cluster_1'
 URL = f'/api/clusters/{CID}/datacenter/ceph'
@@ -77,7 +78,7 @@ def _page(browser, answer, layout='cloud'):  # noqa: F811
                                     metrics=NODE_METRICS, extra={
         **SSE_TOKEN, ('GET', '/api/clusters/c1/datacenter/ceph'): answer}))
     page = app.page
-    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Datacenter\s*$')).first.click()
+    cloud_nav(page, re.compile(r'^\s*Datacenter\s*$'))
     page.locator('.cloud-content button', has_text='Ceph').first.click()
 
     return app, page

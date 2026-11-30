@@ -419,95 +419,44 @@
         }
 
         // ── side nav (collapsible, grouped) ────────────────────────
+        // LW Nov 2026 (redesign) - nine sections instead of a flat list of every page: pages that
+        // belong together (all guests and this cluster's, a store and its configuration, backups and
+        // their servers, ...) are tabs of one entry, a section folds and stays folded, and any entry
+        // can be pinned to the favorites at the top. Each tab keeps the id it had as an entry, so the
+        // palette, the keys and old links still open it
         function CloudSideNav({ active, onSelect, isAdmin, canChanges, collapsed, onToggle, clusterCount = 0 }) {
             const { t } = useTranslation();
-            const groups = [
-                { label: t('cloudNavDashboard'), items: [
-                    { id: 'overview', label: t('overview'), icon: 'Grid' },
-                    // LW Nov 2026 - every cluster at once, or one group of them (Modern without a selected cluster)
-                    { id: 'allclusters', label: t('cloudNavAllClusters'), icon: 'Layers' },
-                ] },
-                { label: t('cloudNavCompute'), items: [
-                    { id: 'vms', label: t('virtualMachines'), icon: 'Server' },
-                    // LW Nov 2026 - every guest of every cluster in one table, as in Modern
-                    { id: 'allguests', label: t('allGuestsTitle'), icon: 'List' },
-                ] },
-                { label: t('storage'), items: [
-                    { id: 'datastores', label: t('datastores'), icon: 'Database' },
-                    { id: 'storage', label: t('cloudNavStorageConfig'), icon: 'HardDrive' },
-                    { id: 'pools', label: t('cloudNavResourcePools'), icon: 'Layers' },
-                    { id: 'ceph', label: t('ceph'), icon: 'Database' },
-                ] },
-                { label: t('network'), items: [
-                    { id: 'networks', label: t('cloudNavNetworks'), icon: 'Network' },
-                    { id: 'sdn', label: t('sdn'), icon: 'Globe' },
-                    { id: 'firewall', label: t('firewall'), icon: 'Lock' },
-                    { id: 'topology', label: t('topologyView'), icon: 'Share2' },
-                    // LW Nov 2026 - the hosts and guests of the cluster as a diagram (#142), as in Modern
-                    { id: 'resourcemap', label: t('cloudNavResourceMap'), icon: 'Layers' },
-                    // #612 - the EVPN vNets that span clusters, once there are two
-                    ...(clusterCount >= 2 ? [{ id: 'evpn', label: t('mcevpnTitle'), icon: 'Globe' }] : []),
-                ] },
-                { label: t('cloudNavDataProtection'), items: [
-                    { id: 'backups', label: t('backups'), icon: 'Archive' },
-                    { id: 'replication', label: t('replication'), icon: 'Copy' },
-                    // LW #430 - every replication job of every cluster, with CSV and PDF export
-                    { id: 'replicationoverview', label: t('cloudNavReplOverview'), icon: 'Activity' },
-                    { id: 'pbs', label: t('backupServers'), icon: 'Server' },
-                ] },
-                { label: t('automation'), items: [
-                    { id: 'schedules', label: t('schedules'), icon: 'Clock' },
-                    { id: 'scripts', label: t('cloudNavScripts'), icon: 'Terminal' },
-                    { id: 'snapshots', label: t('cloudNavSnapshots'), icon: 'Camera' },
-                    { id: 'snapshotpolicies', label: t('cloudNavSnapshotPolicies'), icon: 'Camera' },
-                    // LW Nov 2026 (#1220) - the blueprints sit above the library there
-                    { id: 'templates', label: t('bpNavTab'), icon: 'Copy' },
-                    { id: 'alerts', label: t('alertChannels'), icon: 'Bell' },
-                    // LW Nov 2026 - the rest of the automation tab of Modern
-                    { id: 'alertrules', label: t('cloudNavAlertRules'), icon: 'AlertTriangle' },
-                    { id: 'tags', label: t('tagsLabels'), icon: 'Tag' },
-                    { id: 'affinity', label: t('affinityRules'), icon: 'Link' },
-                    { id: 'hardening', label: t('hardenNode'), icon: 'Shield' },
-                ] },
-                { label: t('cloudNavInfrastructure'), items: [
-                    { id: 'clusters', label: t('cloudNavClusters'), icon: 'Cloud' },
-                    { id: 'clustersettings', label: t('clusterSettings'), icon: 'Scale' },
-                    // LW Nov 2026 - the datacenter of Modern, whole: options, storage, SDN, backup jobs,
-                    // replication, HA, CPU compatibility, firewall, subscriptions, Ceph, metric servers
-                    { id: 'datacenter', label: t('datacenter'), icon: 'Building' },
-                    // LW Nov 2026 - where the clusters are, as the world map of Modern
-                    { id: 'worldmap', label: t('worldMap'), icon: 'Globe' },
-                    { id: 'nodes', label: t('hosts'), icon: 'Cpu' },
-                    // LW Oct 2026 - directory, PCI and USB mappings of the selected cluster
-                    { id: 'mappings', label: t('rmTitle'), icon: 'Link' },
-                    { id: 'ha', label: t('cloudNavHa'), icon: 'Shield' },
-                    { id: 'updates', label: t('updateManager'), icon: 'Download' },
-                ] },
-                { label: t('cloudNavMonitoring'), items: [{ id: 'monitoring', label: t('cloudNavMonitoring'), icon: 'Activity' }] },
-                { label: t('reports'), items: [
-                    // LW Nov 2026 - the cluster report of Modern: gauges, history, top guests, export
-                    { id: 'clusterreport', label: t('reportSummary'), icon: 'BarChart' },
-                    { id: 'apihealth', label: t('apiHealth'), icon: 'Activity' },
-                    { id: 'cve', label: t('cveScanner'), icon: 'Shield' },
-                ] },
-                { label: t('cloudNavActivity'), items: [
-                    { id: 'tasks', label: t('tasks'), icon: 'ClipboardList' },
-                    // LW Oct 2026 - the flight recorder of the selected cluster
-                    { id: 'timeline', label: t('tlTab'), icon: 'Clock' },
-                    // NS Oct 2026 - change plans of the selected cluster, for whoever may see them
-                    ...(canChanges ? [{ id: 'changes', label: t('chgTab'), icon: 'ClipboardList' }] : []),
-                ] },
-            ];
-            if (isAdmin) {
-                groups.push({ label: t('cloudNavGovernance'), items: [
-                    { id: 'compliance', label: t('compliance'), icon: 'Shield' },
-                    { id: 'siem', label: 'SIEM', icon: 'AlertTriangle' },
-                ] });
-                groups.push({ label: t('cloudNavSystem'), items: [
-                    { id: 'users', label: t('users'), icon: 'Users' },
-                    { id: 'settings', label: t('settings'), icon: 'Settings' },
-                ] });
-            }
+            const groups = cloudNavGroups(t, { isAdmin, canChanges, clusterCount });
+            const prefs = useCloudNavPrefs();
+            const here = cloudNavEntry(groups, active);
+            const all = groups.flatMap(g => g.items);
+            const pinned = prefs.pins.map(id => all.find(it => it.id === id)).filter(Boolean);
+            const entry = (it, where) => {
+                const Ico = Icons[it.icon] || Icons.Box;
+                const isActive = !!here && here.id === it.id;
+                const isPinned = prefs.pins.includes(it.id);
+                return (
+                    <div className="cloud-nav-row" key={where + ':' + it.id}>
+                        <button
+                            type="button"
+                            className={'cloud-nav-item' + (isActive ? ' cloud-nav-item-active' : '')}
+                            data-nav-entry={it.id}
+                            onClick={() => onSelect(it.id)}
+                            title={collapsed ? it.label : undefined}
+                        >
+                            <span className="cloud-nav-item-icon"><Ico /></span>
+                            {!collapsed && <span className="cloud-nav-item-label">{it.label}</span>}
+                        </button>
+                        {!collapsed && (
+                            <button type="button" className={'cloud-nav-pin' + (isPinned ? ' is-on' : '')} data-nav-pin={it.id}
+                                title={isPinned ? t('favRemove') : t('favAdd')} aria-label={isPinned ? t('favRemove') : t('favAdd')}
+                                aria-pressed={isPinned} onClick={() => prefs.togglePin(it.id)}>
+                                <Icons.Star />
+                            </button>
+                        )}
+                    </div>
+                );
+            };
             return (
                 <nav className={'cloud-nav' + (collapsed ? ' cloud-nav-collapsed' : '')}>
                     <div className="cloud-nav-brand">
@@ -523,27 +472,28 @@
                         {!collapsed && <span className="cloud-nav-brand-text" title={PRODUCT_NAME}>{PRODUCT_NAME}</span>}
                     </div>
                     <div className="cloud-nav-scroll">
-                        {groups.map(group => (
-                            <div className="cloud-nav-group" key={group.label}>
-                                {!collapsed && <div className="cloud-nav-group-label">{group.label}</div>}
-                                {group.items.map(item => {
-                                    const Ico = Icons[item.icon] || Icons.Box;
-                                    const isActive = active === item.id;
-                                    return (
-                                        <button
-                                            type="button"
-                                            key={item.id}
-                                            className={'cloud-nav-item' + (isActive ? ' cloud-nav-item-active' : '')}
-                                            onClick={() => onSelect(item.id)}
-                                            title={collapsed ? item.label : undefined}
-                                        >
-                                            <span className="cloud-nav-item-icon"><Ico /></span>
-                                            {!collapsed && <span className="cloud-nav-item-label">{item.label}</span>}
-                                        </button>
-                                    );
-                                })}
+                        {pinned.length > 0 && (
+                            <div className="cloud-nav-group cloud-nav-pinned" data-nav-group="pinned">
+                                {!collapsed && <div className="cloud-nav-group-label">{t('favoritesGroup')}</div>}
+                                {pinned.map(it => entry(it, 'pin'))}
                             </div>
-                        ))}
+                        )}
+                        {groups.map(group => {
+                            // the section of the page on screen never folds away
+                            const open = collapsed || !prefs.folded.includes(group.id) || group.items.some(it => here && it.id === here.id);
+                            return (
+                                <div className="cloud-nav-group" key={group.id} data-nav-group={group.id}>
+                                    {!collapsed && (
+                                        <button type="button" className="cloud-nav-group-label cloud-nav-group-toggle" aria-expanded={open}
+                                            onClick={() => prefs.toggleGroup(group.id)}>
+                                            <span>{group.label}</span>
+                                            <span className={'cloud-nav-group-caret' + (open ? ' is-open' : '')}><Icons.ChevronRight /></span>
+                                        </button>
+                                    )}
+                                    {open && group.items.map(it => entry(it, group.id))}
+                                </div>
+                            );
+                        })}
                     </div>
                     <button type="button" className="cloud-nav-collapse" onClick={onToggle} title={collapsed ? 'Expand' : 'Collapse'}>
                         {collapsed ? <Icons.ChevronRight /> : <Icons.ChevronLeft />}
@@ -551,6 +501,147 @@
                     {/* the nav is the one piece of chrome on screen in every cloud view */}
                     {!collapsed && <LegalNotice style={{padding: '8px 6px'}} />}
                 </nav>
+            );
+        }
+
+        function cloudNavGroups(t, { isAdmin, canChanges, clusterCount = 0 }) {
+            // `tabs`: the other pages of an entry; the entry itself is the first tab
+            const groups = [
+                { id: 'dashboard', label: t('cloudNavDashboard'), items: [
+                    { id: 'overview', label: t('overview'), icon: 'Grid', tabs: [
+                        // LW Nov 2026 - every cluster at once, or one group of them (Modern without a selected cluster)
+                        { id: 'allclusters', label: t('cloudNavAllClusters'), icon: 'Layers' },
+                    ] },
+                ] },
+                { id: 'compute', label: t('cloudNavCompute'), items: [
+                    { id: 'vms', label: t('virtualMachines'), icon: 'Server', tabs: [
+                        // LW Nov 2026 - every guest of every cluster in one table, as in Modern
+                        { id: 'allguests', label: t('allGuestsTitle'), icon: 'List' },
+                    ] },
+                    { id: 'nodes', label: t('hosts'), icon: 'Cpu' },
+                    // LW Nov 2026 (#1220) - the blueprints sit above the library there
+                    { id: 'templates', label: t('bpNavTab'), icon: 'Copy' },
+                    { id: 'pools', label: t('cloudNavResourcePools'), icon: 'Layers' },
+                ] },
+                { id: 'storage', label: t('storage'), items: [
+                    { id: 'datastores', label: t('datastores'), icon: 'Database', tabs: [
+                        { id: 'storage', label: t('cloudNavStorageConfig'), icon: 'HardDrive' },
+                    ] },
+                    { id: 'ceph', label: t('ceph'), icon: 'Database' },
+                ] },
+                { id: 'protection', label: t('cloudNavDataProtection'), items: [
+                    { id: 'backups', label: t('backups'), icon: 'Archive', tabs: [
+                        { id: 'pbs', label: t('backupServers'), icon: 'Server' },
+                    ] },
+                    { id: 'snapshots', label: t('cloudNavSnapshots'), icon: 'Camera', tabs: [
+                        { id: 'snapshotpolicies', label: t('cloudNavSnapshotPolicies'), icon: 'Camera' },
+                    ] },
+                    { id: 'replication', label: t('replication'), icon: 'Copy', tabs: [
+                        // LW #430 - every replication job of every cluster, with CSV and PDF export
+                        { id: 'replicationoverview', label: t('cloudNavReplOverview'), icon: 'Activity' },
+                    ] },
+                ] },
+                { id: 'network', label: t('network'), items: [
+                    { id: 'networks', label: t('cloudNavNetworks'), icon: 'Network' },
+                    { id: 'sdn', label: t('sdn'), icon: 'Globe', tabs: [
+                        // #612 - the EVPN vNets that span clusters, once there are two
+                        ...(clusterCount >= 2 ? [{ id: 'evpn', label: t('mcevpnTitle'), icon: 'Globe' }] : []),
+                    ] },
+                    { id: 'firewall', label: t('firewall'), icon: 'Lock' },
+                    { id: 'topology', label: t('topologyView'), icon: 'Share2', tabs: [
+                        // LW Nov 2026 - the hosts and guests of the cluster as a diagram (#142), as in Modern
+                        { id: 'resourcemap', label: t('cloudNavResourceMap'), icon: 'Layers' },
+                    ] },
+                ] },
+                { id: 'monitoring', label: t('cloudNavMonitoring'), items: [
+                    { id: 'monitoring', label: t('cloudNavMonitoring'), icon: 'Activity' },
+                    { id: 'alerts', label: t('alertChannels'), icon: 'Bell', tabs: [
+                        // LW Nov 2026 - the rest of the automation tab of Modern
+                        { id: 'alertrules', label: t('cloudNavAlertRules'), icon: 'AlertTriangle' },
+                    ] },
+                    // LW Nov 2026 - the cluster report of Modern: gauges, history, top guests, export
+                    { id: 'clusterreport', label: t('reportSummary'), icon: 'BarChart', tabs: [
+                        { id: 'apihealth', label: t('apiHealth'), icon: 'Activity' },
+                    ] },
+                    { id: 'cve', label: t('cveScanner'), icon: 'Shield' },
+                ] },
+                { id: 'activity', label: t('cloudNavActivity'), items: [
+                    { id: 'tasks', label: t('tasks'), icon: 'ClipboardList' },
+                    // LW Oct 2026 - the flight recorder of the selected cluster
+                    { id: 'timeline', label: t('tlTab'), icon: 'Clock' },
+                    // NS Oct 2026 - change plans of the selected cluster, for whoever may see them
+                    ...(canChanges ? [{ id: 'changes', label: t('chgTab'), icon: 'ClipboardList' }] : []),
+                ] },
+                { id: 'automation', label: t('automation'), items: [
+                    { id: 'schedules', label: t('schedules'), icon: 'Clock' },
+                    { id: 'scripts', label: t('cloudNavScripts'), icon: 'Terminal' },
+                    { id: 'tags', label: t('tagsLabels'), icon: 'Tag' },
+                    { id: 'affinity', label: t('affinityRules'), icon: 'Link' },
+                    { id: 'hardening', label: t('hardenNode'), icon: 'Shield' },
+                ] },
+                { id: 'infrastructure', label: t('cloudNavInfrastructure'), items: [
+                    { id: 'clusters', label: t('cloudNavClusters'), icon: 'Cloud', tabs: [
+                        { id: 'clustersettings', label: t('clusterSettings'), icon: 'Scale' },
+                        // LW Nov 2026 - the datacenter of Modern, whole: options, storage, SDN, backup jobs,
+                        // replication, HA, CPU compatibility, firewall, subscriptions, Ceph, metric servers
+                        { id: 'datacenter', label: t('datacenter'), icon: 'Building' },
+                    ] },
+                    { id: 'ha', label: t('cloudNavHa'), icon: 'Shield' },
+                    { id: 'updates', label: t('updateManager'), icon: 'Download' },
+                    // LW Oct 2026 - directory, PCI and USB mappings of the selected cluster
+                    { id: 'mappings', label: t('rmTitle'), icon: 'Link' },
+                    // LW Nov 2026 - where the clusters are, as the world map of Modern
+                    { id: 'worldmap', label: t('worldMap'), icon: 'Globe' },
+                ] },
+            ];
+            if (isAdmin) {
+                groups.push({ id: 'system', label: t('cloudNavSystem'), items: [
+                    { id: 'users', label: t('users'), icon: 'Users' },
+                    { id: 'compliance', label: t('compliance'), icon: 'Shield' },
+                    { id: 'siem', label: 'SIEM', icon: 'AlertTriangle' },
+                    { id: 'settings', label: t('settings'), icon: 'Settings' },
+                ] });
+            }
+            return groups;
+        }
+
+        // the entry of the menu a page belongs to: itself, or the entry it is a tab of
+        function cloudNavEntry(groups, section) {
+            for (const g of groups) {
+                for (const it of g.items) {
+                    if (it.id === section || (it.tabs || []).some(x => x.id === section)) return it;
+                }
+            }
+            return null;
+        }
+
+        // what a viewer folded and pinned, kept in this browser only
+        function useCloudNavPrefs() {
+            const read = (key) => { try { const v = JSON.parse(localStorage.getItem(key) || '[]'); return Array.isArray(v) ? v.filter(x => typeof x === 'string') : []; } catch (_) { return []; } };
+            const [folded, setFolded] = React.useState(() => read('pegaprox-cloud-nav-folded'));
+            const [pins, setPins] = React.useState(() => read('pegaprox-cloud-nav-pins'));
+            const keep = (key, set) => (next) => { set(next); try { localStorage.setItem(key, JSON.stringify(next)); } catch (_) {} };
+            const saveFolded = keep('pegaprox-cloud-nav-folded', setFolded);
+            const savePins = keep('pegaprox-cloud-nav-pins', setPins);
+            return {
+                folded, pins,
+                toggleGroup: (id) => saveFolded(folded.includes(id) ? folded.filter(x => x !== id) : [...folded, id]),
+                togglePin: (id) => savePins(pins.includes(id) ? pins.filter(x => x !== id) : [...pins, id]),
+            };
+        }
+
+        // the tabs of an entry that holds more than one page, above the page
+        function CloudSectionTabs({ entry, active, onSelect }) {
+            if (!entry || !entry.tabs || !entry.tabs.length) return null;
+            const tabs = [{ id: entry.id, label: entry.label }, ...entry.tabs];
+            return (
+                <div className="cloud-subtabs" role="tablist" data-nav-tabs={entry.id}>
+                    {tabs.map(x => (
+                        <button type="button" role="tab" key={x.id} aria-selected={x.id === active}
+                            className={'cloud-subtab' + (x.id === active ? ' cloud-subtab-active' : '')}
+                            data-nav-tab={x.id} onClick={() => onSelect(x.id)}>{x.label}</button>
+                    ))}
+                </div>
             );
         }
 
@@ -2794,6 +2885,8 @@
             const crumbs = ['Portal Proxmox', sectionLabels[section] || 'Overview'];
             if (detailRes && section === 'vms') crumbs.push(detailRes.name || ('#' + detailRes.vmid));
 
+            // the menu entry of this page, for the tabs of an entry that holds several
+            const navEntry = cloudNavEntry(cloudNavGroups(T, { isAdmin: !!isAdmin, canChanges, clusterCount: safeClusters.length }), section);
             let body;
             if (detailRes && section === 'vms') {
                 body = <CloudInstanceDetail resource={stamp(detailRes)} act={act} onBack={() => setDetailRes(null)} t={T}
@@ -3036,6 +3129,7 @@
                         }} />
                         {renderBanners && renderBanners()}
                         <div className="cloud-content-scroll">
+                            {!(detailRes && section === 'vms') && <CloudSectionTabs entry={navEntry} active={section} onSelect={selectSection} />}
                             {body}
                             <CloudSponsorFooter t={T} />
                         </div>

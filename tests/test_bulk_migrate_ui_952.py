@@ -26,6 +26,7 @@ from test_ha_ui import (BASE, LANGS, _App, _FakeServer, _blocks, _classes,  # no
 from test_bulk_migrate_runs_952 import _Pve, _wait
 
 from pegaprox.core import bulk_migrate as bulk
+from cloud_nav import cloud_nav
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -236,7 +237,7 @@ def _shot(app, name):
 def _open_resources(app, nav='Virtual Machines'):
     """The Cloud list of the virtual machines, with its boxes to tick."""
     page = app.page
-    page.locator('.cloud-nav-item').filter(has_text=re.compile(rf'^\s*{nav}\s*$')).first.click()
+    cloud_nav(page, re.compile(rf'^\s*{nav}\s*$'))
     page.get_by_text('web01').first.wait_for(timeout=5000)
     page.locator('table thead input[type="checkbox"]').first.wait_for(timeout=5000)
     page.wait_for_timeout(200)
@@ -320,7 +321,7 @@ def test_runtime_one_at_a_time_from_the_list_survives_other_pages_and_a_reload(r
     card.wait_for(timeout=3000)
     assert 'Migrating to pve2' in card.inner_text()
     _until(app, lambda: '1 of 4 done, 0 failed' in card.inner_text(), what='the card to count the first one')
-    page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*Overview\s*$')).first.click()
+    cloud_nav(page, re.compile(r'^\s*Overview\s*$'))
     page.wait_for_timeout(300)
     assert card.count() == 1
     _shot(app, 'bulk-migrate-card')
@@ -469,7 +470,7 @@ def test_runtime_cloud_migrates_its_selection_all_at_once(real_app):
 def test_runtime_migrate_all_of_a_node_goes_one_at_a_time(real_app):
     app = real_app(layout='cloud')
     page = app.page
-    page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*Hosts\s*$')).first.click()
+    cloud_nav(page, re.compile(r'^\s*Hosts\s*$'))
     card = page.locator('.cloud-node-card', has_text='pve1').first
     card.wait_for(timeout=5000)
     card.locator('button[title="Actions"]').first.click()

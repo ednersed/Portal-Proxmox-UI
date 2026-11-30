@@ -15,6 +15,7 @@ import time
 import pytest
 
 from test_ha_ui import CLUSTER, NODE_METRICS, SSE_TOKEN, VM, _App, _FakeServer, _wait_for_call, browser  # noqa: F401
+from cloud_nav import cloud_nav
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOTS = os.environ.get('PEGAPROX_SHOTS', '')
@@ -241,7 +242,7 @@ def _shot(page, name):
 def _open_tab(app, nav='Storage Config'):
     """The Restore tests tab of the Storage Config page of Cloud (nav: its name in the language shown)."""
     page = app.page
-    page.locator('.cloud-nav-item', has_text=re.compile(rf'^\s*{re.escape(nav)}\s*$')).first.click()
+    cloud_nav(page, re.compile(rf'^\s*{re.escape(nav)}\s*$'))
     page.locator('[data-rtest-tab]').first.click()
     page.locator('[data-rtest-row]').first.wait_for(timeout=8000)
     page.wait_for_timeout(300)
@@ -514,7 +515,7 @@ def test_runtime_a_confined_caller_reads_its_check_command_masked(open_app):
 def test_runtime_the_tab_speaks_russian(open_app):
     app = open_app(layout='cloud', language='ru')
     page = app.page
-    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Настройка хранилищ\s*$')).first.click()
+    cloud_nav(page, re.compile(r'^\s*Настройка хранилищ\s*$'))
     tab = page.locator('[data-rtest-tab]').first
     assert tab.inner_text().strip() == 'Тесты восстановления'
     tab.click()
@@ -559,7 +560,7 @@ ALERT_READS = {
 
 def _to_alerts(app):
     page = app.page
-    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Alert rules\s*$')).first.click()
+    cloud_nav(page, re.compile(r'^\s*Alert rules\s*$'))
     page.locator('[data-alert-rule="r9"]').wait_for(timeout=8000)
     page.wait_for_timeout(300)
     return page

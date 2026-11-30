@@ -13,6 +13,7 @@ import os
 import pytest
 
 from cloud_views import _exact, _GuardApp, _GuardServer, browser  # noqa: F401
+from cloud_nav import cloud_nav
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EN = {'cloud.vms': 'Virtual Machines', 'edit': 'Edit', 'hardware': 'Hardware', 'optionsTab': 'Options',
@@ -51,7 +52,7 @@ def test_runtime_the_restart_badges_speak_the_language(cloud, language):
     app, words = cloud(language), _words(language)
     page = app.page
     # the Cloud page of web01, then Actions, Edit: the configuration dialog
-    page.locator('.cloud-nav-item', has_text=_exact(words['cloud.vms'])).first.click()
+    cloud_nav(page, _exact(words['cloud.vms']))
     page.get_by_text('web01').first.wait_for(timeout=8000)
     page.get_by_text('web01').first.click()
     page.locator('.cloud-detail-actions button[title="Actions"]').click()

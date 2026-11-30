@@ -22,6 +22,7 @@ import pytest
 
 from test_ha_ui import BASE, LANGS, TOASTS_JS, _App, _FakeServer, _blocks, _classes, _read, browser  # noqa: F401
 from test_rolling_options_ui_763_954 import CLUSTER, READS, _to_updates
+from cloud_nav import cloud_nav
 
 SHOTS = os.environ.get('PEGAPROX_UI_SHOTS', '')
 CHECK_URL = '/api/clusters/cluster_1/updates/check'
@@ -401,7 +402,7 @@ def test_runtime_a_standby_without_a_list_has_the_button_off(ui):
 def test_runtime_it_speaks_russian(ui):
     app = ui(language='ru')
     page = app.page
-    page.locator('.cloud-nav-item', has_text='Менеджер обновлений').first.click()
+    cloud_nav(page, 'Менеджер обновлений')
     button = page.locator('[data-testid="updates-copy-text"]')
     if not button.count():
         page.get_by_text('Менеджер обновлений').last.click()

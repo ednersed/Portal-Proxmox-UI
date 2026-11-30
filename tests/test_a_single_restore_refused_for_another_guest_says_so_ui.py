@@ -18,6 +18,7 @@ import time
 
 from test_ha_ui import CLUSTER, PBS, SSE_TOKEN, _App, _FakeServer, _read, browser  # noqa: F401
 from test_a_restore_over_another_guest_can_be_allowed_ui import BACKUP, RESTORE, VOLID, _restore, _restore_dialog
+from cloud_nav import cloud_nav
 
 # PVE's words without the phrase the dialogs looked for before: the code alone has to do it
 WORDS = "unable to restore VM 100 - use 'allow-identity-mismatch' to overwrite the VM anyway"
@@ -84,7 +85,7 @@ def _wizard(browser, metrics=METRICS):  # noqa: F811
     app = _App(browser, _FakeServer(role='standalone', layout='cloud', clusters=[CLUSTER], metrics=metrics,
                                     extra=PBS_READS))
     page = app.page
-    page.locator('.cloud-nav-item', has_text='Backup Servers').first.click()
+    cloud_nav(page, 'Backup Servers')
     page.get_by_text('backup01').first.wait_for(timeout=8000)
     page.get_by_text('backup01').first.click()
     page.locator('.cloud-content').get_by_role('button', name='Datastores').first.click()

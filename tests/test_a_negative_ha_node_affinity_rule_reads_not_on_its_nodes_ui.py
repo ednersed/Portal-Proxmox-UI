@@ -16,6 +16,7 @@ import re
 import pytest
 
 from test_ha_ui import CLUSTER, LANGS, NODE_METRICS, SSE_TOKEN, VM, _App, _FakeServer, _read, browser  # noqa: F401
+from cloud_nav import cloud_nav
 
 GROUPS = '/api/clusters/c1/proxmox-ha/groups'
 # get_proxmox_ha_groups on a 9.3 cluster: the node affinity rules in the group shape
@@ -33,7 +34,7 @@ def _ha(browser):  # noqa: F811
         **SSE_TOKEN, ('GET', GROUPS): (200, RULES), ('GET', '/api/clusters/c1/proxmox-ha/resources'): (200, []),
         ('POST', GROUPS): (200, {'success': True})}))
     page = app.page
-    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Datacenter\s*$')).first.click()
+    cloud_nav(page, re.compile(r'^\s*Datacenter\s*$'))
     page.locator('.cloud-content button', has_text='Proxmox Native HA').first.click()
 
     page.get_by_text('keep-off-pve3').first.wait_for(timeout=6000)

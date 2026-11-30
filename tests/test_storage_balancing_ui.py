@@ -30,6 +30,7 @@ import time
 import pytest
 
 from test_ha_ui import CLUSTER, NODE_METRICS, SSE_TOKEN, VM, _App, _FakeServer, _toasts, _wait_for_call
+from cloud_nav import cloud_nav
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOTS = os.environ.get('PEGAPROX_SHOTS', '')
@@ -263,7 +264,7 @@ def _shot(page, name):
 def _open_cluster(app):
     """Storage Config of Cloud: the Datastore tab of the cluster."""
     page = app.page
-    page.locator('.cloud-shell').get_by_text('Storage Config', exact=True).first.click()
+    cloud_nav(page, 'Storage Config')
     return page
 
 

@@ -24,6 +24,7 @@ from test_ha_ui import (BASE, LANGS, _App, _FakeServer, _blocks, _classes,  # no
                         browser)
 from test_rolling_templates_affinity_763_954 import (RULES, SAN_TEMPLATE, _Pve, _manager, _reads, _running,
                                                      _template)
+from cloud_nav import cloud_nav
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOTS = os.environ.get('PEGAPROX_UI_SHOTS', '')
@@ -226,7 +227,7 @@ def _to_updates(app, cluster_name='Testi', nav='Update Manager'):
     """The Update Manager page of Cloud for a cluster: its heading."""
     page = app.page
     page.locator('.cloud-cluster-select').select_option(label=cluster_name)
-    page.locator('.cloud-nav-item', has_text=nav).first.click()
+    cloud_nav(page, nav)
     head = page.get_by_text(nav).last
     head.wait_for(timeout=8000)
     return head

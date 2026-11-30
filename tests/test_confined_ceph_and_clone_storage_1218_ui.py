@@ -21,6 +21,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from test_ha_ui import _FakeServer, _App, _guest_menu, _open_guest, _open_node_config, browser, CLUSTER, VM_CONFIG, NODE_METRICS  # noqa: F401
+from cloud_nav import cloud_nav
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CID = 'c1'
@@ -192,7 +193,7 @@ def test_runtime_the_node_dialog_says_a_ceph_refusal(open_app, kind):
 def test_runtime_datacenter_ceph_says_a_refusal(open_app, kind):
     app = open_app(kind)
     page = app.page
-    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Datacenter\s*$')).first.click()
+    cloud_nav(page, re.compile(r'^\s*Datacenter\s*$'))
     page.wait_for_timeout(800)
     # the tab of the Datacenter page, not the Ceph page of the navigation
     page.locator('.cloud-content button', has_text='Ceph').first.click()

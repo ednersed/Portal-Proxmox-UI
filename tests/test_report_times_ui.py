@@ -26,6 +26,7 @@ import metrics_history_fixture as mhf
 
 from test_ha_ui import CLUSTER, LANGS, SSE_TOKEN, VM, _App, _FakeServer, browser  # noqa: F401
 from test_report_times_carry_their_offset import OFFSET, SERVER_TZ, server_tz  # noqa: F401
+from cloud_nav import cloud_nav
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BROWSER_TZ = 'America/New_York'
@@ -165,7 +166,7 @@ CHARTS_JS = '''() => Array.from(document.querySelectorAll('canvas'))
 def _open_reports(app):
     page = app.page
     # the Summary report of Cloud
-    page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*Summary\s*$')).first.click()
+    cloud_nav(page, re.compile(r'^\s*Summary\s*$'))
     page.wait_for_function('''() => Array.from(document.querySelectorAll('canvas'))
         .some(c => window.Chart && window.Chart.getChart(c))''', timeout=10000)
     page.wait_for_timeout(300)
@@ -206,7 +207,7 @@ def test_runtime_a_cve_scan_says_its_time_in_browser_time(open_app, server_tz, a
              ('POST', '/api/clusters/c1/reports/cve-scan'): (200, body)}
     app = open_app(extra)
     page = app.page
-    page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*CVE Scanner\s*$')).first.click()
+    cloud_nav(page, re.compile(r'^\s*CVE Scanner\s*$'))
     page.locator('button', has_text='Run scan').first.click()
     seen = page.locator('[data-cve-scanned]').first
     seen.wait_for(timeout=8000)

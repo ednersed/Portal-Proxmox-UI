@@ -46,7 +46,7 @@ def test_the_loads_run_for_the_cloud_page():
 def test_cloud_has_the_page_and_says_when_it_is_shown():
     cloud = _read('web', 'src', 'cloud.js')
     nav = cloud[cloud.index('function CloudSideNav('):cloud.index('function CloudTopbar(')]
-    assert nav.index("{ id: 'clusterreport', label: t('reportSummary'), icon: 'BarChart' }") < nav.index("{ id: 'apihealth',")
+    assert nav.index("{ id: 'clusterreport', label: t('reportSummary'), icon: 'BarChart'") < nav.index("{ id: 'apihealth',")
     shell = cloud[cloud.index('function CloudShell('):]
     assert "React.useEffect(() => { actions?.report?.show?.(section === 'clusterreport'); }, [section]);" in shell
     case = shell[shell.index("case 'clusterreport':"):]

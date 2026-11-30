@@ -20,6 +20,7 @@ import pytest
 
 from test_ha_ui import (BASE, LANGS, NODE_METRICS, _App, _FakeServer, _blocks, _classes, _toasts,  # noqa: F401 (browser is a fixture)
                         browser)
+from cloud_nav import cloud_nav
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOTS = os.environ.get('PEGAPROX_UI_SHOTS', '')
@@ -262,7 +263,7 @@ def _shot(app, name):
 
 def _open_table(app):
     page = app.page
-    page.locator('.cloud-nav-item', has_text='All Guests').first.click()
+    cloud_nav(page, 'All Guests')
     page.locator('[data-all-guests]').wait_for(timeout=10000)
     page.locator('[data-all-guests-row]').first.wait_for(timeout=10000)
     page.wait_for_timeout(200)
@@ -557,7 +558,7 @@ def test_runtime_a_standby_lists_the_guests_and_offers_nothing_to_do(real_app):
 def test_runtime_the_overview_of_all_clusters_links_to_it(real_app):
     app = real_app(resources=[dict(g) for g in GUESTS_C1])
     page = app.page
-    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*All clusters\s*$')).first.click()
+    cloud_nav(page, re.compile(r'^\s*All clusters\s*$'))
     link = page.locator('[data-all-guests-link]')
     link.wait_for(timeout=10000)
     assert 'All Guests' in link.inner_text()
@@ -596,7 +597,7 @@ def test_runtime_a_name_opens_the_guest_page_of_its_own_cluster(real_app):
 def test_runtime_a_failed_read_says_so(real_app):
     app = real_app(extra={('GET', PAGE): (500, {'error': 'boom'})})
     page = app.page
-    page.locator('.cloud-nav-item', has_text='All Guests').first.click()
+    cloud_nav(page, 'All Guests')
     page.locator('[data-all-guests-failed]').wait_for(timeout=10000)
     assert page.locator('[data-all-guests-failed]').inner_text() == 'The guest list could not be read.'
     assert page.locator('[data-all-guests-row]').count() == 0
@@ -605,7 +606,7 @@ def test_runtime_a_failed_read_says_so(real_app):
 def test_runtime_it_speaks_russian(real_app):
     app = real_app(language='ru')
     page = app.page
-    page.locator('.cloud-nav-item', has_text='Все гости').first.click()
+    cloud_nav(page, 'Все гости')
     page.locator('[data-all-guests-row]').first.wait_for(timeout=10000)
     text = page.locator('[data-all-guests]').inner_text()
     assert 'Все гости' in text and 'Не показаны: Cold (не в сети)' in text and '1-6 из 6' in text

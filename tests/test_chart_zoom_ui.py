@@ -20,6 +20,7 @@ import pytest
 
 from test_ha_ui import BASE, CLUSTER, LANGS, _App, _blocks, _classes, _read, browser  # noqa: F401
 from test_lists_ui import GUESTS, _ListServer
+from cloud_nav import cloud_nav
 
 SHOTS = os.environ.get('PP_FEATURE_SHOTS', '')
 STEP = {'hour': 60, 'day': 1800, 'week': 10800}
@@ -357,7 +358,7 @@ def _zoomed(app):
 
 
 def _nav(app, label):
-    app.page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*%s\s*$' % label)).first.click()
+    cloud_nav(app.page, re.compile(r'^\s*%s\s*$' % label))
 
 
 def _open_vm_metrics(app):

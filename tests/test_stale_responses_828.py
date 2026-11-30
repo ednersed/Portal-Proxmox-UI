@@ -19,6 +19,7 @@ import time
 import pytest
 
 from test_ha_ui import CLUSTER, NODE_METRICS, VM, _App, _FakeServer, _read, browser  # noqa: F401
+from cloud_nav import cloud_nav
 
 C2 = dict(CLUSTER, id='c2', name='Other', display_name='Other', host='10.0.0.2')
 VM_B = dict(VM, vmid=101, name='db01')
@@ -205,7 +206,7 @@ def test_runtime_a_late_initial_task_list_of_the_previous_cluster_never_merges(o
 
     app.server.let_go('/api/clusters/c1/tasks', 200, _task('c1'))
     _settle(app)
-    page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*Tasks\s*$')).first.click()
+    cloud_nav(page, re.compile(r'^\s*Tasks\s*$'))
     _see(app, 'node-of-c2')
     assert _count(app, 'node-of-c1') == 0, "the previous cluster's task merged into this list"
     assert not _errors(app), _errors(app)

@@ -23,6 +23,7 @@ import pytest
 
 from test_ha_ui import (BASE, CLUSTER, LANGS, NODE_METRICS, PASSWORD, _App, _FakeServer, _block,  # noqa: F401
                         _blocks, _classes, _function, _read, _toasts, browser)
+from cloud_nav import cloud_nav
 
 NODES = ('pve1', 'pve2')
 HA_CLUSTER = dict(CLUSTER, ha_enabled=True)
@@ -859,7 +860,7 @@ def _open_ha_settings(app, settings='Cluster Settings', button='Split-Brain Prev
     """The Cloud page of the cluster's settings, the HA settings. Waits for the part that shows
     the status arrived (an old server: for the request)."""
     page = app.page
-    page.locator('.cloud-nav-item', has_text=settings).first.click()
+    cloud_nav(page, settings)
     page.get_by_role('button', name=re.compile(button)).click()
     modal = page.locator('[data-ha-cluster-settings]')
     modal.wait_for(timeout=5000)
@@ -1322,7 +1323,7 @@ def test_runtime_ha_disable_shows_what_was_left_behind(open_node_app, left):
                          'by_hand': CLAIM_BY_HAND}} if left else None
     app = open_node_app(disable=disable)
     page = app.page
-    page.locator('.cloud-nav-item', has_text='Cluster Settings').first.click()
+    cloud_nav(page, 'Cluster Settings')
     switch = _ha_switch(page)
     switch.wait_for(timeout=5000)
     switch.click()
@@ -1519,7 +1520,7 @@ def _open_c2_settings(app):
     page = app.page
     page.locator('select.cloud-cluster-select').select_option('c2')
     page.wait_for_timeout(500)
-    page.locator('.cloud-nav-item', has_text='Cluster Settings').first.click()
+    cloud_nav(page, 'Cluster Settings')
     page.get_by_role('button', name=re.compile('Split-Brain Prevention')).click()
     modal = page.locator('[data-ha-cluster-settings]')
     modal.wait_for(timeout=5000)

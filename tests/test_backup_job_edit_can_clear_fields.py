@@ -6,6 +6,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from test_ha_ui import CLUSTER, NODE_METRICS, SSE_TOKEN, VM, browser, _App, _FakeServer  # noqa: F401
+from cloud_nav import cloud_nav
 
 CID = 'cluster_1'
 URL = f'/api/clusters/{CID}/datacenter/backup/job-1'
@@ -63,7 +64,7 @@ def test_runtime_all_nodes_and_an_emptied_email_reach_the_route(browser):  # noq
         ('PUT', BASE + '/job-1'): (200, {'success': True})}))
     page = app.page
     try:
-        page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Datacenter\s*$')).first.click()
+        cloud_nav(page, re.compile(r'^\s*Datacenter\s*$'))
         page.locator('button', has_text=re.compile(r'^\s*Backup\s*$')).first.click()
         page.locator('button[title="Edit"]').first.click()
         dialog = page.locator('.max-w-2xl', has_text='Edit Backup Job')

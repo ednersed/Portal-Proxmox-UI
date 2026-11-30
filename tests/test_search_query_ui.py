@@ -158,7 +158,7 @@ def test_runtime_the_help_of_the_palette_lists_examples_that_go_into_it(search_a
 def test_runtime_russian_messages(search_app):
     app = search_app(language='ru')
     page = app.page
-    page.locator('body').click(position={'x': 5, 'y': 400})
+    page.evaluate('document.activeElement && document.activeElement.blur()')
     page.keyboard.press('Control+k')
     box = page.get_by_placeholder('Поиск кластеров, VM, действий…')
     box.wait_for(timeout=5000)

@@ -9,6 +9,7 @@ import pytest
 
 from test_ha_ui import browser, _App  # noqa: F401
 from test_ha_node_ui import _NodeHaServer, _open_ha_settings, _wait_for, IPMI_PVE1, CHECK, OWN, _iso_ago
+from cloud_nav import cloud_nav
 
 VIEW = ['cluster.view', 'node.view', 'vm.view', 'ha.view']
 RES = {('GET', '/api/clusters/c1/proxmox-ha/resources'): (200, [{'sid': 'vm:100', 'max_restart': 3}])}
@@ -80,7 +81,7 @@ def test_live_controls_in_the_cluster_settings_ha_section_for_ha_view(browser, a
     app = _App(browser, _NodeHaServer(admin=False, permissions=VIEW, versions={'pve1': 2, 'pve2': 2}, extra=RES))
     apps.append(app)
     page = app.page
-    page.locator('.cloud-nav-item', has_text='Cluster Settings').first.click()
+    cloud_nav(page, 'Cluster Settings')
     root = page.locator('[data-cloud-cluster-settings]')
     root.wait_for(timeout=5000)
     sect = root.locator('div.pt-4', has=page.locator('h4', has_text='High Availability (HA)')).first

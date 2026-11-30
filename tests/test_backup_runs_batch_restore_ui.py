@@ -15,6 +15,7 @@ import time
 import pytest
 
 from test_ha_ui import CLUSTER, VM, SSE_TOKEN, _App, _FakeServer, _classes, browser  # noqa: F401
+from cloud_nav import cloud_nav
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOTS = os.environ.get('PEGAPROX_SHOTS', '')
@@ -394,7 +395,7 @@ def _restore_reads(post=None):
 def _open_storage(app):
     """Storage Config, then the PBS storage: its content with the batch restore."""
     page = app.page
-    page.locator('.cloud-shell').get_by_text('Storage Config', exact=True).first.click()
+    cloud_nav(page, 'Storage Config')
     page.get_by_text('backupsrv').first.click()
     page.get_by_text('Content: backupsrv').first.wait_for(timeout=8000)
     page.wait_for_timeout(400)
@@ -551,7 +552,7 @@ def test_runtime_a_caller_without_vm_backup_gets_no_restore(open_app):
 def test_runtime_the_restore_dialog_speaks_russian(open_app):
     app = open_app(_restore_reads(), language='ru')
     page = app.page
-    page.locator('.cloud-shell').get_by_text('Настройка хранилищ', exact=True).first.click()
+    cloud_nav(page, 'Настройка хранилищ')
     page.get_by_text('backupsrv').first.click()
     page.locator('[data-br-open]').wait_for(timeout=8000)
     assert 'Восстановить несколько' in page.locator('[data-br-open]').inner_text()

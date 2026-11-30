@@ -15,6 +15,8 @@ import time
 
 import pytest
 
+from cloud_nav import cloud_nav
+
 from test_ha_ui import BASE, NODE_METRICS, VM, VM_CONFIG
 from test_hardening_custom_profiles_ui import _ProfileServer
 
@@ -431,7 +433,7 @@ class _GuardApp:
         self.page.wait_for_timeout(500)
 
     def open_settings(self):
-        self.page.locator('body').click(position={'x': 5, 'y': 400})
+        self.page.evaluate('document.activeElement && document.activeElement.blur()')
         self.page.keyboard.press('g')
         self.page.keyboard.press(',')
         self.page.get_by_text('Portal Proxmox UI Settings').first.wait_for(timeout=5000)
@@ -512,7 +514,7 @@ def _settled(locator, tries=20):
 
 
 def _cloud_nav(page, label):
-    page.locator('.cloud-nav-item', has_text=_exact(label)).first.click()
+    cloud_nav(page, _exact(label))
 
 
 def _cloud_menu_item(page, label):

@@ -12,6 +12,7 @@ import re
 import pytest
 
 from test_ha_ui import CLUSTER, LANGS, _classes, _read, browser, open_app  # noqa: F401 (fixtures)
+from cloud_nav import cloud_nav
 
 SHOTS = os.environ.get('CONN_CHECK_SHOTS', '')
 PATH = '/api/clusters/c1/connection-check'
@@ -167,7 +168,7 @@ def _shot(app, name):
 def _card_menu(app, name='Testi', clusters='Clusters', actions='Actions'):
     """The menu of a cluster card on the Cloud Clusters page."""
     page = app.page
-    page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*%s\s*$' % clusters)).first.click()
+    cloud_nav(page, re.compile(r'^\s*%s\s*$' % clusters))
     card = page.locator('.cloud-card-grid .cloud-card', has_text=name).first
     card.locator(f'button[title="{actions}"]').first.click()
     menu = page.locator('.cloud-menu').first
@@ -251,7 +252,7 @@ def test_runtime_nothing_to_click_on_a_standby_or_for_a_viewer(open_app):
         app = open_app(layout='cloud', **kw)
         page = app.page
         name = kw['clusters'][0]['name']
-        page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*Clusters\s*$')).first.click()
+        cloud_nav(page, re.compile(r'^\s*Clusters\s*$'))
         card = page.locator('.cloud-card-grid .cloud-card', has_text=name).first
         card.wait_for(timeout=5000)
         actions = card.locator('button[title="Actions"]')

@@ -21,6 +21,7 @@ import pytest
 
 from cloud_views import open_host
 from test_ha_ui import CLUSTER, NODE_METRICS, NODE_READS, SSE_TOKEN, VM, _App, _FakeServer, _classes, browser  # noqa: F401
+from cloud_nav import cloud_nav
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KEYS = ['nodeShellAddressFromServer']
@@ -376,7 +377,7 @@ def test_runtime_it_speaks_russian(open_app):
     app = open_app(layout='cloud', language='ru', extra=_reads('cluster_host_fallback'))
     page = app.page
     page.evaluate(STAND_IN)
-    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Хосты\s*$')).first.click()
+    cloud_nav(page, re.compile(r'^\s*Хосты\s*$'))
     card = page.locator('.cloud-node-card', has_text='pve1').first
     card.wait_for(timeout=8000)
     card.locator('button').last.click()

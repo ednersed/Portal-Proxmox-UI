@@ -19,6 +19,7 @@ import re
 import time
 
 import pytest
+from cloud_nav import cloud_nav
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'web', 'src')
@@ -818,7 +819,7 @@ class _App:
 
     def open_settings(self):
         # "g ," is the settings shortcut
-        self.page.locator('body').click(position={'x': 5, 'y': 400})
+        self.page.evaluate('document.activeElement && document.activeElement.blur()')
         self.page.keyboard.press('g')
         self.page.keyboard.press(',')
         self.page.get_by_text('Portal Proxmox UI Settings').first.wait_for(timeout=5000)
@@ -1589,14 +1590,14 @@ def _open_node_config(app, name='pve1'):
 
 def _clusters_page(app):
     """The Cloud page that lists the clusters, and says why it is empty."""
-    app.page.locator('.cloud-nav-item').filter(has_text=re.compile(r'^\s*Clusters\s*$')).first.click()
+    cloud_nav(app.page, re.compile(r'^\s*Clusters\s*$'))
     app.page.wait_for_timeout(300)
 
 
 def _host_menu(app, name='pve1'):
     """The menu of a host card on the Cloud hosts page, open; its entries."""
     page = app.page
-    page.locator('.cloud-nav-item', has_text='Hosts').first.click()
+    cloud_nav(page, 'Hosts')
     card = page.locator('.cloud-node-card', has_text=name).first
     card.wait_for(timeout=5000)
     card.locator('button[title="Actions"]').first.click()
@@ -1994,7 +1995,7 @@ def test_runtime_the_pbs_toolbar_edits_only_on_the_active(open_app, role):
                    extra={('GET', '/api/pbs'): (200, [PBS])})
     page = app.page
     standby = role == 'standby'
-    page.locator('.cloud-nav-item', has_text='Backup Servers').first.click()
+    cloud_nav(page, 'Backup Servers')
     page.get_by_text('backup01').first.wait_for(timeout=8000)
     assert (page.locator('[data-cloud-add-pbs]').count() == 0) == standby
     page.get_by_text('backup01').first.click()
@@ -2093,7 +2094,7 @@ SNAP = {'cluster_id': 'c1', 'node': 'pve1', 'vm_type': 'qemu', 'vmid': 100, 'vm_
 def _open_snapshot_overview(app):
     page = app.page
     page.on('dialog', lambda d: d.accept())
-    page.locator('.cloud-nav-item', has_text='Snapshot overview').first.click()
+    cloud_nav(page, 'Snapshot overview')
     page.get_by_text('before-upgrade').first.wait_for(timeout=5000)
     page.wait_for_timeout(300)
 
@@ -2173,7 +2174,7 @@ def test_runtime_site_recovery_and_evpn_follow_the_flag(open_app, role):
     page = app.page
     standby = role == 'standby'
     # Cloud has no Site Recovery page; the EVPN page of two clusters reads on every instance
-    page.locator('.cloud-nav-item', has_text='Multi-Cluster EVPN').first.click()
+    cloud_nav(page, 'Multi-Cluster EVPN')
     page.get_by_text('evpn10').first.wait_for(timeout=5000)
     page.get_by_text('evpn10').first.click()
     page.wait_for_timeout(400)
@@ -2224,7 +2225,7 @@ def test_runtime_the_settings_tab_checks_for_updates_only_on_the_active(open_app
     """verify:frontend:2"""
     app = open_app(role=role, layout='cloud', clusters=[CLUSTER], resources=[VM], extra=SSE_TOKEN)
     page = app.page
-    page.locator('.cloud-nav-item', has_text='Update Manager').first.click()
+    cloud_nav(page, 'Update Manager')
     check = ('POST', '/api/clusters/c1/updates/check')
     posted = _wait_for_call(app, check, 3)
     assert posted != (role == 'standby')
@@ -2237,7 +2238,7 @@ def test_runtime_compliance_stays_on_a_standby(open_app, role):
     app = open_app(role=role, layout='cloud', clusters=[CLUSTER], resources=[VM])
     page = app.page
     # reading the findings stays on every instance
-    page.locator('.cloud-nav-item', has_text='Compliance').first.click()
+    cloud_nav(page, 'Compliance')
     page.locator('[data-cloud-section="compliance"], .cloud-mounted').first.wait_for(timeout=5000)
     assert not app.errors, app.errors
 
@@ -2251,7 +2252,7 @@ def test_runtime_automation_changes_nothing_on_a_standby(open_app, role):
                           ('GET', '/api/clusters/c1/scripts'): (200, [])})
     page = app.page
     standby = role == 'standby'
-    page.locator('.cloud-nav-item', has_text='Schedules').first.click()
+    cloud_nav(page, 'Schedules')
     row = page.locator('tr', has_text='#100').first
     row.wait_for(timeout=5000)
     page.wait_for_timeout(200)
@@ -4042,7 +4043,7 @@ def test_runtime_the_lists_only_the_leader_keeps_say_when_it_is_away(open_app, a
     checks = app.server.calls.count(('GET', '/api/auth/check'))
 
     # the firing alerts, on the alert rules page
-    page.locator('.cloud-nav-item', has_text='Alert rules').first.click()
+    cloud_nav(page, 'Alert rules')
     page.wait_for_timeout(600)
     assert (page.locator('[data-ha-leader-away="alerts"]').count() == 1) == away
     assert (page.get_by_text('CPU above 90 percent').count() > 0) != away
@@ -4650,7 +4651,7 @@ def test_runtime_the_leader_speaks_russian_about_who_is_active(open_app):
     app = open_app(role='active', layout='cloud', language='ru',
                    members=[_member('b', serve=True), _member('c', serve=True, serving_seen=True), _member('d')])
     # open_settings waits for the English title
-    app.page.locator('body').click(position={'x': 5, 'y': 400})
+    app.page.evaluate('document.activeElement && document.activeElement.blur()')
     app.page.keyboard.press('g')
     app.page.keyboard.press(',')
     app.page.get_by_text('Настройки Portal Proxmox UI').first.wait_for(timeout=5000)

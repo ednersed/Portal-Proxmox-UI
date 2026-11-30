@@ -195,7 +195,7 @@ def test_runtime_a_witness_ahead_names_the_way_down(open_app, lang):
     if lang == 'en':
         card = _open_ha(app, 'active').locator('[data-ha-witness="paired"]')
     else:
-        page.locator('body').click(position={'x': 5, 'y': 400})
+        page.evaluate('document.activeElement && document.activeElement.blur()')
         page.keyboard.press('g')
         page.keyboard.press(',')
         page.locator('div.fixed.inset-0 button', has_text=_value(blocks[lang], 'pgHaTab')).first.click()
@@ -238,7 +238,7 @@ def test_runtime_the_note_without_a_docker_image_speaks_every_language(open_app,
     blocks = _blocks()
     app = open_app(language=lang, auto=_auto(), shipped=True, install=_install(branch='main'))
     page = app.page
-    page.locator('body').click(position={'x': 5, 'y': 400})
+    page.evaluate('document.activeElement && document.activeElement.blur()')
     page.keyboard.press('g')
     page.keyboard.press(',')
     page.locator('div.fixed.inset-0 button', has_text=_value(blocks[lang], 'pgHaTab')).first.click()
@@ -286,7 +286,7 @@ def test_runtime_the_ways_speak_every_language(open_app, lang):
     install = _install()
     app = open_app(language=lang, auto=_auto(), shipped=True, install=install)
     page = app.page
-    page.locator('body').click(position={'x': 5, 'y': 400})
+    page.evaluate('document.activeElement && document.activeElement.blur()')
     page.keyboard.press('g')
     page.keyboard.press(',')
     page.locator('div.fixed.inset-0 button', has_text=_value(blocks[lang], 'pgHaTab')).first.click()

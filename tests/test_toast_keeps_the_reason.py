@@ -8,6 +8,7 @@ Drives the built bundle in headless Chromium with the fake server of tests/test_
 import pytest
 
 from test_ha_ui import CLUSTER, NODE_METRICS, SSE_TOKEN, VM, browser, _App, _FakeServer  # noqa: F401
+from cloud_nav import cloud_nav
 
 REASON = 'VNI 10010 is taken on Testi'
 CLUSTER2 = dict(CLUSTER, id='c2', name='Zweit')
@@ -22,7 +23,7 @@ def test_runtime_a_refusal_shows_its_reason_in_red(browser, answer, text, colour
                                            ('GET', '/api/multi-sdn/vnets'): (200, [])}))
     try:
         page = app.page
-        page.get_by_text('Multi-Cluster EVPN').first.click()
+        cloud_nav(page, 'Multi-Cluster EVPN')
         page.locator('button', has_text='Create').first.click()
         for holder, value in (('evpn1', 'evpn1'), ('z1', 'z1'), ('evpnctl', 'ctl'), ('10010', '10010'), ('65000', '65000')):
             page.locator(f'input[placeholder="{holder}"]').first.fill(value)

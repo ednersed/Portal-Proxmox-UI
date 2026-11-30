@@ -24,6 +24,7 @@ import time
 import pytest
 
 from cloud_views import DETERMINISTIC, _GuardApp, _GuardServer
+from cloud_nav import cloud_nav
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LAYOUT = 'cloud'
@@ -246,7 +247,7 @@ def _templates(app):
     """The page Blueprints & Templates of the cluster Cloud picked, Testi."""
     page = app.page
     app.mark = len(app.server.calls)
-    page.locator('.cloud-nav-item', has_text=re.compile(r'^\s*Blueprints & Templates\s*$')).first.click()
+    cloud_nav(page, re.compile(r'^\s*Blueprints & Templates\s*$'))
     return page
 
 

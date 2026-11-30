@@ -6,6 +6,7 @@ run button of a row called a route that does not exist.
 Drives the built bundle in headless Chromium with the fake server of tests/test_ha_ui.py.
 """
 from test_ha_ui import CLUSTER, NODE_METRICS, SSE_TOKEN, VM, browser, _App, _FakeServer  # noqa: F401
+from cloud_nav import cloud_nav
 
 PATH = '/api/schedules'
 ROW = {'id': 's1', 'cluster_id': 'c1', 'vmid': 100, 'action': 'start', 'schedule_type': 'daily', 'time': '03:00', 'enabled': 1}
@@ -15,7 +16,7 @@ def _page(browser):  # noqa: F811
     app = _App(browser, _FakeServer(role='standalone', layout='cloud', clusters=[CLUSTER], resources=[VM], metrics=NODE_METRICS, extra={
         **SSE_TOKEN, ('GET', PATH): (200, [ROW]), ('POST', PATH): (200, {'id': 's2'})}))
     page = app.page
-    page.locator('.cloud-nav-item', has_text='Schedules').first.click()
+    cloud_nav(page, 'Schedules')
     page.locator('.cloud-table-row', has_text='#100').first.wait_for(timeout=5000)
     return app, page
 

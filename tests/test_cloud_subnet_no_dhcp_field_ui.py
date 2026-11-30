@@ -8,6 +8,7 @@ never sent it.
 Drives the built bundle in headless Chromium with the fake server of tests/test_ha_ui.py.
 """
 from test_ha_ui import CLUSTER, NODE_METRICS, SSE_TOKEN, VM, browser, _App, _FakeServer  # noqa: F401
+from cloud_nav import cloud_nav
 
 SDN = '/api/clusters/c1/datacenter/sdn'
 SUBNETS = SDN + '/vnets/vnet1/subnets'
@@ -19,7 +20,7 @@ def _dialog(browser):  # noqa: F811
     app = _App(browser, _FakeServer(role='standalone', layout='cloud', clusters=[CLUSTER], resources=[VM], metrics=NODE_METRICS, extra={
         **SSE_TOKEN, ('GET', SDN): (200, DATA), ('POST', SUBNETS): (200, {'success': True})}))
     page = app.page
-    page.locator('.cloud-nav-item', has_text='SDN').first.click()
+    cloud_nav(page, 'SDN')
     page.locator('.cloud-link-btn', has_text='Add subnet').first.click()
     modal = page.locator('.cloud-modal-footer').locator('xpath=../..')
     modal.locator('select.cloud-input').first.select_option('vnet1')

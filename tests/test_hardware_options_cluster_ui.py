@@ -12,6 +12,7 @@ import pytest
 from test_ha_ui import CLUSTER  # noqa: F401
 from test_vm_rng_ui import VM, browser, open_app  # noqa: F401
 from test_lxc_features_passthrough_ui import _open_config, _tab
+from cloud_nav import cloud_nav
 
 LIVE = ['host', 'max', 'custom-fleet', 'EPYC-Turin', 'GraniteRapids-v3']
 OPTIONS = {'cpu_types': LIVE, 'scsi_controllers': [], 'network_models': [], 'disk_bus_types': [],
@@ -44,7 +45,7 @@ def _create_cpu_list(app, name):
     """Open New VM on the Virtual Machines page and go to the Advanced step, where the CPU
     type is chosen."""
     page = app.page
-    page.locator('.cloud-nav-item', has_text='Virtual Machines').first.click()
+    cloud_nav(page, 'Virtual Machines')
     page.locator('button.cloud-btn-primary', has_text='New VM').first.click()
     page.get_by_role('button', name='Advanced', exact=True).last.click()
     page.wait_for_function('''(name) => Array.from(document.querySelectorAll('select option'))
