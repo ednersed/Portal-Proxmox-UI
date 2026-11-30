@@ -1828,6 +1828,11 @@
         .cloud-guest-meter-sub { font-size:0.76rem; color:var(--cloud-text-muted); margin-top:6px; font-variant-numeric:tabular-nums; }
         .cloud-guest-overview { display:grid; grid-template-columns:minmax(0, 1fr) 340px; gap:var(--space-md); align-items:start; }
         .cloud-guest-charts { min-width:0; }
+        /* redesign: the hosts table, figures right-aligned */
+        .cloud-host-state { display:inline-flex; align-items:center; gap:6px; }
+        .cloud-segment-btn[data-host-view-pick] { display:inline-flex; align-items:center; gap:6px; }
+        .cloud-segment-btn[data-host-view-pick] svg { width:14px; height:14px; }
+        .cloud-th-num, .cloud-td-num { text-align:right; font-variant-numeric:tabular-nums; }
         .cloud-guest-side { display:flex; flex-direction:column; gap:var(--space-md); }
         @media (max-width: 1180px) { .cloud-guest-overview { grid-template-columns:minmax(0, 1fr); } }
 

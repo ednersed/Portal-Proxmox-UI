@@ -141,12 +141,12 @@ def _progress_calls(app):
 def _open_nodes(app):
     """The Cloud hosts page."""
     cloud_nav(app.page, 'Hosts')
-    app.page.locator('.cloud-node-card').first.wait_for(timeout=8000)
+    app.page.locator('[data-host]').first.wait_for(timeout=8000)
     app.page.wait_for_timeout(400)
 
 
 def _card(app, node):
-    return app.page.locator('.cloud-node-card', has_text=node).first
+    return app.page.locator('[data-host]', has_text=node).first
 
 
 def test_runtime_a_forwarding_member_shows_the_leaders_node_jobs(open_app):
@@ -175,7 +175,7 @@ def test_runtime_nobody_else_asks_for_it(open_app, role, forward):
     _open_nodes(app)
     app.page.wait_for_timeout(5600)
     assert _progress_calls(app) == []
-    assert app.page.locator('.cloud-node-card .cloud-chip', has_text='Maintenance').count() == 0
+    assert app.page.locator('[data-host] .cloud-chip', has_text='Maintenance').count() == 0
     assert not app.errors, app.errors
 
 

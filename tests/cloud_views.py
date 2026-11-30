@@ -662,7 +662,7 @@ def open_config(page, name='web01'):
 def open_host(page, node='pve1', tab=None):
     """The host dialog of a node: its card on the Hosts page, Actions, Manage host; then a tab of it."""
     _cloud_nav(page, 'Hosts')
-    card = page.locator('.cloud-node-card', has_text=node).first
+    card = page.locator('[data-host]', has_text=node).first
     card.wait_for(timeout=8000)
     card.locator('button[title="Actions"]').first.click()
     _cloud_menu_item(page, 'Manage host')

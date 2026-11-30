@@ -528,7 +528,7 @@ def _open_node_performance(app):
     """The Performance tab of the node dialog, by way of Manage host on the Cloud hosts page."""
     page = app.page
     _nav(app, 'Hosts')
-    card = page.locator('.cloud-node-card', has_text='pve1').first
+    card = page.locator('[data-host]', has_text='pve1').first
     card.wait_for(timeout=5000)
     card.locator('button[title="Actions"]').first.click()
     page.locator('.cloud-menu').first.get_by_text('Manage host').first.click()

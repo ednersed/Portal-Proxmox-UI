@@ -42,10 +42,12 @@ def test_the_openers_go_with_their_gates_and_not_to_a_standby():
 
 def test_the_hosts_page_offers_them():
     cloud = _read('web', 'src', 'cloud.js')
-    page = cloud[cloud.index('function CloudNodes('):]
-    page = page[:page.index('\n        }\n')]
-    assert 'function CloudNodes({ metrics, act, isAdmin, host, t }) {' in page
-    assert '...(maint && host && host.move ? [{ divider: true },' in page
-    assert "onClick: () => host.guests(name, a)," in page
-    assert '{menu.length > 0 && <CloudActionMenu items={menu} />}' in page
-    assert '<CloudNodes metrics={clusterMetrics} act={act} isAdmin={isAdmin} host={actions?.hostAdmin} t={T} />' in cloud
+    info = cloud[cloud.index('function cloudHostInfo('):cloud.index('function CloudNodes(')]
+    assert '...(maint && host && host.move ? [{ divider: true },' in info
+    assert "onClick: () => host.guests(name, a)," in info
+    page = cloud[cloud.index('function CloudNodes('):cloud.index('function CloudHostDetail(')]
+    assert 'function CloudNodes({ metrics, act, isAdmin, host, onOpen, t }) {' in page
+    assert "const rows = names.map(name => ({ name, ...cloudHostInfo(name, map[name], act, isAdmin, host, t) }));" in page
+    assert '{r.menu.length > 0 && <CloudActionMenu items={r.menu} />}' in page
+    assert '{menu.length > 0 && <span onClick={(e) => e.stopPropagation()}><CloudActionMenu items={menu} /></span>}' in page
+    assert '<CloudNodes metrics={clusterMetrics} act={act} isAdmin={isAdmin} host={actions?.hostAdmin} onOpen={setDetailNode} t={T} />' in cloud

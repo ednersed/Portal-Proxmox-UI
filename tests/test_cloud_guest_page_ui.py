@@ -41,7 +41,7 @@ def test_the_guest_page_draws_the_config_window_embedded():
     assert 'embedded tab={tab} />} />;' in cloud
     assert 'renderMetrics={(r) => <VmMetricsModal key={`${r._clusterId}:${r.vmid}`} vm={r} clusterId={r._clusterId} embedded />}' in cloud
     config = _read('web', 'src', 'vm_config.js')
-    assert "useEffect(() => { if (embedded && tab) setActiveTab(tab); }, [embedded, tab]);" in config
+    assert "React.useLayoutEffect(() => { if (embedded && tab) setActiveTab(tab); }, [embedded, tab]);" in config
     assert "{(!embedded || hasChanges) && (" in config
 
 
