@@ -316,7 +316,7 @@ def _open_maintenance(app, node='pve5', hosts='Hosts', item='Maintenance mode'):
     """Maintenance mode in the Actions of the node's card on the Hosts page."""
     page = app.page
     _cloud_nav(page, hosts)
-    card = page.locator('.cloud-node-card', has_text=node).first
+    card = page.locator('[data-host]', has_text=node).first
     card.wait_for(timeout=8000)
     card.locator('button[title="Actions"]').first.click()
     _cloud_menu_item(page, item)

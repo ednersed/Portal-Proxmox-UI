@@ -471,7 +471,7 @@ def test_runtime_migrate_all_of_a_node_goes_one_at_a_time(real_app):
     app = real_app(layout='cloud')
     page = app.page
     cloud_nav(page, re.compile(r'^\s*Hosts\s*$'))
-    card = page.locator('.cloud-node-card', has_text='pve1').first
+    card = page.locator('[data-host]', has_text='pve1').first
     card.wait_for(timeout=5000)
     card.locator('button[title="Actions"]').first.click()
     page.locator('.cloud-menu').first.get_by_text('Migrate all', exact=True).click()

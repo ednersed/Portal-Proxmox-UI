@@ -54,7 +54,7 @@ def _open_dialog(app, layout='cloud'):
     """The maintenance dialog of pve2: its card on the Hosts page, Actions, Maintenance mode"""
     page = app.page
     page.get_by_text('Hosts', exact=True).first.click()
-    card = page.locator('.cloud-node-card', has_text='pve2')
+    card = page.locator('[data-host]', has_text='pve2')
     card.wait_for(timeout=8000)
     card.locator('button').last.click()
     page.get_by_text('Maintenance mode', exact=True).first.click()
@@ -167,7 +167,7 @@ def test_runtime_disabling_maintenance_keeps_its_simple_confirmation(browser):
         seen = []
         app.page.on('dialog', lambda d: (seen.append(d.message), d.accept()))
         app.page.get_by_text('Hosts', exact=True).first.click()
-        card = app.page.locator('.cloud-node-card', has_text='pve2')
+        card = app.page.locator('[data-host]', has_text='pve2')
         card.wait_for(timeout=8000)
         card.locator('button').last.click()
         app.page.get_by_text('Disable maintenance', exact=True).first.click()

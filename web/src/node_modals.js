@@ -1299,7 +1299,8 @@
         // NS: Full node management - shell, network, disks, etc.
         // Shell tab uses xterm.js (web terminal), pretty cool
         // LW: I did the UI, Marcus handled the backend websocket stuff
-        function NodeModal({ node, clusterId, onClose, addToast }) {
+        // redesign: `embedded` draws the tabs on the page of the host, without the window around them
+        function NodeModal({ node, clusterId, onClose, addToast, embedded = false }) {
             const { t } = useTranslation();
             const { getAuthHeaders, haReadOnly, haConsolesElsewhere } = useAuth();  // NS: Fix - need auth!
             const [activeTab, setActiveTab] = useState('summary');
@@ -1789,11 +1790,12 @@
             };
 
             return (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop bg-black/80">
+                <div className={embedded ? 'cloud-mounted' : 'fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop bg-black/80'} data-node-embedded={embedded ? '' : undefined}>
                     <DiskCreateModal />
                     <div
-                        className="w-full max-w-6xl max-h-[90vh] bg-proxmox-card border border-proxmox-border rounded-2xl shadow-2xl animate-scale-in overflow-hidden flex flex-col"
+                        className={embedded ? 'w-full flex flex-col' : 'w-full max-w-6xl max-h-[90vh] bg-proxmox-card border border-proxmox-border rounded-2xl shadow-2xl animate-scale-in overflow-hidden flex flex-col'}
                     >
+                        {!embedded && (
                         <div className="flex items-center justify-between px-6 py-4 border-b border-proxmox-border bg-proxmox-dark">
                             <div className="flex items-center gap-3">
                                 <div className="p-2 rounded-lg bg-green-500/10"><Icons.Server /></div>
@@ -1801,7 +1803,19 @@
                             </div>
                             <button onClick={onClose} className="p-2 rounded-lg hover:bg-red-500/20 text-gray-400 hover:text-red-400"><Icons.X /></button>
                         </div>
+                        )}
 
+                        {/* on the host page these are the tabs of the page */}
+                        {embedded ? (
+                        <div className="cloud-tabs" role="tablist" data-host-tabs>
+                            {tabs.map(tab => (
+                                <button type="button" role="tab" key={tab.id} aria-selected={activeTab === tab.id} data-host-tab={tab.id} onClick={() => setActiveTab(tab.id)}
+                                    className={'cloud-tab' + (activeTab === tab.id ? ' cloud-tab-active' : '')}>
+                                    {tab.label}
+                                </button>
+                            ))}
+                        </div>
+                        ) : (
                         <div className="flex items-center gap-1 px-6 py-3 border-b border-proxmox-border bg-proxmox-dark/50 overflow-x-auto">
                             {tabs.map(tab => (
                                 <button key={tab.id} onClick={() => setActiveTab(tab.id)}
@@ -1810,8 +1824,9 @@
                                 </button>
                             ))}
                         </div>
+                        )}
 
-                        <div className="flex-1 overflow-y-auto p-6">
+                        <div className={embedded ? 'bg-proxmox-card border border-proxmox-border rounded-xl p-6' : 'flex-1 overflow-y-auto p-6'}>
                             {loading ? (
                                 <div className="flex items-center justify-center h-64"><div className="animate-spin w-8 h-8 border-2 border-proxmox-orange border-t-transparent rounded-full"></div></div>
                             ) : (

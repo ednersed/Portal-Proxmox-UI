@@ -64,7 +64,7 @@ def test_runtime_the_node_dialog_tabs_speak_the_language(cloud, language):
     app, words = cloud(language), _words(language)
     page = app.page
     cloud_nav(page, re.compile(r'^\s*%s\s*$' % words['cloud.hosts']))
-    card = page.locator('.cloud-node-card').first
+    card = page.locator('[data-host]').first
     card.wait_for(timeout=8000)
     card.locator('button[title="Actions"]').first.click()
     page.locator('.cloud-menu').first.get_by_text(words['cloud.manageHost'], exact=True).click()

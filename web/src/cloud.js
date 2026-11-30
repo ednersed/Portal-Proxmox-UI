@@ -1532,80 +1532,178 @@
         }
 
         // ── nodes / hosts ──────────────────────────────────────────
-        function CloudNodes({ metrics, act, isAdmin, host, t }) {
+        // the menu of a host, its figures and its state: one place for the cards, the table and the host page
+        function cloudHostInfo(name, m0, act, isAdmin, host, t) {
+            const m = m0 || {};
+            const online = m.status === 'online' || (!m.offline && m.status !== 'offline');
+            const cpuP = Math.round(Number(m.cpu_percent) || 0);
+            const memP = Math.round(Number(m.mem_percent) || 0);
+            const diskP = Math.round(Number(m.disk_percent) || 0);
+            const maint = m.maintenance_mode;
+            // a standby keeps Manage host only (#625); so does an account that is no
+            // admin: the host dialog shows what its permissions let it read, as in Modern
+            const manage = { id: 'manage', label: t('cloud.manageHost') || 'Manage host', icon: 'Cog', onClick: () => act.configNode(name) };
+            const nodeActions = !isAdmin || !act.has('nodeAction') ? [manage] : [
+                manage,
+                { divider: true },
+                maint
+                    ? { label: t('disableMaintenance') || 'Disable maintenance', icon: 'Wrench', onClick: () => act.maintenanceToggle(name, false) }
+                    : { label: t('startingMaintenanceMode') || 'Maintenance mode', icon: 'Wrench', onClick: () => act.maintenanceToggle(name, true) },
+                { label: t('cloud.update') || 'Update (apt)', icon: 'Download', onClick: () => act.startUpdate(name, false) },
+                { divider: true },
+                { label: t('rebootNode') || 'Reboot', icon: 'RotateCw', danger: true, onClick: () => act.nodeAction(name, 'reboot') },
+                { label: t('shutdownNode') || 'Shutdown', icon: 'Power', danger: true, onClick: () => act.nodeAction(name, 'shutdown') },
+                // LW Nov 2026 - as in Modern, a host in maintenance can be moved to another cluster or removed
+                ...(maint && host && host.move ? [{ divider: true },
+                    { label: t('moveNodeToCluster') || 'Move to cluster', icon: 'ArrowRight', onClick: () => host.move(name) },
+                    { label: t('removeNodeFromCluster') || 'Remove from cluster', icon: 'Trash', danger: true, onClick: () => host.remove(name) }] : []),
+            ];
+            // the guests of the host, each action as the user may (gone on a standby with the bundle)
+            const guestItems = host && host.guests ? (host.guestActions || []).map(a => ({
+                label: t(a === 'startall' ? 'nodeGuestsStartAll' : a === 'stopall' ? 'nodeGuestsStopAll' : 'nodeGuestsMigrateAll'),
+                icon: a === 'startall' ? 'PlayCircle' : a === 'stopall' ? 'Power' : 'ArrowRight',
+                onClick: () => host.guests(name, a),
+            })) : [];
+            const menu0 = guestItems.length ? (nodeActions.length ? [...guestItems, { divider: true }, ...nodeActions] : guestItems) : nodeActions;
+            // LW Nov 2026 - the star and the PVE link of Modern's host card
+            const pveUrl = act.proxmoxNodeUrl && act.proxmoxNodeUrl(name, m);
+            const starred = !!(act.fav && act.fav.isNode(name));
+            const own = [
+                pveUrl && { label: t('openInProxmox'), icon: 'ExternalLink', onClick: () => window.open(pveUrl, '_blank', 'noopener,noreferrer') },
+                act.fav && act.fav.can && { label: starred ? t('favRemove') : t('favAdd'), icon: 'Star', onClick: () => act.fav.node(name) },
+            ].filter(Boolean);
+            const menu = own.length && menu0.length ? [...own, { divider: true }, ...menu0] : own.length ? own : menu0;
+            return { m, online, cpuP, memP, diskP, maint, menu, starred };
+        }
+
+        // redesign: the hosts as a table you can sort by load (the default), or as the cards; the view is kept
+        // per browser. A host opens its page.
+        function CloudNodes({ metrics, act, isAdmin, host, onOpen, t }) {
             const map = (metrics && typeof metrics === 'object') ? metrics : {};
             const names = Object.keys(map).sort();
+            const [view, setView] = React.useState(() => { try { return localStorage.getItem('pegaprox-cloud-hosts-view') === 'cards' ? 'cards' : 'table'; } catch (e) { return 'table'; } });
+            const pickView = (v) => { setView(v); try { localStorage.setItem('pegaprox-cloud-hosts-view', v); } catch (e) { /* private window */ } };
+            const [sort, setSort] = React.useState({ key: 'name', dir: 'asc' });
+            const setSortKey = (k) => setSort(s => s.key === k ? { key: k, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key: k, dir: k === 'name' ? 'asc' : 'desc' });
+            const rows = names.map(name => ({ name, ...cloudHostInfo(name, map[name], act, isAdmin, host, t) }));
+            const load = (r) => Number(Array.isArray(r.m.loadavg) ? r.m.loadavg[0] : r.m.loadavg) || 0;
+            const keyOf = { name: r => r.name, cpu: r => r.cpuP, mem: r => r.memP, disk: r => r.diskP, load, uptime: r => Number(r.m.uptime) || 0 };
+            const sorted = rows.slice().sort((a, b) => {
+                const va = keyOf[sort.key](a), vb = keyOf[sort.key](b);
+                const c = typeof va === 'string' ? va.localeCompare(vb, undefined, { numeric: true }) : va - vb;
+                return sort.dir === 'asc' ? c : -c;
+            });
+            const SortTh = ({ k, children, cls }) => (
+                <th className={cls} onClick={() => setSortKey(k)} style={{ cursor: 'pointer' }} data-host-sort={k}>
+                    {children}{sort.key === k && <span className="cloud-sort-arrow">{sort.dir === 'asc' ? ' ▲' : ' ▼'}</span>}
+                </th>
+            );
+            // a full host shows in amber and red whatever it is
+            const bar = (pct, color) => <CloudMiniMeter pct={pct} color={pct >= 90 ? 'var(--cloud-error)' : pct >= 75 ? 'var(--cloud-warning)' : color} />;
             return (
                 <div className="cloud-body">
-                    <CloudPageHeader title={t('cloud.hosts') || 'Hosts'} sub={`${names.length} ${t('cloud.hostsUnit') || 'hosts'}`} />
-                    {names.length === 0 ? <div className="cloud-card"><CloudEmpty icon="Cpu" title={t('cloud.noNodes') || 'No host data'} text={t('cloud.selectCluster') || 'Select a connected cluster.'} /></div> : (
+                    <CloudPageHeader title={t('cloud.hosts') || 'Hosts'} sub={`${names.length} ${t('cloud.hostsUnit') || 'hosts'}`}>
+                        {names.length > 0 && (
+                            <div className="cloud-segment" data-host-view>
+                                <button type="button" className={'cloud-segment-btn' + (view === 'table' ? ' is-active' : '')} onClick={() => pickView('table')} data-host-view-pick="table"><Icons.List /> {t('cloudHostsTable')}</button>
+                                <button type="button" className={'cloud-segment-btn' + (view === 'cards' ? ' is-active' : '')} onClick={() => pickView('cards')} data-host-view-pick="cards"><Icons.Grid /> {t('cloudHostsCards')}</button>
+                            </div>
+                        )}
+                    </CloudPageHeader>
+                    {names.length === 0 ? <div className="cloud-card"><CloudEmpty icon="Cpu" title={t('cloud.noNodes') || 'No host data'} text={t('cloud.selectCluster') || 'Select a connected cluster.'} /></div> : view === 'table' ? (
+                        <div className="cloud-card cloud-table-card" data-host-table>
+                            <div className="cloud-table-scroll">
+                                <table className="cloud-table">
+                                    <thead>
+                                        <tr>
+                                            <SortTh k="name">{t('cloud.colName') || 'Name'}</SortTh>
+                                            <th>{t('cloud.colStatus') || 'Status'}</th>
+                                            <SortTh k="cpu">{t('cloud.colCpu') || 'CPU'}</SortTh>
+                                            <SortTh k="mem">{t('cloud.ram') || 'Memory'}</SortTh>
+                                            <SortTh k="disk">{t('cloud.disk') || 'Disk'}</SortTh>
+                                            <SortTh k="load" cls="cloud-th-num">{t('cloudHostsLoad')}</SortTh>
+                                            <SortTh k="uptime" cls="cloud-th-num">{t('cloud.uptime') || 'Uptime'}</SortTh>
+                                            <th className="cloud-th-actions"></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {sorted.map(r => (
+                                            <tr key={r.name} className="cloud-table-row" data-host={r.name} onClick={() => onOpen && onOpen(r.name)}>
+                                                <td>
+                                                    <span className="cloud-table-name">
+                                                        <span className="cloud-table-name-icon"><Icons.Cpu /></span>
+                                                        <span className="cloud-table-name-text">{r.name}</span>
+                                                        {r.starred && <span className="cloud-fav-mark" title={t('favoritesGroup')}><Icons.Star /></span>}
+                                                    </span>
+                                                </td>
+                                                <td><span className="cloud-host-state">{r.maint ? <span className="cloud-chip cloud-chip-warn">Maintenance</span> : null}<CloudConnChip connected={r.online} t={t} /></span></td>
+                                                <td>{bar(r.cpuP)}</td>
+                                                <td title={r.m.mem_total ? `${cloudFmtBytes(r.m.mem_used)} / ${cloudFmtBytes(r.m.mem_total)}` : undefined}>{bar(r.memP, '#a855f7')}</td>
+                                                <td title={r.m.disk_total ? `${cloudFmtBytes(r.m.disk_used)} / ${cloudFmtBytes(r.m.disk_total)}` : undefined}>{r.m.disk_total ? bar(r.diskP, '#0ea5e9') : '—'}</td>
+                                                <td className="cloud-td-num">{r.m.loadavg ? (Array.isArray(r.m.loadavg) ? r.m.loadavg[0] : r.m.loadavg) : '—'}</td>
+                                                <td className="cloud-td-num">{r.m.uptime ? cloudFmtUptime(r.m.uptime) : '—'}</td>
+                                                <td className="cloud-td-actions" onClick={(e) => e.stopPropagation()}>{r.menu.length > 0 && <CloudActionMenu items={r.menu} />}</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    ) : (
                         <div className="cloud-card-grid cloud-card-grid-wide">
-                            {names.map(name => {
-                                const m = map[name] || {};
-                                const online = m.status === 'online' || (!m.offline && m.status !== 'offline');
-                                const cpuP = Math.round(Number(m.cpu_percent) || 0);
-                                const memP = Math.round(Number(m.mem_percent) || 0);
-                                const diskP = Math.round(Number(m.disk_percent) || 0);
-                                const maint = m.maintenance_mode;
-                                // a standby keeps Manage host only (#625); so does an account that is no
-                                // admin: the host dialog shows what its permissions let it read, as in Modern
-                                const nodeActions = !isAdmin || !act.has('nodeAction') ? [
-                                    { label: t('cloud.manageHost') || 'Manage host', icon: 'Cog', onClick: () => act.configNode(name) },
-                                ] : [
-                                    { label: t('cloud.manageHost') || 'Manage host', icon: 'Cog', onClick: () => act.configNode(name) },
-                                    { divider: true },
-                                    maint
-                                        ? { label: t('disableMaintenance') || 'Disable maintenance', icon: 'Wrench', onClick: () => act.maintenanceToggle(name, false) }
-                                        : { label: t('startingMaintenanceMode') || 'Maintenance mode', icon: 'Wrench', onClick: () => act.maintenanceToggle(name, true) },
-                                    { label: t('cloud.update') || 'Update (apt)', icon: 'Download', onClick: () => act.startUpdate(name, false) },
-                                    { divider: true },
-                                    { label: t('rebootNode') || 'Reboot', icon: 'RotateCw', danger: true, onClick: () => act.nodeAction(name, 'reboot') },
-                                    { label: t('shutdownNode') || 'Shutdown', icon: 'Power', danger: true, onClick: () => act.nodeAction(name, 'shutdown') },
-                                    // LW Nov 2026 - as in Modern, a host in maintenance can be moved to another cluster or removed
-                                    ...(maint && host && host.move ? [{ divider: true },
-                                        { label: t('moveNodeToCluster') || 'Move to cluster', icon: 'ArrowRight', onClick: () => host.move(name) },
-                                        { label: t('removeNodeFromCluster') || 'Remove from cluster', icon: 'Trash', danger: true, onClick: () => host.remove(name) }] : []),
-                                ];
-                                // the guests of the host, each action as the user may (gone on a standby with the bundle)
-                                const guestItems = host && host.guests ? (host.guestActions || []).map(a => ({
-                                    label: t(a === 'startall' ? 'nodeGuestsStartAll' : a === 'stopall' ? 'nodeGuestsStopAll' : 'nodeGuestsMigrateAll'),
-                                    icon: a === 'startall' ? 'PlayCircle' : a === 'stopall' ? 'Power' : 'ArrowRight',
-                                    onClick: () => host.guests(name, a),
-                                })) : [];
-                                const menu0 = guestItems.length ? (nodeActions.length ? [...guestItems, { divider: true }, ...nodeActions] : guestItems) : nodeActions;
-                                // LW Nov 2026 - the star and the PVE link of Modern's host card
-                                const pveUrl = act.proxmoxNodeUrl && act.proxmoxNodeUrl(name, m);
-                                const starred = !!(act.fav && act.fav.isNode(name));
-                                const own = [
-                                    pveUrl && { label: t('openInProxmox'), icon: 'ExternalLink', onClick: () => window.open(pveUrl, '_blank', 'noopener,noreferrer') },
-                                    act.fav && act.fav.can && { label: starred ? t('favRemove') : t('favAdd'), icon: 'Star', onClick: () => act.fav.node(name) },
-                                ].filter(Boolean);
-                                const menu = own.length && menu0.length ? [...own, { divider: true }, ...menu0] : own.length ? own : menu0;
-                                return (
-                                    <div className="cloud-card cloud-node-card" key={name}>
-                                        <div className="cloud-node-head">
-                                            <span className="cloud-node-name"><Icons.Cpu /> {name}{starred && <span className="cloud-fav-mark" title={t('favoritesGroup')}><Icons.Star /></span>}</span>
-                                            <div className="cloud-node-head-right">
-                                                {maint ? <span className="cloud-chip cloud-chip-warn">Maintenance</span> : null}
-                                                <CloudConnChip connected={online} t={t} />
-                                                {menu.length > 0 && <CloudActionMenu items={menu} />}
-                                            </div>
-                                        </div>
-                                        <div className="cloud-node-meters">
-                                            <CloudUsageBar pct={cpuP} leftLabel={`${t('cloud.colCpu') || 'CPU'}`} rightLabel={`${cpuP}%`} />
-                                            <CloudUsageBar pct={memP} color="#a855f7" leftLabel={`${t('cloud.ram') || 'Memory'}`} rightLabel={m.mem_total ? `${cloudFmtBytes(m.mem_used)} / ${cloudFmtBytes(m.mem_total)}` : `${memP}%`} />
-                                            {m.disk_total ? <CloudUsageBar pct={diskP} color="#0ea5e9" leftLabel={`${t('cloud.disk') || 'Disk'}`} rightLabel={`${cloudFmtBytes(m.disk_used)} / ${cloudFmtBytes(m.disk_total)}`} /> : null}
-                                        </div>
-                                        <div className="cloud-node-foot">
-                                            {m.uptime ? <span><Icons.Clock /> {cloudFmtUptime(m.uptime)}</span> : null}
-                                            {m.cpuinfo?.cpus ? <span><Icons.Cpu /> {m.cpuinfo.cpus} cores</span> : null}
-                                            {m.loadavg ? <span><Icons.Activity /> {Array.isArray(m.loadavg) ? m.loadavg[0] : m.loadavg}</span> : null}
-                                        </div>
-                                    </div>
-                                );
-                            })}
+                            {rows.map(({ name, m, online, cpuP, memP, diskP, maint, menu, starred }) => (
+                    <div className="cloud-card cloud-node-card" key={name} data-host={name} onClick={() => onOpen && onOpen(name)} style={onOpen ? { cursor: 'pointer' } : undefined}>
+                        <div className="cloud-node-head">
+                            <span className="cloud-node-name"><Icons.Cpu /> {name}{starred && <span className="cloud-fav-mark" title={t('favoritesGroup')}><Icons.Star /></span>}</span>
+                            <div className="cloud-node-head-right">
+                                {maint ? <span className="cloud-chip cloud-chip-warn">Maintenance</span> : null}
+                                <CloudConnChip connected={online} t={t} />
+                                {menu.length > 0 && <span onClick={(e) => e.stopPropagation()}><CloudActionMenu items={menu} /></span>}
+                            </div>
+                        </div>
+                        <div className="cloud-node-meters">
+                            <CloudUsageBar pct={cpuP} leftLabel={`${t('cloud.colCpu') || 'CPU'}`} rightLabel={`${cpuP}%`} />
+                            <CloudUsageBar pct={memP} color="#a855f7" leftLabel={`${t('cloud.ram') || 'Memory'}`} rightLabel={m.mem_total ? `${cloudFmtBytes(m.mem_used)} / ${cloudFmtBytes(m.mem_total)}` : `${memP}%`} />
+                            {m.disk_total ? <CloudUsageBar pct={diskP} color="#0ea5e9" leftLabel={`${t('cloud.disk') || 'Disk'}`} rightLabel={`${cloudFmtBytes(m.disk_used)} / ${cloudFmtBytes(m.disk_total)}`} /> : null}
+                        </div>
+                        <div className="cloud-node-foot">
+                            {m.uptime ? <span><Icons.Clock /> {cloudFmtUptime(m.uptime)}</span> : null}
+                            {m.cpuinfo?.cpus ? <span><Icons.Cpu /> {m.cpuinfo.cpus} cores</span> : null}
+                            {m.loadavg ? <span><Icons.Activity /> {Array.isArray(m.loadavg) ? m.loadavg[0] : m.loadavg}</span> : null}
+                        </div>
+                    </div>
+                            ))}
                         </div>
                     )}
+                </div>
+            );
+        }
+
+        // redesign: the page of a host. Its name, state and menu, then the tabs of the host window on the page
+        // (NodeModal with `embedded`): summary, performance, network, disks, shell, tasks and the rest
+        function CloudHostDetail({ name, metrics, act, isAdmin, host, onBack, renderNode, t }) {
+            const info = cloudHostInfo(name, (metrics || {})[name], act, isAdmin, host, t);
+            // the tabs of the host window are on the page already: its menu has no Manage host, nor a divider left over
+            const menu = info.menu.filter(i => !i || i.id !== 'manage')
+                .filter((i, k, all) => !(i && i.divider) || (k > 0 && k < all.length - 1 && !(all[k - 1] && all[k - 1].divider)));
+            return (
+                <div className="cloud-body" data-host-page={name}>
+                    <div className="cloud-detail-head">
+                        <button type="button" className="cloud-icon-btn cloud-back-btn" onClick={onBack} title={t('cloud.back') || 'Back'}><Icons.ArrowLeft /></button>
+                        <span className="cloud-detail-icon"><Icons.Cpu /></span>
+                        <div className="cloud-detail-titlewrap">
+                            <h1 className="cloud-detail-title">{name}</h1>
+                            <div className="cloud-detail-meta">
+                                <CloudConnChip connected={info.online} t={t} />
+                                {info.maint ? <span className="cloud-chip cloud-chip-warn">Maintenance</span> : null}
+                                <span className="cloud-detail-id">{t('cloud.colCpu') || 'CPU'} {info.cpuP}% · {t('cloud.ram') || 'Memory'} {info.memP}%{info.m.uptime ? ' · ' + cloudFmtUptime(info.m.uptime) : ''}</span>
+                            </div>
+                        </div>
+                        <div className="cloud-detail-actions">
+                            {menu.length > 0 && <CloudActionMenu items={menu} triggerLabel={t('cloud.actions') || 'Actions'} label="Actions" />}
+                        </div>
+                    </div>
+                    {renderNode(name)}
                 </div>
             );
         }
@@ -2660,6 +2758,8 @@
             React.useEffect(() => { actions?.automation?.show?.(AUTOMATION[section] || null); }, [section]);
             React.useEffect(() => { actions?.report?.show?.(section === 'clusterreport'); }, [section]);
             const [detailRes, setDetailRes] = React.useState(null);
+            // the host whose page is open on the hosts page (the redesign's host page)
+            const [detailNode, setDetailNode] = React.useState(null);
             const [collapsed, setCollapsed] = React.useState(false);
             const [theme, setTheme] = React.useState(() => {
                 try { return localStorage.getItem('pegaprox-cloud-theme') === 'light' ? 'light' : 'dark'; } catch (_) { return 'dark'; }
@@ -2846,6 +2946,7 @@
                 if (id === 'settings' || id === 'users') { onOpenSettings && onOpenSettings(); return; }
                 setSection(id);
                 setDetailRes(null);
+                setDetailNode(null);
                 setBpWant(null);
             };
             const openDetail = (r) => setDetailRes(r);
@@ -2911,6 +3012,7 @@
             // detail crumb when open
             const crumbs = ['Portal Proxmox', sectionLabels[section] || 'Overview'];
             if (detailRes && section === 'vms') crumbs.push(detailRes.name || ('#' + detailRes.vmid));
+            if (detailNode && section === 'nodes') crumbs.push(detailNode);
 
             // the menu entry of this page, for the tabs of an entry that holds several
             const navEntry = cloudNavEntry(navGroups, section);
@@ -2994,7 +3096,12 @@
                             : <div className="cloud-body"><div className="cloud-card"><CloudEmpty icon="Cloud" title={T('cloud.noClusters') || 'No clusters configured'} /></div></div>;
                         break;
                     case 'nodes':
-                        body = <CloudNodes metrics={clusterMetrics} act={act} isAdmin={isAdmin} host={actions?.hostAdmin} t={T} />;
+                        // a host of another cluster (the picker changed) is no page of this one
+                        body = detailNode && clusterMetrics && clusterMetrics[detailNode]
+                            ? <CloudHostDetail name={detailNode} metrics={clusterMetrics} act={act} isAdmin={isAdmin} host={actions?.hostAdmin} t={T}
+                                onBack={() => setDetailNode(null)}
+                                renderNode={(n) => <NodeModal key={`${cid}:${n}`} node={n} clusterId={cid} addToast={addToast} onClose={() => {}} embedded />} />
+                            : <CloudNodes metrics={clusterMetrics} act={act} isAdmin={isAdmin} host={actions?.hostAdmin} onOpen={setDetailNode} t={T} />;
                         break;
                     case 'ha':
                         body = <div className="cloud-mounted"><CloudHaNodeNotes clusterId={cid} t={t} authFetch={authFetch} /><ProxmoxHaSection clusterId={cid} /></div>;

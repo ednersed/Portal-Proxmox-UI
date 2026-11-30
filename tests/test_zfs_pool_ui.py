@@ -194,7 +194,7 @@ def _pool(app, disks='Disks', nav='Hosts', manage='Manage host'):
     Cloud card); nav, manage and disks in the language shown."""
     page = app.page
     cloud_nav(page, re.compile(rf'^\s*{re.escape(nav)}\s*$'))
-    card = page.locator('.cloud-node-card', has_text='pve1').first
+    card = page.locator('[data-host]', has_text='pve1').first
     card.wait_for(timeout=8000)
     card.locator('button').last.click()
     page.locator('.cloud-menu-item', has_text=re.compile(rf'^\s*{re.escape(manage)}\s*$')).first.dispatch_event('click')

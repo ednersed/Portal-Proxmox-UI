@@ -537,7 +537,7 @@ def _host_menu(app, node):
     """The Actions menu of a host card on the Cloud hosts page, open; its entries."""
     page = app.page
     cloud_nav(page, re.compile(r'^\s*Hosts\s*$'))
-    card = page.locator('.cloud-node-card', has_text=node).first
+    card = page.locator('[data-host]', has_text=node).first
     card.wait_for(timeout=5000)
     card.locator('button[title="Actions"]').first.click()
     menu = page.locator('.cloud-menu').first

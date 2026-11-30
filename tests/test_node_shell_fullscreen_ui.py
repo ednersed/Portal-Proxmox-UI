@@ -378,7 +378,7 @@ def test_runtime_it_speaks_russian(open_app):
     page = app.page
     page.evaluate(STAND_IN)
     cloud_nav(page, re.compile(r'^\s*Хосты\s*$'))
-    card = page.locator('.cloud-node-card', has_text='pve1').first
+    card = page.locator('[data-host]', has_text='pve1').first
     card.wait_for(timeout=8000)
     card.locator('button').last.click()
     page.locator('.cloud-menu-item', has_text='Управление хостом').first.dispatch_event('click')

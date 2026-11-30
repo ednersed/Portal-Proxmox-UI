@@ -107,7 +107,7 @@ def test_runtime_the_menu_of_a_host_opens_beside_its_three_dots(open_app):
     page = app.page
     page.set_viewport_size({'width': 1600, 'height': 1000})
     cloud_nav(page, 'Hosts')
-    dots = page.locator('.cloud-node-card').first.locator('.cloud-icon-btn').last
+    dots = page.locator('[data-host]').first.locator('.cloud-icon-btn').last
     dots.wait_for(timeout=5000)
     box = dots.bounding_box()
     page.mouse.click(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)

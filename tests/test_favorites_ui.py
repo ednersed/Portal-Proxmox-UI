@@ -105,7 +105,7 @@ def test_a_guest_a_host_and_a_cluster_carry_the_star(cloud):
             "onClick: () => act.fav.vm(r) },") in items
     detail = cloud[cloud.index('function CloudInstanceDetail('):]
     assert '{act.fav && (act.fav.can || act.fav.isVm(r)) && (' in detail and 'data-cloud-fav-guest' in detail
-    nodes = cloud[cloud.index('function CloudNodes('):]
+    nodes = cloud[cloud.index('function cloudHostInfo('):]
     assert "act.fav && act.fav.can && { label: starred ? t('favRemove') : t('favAdd'), icon: 'Star', onClick: () => act.fav.node(name) }," in nodes
     clusters = cloud[cloud.index('function CloudClusters('):]
     assert "fav && fav.can && { label: fav.isCluster(c.id) ? t('favRemove') : t('favAdd'), icon: 'Star', onClick: () => fav.cluster(c.id) }," in clusters
