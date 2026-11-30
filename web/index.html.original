@@ -924,8 +924,8 @@
                 name: 'Cloud (Preview)', icon: '☁️', description: 'Resource-first cloud layout (Preview)',
                 colors: {
                     primary: '#22d3ee', primaryHover: '#67e8f9',
-                    dark: '#0a1628', darker: '#060f1e', card: '#102338', border: '#1e3a52', hover: '#14304a',
-                    text: '#e6f1f8', textMuted: '#8aa4b8',
+                    dark: '#0f1318', darker: '#0b0e12', card: '#12161c', border: '#232a32', hover: '#181d24',
+                    text: '#e6eaef', textMuted: '#8b95a1',
                     success: '#2dd4a7', warning: '#f5b945', error: '#f87171', info: '#38bdf8'
                 }
             },
@@ -1390,69 +1390,74 @@
            Tailwind utils + hardcoded px), so this block is zero-regression — it only goes
            load-bearing for the Cloud-specific card-grid components. */
         body[data-layout="cloud"] {
-            --color-darker: #060f1e;
-            --color-dark:   #0a1628;
-            --color-card:   #102338;
-            --color-border: #1e3a52;
-            --color-hover:  #14304a;
+            --color-darker: #0b0e12;
+            --color-dark:   #0f1318;
+            --color-card:   #12161c;
+            --color-border: #232a32;
+            --color-hover:  #181d24;
             --color-primary:#22d3ee;
-            --color-text:   #e6f1f8;
-            --color-text-muted: #8aa4b8;
+            --color-text:   #e6eaef;
+            --color-text-muted: #8b95a1;
             --color-success:#2dd4a7;
             --color-warning:#f5b945;
             --color-error:  #f87171;
             --color-info:   #38bdf8;
-            /* layered surfaces (darkest → raised) */
-            --cloud-surface-0: #060f1e;
-            --cloud-surface-1: #0a1628;
-            --cloud-surface-2: #102338;
-            --cloud-surface-3: #16304a;
-            --cloud-surface-raised: #1d3b59;
+            /* layered surfaces (darkest → raised). Redesign: graphite instead of navy, the panels
+               no longer tint the page blue; the accent alone carries the colour */
+            --cloud-surface-0: #0b0e12;
+            --cloud-surface-1: #0f1318;
+            --cloud-surface-2: #181d24;
+            --cloud-surface-3: #12161c;
+            --cloud-surface-raised: #1c222a;
             /* accent */
             --cloud-accent: #22d3ee;
             --cloud-accent-hover: #67e8f9;
-            --cloud-selection: #0e3a4a;
+            --cloud-selection: #0c3340;
             /* semantic status tokens (were referenced by cloud.js but never defined — NS 2026-06) */
             --cloud-success: #2dd4a7;
             --cloud-warning: #f5b945;
             --cloud-info: #38bdf8;
             --cloud-error: #f87171;
-            --cloud-gauge-track: #1b3148;
+            --cloud-gauge-track: #222831;
             /* text + dividers */
-            --cloud-text-secondary: #b3c6d4;
-            --cloud-text-muted: #8aa4b8;
-            --cloud-divider: #1a3147;
+            --cloud-text-secondary: #b9c2cc;
+            --cloud-text-muted: #8b95a1;
+            --cloud-divider: #1e242b;
             /* borders */
-            --cloud-border-subtle: #16293c;
-            --cloud-border-medium: #1e3a52;
-            --cloud-border-strong: #2f5775;
+            --cloud-border-subtle: #1a1f26;
+            --cloud-border-medium: #232a32;
+            --cloud-border-strong: #343d47;
             /* elevation — softer/larger than corporate for the airy card look */
             --cloud-shadow-sm: 0 1px 2px rgba(2,8,20,0.35);
             --cloud-shadow-md: 0 4px 12px rgba(2,8,20,0.40), 0 1px 3px rgba(2,8,20,0.30);
             --cloud-shadow-lg: 0 10px 28px rgba(2,8,20,0.45), 0 2px 6px rgba(2,8,20,0.30);
             --cloud-shadow-xl: 0 20px 48px rgba(2,8,20,0.50), 0 4px 10px rgba(2,8,20,0.30);
-            /* airy spacing scale (vs corporate's dense 4/6/8) */
-            --space-xs: 6px; --space-sm: 10px; --space-md: 14px;
-            --space-lg: 20px; --space-xl: 28px; --space-2xl: 40px;
-            /* radius scale (card-forward, rounder than corporate's 3px) */
-            --radius-sm: 6px; --radius-md: 10px; --radius-lg: 14px; --radius-pill: 999px;
-            /* component tokens for the resource card-grid */
+            /* spacing scale. Redesign: the console density of 4/8/12/16 instead of the airy 6/10/14/20 */
+            --space-xs: 4px; --space-sm: 8px; --space-md: 12px;
+            --space-lg: 16px; --space-xl: 24px; --space-2xl: 32px;
+            /* radius scale: square enough for tables, round enough for buttons */
+            --radius-sm: 4px; --radius-md: 6px; --radius-lg: 8px; --radius-pill: 999px;
+            /* component tokens for the resource card-grid: a thin border, no shadow */
             --cloud-card-radius: var(--radius-lg);
-            --cloud-card-shadow: var(--cloud-shadow-md);
+            --cloud-card-shadow: none;
             --cloud-card-padding: var(--space-lg);
-            --cloud-card-gap: var(--space-lg);
+            --cloud-card-gap: var(--space-md);
             /* scrollbar (mirrors the corporate-light override precedent) */
-            --scrollbar-track: #0a1628;
-            --scrollbar-thumb: #1e3a52;
-            --scrollbar-thumb-hover: #2f5775;
+            --scrollbar-track: #0f1318;
+            --scrollbar-thumb: #232a32;
+            --scrollbar-thumb-hover: #343d47;
         }
         body[data-layout="cloud"] ::-webkit-scrollbar-track { background: var(--scrollbar-track); }
         body[data-layout="cloud"] ::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: var(--radius-sm); }
         body[data-layout="cloud"] ::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); }
         /* Cloud resource card-grid (consumed by CloudOverviewGrid + airier VM cards) */
         body[data-layout="cloud"] .cloud-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--cloud-card-gap, 20px); }
-        body[data-layout="cloud"] .cloud-card { background: var(--cloud-surface-3); border: 1px solid var(--cloud-border-medium); border-radius: var(--cloud-card-radius, 14px); padding: var(--cloud-card-padding, 20px); box-shadow: var(--cloud-card-shadow); transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease; }
-        body[data-layout="cloud"] .cloud-card:hover { transform: translateY(-2px); box-shadow: var(--cloud-shadow-lg); border-color: var(--cloud-border-strong); }
+        body[data-layout="cloud"] .cloud-card { background: var(--cloud-surface-3); border: 1px solid var(--cloud-border-medium); border-radius: var(--cloud-card-radius, 8px); padding: var(--cloud-card-padding, 16px); box-shadow: var(--cloud-card-shadow); transition: border-color .12s ease; }
+        /* redesign: no lift on hover. The transform also made the card what position:fixed measures from */
+        body[data-layout="cloud"] .cloud-card:hover { border-color: var(--cloud-border-strong); }
+        /* a table is the card: no inner padding, the toolbar and the rows run to its border */
+        body[data-layout="cloud"] .cloud-card.cloud-table-card { padding: 0; }
+        body[data-layout="cloud"] .cloud-card.cloud-table-card:hover { border-color: var(--cloud-border-medium); }
         body[data-layout="cloud"] .cloud-meter { height: 6px; background: var(--cloud-surface-1); border-radius: var(--radius-pill); overflow: hidden; }
         body[data-layout="cloud"] .cloud-meter > div { height: 100%; border-radius: var(--radius-pill); transition: width .3s ease; }
         /* at-a-glance summary stat tiles */
@@ -1468,11 +1473,11 @@
         body[data-layout="cloud"] .cloud-gauge-inner { width: 86px; height: 86px; border-radius: 50%; background: var(--cloud-surface-2); display: flex; align-items: center; justify-content: center; }
 
         /* ── Cloud console: shell / nav / topbar / table / detail-panel (CloudShell, cloud.js) ── */
-        .cloud-shell { display:flex; flex-direction:row; height:100vh; min-height:0; background:var(--cloud-surface-0, #060f1e); color:var(--color-text, #e6f1f8); }
+        .cloud-shell { display:flex; flex-direction:row; height:100vh; min-height:0; background:var(--cloud-surface-0, #0b0e12); color:var(--color-text, #e6eaef); }
         /* the dialogs of the dashboard sit beside the shell, not in it: they take the text colour of the page */
         body[data-layout="cloud"] { color:var(--color-text, #e6f1f8); }
         .cloud-nav { background:var(--cloud-surface-1, #0a1628); }
-        .cloud-content-scroll { background:var(--cloud-surface-0, #060f1e); }
+        .cloud-content-scroll { background:var(--cloud-surface-0, #0b0e12); }
         .cloud-content { flex:1 1 auto; display:flex; flex-direction:column; min-width:0; min-height:0; }
         .cloud-content-scroll { flex:1 1 auto; min-width:0; overflow-y:auto; padding:var(--space-lg); }
         .cloud-body { display:flex; flex-direction:column; gap:var(--space-lg); }
@@ -1588,7 +1593,8 @@
 
         /* selectable table: checkbox column + roomier rows */
         .cloud-table-scroll { width:100%; overflow-x:auto; }
-        .cloud-table td { padding:13px var(--space-md); }
+        /* redesign: rows of about 40 px instead of 58 */
+        .cloud-table td { padding:7px var(--space-md); }
         .cloud-th-check, .cloud-td-check { width:42px; text-align:center; padding-left:var(--space-md); padding-right:0; }
         .cloud-table input[type="checkbox"] { width:15px; height:15px; accent-color:var(--cloud-accent); cursor:pointer; vertical-align:middle; }
         .cloud-table-row-checked, .cloud-table-row-checked:hover { background:var(--cloud-selection); }
