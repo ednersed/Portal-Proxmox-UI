@@ -16,6 +16,7 @@ import re
 
 import pytest
 
+from cloud_nav import cloud_user_menu
 from test_ha_ui import LANGS, _blocks, _classes, _read, browser, open_app  # noqa: F401
 
 PREFIX = r'restoreSecret\w*'
@@ -113,8 +114,8 @@ LABELS = {'en': ('Settings', 'Portal Proxmox UI Settings', 'Security Settings', 
 def _restore_results(app, language='en'):
     button, title, tab, restore, validate, results = LABELS[language]
     page = app.page
-    # the Settings button of the Cloud top bar
-    page.locator(f'button[title="{button}"]').first.click()
+    # Settings in the profile menu of the Cloud top bar
+    cloud_user_menu(page, button)
     page.get_by_text(title).first.wait_for(timeout=5000)
     page.get_by_role('button', name=tab, exact=True).first.click()
     page.locator('button', has_text=restore).first.click()

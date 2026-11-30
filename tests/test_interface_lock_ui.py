@@ -123,6 +123,18 @@ SETTINGS = {'domain': 'pegaprox-b.example', 'port': 5000, 'default_theme': 'prox
             'ui_layout_lock': '', 'ui_language_lock': '', 'ui_lock_admins': False}
 # the page logs a refused save; for a UI_LOCKED that is the point of the test
 REFUSAL_LOG = 'updatePreferences: Request failed'
+# the login switcher's English button, or the English item of the profile menu of Cloud
+SWITCHERS_JS = """() => {
+  const trigger = document.querySelector('.cloud-topbar-actions .cloud-menu-trigger-plain');
+  if (!trigger) return document.querySelectorAll('button[title="English"]').length;
+  const wasOpen = !!document.querySelector('.cloud-menu');
+  if (!wasOpen) trigger.click();
+  return new Promise(done => setTimeout(() => {
+    const n = document.querySelectorAll('.cloud-menu button[title="English"]').length;
+    if (!wasOpen) trigger.click();
+    setTimeout(() => done(n), 50);
+  }, 50));
+}"""
 
 
 class _LockServer(_FakeServer):
@@ -234,8 +246,17 @@ class _Page(_App):
         return self.page.evaluate("document.body.getAttribute('data-layout')")
 
     def switchers(self):
-        """the language switchers on the page: one in the top bar, one on the login page"""
-        return self.page.locator('button[title="English"]').count()
+        """the language pickers on the page: the login page has a switcher, Cloud has the languages
+        in the profile menu of the top bar. The menu is opened and closed by a script, so that a
+        dialog over the page does not stand in the way."""
+        return self.page.evaluate(SWITCHERS_JS)
+
+    def wait_for_no_switcher(self, timeout=8000):
+        waited = 0
+        while self.switchers() and waited < timeout:
+            self.page.wait_for_timeout(200)
+            waited += 200
+        assert self.switchers() == 0
 
     def speaks(self):
         """which language the side navigation is in"""
@@ -251,7 +272,8 @@ class _Page(_App):
         self.page.wait_for_timeout(300)
 
     def pick(self, title):
-        self.page.locator(f'.cloud-lang button[title="{title}"]').first.click()
+        self.page.locator('.cloud-user-btn').first.click()
+        self.page.locator(f'.cloud-menu button[title="{title}"]').first.click()
 
 
 @pytest.fixture
@@ -343,7 +365,7 @@ def test_runtime_a_refused_pick_brings_the_lock_when_the_read_failed(open_page):
     app = open_page(admin=False, language='en', lock={'language': 'en'}, lock_fails=True)
     assert app.speaks() == 'en' and app.switchers() == 1
     app.pick('Русский')
-    app.page.wait_for_function('() => !document.querySelector(\'button[title="English"]\')', timeout=8000)
+    app.wait_for_no_switcher()
     assert app.speaks() == 'en'
     assert [status for status, _ in app.server.puts] == [403]
     assert app.server.prefs['language'] == 'en'
@@ -368,7 +390,7 @@ def test_runtime_a_language_pinned_after_the_page_loaded_takes_over_at_the_refus
     assert app.switchers() == 1 and app.speaks() == 'ru'
     app.server.lock = {'layout': '', 'language': 'ru', 'admins': False}
     app.pick('English')
-    app.page.wait_for_function('() => !document.querySelector(\'button[title="English"]\')', timeout=8000)
+    app.wait_for_no_switcher()
     assert app.speaks() == 'ru'
     assert [status for status, _ in app.server.puts] == [403]
     assert app.server.prefs['language'] == 'ru'

@@ -14,7 +14,7 @@ import re
 import pytest
 
 from test_ha_ui import CLUSTER, VM, SSE_TOKEN, NODE_METRICS, _App, _FakeServer, _classes, browser  # noqa: F401
-from cloud_nav import cloud_nav
+from cloud_nav import cloud_nav, cloud_user_menu
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LANGS = ['en', 'ru']
@@ -145,7 +145,7 @@ def _settings_compliance(app, settings='Settings', tab='Compliance'):
     tabs = page.get_by_role('button', name=tab, exact=True)
     # the cloud nav has a Compliance item of its own: the dialog's tab comes after it
     before = tabs.count()
-    page.locator(f'.cloud-topbar button[title="{settings}"]').first.click()
+    cloud_user_menu(page, settings)
     wait = 50
     while tabs.count() == before and wait:
         page.wait_for_timeout(100)

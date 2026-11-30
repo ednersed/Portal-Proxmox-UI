@@ -740,19 +740,6 @@
         // LW Apr 2026 — Global command palette. Opens on Ctrl/Cmd+K.
         // Indexes: clusters, VMs, storage (from resources), and a curated action list.
         // Keyboard-first: ↑/↓ to move, enter to pick, esc to close.
-        // LW Nov 2026 - the pages of the Cloud shell the palette offers: [section, key, fallback, icon]
-        const CLOUD_PALETTE_PAGES = [
-            ['overview', 'overview', 'Overview', 'Home'],
-            ['vms', 'virtualMachines', 'Virtual machines', 'Box'],
-            ['clusters', 'cloudNavClusters', 'Clusters', 'Cloud'],
-            ['nodes', 'hosts', 'Hosts', 'Server'],
-            ['datacenter', 'datacenter', 'Datacenter', 'Server'],
-            ['clustersettings', 'clusterSettings', 'Cluster settings', 'Settings'],
-            ['alertrules', 'cloudNavAlertRules', 'Alert rules', 'Zap'],
-            ['clusterreport', 'reportSummary', 'Summary', 'FileText'],
-            ['tasks', 'tasks', 'Tasks', 'ClipboardList'],
-        ];
-
         function CommandPalette({ t, clusters, clusterResources, clusterMetrics, selectedCluster,
                                    onClose, onPickCluster, onPickVm, onAction, authFetch, onPickHit, extraActions, navActions }) {
             const [query, setQuery] = useState('');
@@ -842,9 +829,9 @@
                     ['profile',       t('userProfile') || 'Profile', 'User'],
                     ['logout',        t('logout') || 'Log out', 'Power'],
                 ];
-                nav.forEach(([id, title, icon]) => {
+                nav.forEach(([id, title, icon, where]) => {
                     out.push({
-                        kind: 'action', id: `action-${id}`, title, subtitle: t('action') || 'Action',
+                        kind: 'action', id: `action-${id}`, title, subtitle: where || t('action') || 'Action',
                         icon, score: 0, pick: () => onAction(id),
                     });
                 });
@@ -17047,7 +17034,7 @@
                             if (hit.vmid != null) cloud.openGuest(hit.cluster_id, { vmid: hit.vmid, type: hit.type === 'ct' ? 'lxc' : hit.type === 'vm' ? 'qemu' : hit.type });
                             else if (c) { setSelectedCluster(c); cloud.go(hit.type === 'node' ? 'nodes' : 'overview'); }
                         }}
-                        navActions={CLOUD_PALETTE_PAGES.map(([id, key, fb, icon]) => ['cloud:' + id, t(key) || fb, icon])}
+                        navActions={(cloud.pages || []).map(([id, label, icon, group]) => ['cloud:' + id, label, icon, group])}
                         extraActions={can('vm.create') && clusters.some(c => !c.cluster_type || c.cluster_type === 'proxmox')
                             ? [['cr-blueprints', t('crBpNavDeploy'), 'Template']] : undefined}
                         onPickCluster={(c) => { setSelectedCluster(c); cloud.go('overview'); close(); }}

@@ -16,6 +16,8 @@ import re
 
 import pytest
 
+from cloud_nav import cloud_user_menu
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LANGS = ['en', 'ru']
 STATE_KEYS = ['httpRedirectStateSamePort', 'httpRedirectStateExtra', 'httpRedirectStateExtraFailed',
@@ -177,7 +179,7 @@ def test_runtime_the_line_under_the_field_shows_the_state(chromium, name):
     app = _GuardApp(chromium, server, storage={'pegaprox-language': lang})
     try:
         button, title, tab = SETTINGS[lang]
-        app.page.locator(f'button[title="{button}"]').first.click()
+        cloud_user_menu(app.page, button)
         app.page.get_by_text(title).first.wait_for(timeout=5000)
         app.page.get_by_role('button', name=tab, exact=True).first.click()
         app.page.locator('input[type="number"][min="-1"]').first.wait_for(timeout=10000)

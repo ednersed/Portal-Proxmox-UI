@@ -15,7 +15,7 @@ import time
 
 import pytest
 
-from cloud_nav import cloud_nav
+from cloud_nav import cloud_nav, cloud_user_menu
 
 from test_ha_ui import BASE, NODE_METRICS, VM, VM_CONFIG
 from test_hardening_custom_profiles_ui import _ProfileServer
@@ -600,7 +600,7 @@ def go(app, view):
     if view == 'dashboard':
         return
     if view == 'settings':
-        page.locator('button[title="Settings"]').first.click()
+        cloud_user_menu(page, 'Settings')
         page.get_by_text('Portal Proxmox UI Settings').first.wait_for(timeout=5000)
         return
     if view == 'node':

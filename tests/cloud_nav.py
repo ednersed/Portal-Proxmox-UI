@@ -35,3 +35,10 @@ def cloud_nav(page, label, timeout=5000):
         return
     # nothing of that name: let the click say so, as before
     page.locator('.cloud-nav-item', has_text=label).first.click(timeout=timeout)
+
+
+def cloud_user_menu(page, title):
+    """Pick an item of the profile menu of the top bar by its title (Settings, Refresh, the theme,
+    a language): since the redesign the bar keeps only search, the cluster and the task bar."""
+    page.locator('.cloud-topbar-actions .cloud-user-btn').first.click()
+    page.locator(f'.cloud-menu button[title="{title}"]').first.click()
